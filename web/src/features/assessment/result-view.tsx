@@ -20,7 +20,7 @@ export function PercentBar({ value, muted }: { value: number | null; muted?: boo
 }
 
 /** Graded attempt (P16): score, per-topic scores, every question with the chosen and the correct answer and the explanation. */
-export function ResultView({ result: r }: { result: ExamResult }) {
+export function ResultView({ result: r, tutor }: { result: ExamResult; tutor?: boolean }) {
   const a = r.attempt;
   return (
     <div className="grid gap-4">
@@ -61,7 +61,7 @@ export function ResultView({ result: r }: { result: ExamResult }) {
                   <li key={letter} className={cn("rounded-md border px-2 py-1",
                     right && "border-primary bg-primary/5", chosen && !right && "border-destructive bg-destructive/5")}>
                     <span className="font-medium">{letter}.</span> {o}
-                    {chosen && <span className="text-xs text-muted-foreground"> · bạn chọn</span>}
+                    {chosen && <span className="text-xs text-muted-foreground"> · {tutor ? "học sinh chọn" : "bạn chọn"}</span>}
                     {right && <span className="text-xs text-primary"> · đáp án đúng</span>}
                   </li>
                 );

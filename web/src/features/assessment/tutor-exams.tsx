@@ -185,7 +185,7 @@ export function TutorResult({ id }: { id: string }) {
       <Link href="/tutor/exams" className="mb-4 inline-block text-sm text-primary hover:underline">← Khảo thí</Link>
       {error && (error.code === "NOT_SUBMITTED" ? <Empty>Học sinh chưa nộp bài này.</Empty> : <ErrorBox error={error} />)}
       {!data && !error && <p className="text-sm text-muted-foreground">Đang tải…</p>}
-      {data && <ResultView result={data} />}
+      {data && <ResultView result={data} tutor />}
     </>
   );
 }
