@@ -23,7 +23,7 @@ export async function SiteHeader() {
     <header className="sticky top-0 z-10 border-b bg-background/90 backdrop-blur">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
         <Link href="/" className="flex items-center gap-2 font-semibold text-primary">
-          <GraduationCap className="size-6" aria-hidden /> Gia Sư Cam
+          <GraduationCap className="size-6" aria-hidden /> Lumi
         </Link>
         <nav aria-label="Điều hướng chính" className="flex flex-1 flex-wrap gap-1 text-sm">
           {links.map(([href, label]) => (
