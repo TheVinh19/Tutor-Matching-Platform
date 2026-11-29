@@ -8,6 +8,9 @@ import { useLoad } from "@/hooks/use-load";
 import { api, fmtDateTime } from "@/lib/api";
 import type { CaseDetail, CaseOutcome, Channel } from "@/types/api";
 
+/** Booking writes proposals as "TUTOR_FAULT: reason"; show the outcome label instead of the code. */
+const eventNote = (note: string) => note.replace(/^(TUTOR_FAULT|LEARNER_WRONG|NO_FAULT):/, (_, code: CaseOutcome) => `${OUTCOME_LABEL[code]}:`);
+
 type Viewer = "LEARNER" | "TUTOR" | "ADMIN" | "SUPPORT";
 const EVENT_LABEL = { OPENED: "Mở vụ việc", DECIDED: "Kết luận", APPEALED: "Kháng nghị", PROPOSED: "CSKH đề xuất" } as const;
 
@@ -69,7 +72,7 @@ export function CaseBox({ path, viewer, onChange }: { path: string; viewer: View
       )}
 
       <ul className="grid gap-0.5 text-xs text-muted-foreground">
-        {data.events.map((e, i) => <li key={i}>{fmtDateTime(e.createdAt)} · {EVENT_LABEL[e.action]}{e.note && ` · ${e.note}`}</li>)}
+        {data.events.map((e, i) => <li key={i}>{fmtDateTime(e.createdAt)} · {EVENT_LABEL[e.action]}{e.note && ` · ${eventNote(e.note)}`}</li>)}
       </ul>
       <ErrorBox error={act.error} />
 

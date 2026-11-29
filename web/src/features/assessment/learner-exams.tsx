@@ -37,7 +37,7 @@ export function LearnerExams() {
       const plans = (await api<Plan[]>("/v1/bookings/plans/me")).filter((p) => STARTED_PLAN.includes(p.status));
       // shortcut: one request per period; add GET /assessments/exams/me if learners ever have many periods.
       const exams = await Promise.all(plans.map((p) => api<ExamView[]>(`/v1/assessments/exams?planId=${p.id}`)));
-      setGroups(plans.map((plan, i) => ({ plan, exams: exams[i] })));
+      setGroups(plans.map((plan, i) => ({ plan, exams: exams[i] })).sort((a, b) => b.exams.length - a.exams.length));
     })().catch((e) => setError(e instanceof ApiError ? e : new ApiError(0, "UNKNOWN", "Có lỗi xảy ra")));
   }, []);
 

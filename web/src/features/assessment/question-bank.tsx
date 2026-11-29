@@ -102,7 +102,7 @@ function ImportCsv({ onDone }: { onDone: () => void }) {
         </p>
         <input type="file" accept=".csv,text/csv" aria-label="Chọn tệp CSV" className="text-sm"
           onChange={async (e) => { const file = e.target.files?.[0]; if (file) setCsv(await file.text()); }} />
-        <Textarea aria-label="Nội dung CSV" className="min-h-40 font-mono text-xs" placeholder={`${CSV_HEADER}\nTOAN,LOP_9,Hệ phương trình,1,"Nghiệm của x+y=2, x-y=0?","(1;1)","(2;0)","(0;2)","(1;-1)",A,Cộng hai phương trình,Tự soạn`}
+        <Textarea aria-label="Nội dung CSV" className="min-h-40 font-mono text-xs" placeholder={`${CSV_HEADER}\nTOAN,THCS,Hệ phương trình,1,"Nghiệm của x+y=2, x-y=0?","(1;1)","(2;0)","(0;2)","(1;-1)",A,Cộng hai phương trình,Tự soạn`}
           value={csv} onChange={(e) => { setCsv(e.target.value); setImported(null); }} />
         <ErrorBox error={act.error} />
         {imported !== null && <p className="text-primary">Đã nhập {imported} câu.</p>}

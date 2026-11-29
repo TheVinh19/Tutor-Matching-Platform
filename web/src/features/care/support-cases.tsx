@@ -14,6 +14,7 @@ import type { CaseInfo, StrikeProposal } from "@/types/api";
 export function SupportCases() {
   const [status, setStatus] = useState<CaseInfo["status"] | "">("OPEN");
   const [selected, setSelected] = useState<CaseInfo | null>(null);
+  const [proposals, setProposals] = useState(0);
   const { data, error, reload } = useLoad<CaseInfo[]>(`/v1/bookings/admin/cases${status ? `?status=${status}` : ""}`);
   return (
     <>
@@ -45,7 +46,7 @@ export function SupportCases() {
               )}
             </CardContent>
           </Card>
-          <MyProposals />
+          <MyProposals key={proposals} />
         </div>
         {selected ? (
           <div className="grid content-start gap-4">
@@ -55,7 +56,7 @@ export function SupportCases() {
             </Card>
             <Card>
               <CardHeader><CardTitle>Đề xuất vi phạm người thuê</CardTitle></CardHeader>
-              <CardContent><StrikeProposalForm key={selected.id} learnerId={selected.learnerId} sessionId={selected.sessionId} /></CardContent>
+              <CardContent><StrikeProposalForm key={selected.id} learnerId={selected.learnerId} sessionId={selected.sessionId} onSent={() => setProposals(proposals + 1)} /></CardContent>
             </Card>
           </div>
         ) : <p className="text-sm text-muted-foreground">Chọn một vụ việc.</p>}
@@ -65,7 +66,7 @@ export function SupportCases() {
 }
 
 /** P18: staff propose a learner strike (self-cancel, no-show) with their contact log; the admin approves it. */
-function StrikeProposalForm({ learnerId, sessionId }: { learnerId: string; sessionId: string | null }) {
+function StrikeProposalForm({ learnerId, sessionId, onSent }: { learnerId: string; sessionId: string | null; onSent: () => void }) {
   const [kind, setKind] = useState<StrikeProposal["kind"]>("NO_SHOW");
   const [reason, setReason] = useState("");
   const [sent, setSent] = useState(false);
@@ -74,7 +75,7 @@ function StrikeProposalForm({ learnerId, sessionId }: { learnerId: string; sessi
   return (
     <form className="grid gap-2 text-sm" onSubmit={async (e) => {
       e.preventDefault();
-      if (await act.run(() => api("/v1/bookings/support/strike-proposals", { method: "POST", body: { learnerId, kind, sessionId, reason } }))) setSent(true);
+      if (await act.run(() => api("/v1/bookings/support/strike-proposals", { method: "POST", body: { learnerId, kind, sessionId, reason } }))) { setSent(true); onSent(); }
     }}>
       <div className="flex flex-wrap gap-1.5" role="group" aria-label="Loại vi phạm">
         {(["NO_SHOW", "SELF_CANCEL"] as const).map((k) => (

@@ -73,5 +73,5 @@ export const PROPOSAL_STATUS: Record<StrikeProposal["status"], [string, Tone]> =
 };
 /** Plans past the request stage: exams, gradebook and support tickets can refer to them. */
 export const STARTED_PLAN: PlanStatus[] = ["CONFIRMED", "HOAN_TAT_NGHIA_VU", "KET_THUC_CO_HOAN_MOT_PHAN", "HET_KY_CON_NGHIA_VU"];
-/** Care staff see accounts by the first 8 characters of the id: care-service returns no names. */
-export const shortId = (id: string) => id.slice(0, 8);
+/** Care staff see accounts by the last 8 characters of the id (care-service returns no names; demo ids share their prefix). */
+export const shortId = (id: string) => id.slice(-8);

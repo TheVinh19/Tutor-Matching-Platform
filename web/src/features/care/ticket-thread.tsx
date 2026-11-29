@@ -30,7 +30,9 @@ export function TicketThread({ id, staff, onChange, onMakeFaq }: {
     await reload();
     onChange?.();
   });
-  const lastStaffReply = [...data.messages].reverse().find((m) => m.authorRole === "SUPPORT")?.body ?? "";
+  // care-service adds this note when a ticket becomes a case; it is not an answer worth reusing
+  const lastStaffReply = [...data.messages].reverse()
+    .find((m) => m.authorRole === "SUPPORT" && !m.body.startsWith("Đã chuyển thành vụ việc của buổi học"))?.body ?? "";
 
   return (
     <div className="grid gap-3 text-sm">
