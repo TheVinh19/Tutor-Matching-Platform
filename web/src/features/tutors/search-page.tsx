@@ -17,6 +17,8 @@ type Filters = { subjects: string[]; level: string; ranks: string[]; mode: strin
 /** 08:00 ... 20:00 every 30 minutes: every start whose 2h session ends by 22:00. */
 const START_TIMES = Array.from({ length: (DAY_END - SESSION - DAY_START) / STEP + 1 }, (_, i) => toTime(DAY_START + i * STEP));
 const EMPTY: Filters = { subjects: [], level: "", ranks: [], mode: "", area: "", slots: [] };
+/** Slot picker starts with one session filled in; it filters only once the user applies. */
+const START: Filters = { ...EMPTY, slots: [{ day: "1", from: "08:00" }] };
 
 function toQuery(f: Filters, page: number) {
   const q = new URLSearchParams({ page: String(page), size: "12" });
@@ -34,7 +36,7 @@ function toggle(list: string[], value: string) {
 
 export function TutorSearchPage() {
   const { catalog, subjectLevel, area } = useCatalog();
-  const [draft, setDraft] = useState<Filters>(EMPTY);
+  const [draft, setDraft] = useState<Filters>(START);
   const [applied, setApplied] = useState<Filters>(EMPTY);
   const [page, setPage] = useState(0);
   const { data, error, loading } = useLoad<SearchPage>(`/v1/tutors/search?${toQuery(applied, page)}`);
@@ -123,7 +125,7 @@ export function TutorSearchPage() {
           </fieldset>
           <div className="flex gap-2">
             <Button type="submit" className="flex-1">Tìm</Button>
-            <Button type="button" variant="ghost" onClick={() => { setDraft(EMPTY); setApplied(EMPTY); setPage(0); }}>Xóa lọc</Button>
+            <Button type="button" variant="ghost" onClick={() => { setDraft(START); setApplied(EMPTY); setPage(0); }}>Xóa lọc</Button>
           </div>
         </form>
 
