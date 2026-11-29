@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { decodeSession, HOME_BY_ROLE, SESSION_COOKIE, type Role } from "@/lib/session";
 
-const AREA_ROLE: Record<string, Role> = { "/learner": "LEARNER", "/tutor": "TUTOR", "/admin": "ADMIN" };
+const AREA_ROLE: Record<string, Role> = { "/learner": "LEARNER", "/tutor": "TUTOR", "/admin": "ADMIN", "/support": "SUPPORT" };
 
 /** UX guard only: sends people to /login or to their own area. Backend services still check every request. */
 export function proxy(request: NextRequest) {
@@ -24,4 +24,4 @@ export function proxy(request: NextRequest) {
   return NextResponse.next();
 }
 
-export const config = { matcher: ["/login", "/register", "/learner/:path*", "/tutor/:path*", "/admin/:path*"] };
+export const config = { matcher: ["/login", "/register", "/learner/:path*", "/tutor/:path*", "/admin/:path*", "/support/:path*"] };

@@ -9,7 +9,7 @@ import { api, fmtDateTime } from "@/lib/api";
 import type { CaseDetail, CaseOutcome } from "@/types/api";
 
 type Viewer = "LEARNER" | "TUTOR" | "ADMIN";
-const EVENT_LABEL = { OPENED: "Mở vụ việc", DECIDED: "Kết luận", APPEALED: "Kháng nghị" } as const;
+const EVENT_LABEL = { OPENED: "Mở vụ việc", DECIDED: "Kết luận", APPEALED: "Kháng nghị", PROPOSED: "CSKH đề xuất" } as const;
 
 /**
  * One case (P07/P14): reason, evidence links from both sides, history. Parties add evidence and appeal; the admin decides.
