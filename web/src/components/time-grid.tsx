@@ -1,5 +1,5 @@
 "use client";
-import { useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { DAY_LABEL } from "@/config/labels";
 import { cn } from "@/lib/utils";
 
@@ -53,17 +53,51 @@ const minuteAt = (clientY: number, column: Element) => {
  * pastUntil: on that weekday, time before `minute` is greyed and drawing starts no earlier (today's elapsed hours).
  * - preview: dashed ghost while drawing (draw) or hovering where place() would put a block
  * draw: press-drag on empty space to create a range. place: click inside a zone; place(day, minute) decides the block or null.
+ * onEdit: blocks become editable like a calendar app: drag the body to move (also to another day), drag the top/bottom edge
+ *   to resize (never under one session), ✕ or Delete key removes. Called on drop with (old, new) or (old, null).
  */
-export function TimeGrid({ label, zones, blocks = [], locked = [], disabledDays = [], pastUntil, draw, place, onPlace, onBlockClick, blockHint }: {
+export function TimeGrid({ label, zones, blocks = [], locked = [], disabledDays = [], pastUntil, draw, place, onPlace, onBlockClick, onEdit, blockHint }: {
   label: string; zones?: Block[]; blocks?: Block[]; locked?: Block[]; disabledDays?: number[]; pastUntil?: { dayOfWeek: number; minute: number };
   draw?: (b: Block) => void;
   place?: (day: number, minute: number) => Block | null; onPlace?: (b: Block) => void;
-  onBlockClick?: (b: Block) => void; blockHint?: string;
+  onBlockClick?: (b: Block) => void; onEdit?: (from: Block, to: Block | null) => void; blockHint?: string;
 }) {
   const [ghost, setGhost] = useState<Block | null>(null);
   const [drag, setDrag] = useState<{ day: number; anchor: number; m: number } | null>(null);
+  const [editing, setEditing] = useState<{ orig: Block; kind: "move" | "top" | "bottom"; y: number; cur: Block } | null>(null);
+  const columns = useRef<Record<number, HTMLDivElement | null>>({});
   const dragBlock = drag && fitWindow(drag.day, Math.min(drag.anchor, drag.m), Math.max(drag.anchor, drag.m) + STEP);
-  const preview = dragBlock ?? ghost;
+  const preview = dragBlock ?? editing?.cur ?? ghost;
+
+  const startEdit = (b: Block, kind: "move" | "top" | "bottom") => (e: ReactPointerEvent<HTMLElement>) => {
+    e.stopPropagation();
+    if (!onEdit || e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setEditing({ orig: b, kind, y: e.clientY, cur: b });
+  };
+  const moveEdit = (e: ReactPointerEvent<HTMLElement>) => {
+    if (!editing) return;
+    const { orig, kind } = editing;
+    const delta = Math.round((e.clientY - editing.y) / ROW) * STEP;
+    const from = toMin(orig.startTime);
+    const to = toMin(orig.endTime);
+    let cur: Block;
+    if (kind === "top") cur = block(orig.dayOfWeek, Math.min(to - SESSION, Math.max(DAY_START, from + delta)), to);
+    else if (kind === "bottom") cur = block(orig.dayOfWeek, from, Math.max(from + SESSION, Math.min(DAY_END, to + delta)));
+    else {
+      const day = DAYS.find((d) => {
+        const r = columns.current[d]?.getBoundingClientRect();
+        return r && e.clientX >= r.left && e.clientX <= r.right;
+      }) ?? editing.cur.dayOfWeek;
+      const start = Math.min(DAY_END - (to - from), Math.max(DAY_START, from + delta));
+      cur = block(day, start, start + to - from);
+    }
+    if (!sameBlock(cur, editing.cur)) setEditing({ ...editing, cur });
+  };
+  const endEdit = () => {
+    if (editing && !sameBlock(editing.orig, editing.cur)) onEdit?.(editing.orig, editing.cur);
+    setEditing(null);
+  };
   const floor = (d: number) => (pastUntil?.dayOfWeek === d ? pastUntil.minute : DAY_START);
 
   const onMove = (d: number) => (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -84,7 +118,7 @@ export function TimeGrid({ label, zones, blocks = [], locked = [], disabledDays 
         {DAYS.map((d) => disabledDays.includes(d) ? (
           <div key={d} aria-disabled title="Ngày đã qua" className="cursor-not-allowed rounded-md border bg-muted opacity-40" style={{ height: HEIGHT }} />
         ) : (
-          <div key={d}
+          <div key={d} ref={(el) => { columns.current[d] = el; }}
             className={cn("relative rounded-md border", zones ? "bg-muted/60" : "bg-background", draw && "cursor-crosshair touch-none")}
             style={{ height: HEIGHT, backgroundImage: "linear-gradient(to bottom, var(--color-border) 1px, transparent 1px)", backgroundSize: `100% ${ROW * 2}px` }}
             onPointerDown={draw ? (e) => {
@@ -115,15 +149,33 @@ export function TimeGrid({ label, zones, blocks = [], locked = [], disabledDays 
               </button>
             ))}
             {blocks.filter((b) => b.dayOfWeek === d).map((b) => (
-              <button key={b.startTime} type="button" disabled={!onBlockClick} title={blockHint}
-                aria-label={`${DAY_LABEL[d]} ${b.startTime}–${b.endTime}${blockHint ? `, ${blockHint}` : ""}`}
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={() => onBlockClick?.(b)}
-                className={cn("absolute inset-x-0.5 z-10 overflow-hidden rounded-md bg-primary px-1 text-left text-[11px] font-medium text-primary-foreground shadow-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
-                  onBlockClick && "cursor-pointer hover:bg-primary/85")}
+              <div key={b.startTime} className={cn("group absolute inset-x-0.5 z-10", editing && sameBlock(editing.orig, b) && "opacity-40")}
                 style={{ top: top(b.startTime), height: height(b) }}>
-                <span className="block pt-0.5">{b.startTime}–{b.endTime}</span>
-              </button>
+                <button type="button" disabled={!onBlockClick && !onEdit} title={blockHint}
+                  aria-label={`${DAY_LABEL[d]} ${b.startTime}–${b.endTime}${blockHint ? `, ${blockHint}` : ""}`}
+                  onPointerDown={startEdit(b, "move")} onPointerMove={moveEdit} onPointerUp={endEdit} onPointerCancel={() => setEditing(null)}
+                  onClick={() => onBlockClick?.(b)}
+                  onKeyDown={(e) => { if (onEdit && (e.key === "Delete" || e.key === "Backspace")) onEdit(b, null); }}
+                  className={cn("size-full overflow-hidden rounded-md bg-primary px-1 text-left align-top text-[11px] font-medium text-primary-foreground shadow-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+                    onBlockClick && "cursor-pointer hover:bg-primary/85", onEdit && "cursor-grab touch-none hover:bg-primary/85 active:cursor-grabbing")}>
+                  <span className="block pt-0.5">{b.startTime}–{b.endTime}</span>
+                </button>
+                {onEdit && (
+                  <>
+                    {(["top", "bottom"] as const).map((edge) => (
+                      <div key={edge} aria-hidden className={cn("absolute inset-x-0 h-2 cursor-ns-resize touch-none", edge === "top" ? "top-0" : "bottom-0")}
+                        onPointerDown={startEdit(b, edge)} onPointerMove={moveEdit} onPointerUp={endEdit} onPointerCancel={() => setEditing(null)}>
+                        <span className={cn("absolute left-1/2 h-1 w-6 -translate-x-1/2 rounded-full bg-primary-foreground/70 opacity-0 group-hover:opacity-100", edge === "top" ? "top-0.5" : "bottom-0.5")} />
+                      </div>
+                    ))}
+                    <button type="button" aria-label={`Xóa khoảng ${DAY_LABEL[d]} ${b.startTime}–${b.endTime}`}
+                      onPointerDown={(e) => e.stopPropagation()} onClick={() => onEdit(b, null)}
+                      className="absolute top-2.5 right-1 z-[17] grid size-5 place-items-center rounded-full bg-background/90 text-[11px] text-foreground opacity-0 shadow outline-none group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-3 focus-visible:ring-ring/50">
+                      ✕
+                    </button>
+                  </>
+                )}
+              </div>
             ))}
             {locked.filter((b) => b.dayOfWeek === d).map((b) => (
               <div key={`locked-${b.startTime}`} role="img" aria-label={`${DAY_LABEL[d]} ${b.startTime}–${b.endTime}, đã có buổi học`}
