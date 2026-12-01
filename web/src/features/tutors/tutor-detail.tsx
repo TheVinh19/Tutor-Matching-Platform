@@ -9,6 +9,7 @@ import { useLoad } from "@/hooks/use-load";
 import { fmtDate } from "@/lib/api";
 import { isoToday, norm, TimeGrid } from "@/components/time-grid";
 import { useCatalog } from "@/features/tutors/catalog";
+import { initials } from "@/features/tutors/tutor-card";
 import { RequestWizard } from "@/features/booking/request-wizard";
 import type { Role } from "@/lib/session";
 import type { PublicTutor, Review, WeekWindow } from "@/types/api";
@@ -25,14 +26,23 @@ export function TutorDetail({ id, role }: { id: string; role: Role | null }) {
   return (
     <div className="grid gap-6 lg:grid-cols-[1fr_440px]">
       <div className="grid content-start gap-6">
-        <div>
-          <Link href="/tutors" className="text-sm text-muted-foreground hover:text-primary">← Danh sách gia sư</Link>
-          <h1 className="mt-2 text-3xl font-semibold">{tutor.fullName}</h1>
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            <Badge>Hạng {tutor.rank}</Badge>
-            <Badge variant="outline">{MODE_LABEL[tutor.teachingMode]}</Badge>
-            {tutor.newcomer && <Badge variant="secondary">Mới tham gia</Badge>}
-          </div>
+        <div className="grid gap-3">
+          <Link href="/tutors" className="w-fit text-sm text-muted-foreground hover:text-primary">← Danh sách gia sư</Link>
+          <Card className="gap-0 py-0">
+            <div className="h-20 bg-navy" aria-hidden />
+            <CardContent className="grid gap-2 pb-5">
+              <span className="-mt-10 flex size-20 items-center justify-center rounded-full border-4 border-white bg-accent text-2xl font-bold text-primary" aria-hidden>
+                {initials(tutor.fullName)}
+              </span>
+              <h1 className="text-2xl font-bold text-heading sm:text-3xl">{tutor.fullName}</h1>
+              <div className="flex flex-wrap gap-1.5">
+                <Badge>Hạng {tutor.rank}</Badge>
+                <Badge variant="outline">{MODE_LABEL[tutor.teachingMode]}</Badge>
+                {tutor.newcomer && <Badge variant="secondary">Mới tham gia</Badge>}
+              </div>
+              <p className="text-sm text-muted-foreground">{tutor.taughtSessions ?? 0} buổi đã dạy · {reviews?.length ?? 0} nhận xét</p>
+            </CardContent>
+          </Card>
         </div>
         {tutor.videos && tutor.videos.length > 0 && (
           <Card>

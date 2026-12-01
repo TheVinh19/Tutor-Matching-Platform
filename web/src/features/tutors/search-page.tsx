@@ -1,15 +1,14 @@
 "use client";
-import Link from "next/link";
 import { useState } from "react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
-import { Empty, ErrorBox, NativeSelect, PageTitle } from "@/components/common";
-import { DAY_LABEL, MODE_LABEL } from "@/config/labels";
+import { Empty, ErrorBox, NativeSelect } from "@/components/common";
+import { DAY_LABEL } from "@/config/labels";
 import { DAY_END, DAY_START, SESSION, STEP, toMin, toTime } from "@/components/time-grid";
 import { useLoad } from "@/hooks/use-load";
 import { useCatalog } from "@/features/tutors/catalog";
+import type { InitialFilters } from "@/features/tutors/search-params";
+import { TutorCard } from "@/features/tutors/tutor-card";
 import type { SearchPage } from "@/types/api";
 
 type Slot = { day: string; from: string };
@@ -34,19 +33,25 @@ function toggle(list: string[], value: string) {
   return list.includes(value) ? list.filter((x) => x !== value) : [...list, value];
 }
 
-export function TutorSearchPage() {
+export function TutorSearchPage({ initial }: { initial: InitialFilters }) {
   const { catalog, subjectLevel, area } = useCatalog();
-  const [draft, setDraft] = useState<Filters>(START);
-  const [applied, setApplied] = useState<Filters>(EMPTY);
+  // Filters from the URL (home page search box) apply right away; the slot picker still starts with one row.
+  const [draft, setDraft] = useState<Filters>({ ...START, ...initial });
+  const [applied, setApplied] = useState<Filters>({ ...EMPTY, ...initial });
   const [page, setPage] = useState(0);
   const { data, error, loading } = useLoad<SearchPage>(`/v1/tutors/search?${toQuery(applied, page)}`);
   const set = (patch: Partial<Filters>) => setDraft({ ...draft, ...patch });
 
   return (
     <>
-      <PageTitle title="Tìm gia sư" description="Chọn nhiều môn: gia sư dạy ít nhất một môn sẽ hiện ra, mỗi người một lần. Không lọc theo giá." />
+      <section className="relative mb-6 overflow-hidden rounded-2xl bg-navy px-6 py-8 text-white">
+        <span aria-hidden className="absolute -top-16 -right-10 size-56 rounded-full bg-white/5" />
+        <span aria-hidden className="absolute -bottom-24 right-40 size-48 rounded-full bg-white/5" />
+        <h1 className="relative text-3xl font-extrabold">Tìm gia sư</h1>
+        <p className="relative mt-2 max-w-2xl text-white/80">Chọn nhiều môn: gia sư dạy ít nhất một môn sẽ hiện ra, mỗi người một lần. Không lọc theo giá.</p>
+      </section>
       <div className="grid gap-6 lg:grid-cols-[360px_1fr]">
-        <form className="grid content-start gap-4 rounded-xl border p-4" onSubmit={(e) => { e.preventDefault(); setPage(0); setApplied(draft); }}>
+        <form className="grid content-start gap-4 rounded-xl border bg-card p-4 shadow-sm" onSubmit={(e) => { e.preventDefault(); setPage(0); setApplied(draft); }}>
           <fieldset className="grid gap-1.5">
             <legend className="mb-1 text-sm font-medium">Môn học</legend>
             <div className="flex flex-wrap gap-1.5">
@@ -134,23 +139,7 @@ export function TutorSearchPage() {
           {data && <p className="text-sm text-muted-foreground">{data.total} gia sư phù hợp</p>}
           {!loading && data?.items.length === 0 && <Empty>Không có gia sư phù hợp. Thử bỏ bớt bộ lọc.</Empty>}
           <div className="grid gap-4 sm:grid-cols-2">
-            {data?.items.map((t) => (
-              <Card key={t.accountId} className="transition-shadow hover:shadow-md">
-                <CardHeader>
-                  <CardTitle><Link href={`/tutors/${t.accountId}`} className="hover:text-primary">{t.fullName}</Link></CardTitle>
-                  <CardDescription className="flex flex-wrap gap-1.5">
-                    <Badge>Hạng {t.rank}</Badge>
-                    <Badge variant="outline">{MODE_LABEL[t.teachingMode]}</Badge>
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="grid gap-2 text-sm">
-                  <p className="line-clamp-2 text-muted-foreground">{t.bio || "Chưa có giới thiệu."}</p>
-                  <p><span className="font-medium">Dạy:</span> {t.subjects.map(subjectLevel).join(", ")}</p>
-                  {t.areaCodes.length > 0 && <p><span className="font-medium">Khu vực:</span> {t.areaCodes.map(area).join("; ")}</p>}
-                  <Link href={`/tutors/${t.accountId}`} className="mt-1 font-medium text-primary hover:underline">Xem hồ sơ →</Link>
-                </CardContent>
-              </Card>
-            ))}
+            {data?.items.map((t) => <TutorCard key={t.accountId} tutor={t} subjectLevel={subjectLevel} area={area} />)}
           </div>
           {data && data.total > data.size && (
             <div className="flex items-center justify-center gap-3">
