@@ -8,12 +8,13 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Empty, ErrorBox, ReasonAction, StatusBadge, useAction } from "@/components/common";
 import { addDays, block, clashes, countSessions, describeBlocks, GAP, inside, isoToday, norm, SESSION, TimeGrid, toMin, type Block } from "@/components/time-grid";
-import { CLOSED_PLAN, DAY_LABEL, MODE_LABEL, PLAN_STATUS } from "@/config/labels";
+import { CLOSED_PLAN, DAY_LABEL, MODE_LABEL, PLAN_STATUS, STARTED_PLAN } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtDate, fmtDateTime, fmtTime } from "@/lib/api";
 import { RequestWizard } from "@/features/booking/request-wizard";
 import { SessionCard } from "@/features/booking/session-card";
 import { useCatalog } from "@/features/tutors/catalog";
+import { Gradebook } from "@/features/assessment/gradebook";
 import type { Me, PlanContact, PlanDetail, PublicTutor, Session, WeekWindow } from "@/types/api";
 
 type Role = "LEARNER" | "TUTOR";
@@ -43,14 +44,27 @@ export function PlanView({ id, role }: { id: string; role: Role }) {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[1fr_440px]">
-        <Card>
-          <CardHeader><CardTitle>Các buổi học ({sessions.length})</CardTitle></CardHeader>
-          <CardContent>
-            {sessions.length ? (
-              <ul className="grid gap-2">{sessions.map((s) => <SessionCard key={s.id} session={s} role={role} onChange={reload} />)}</ul>
-            ) : <Empty>{plan.status === "REQUESTED" ? "Gia sư chưa chốt lịch." : "Không có buổi nào."}</Empty>}
-          </CardContent>
-        </Card>
+        <div className="grid content-start gap-6">
+          <Card>
+            <CardHeader><CardTitle>Các buổi học ({sessions.length})</CardTitle></CardHeader>
+            <CardContent>
+              {sessions.length ? (
+                <ul className="grid gap-2">{sessions.map((s) => <SessionCard key={s.id} session={s} role={role} onChange={reload} />)}</ul>
+              ) : <Empty>{plan.status === "REQUESTED" ? "Gia sư chưa chốt lịch." : "Không có buổi nào."}</Empty>}
+            </CardContent>
+          </Card>
+          {STARTED_PLAN.includes(plan.status) && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex flex-wrap items-center justify-between gap-2">
+                  <span>Bảng điểm</span>
+                  <Link href={`${base}/exams`} className="text-sm font-normal text-primary hover:underline">Khảo thí</Link>
+                </CardTitle>
+              </CardHeader>
+              <CardContent><Gradebook planId={plan.id} base={base} /></CardContent>
+            </Card>
+          )}
+        </div>
 
         <div className="grid content-start gap-4">
           <Card>
