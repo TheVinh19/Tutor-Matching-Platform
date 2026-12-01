@@ -166,6 +166,7 @@ Chăm sóc khách hàng (P18), nhân viên vai trò `SUPPORT`. Phương án B: C
 | POST | `/api/v1/care/support/tickets/{id}/case` | SUPPORT | phiếu gắn buổi học → mở/gộp vụ việc DISPUTE ở booking; không có buổi → `409 NO_SESSION`; đã chuyển → `409 ALREADY_CASE` |
 | GET | `/api/v1/care/support/tickets/stats` | SUPPORT, ADMIN | theo nhóm: số phiếu, đã giải quyết, giờ phản hồi đầu/giải quyết trung bình |
 | GET | `/api/v1/care/faqs?q=` | đã đăng nhập | FAQ đã đăng |
+| GET | `/api/v1/care/support/faqs` | SUPPORT, ADMIN | mọi mục FAQ, kể cả mục đang ẩn (để đăng lại) |
 | POST · PUT | `/api/v1/care/support/faqs` · `/support/faqs/{id}` | SUPPORT | `{question,answer,tags?,status: PUBLISHED\|HIDDEN,sourceTicketId?}` |
 | GET | `/api/v1/care/support/faq-gaps?resolved=false` | SUPPORT, ADMIN | câu trợ lý chưa trả lời được/bị chê |
 | POST | `/api/v1/care/support/faq-gaps/{id}/resolve` | SUPPORT | |

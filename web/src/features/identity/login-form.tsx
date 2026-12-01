@@ -11,6 +11,7 @@ import { ApiError } from "@/lib/api";
 
 const DEMO_ACCOUNTS = [
   { email: "admin@demo.giasu.vn", label: "Quản trị viên" },
+  { email: "support@demo.giasu.vn", label: "Nhân viên CSKH" },
   { email: "tutor1@demo.giasu.vn", label: "Gia sư 1 · đã duyệt" },
   { email: "tutor2@demo.giasu.vn", label: "Gia sư 2 · chờ duyệt" },
   { email: "learner1@demo.giasu.vn", label: "Học sinh 1 · có lịch" },

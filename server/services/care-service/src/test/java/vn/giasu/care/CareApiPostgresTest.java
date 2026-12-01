@@ -106,6 +106,13 @@ class CareApiPostgresTest {
         call(get("/api/v1/care/internal/faqs"), UUID.randomUUID(), "LEARNER", null).andExpect(status().isForbidden());
         call(get("/api/v1/care/internal/faqs"), UUID.randomUUID(), "SERVICE", null).andExpect(jsonPath("$.length()").value(6));
 
+        // A hidden entry leaves the public list but staff still see it, so it can be published again.
+        call(post("/api/v1/care/support/faqs"), support, "SUPPORT", """
+                {"question":"Mục tạm ẩn","answer":"Nội dung cũ","status":"HIDDEN"}""").andExpect(status().isCreated());
+        call(get("/api/v1/care/faqs?q=tạm ẩn"), UUID.randomUUID(), "LEARNER", null).andExpect(jsonPath("$.length()").value(0));
+        call(get("/api/v1/care/support/faqs"), support, "SUPPORT", null).andExpect(jsonPath("$[?(@.question == 'Mục tạm ẩn')].status", hasItem("HIDDEN")));
+        call(get("/api/v1/care/support/faqs"), UUID.randomUUID(), "LEARNER", null).andExpect(status().isForbidden());
+
         UUID asker = UUID.randomUUID();
         call(post("/api/v1/care/internal/faq-gaps"), UUID.randomUUID(), "SERVICE", """
                 {"question":"Có học thử miễn phí không?","reason":"NO_ANSWER","accountId":"%s"}""".formatted(asker)).andExpect(status().isCreated());

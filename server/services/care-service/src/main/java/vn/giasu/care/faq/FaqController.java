@@ -48,6 +48,13 @@ class FaqController {
                 .param("q", q).param("like", "%" + (q == null ? "" : q.strip()) + "%").query(Faq.class).list();
     }
 
+    /** Every entry, hidden ones included, so staff can publish a hidden entry again. */
+    @GetMapping("/api/v1/care/support/faqs")
+    @PreAuthorize("hasAnyRole('SUPPORT', 'ADMIN')")
+    List<Faq> all() {
+        return jdbc.sql(SELECT + " ORDER BY status DESC, question").query(Faq.class).list();
+    }
+
     @PostMapping("/api/v1/care/support/faqs")
     @PreAuthorize("hasRole('SUPPORT')")
     @ResponseStatus(HttpStatus.CREATED)

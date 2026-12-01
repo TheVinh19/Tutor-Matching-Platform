@@ -65,10 +65,16 @@ export type CaseInfo = {
   id: string; sessionId: string; planId: string; learnerId: string; tutorId: string; kind: "DISPUTE" | "TUTOR_ABSENT";
   status: "OPEN" | "DECIDED" | "APPEALED"; reason: string; evidenceDeadline: string; outcome: CaseOutcome | null;
   decisionReason: string | null; decidedBy: string | null; decidedAt: string | null; createdAt: string; updatedAt: string;
+  /** P18: a support staff proposal; only the admin decides. */
+  proposedOutcome: CaseOutcome | null; proposalReason: string | null; proposedBy: string | null; proposedAt: string | null;
 };
 export type CaseEvidence = { id: number; submittedBy: string; party: "LEARNER" | "TUTOR"; url: string; note: string | null; createdAt: string };
-export type CaseEvent = { action: "OPENED" | "DECIDED" | "APPEALED"; actorId: string | null; note: string | null; createdAt: string };
-export type CaseDetail = { caseInfo: CaseInfo; session: Session; evidence: CaseEvidence[]; events: CaseEvent[]; suggestedOutcome: CaseOutcome | null };
+export type CaseEvent = { action: "OPENED" | "DECIDED" | "APPEALED" | "PROPOSED"; actorId: string | null; note: string | null; createdAt: string };
+export type Channel = "PHONE" | "MESSAGE" | "EMAIL" | "OTHER";
+export type CaseContact = { id: number; actorId: string; party: "LEARNER" | "TUTOR"; channel: Channel; reached: boolean; note: string; createdAt: string };
+export type CaseDetail = {
+  caseInfo: CaseInfo; session: Session; evidence: CaseEvidence[]; events: CaseEvent[]; suggestedOutcome: CaseOutcome | null; contacts: CaseContact[];
+};
 export type Strike = {
   id: number; kind: "SELF_CANCEL" | "NO_SHOW" | "FALSE_COMPLAINT"; caseId: string | null; sessionId: string | null; reason: string;
   restrictedUntil: string | null; revokedAt: string | null; createdAt: string;
@@ -104,3 +110,64 @@ export type PlanContact = { learnerPhone: string | null; tutorPhone: string | nu
 export type Me = { accountId: string; username: string | null; email: string | null; phone: string | null; role: string; status: string };
 
 export type Notice = { id: string; type: string; title: string; body: string; refType: string | null; refId: string | null; createdAt: string; readAt: string | null };
+
+// ---- Assessment (P16) ----
+export type ExamKind = "PLACEMENT" | "PERIODIC" | "FINAL";
+export type Exam = {
+  id: string; planId: string; tutorId: string; learnerId: string; kind: ExamKind; subjectCode: string; levelCode: string; title: string;
+  /** Newline-separated; null = every topic. */
+  topics: string | null; questionCount: number; durationMinutes: number; createdAt: string;
+};
+export type AttemptSummary = {
+  id: string; startedAt: string; deadlineAt: string; submittedAt: string | null; late: boolean; correctCount: number | null; total: number;
+};
+export type ExamView = { exam: Exam; attempt: AttemptSummary | null };
+export type AttemptView = { attemptId: string; examId: string; deadlineAt: string; items: { position: number; topic: string; content: string; options: string[] }[] };
+export type Choice = "A" | "B" | "C" | "D";
+export type TopicScore = { topic: string; correct: number; total: number; percent: number };
+export type ResultItem = {
+  position: number; topic: string; content: string; options: string[]; chosen: Choice | null; correctOption: Choice; correct: boolean;
+  explanation: string | null;
+};
+export type ExamResult = { exam: Exam; attempt: AttemptSummary; percent: number; byTopic: TopicScore[]; items: ResultItem[] };
+export type Gradebook = {
+  planChain: string[];
+  exams: { exam: Exam; attempt: AttemptSummary | null; percent: number | null; byTopic: TopicScore[] }[];
+  progress: { topic: string; placementPercent: number | null; latestPercent: number | null; change: number | null }[];
+};
+export type QuestionStatus = "PENDING" | "APPROVED" | "REJECTED";
+export type Question = {
+  id: string; subjectCode: string; levelCode: string; topic: string; difficulty: number; content: string;
+  optionA: string; optionB: string; optionC: string; optionD: string; correct: Choice; explanation: string | null; source: string | null;
+  origin: string; status: QuestionStatus; ownerTutorId: string | null; createdBy: string;
+  reviewedBy: string | null; reviewNote: string | null; createdAt: string; reviewedAt: string | null;
+};
+
+// ---- Customer care (P18) ----
+export type TicketCategory = "SCHEDULE" | "TUTOR" | "PAYMENT" | "TECHNICAL" | "FEEDBACK" | "OTHER";
+export type TicketStatus = "NEW" | "IN_PROGRESS" | "RESOLVED";
+export type Ticket = {
+  id: string; authorId: string; authorRole: "LEARNER" | "TUTOR"; category: TicketCategory; subject: string; planId: string | null;
+  sessionId: string | null; status: TicketStatus; source: string; assigneeId: string | null; caseId: string | null;
+  createdAt: string; firstResponseAt: string | null; resolvedAt: string | null; updatedAt: string;
+};
+export type TicketMessage = { id: number; authorId: string; authorRole: "LEARNER" | "TUTOR" | "SUPPORT"; body: string; createdAt: string };
+export type TicketDetail = { ticket: Ticket; messages: TicketMessage[] };
+export type CategoryStats = { category: TicketCategory; tickets: number; resolved: number; avgFirstResponseHours: number | null; avgResolveHours: number | null };
+export type Faq = { id: string; question: string; answer: string; tags: string; status: "PUBLISHED" | "HIDDEN"; sourceTicketId: string | null; createdAt: string };
+export type FaqGap = { id: number; question: string; reason: "NO_ANSWER" | "UNHELPFUL"; accountId: string | null; resolved: boolean; createdAt: string };
+export type TierRow = { learnerId: string; tier: number; reasons: string; computedAt: string };
+export type CareTask = {
+  id: string; learnerId: string; tier: number; reason: string; status: "OPEN" | "DONE"; createdAt: string; doneAt: string | null;
+  doneBy: string | null; doneNote: string | null;
+};
+export type CareContact = { id: number; actorId: string; channel: Channel; reached: boolean; note: string; createdAt: string };
+export type CareLearner = {
+  learnerId: string; current: TierRow | null; history: { tier: number; reasons: string; createdAt: string }[]; tasks: CareTask[];
+  contacts: CareContact[];
+};
+export type CareStats = { tiers: { tier: number; learners: number }[]; openTasks: number; contacts30d: number; reached30d: number };
+export type StrikeProposal = {
+  id: number; learnerId: string; kind: "SELF_CANCEL" | "NO_SHOW"; sessionId: string | null; reason: string; proposedBy: string;
+  status: "PENDING" | "APPROVED" | "REJECTED"; decidedBy: string | null; decisionNote: string | null; createdAt: string; decidedAt: string | null;
+};

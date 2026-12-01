@@ -30,6 +30,8 @@ export function ErrorBox({ error }: { error: ApiError | Error | null }) {
     ? (details as { startAt: string; side: string }[]) : [];
   const fields = error instanceof ApiError && error.code === "VALIDATION_FAILED" && Array.isArray(details)
     ? (details as { field: string; message: string }[]) : [];
+  const lines = error instanceof ApiError && error.code === "INVALID_CSV" && Array.isArray(details)
+    ? (details as { line: number; message: string }[]) : [];
   return (
     <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
       {error.message}
@@ -42,6 +44,9 @@ export function ErrorBox({ error }: { error: ApiError | Error | null }) {
       )}
       {fields.length > 0 && (
         <ul className="mt-1 list-disc pl-5">{fields.map((f) => <li key={f.field}>{f.field}: {f.message}</li>)}</ul>
+      )}
+      {lines.length > 0 && (
+        <ul className="mt-1 max-h-48 list-disc overflow-y-auto pl-5">{lines.map((l, i) => <li key={i}>Dòng {l.line}: {l.message}</li>)}</ul>
       )}
     </div>
   );

@@ -1,4 +1,7 @@
-import type { CaseInfo, CaseOutcome, ExpEntry, Mode, PlanStatus, ProfileStatus, RankFlag, ReviewStatus, SessionStatus, Strike } from "@/types/api";
+import type {
+  CaseInfo, CaseOutcome, Channel, ExamKind, ExpEntry, Mode, PlanStatus, ProfileStatus, QuestionStatus, RankFlag, ReviewStatus, SessionStatus, Strike,
+  StrikeProposal, TicketCategory, TicketStatus,
+} from "@/types/api";
 
 type Tone = "default" | "secondary" | "outline" | "destructive";
 
@@ -47,3 +50,28 @@ export const REVIEW_STATUS: Record<ReviewStatus, [string, Tone]> = {
 export const PARTY_LABEL = { LEARNER: "Học sinh", TUTOR: "Gia sư" } as const;
 /** Periods that are over normally: contact stays visible, the learner may review within 14 days. */
 export const CLOSED_PLAN: PlanStatus[] = ["HOAN_TAT_NGHIA_VU", "KET_THUC_CO_HOAN_MOT_PHAN"];
+
+// ---- P16 / P18 ----
+export const EXAM_KIND: Record<ExamKind, string> = { PLACEMENT: "Đầu kỳ", PERIODIC: "Định kỳ", FINAL: "Cuối kỳ" };
+export const DIFFICULTY_LABEL = ["", "Dễ", "Trung bình", "Khó"];
+export const QUESTION_STATUS: Record<QuestionStatus, [string, Tone]> = {
+  PENDING: ["Chờ duyệt", "secondary"], APPROVED: ["Đã duyệt", "default"], REJECTED: ["Bị từ chối", "destructive"],
+};
+export const QUESTION_ORIGIN: Record<string, string> = { MANUAL: "Admin soạn", IMPORT: "Nhập CSV", TUTOR: "Gia sư", AI: "AI nháp" };
+export const TICKET_CATEGORY: Record<TicketCategory, string> = {
+  SCHEDULE: "Lịch học", TUTOR: "Gia sư", PAYMENT: "Thanh toán", TECHNICAL: "Lỗi kỹ thuật", FEEDBACK: "Góp ý", OTHER: "Khác",
+};
+export const TICKET_STATUS: Record<TicketStatus, [string, Tone]> = {
+  NEW: ["Mới", "secondary"], IN_PROGRESS: ["Đang xử lý", "default"], RESOLVED: ["Đã giải quyết", "outline"],
+};
+export const TIER_LABEL: Record<number, [string, Tone]> = {
+  1: ["Tầng 1 · Ổn định", "outline"], 2: ["Tầng 2 · Theo dõi", "secondary"], 3: ["Tầng 3 · Cần liên hệ", "default"], 4: ["Tầng 4 · Can thiệp", "destructive"],
+};
+export const CHANNEL_LABEL: Record<Channel, string> = { PHONE: "Gọi điện", MESSAGE: "Nhắn tin", EMAIL: "Email", OTHER: "Khác" };
+export const PROPOSAL_STATUS: Record<StrikeProposal["status"], [string, Tone]> = {
+  PENDING: ["Chờ admin duyệt", "secondary"], APPROVED: ["Đã duyệt", "default"], REJECTED: ["Bị từ chối", "outline"],
+};
+/** Plans past the request stage: exams, gradebook and support tickets can refer to them. */
+export const STARTED_PLAN: PlanStatus[] = ["CONFIRMED", "HOAN_TAT_NGHIA_VU", "KET_THUC_CO_HOAN_MOT_PHAN", "HET_KY_CON_NGHIA_VU"];
+/** Care staff see accounts by the last 8 characters of the id (care-service returns no names; demo ids share their prefix). */
+export const shortId = (id: string) => id.slice(-8);

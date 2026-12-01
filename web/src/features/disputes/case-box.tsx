@@ -2,17 +2,21 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { ErrorBox, ReasonAction, StatusBadge, useAction } from "@/components/common";
-import { CASE_KIND, CASE_STATUS, OUTCOME_LABEL, PARTY_LABEL } from "@/config/labels";
+import { ErrorBox, NativeSelect, ReasonAction, StatusBadge, useAction } from "@/components/common";
+import { CASE_KIND, CASE_STATUS, CHANNEL_LABEL, OUTCOME_LABEL, PARTY_LABEL } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtDateTime } from "@/lib/api";
-import type { CaseDetail, CaseOutcome } from "@/types/api";
+import type { CaseDetail, CaseOutcome, Channel } from "@/types/api";
 
-type Viewer = "LEARNER" | "TUTOR" | "ADMIN";
-const EVENT_LABEL = { OPENED: "Mở vụ việc", DECIDED: "Kết luận", APPEALED: "Kháng nghị" } as const;
+/** Booking writes proposals as "TUTOR_FAULT: reason"; show the outcome label instead of the code. */
+const eventNote = (note: string) => note.replace(/^(TUTOR_FAULT|LEARNER_WRONG|NO_FAULT):/, (_, code: CaseOutcome) => `${OUTCOME_LABEL[code]}:`);
+
+type Viewer = "LEARNER" | "TUTOR" | "ADMIN" | "SUPPORT";
+const EVENT_LABEL = { OPENED: "Mở vụ việc", DECIDED: "Kết luận", APPEALED: "Kháng nghị", PROPOSED: "CSKH đề xuất" } as const;
 
 /**
  * One case (P07/P14): reason, evidence links from both sides, history. Parties add evidence and appeal; the admin decides.
+ * Support staff (P18, option B) log contacts, look up phones and propose an outcome; they never decide.
  * path: `/v1/bookings/sessions/{id}/case` from a session card, or `/v1/bookings/cases/{id}` on the admin page.
  */
 export function CaseBox({ path, viewer, onChange }: { path: string; viewer: Viewer; onChange?: () => void }) {
@@ -31,7 +35,8 @@ export function CaseBox({ path, viewer, onChange }: { path: string; viewer: View
     await done();
   });
   const pastDeadline = new Date(c.evidenceDeadline).getTime() < Date.now();
-  const canAddEvidence = viewer !== "ADMIN" && c.status !== "DECIDED" && !(viewer === "TUTOR" && c.status === "OPEN" && pastDeadline);
+  const party = viewer === "LEARNER" || viewer === "TUTOR";
+  const canAddEvidence = party && c.status !== "DECIDED" && !(viewer === "TUTOR" && c.status === "OPEN" && pastDeadline);
   const chosen = outcome ?? data.suggestedOutcome;
 
   return (
@@ -43,6 +48,9 @@ export function CaseBox({ path, viewer, onChange }: { path: string; viewer: View
       <p><span className="font-medium">Nội dung:</span> {c.reason}</p>
       {c.status === "OPEN" && <p className="text-muted-foreground">Hạn gia sư nộp bằng chứng: {fmtDateTime(c.evidenceDeadline)}{pastDeadline && " (đã quá hạn)"}</p>}
       {c.outcome && <p><span className="font-medium">Kết luận:</span> {OUTCOME_LABEL[c.outcome]} · {c.decisionReason}</p>}
+      {!party && c.proposedOutcome && c.status !== "DECIDED" && (
+        <p className="rounded-md bg-muted px-2 py-1.5"><span className="font-medium">CSKH đề xuất:</span> {OUTCOME_LABEL[c.proposedOutcome]} · {c.proposalReason}{c.proposedAt && <span className="text-muted-foreground"> · {fmtDateTime(c.proposedAt)}</span>}</p>
+      )}
 
       <div className="grid gap-1">
         <span className="font-medium">Bằng chứng ({data.evidence.length})</span>
@@ -64,11 +72,12 @@ export function CaseBox({ path, viewer, onChange }: { path: string; viewer: View
       )}
 
       <ul className="grid gap-0.5 text-xs text-muted-foreground">
-        {data.events.map((e, i) => <li key={i}>{fmtDateTime(e.createdAt)} · {EVENT_LABEL[e.action]}{e.note && ` · ${e.note}`}</li>)}
+        {data.events.map((e, i) => <li key={i}>{fmtDateTime(e.createdAt)} · {EVENT_LABEL[e.action]}{e.note && ` · ${eventNote(e.note)}`}</li>)}
       </ul>
       <ErrorBox error={act.error} />
 
-      {viewer !== "ADMIN" && c.status === "DECIDED" && (
+      {viewer === "SUPPORT" && <SupportTools data={data} onDone={done} />}
+      {party && c.status === "DECIDED" && (
         <ReasonAction label="Kháng nghị" placeholder="Căn cứ kháng nghị, có thể nộp thêm bằng chứng sau khi gửi" onSubmit={(r) => post("appeal", { reason: r })} />
       )}
       {viewer === "ADMIN" && c.status !== "DECIDED" && (
@@ -85,6 +94,78 @@ export function CaseBox({ path, viewer, onChange }: { path: string; viewer: View
           <Button size="sm" type="submit" className="w-fit" disabled={act.pending || !chosen || !reason.trim()}>Lưu kết luận</Button>
         </form>
       )}
+    </div>
+  );
+}
+
+/** P18: contact log for both parties, logged phone lookups and an outcome proposal for the admin. */
+function SupportTools({ data, onDone }: { data: CaseDetail; onDone: () => Promise<void> }) {
+  const c = data.caseInfo;
+  const [contactParty, setContactParty] = useState<"LEARNER" | "TUTOR">("TUTOR");
+  const [channel, setChannel] = useState<Channel>("PHONE");
+  const [reached, setReached] = useState(true);
+  const [note, setNote] = useState("");
+  const [phones, setPhones] = useState<Partial<Record<"LEARNER" | "TUTOR", string>>>({});
+  const [outcome, setOutcome] = useState<CaseOutcome | null>(c.proposedOutcome);
+  const [reason, setReason] = useState("");
+  const act = useAction();
+  const open = c.status !== "DECIDED";
+  const post = (sub: string, body: unknown) => act.run(async () => {
+    await api(`/v1/bookings/support/cases/${c.id}/${sub}`, { method: "POST", body });
+    setNote(""); setReason("");
+    await onDone();
+  });
+  const phone = (p: "LEARNER" | "TUTOR") => act.run(async () => {
+    const r = await api<{ phone: string | null }>(`/v1/bookings/support/cases/${c.id}/phone?party=${p}`);
+    setPhones({ ...phones, [p]: r.phone ?? "chưa có số" });
+  });
+
+  return (
+    <div className="grid gap-2 border-t pt-2">
+      <span className="font-medium">Nhật ký liên hệ ({data.contacts.length})</span>
+      <ul className="grid gap-0.5 text-xs text-muted-foreground">
+        {data.contacts.map((x) => (
+          <li key={x.id}>{fmtDateTime(x.createdAt)} · {PARTY_LABEL[x.party]} · {CHANNEL_LABEL[x.channel]} · {x.reached ? "liên lạc được" : "không liên lạc được"} · {x.note}</li>
+        ))}
+      </ul>
+      {open && (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            {(["LEARNER", "TUTOR"] as const).map((p) => (
+              phones[p]
+                ? <span key={p} className="text-xs">SĐT {PARTY_LABEL[p]}: <span className="font-medium">{phones[p]}</span></span>
+                : <Button key={p} type="button" size="sm" variant="outline" disabled={act.pending} onClick={() => phone(p)}>Xem SĐT {PARTY_LABEL[p].toLowerCase()}</Button>
+            ))}
+            <span className="text-xs text-muted-foreground">Mỗi lần xem số được ghi nhật ký.</span>
+          </div>
+          <form className="grid gap-1.5" onSubmit={(e) => { e.preventDefault(); void post("contacts", { party: contactParty, channel, reached, note }); }}>
+            <div className="flex flex-wrap gap-2">
+              <NativeSelect aria-label="Liên hệ với" className="w-32" value={contactParty} onChange={(e) => setContactParty(e.target.value as "LEARNER" | "TUTOR")}>
+                <option value="TUTOR">Gia sư</option><option value="LEARNER">Học sinh</option>
+              </NativeSelect>
+              <NativeSelect aria-label="Kênh" className="w-32" value={channel} onChange={(e) => setChannel(e.target.value as Channel)}>
+                {(Object.keys(CHANNEL_LABEL) as Channel[]).map((k) => <option key={k} value={k}>{CHANNEL_LABEL[k]}</option>)}
+              </NativeSelect>
+              <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={reached} onChange={(e) => setReached(e.target.checked)} /> Liên lạc được</label>
+            </div>
+            <Textarea aria-label="Nội dung liên hệ" required maxLength={2000} placeholder="Nội dung trao đổi, nhắc nộp bằng chứng…" value={note} onChange={(e) => setNote(e.target.value)} />
+            <Button size="sm" type="submit" className="w-fit" disabled={act.pending || !note.trim()}>Ghi liên hệ</Button>
+          </form>
+          <form className="grid gap-1.5 border-t pt-2" onSubmit={(e) => { e.preventDefault(); if (outcome) void post("proposal", { outcome, reason }); }}>
+            <span className="font-medium">Đề xuất kết luận cho admin</span>
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Đề xuất kết luận">
+              {(Object.keys(OUTCOME_LABEL) as CaseOutcome[]).map((o) => (
+                <Button key={o} type="button" size="sm" variant={o === outcome ? "default" : "outline"} aria-pressed={o === outcome} onClick={() => setOutcome(o)}>
+                  {OUTCOME_LABEL[o]}
+                </Button>
+              ))}
+            </div>
+            <Textarea aria-label="Căn cứ đề xuất" required maxLength={2000} placeholder="Căn cứ: nội dung liên hệ hai bên, bằng chứng đã nộp…" value={reason} onChange={(e) => setReason(e.target.value)} />
+            <Button size="sm" type="submit" className="w-fit" disabled={act.pending || !outcome || !reason.trim()}>Gửi đề xuất</Button>
+          </form>
+        </>
+      )}
+      <ErrorBox error={act.error} />
     </div>
   );
 }

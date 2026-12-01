@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import Link from "next/link";
 import { Video } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -133,6 +134,9 @@ export function SessionCard({ session: s, role, onChange }: { session: Session; 
         </button>
       )}
       {showCase && <CaseBox path={`/v1/bookings/sessions/${s.id}/case`} viewer={role} onChange={onChange} />}
+      <Link href={`/${role === "LEARNER" ? "learner" : "tutor"}/support?plan=${s.planId}&session=${s.id}`} className="w-fit text-xs text-muted-foreground hover:text-primary hover:underline">
+        Liên hệ hỗ trợ về buổi này
+      </Link>
       {editLink && (
         <form className="flex flex-wrap gap-2" onSubmit={async (e) => {
           e.preventDefault();
