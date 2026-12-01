@@ -7,7 +7,7 @@ import { HOME_BY_ROLE, type Session } from "@/lib/session";
 
 async function logout() {
   await fetch("/auth/logout", { method: "POST" });
-  window.location.href = "/login";
+  window.location.href = "/";
 }
 
 const item = "flex cursor-default items-center gap-2 rounded-lg px-3 py-2 text-sm text-heading outline-none data-highlighted:bg-muted";
