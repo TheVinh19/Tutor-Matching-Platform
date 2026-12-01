@@ -4,10 +4,11 @@ import type { Catalog, SubjectLevel } from "@/types/api";
 
 /** Catalog + code-to-name helpers; falls back to the code while loading. */
 export function useCatalog() {
-  const { data } = useLoad<Catalog>("/v1/tutors/catalog");
+  const { data, error, loading, reload } = useLoad<Catalog>("/v1/tutors/catalog");
   const find = (list: { code: string; name: string }[] | undefined, code: string) => list?.find((x) => x.code === code)?.name ?? code;
   return {
     catalog: data,
+    error, loading, reload,
     subject: (code: string) => find(data?.subjects, code),
     level: (code: string) => find(data?.levels, code),
     area: (code: string) => {

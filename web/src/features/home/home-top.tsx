@@ -6,10 +6,10 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { NativeSelect, StatCard } from "@/components/common";
+import { NativeSelect, Skeleton, StatCard } from "@/components/common";
 import { useLoad } from "@/hooks/use-load";
 import { useCatalog } from "@/features/tutors/catalog";
-import { TutorCard } from "@/features/tutors/tutor-card";
+import { TutorCard, TutorCardSkeleton } from "@/features/tutors/tutor-card";
 import { HeroArt } from "@/features/home/hero-art";
 import { SectionHeading } from "@/features/home/section-heading";
 import type { SearchPage } from "@/types/api";
@@ -24,9 +24,12 @@ const TILE = ["bg-pastel-1", "bg-pastel-2", "bg-pastel-3", "bg-pastel-4"];
 
 /** Hero, search box, live numbers, subjects and a few tutors. One catalog and one search request feed all of it. */
 export function HomeTop() {
-  const { catalog, subjectLevel, area } = useCatalog();
-  const { data: search, error } = useLoad<SearchPage>("/v1/tutors/search?page=0&size=4");
+  const { catalog, subjectLevel, area, loading: catalogLoading, error: catalogError, reload: reloadCatalog } = useCatalog();
+  const { data: search, error, loading, reload } = useLoad<SearchPage>("/v1/tutors/search?page=0&size=4");
   const tutors = !error && search?.items.length ? search.items : null;
+  const failed = !!error || !!catalogError;
+  // Loading shows a placeholder, a failed load shows "—" plus the retry notice below.
+  const num = (value: number | undefined, busy: boolean) => value ?? (busy ? <Skeleton className="h-8 w-14" /> : "—");
 
   return (
     <>
@@ -76,11 +79,25 @@ export function HomeTop() {
       </section>
 
       <section aria-label="Số liệu" className="relative mx-auto grid max-w-6xl grid-cols-2 gap-3 px-4 lg:-mt-6 lg:grid-cols-4">
-        <StatCard tone={1} icon={UserRound} value={search?.total ?? "—"} label="Gia sư đã duyệt" />
-        <StatCard tone={2} icon={BookOpen} value={catalog?.subjects.length ?? "—"} label="Môn học" />
-        <StatCard tone={3} icon={MapPin} value={catalog?.areas.length ?? "—"} label="Khu vực học trực tiếp" />
+        <StatCard tone={1} icon={UserRound} value={num(search?.total, loading)} label="Gia sư đã duyệt" />
+        <StatCard tone={2} icon={BookOpen} value={num(catalog?.subjects.length, catalogLoading)} label="Môn học" />
+        <StatCard tone={3} icon={MapPin} value={num(catalog?.areas.length, catalogLoading)} label="Khu vực học trực tiếp" />
         <StatCard tone={4} icon={Clock} value="120 phút" label="Mỗi ca học, giữ chỗ 24 giờ" />
       </section>
+
+      {failed && (
+        <div role="status" className="mx-auto mt-4 flex max-w-6xl flex-wrap items-center gap-3 px-4 text-sm text-muted-foreground">
+          Chưa tải được dữ liệu gia sư, có thể máy chủ đang khởi động.
+          <Button size="sm" variant="outline" onClick={() => { void reload(); void reloadCatalog(); }}>Thử lại</Button>
+        </div>
+      )}
+
+      {!catalog && catalogLoading && (
+        <div className="mx-auto mt-20 grid max-w-6xl grid-cols-2 gap-4 px-4 sm:grid-cols-4">
+          <p role="status" className="sr-only">Đang tải môn học…</p>
+          {Array.from({ length: 8 }, (_, i) => <Skeleton key={i} className="h-20 rounded-xl" />)}
+        </div>
+      )}
 
       {!!catalog?.subjects.length && (
         <section className="mx-auto max-w-6xl px-4 pt-20">
@@ -101,6 +118,12 @@ export function HomeTop() {
             })}
           </div>
         </section>
+      )}
+
+      {!search && loading && (
+        <div className="mx-auto mt-20 grid max-w-6xl gap-4 px-4 sm:grid-cols-2 lg:grid-cols-4">
+          {Array.from({ length: 4 }, (_, i) => <TutorCardSkeleton key={i} />)}
+        </div>
       )}
 
       {tutors && (

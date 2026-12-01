@@ -50,8 +50,8 @@ export function StatCard({ label, value, hint, icon: Icon, tone, href }: {
   ) : <div className={className}>{body}</div>;
 }
 
-/** Shows the backend message; for schedule conflicts also lists the clashing sessions. */
-export function ErrorBox({ error }: { error: ApiError | Error | null }) {
+/** Shows the backend message; for schedule conflicts also lists the clashing sessions. onRetry adds a "Thử lại" button for failed loads. */
+export function ErrorBox({ error, onRetry }: { error: ApiError | Error | null; onRetry?: () => void }) {
   if (!error) return null;
   const details = error instanceof ApiError ? error.details : undefined;
   const conflicts = error instanceof ApiError && error.code === "SCHEDULE_CONFLICT" && Array.isArray(details)
@@ -76,8 +76,14 @@ export function ErrorBox({ error }: { error: ApiError | Error | null }) {
       {lines.length > 0 && (
         <ul className="mt-1 max-h-48 list-disc overflow-y-auto pl-5">{lines.map((l, i) => <li key={i}>Dòng {l.line}: {l.message}</li>)}</ul>
       )}
+      {onRetry && <Button size="sm" variant="outline" className="mt-2 flex" onClick={onRetry}>Thử lại</Button>}
     </div>
   );
+}
+
+/** Grey placeholder block while data loads; pair it with a role="status" text for screen readers. */
+export function Skeleton({ className }: { className?: string }) {
+  return <span aria-hidden className={cn("block animate-pulse rounded-md bg-border", className)} />;
 }
 
 export function Empty({ children }: { children: React.ReactNode }) {

@@ -44,6 +44,19 @@ export function TutorDetail({ id, role }: { id: string; role: Role | null }) {
             </CardContent>
           </Card>
         </div>
+        <Card>
+          <CardHeader><CardTitle>Giới thiệu</CardTitle></CardHeader>
+          <CardContent className="grid gap-3 text-sm">
+            <p className="whitespace-pre-line">{tutor.bio || "Chưa có giới thiệu."}</p>
+            <p><span className="font-medium">Kinh nghiệm:</span> {tutor.experience || "—"}</p>
+            <p><span className="font-medium">Môn/cấp đã duyệt:</span> {tutor.subjects.map(subjectLevel).join(", ")}</p>
+            {tutor.areaCodes.length > 0 && <p><span className="font-medium">Khu vực dạy trực tiếp:</span> {tutor.areaCodes.map(area).join("; ")}</p>}
+            <p className="text-muted-foreground">
+              {tutor.taughtSessions ?? 0} buổi đã dạy · Tỷ lệ hoàn thành: {fmtRate(tutor.completionRate)}
+              {(tutor.tutorFaultFailed ?? 0) > 0 && <> · {tutor.tutorFaultFailed} buổi thất bại do gia sư</>}
+            </p>
+          </CardContent>
+        </Card>
         {tutor.videos && tutor.videos.length > 0 && (
           <Card>
             <CardHeader><CardTitle>Video dạy minh họa</CardTitle></CardHeader>
@@ -59,19 +72,6 @@ export function TutorDetail({ id, role }: { id: string; role: Role | null }) {
             </CardContent>
           </Card>
         )}
-        <Card>
-          <CardHeader><CardTitle>Giới thiệu</CardTitle></CardHeader>
-          <CardContent className="grid gap-3 text-sm">
-            <p className="whitespace-pre-line">{tutor.bio || "Chưa có giới thiệu."}</p>
-            <p><span className="font-medium">Kinh nghiệm:</span> {tutor.experience || "—"}</p>
-            <p><span className="font-medium">Môn/cấp đã duyệt:</span> {tutor.subjects.map(subjectLevel).join(", ")}</p>
-            {tutor.areaCodes.length > 0 && <p><span className="font-medium">Khu vực dạy trực tiếp:</span> {tutor.areaCodes.map(area).join("; ")}</p>}
-            <p className="text-muted-foreground">
-              {tutor.taughtSessions ?? 0} buổi đã dạy · Tỷ lệ hoàn thành: {fmtRate(tutor.completionRate)}
-              {(tutor.tutorFaultFailed ?? 0) > 0 && <> · {tutor.tutorFaultFailed} buổi thất bại do gia sư</>}
-            </p>
-          </CardContent>
-        </Card>
         {/* Learners see the same free time inside the booking form. */}
         {role !== "LEARNER" && (
           <Card>

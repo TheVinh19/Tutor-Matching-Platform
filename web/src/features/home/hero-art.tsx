@@ -1,40 +1,49 @@
-import { BadgeCheck, Calculator, CalendarCheck, FlaskConical, Languages } from "lucide-react";
+import { BadgeCheck, CalendarCheck, MapPin, Monitor } from "lucide-react";
 
-/** Decorative hero picture: a drawn student on a navy blob with floating UI cards. No statistics in it. */
+const DAYS = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
+/** Free cells of the sample week: [day index, row] with rows 0 = sáng, 1 = chiều, 2 = tối. */
+const FREE = new Set(["0-2", "1-2", "2-0", "3-2", "5-0", "5-1", "6-1"]);
+
+/**
+ * Hero picture: what a parent sees when searching — a sample tutor profile with subjects, free time and the approved mark.
+ * The data is invented and labelled "Ví dụ"; it is decorative, so hidden from screen readers.
+ */
 export function HeroArt() {
   return (
-    <div aria-hidden="true" className="relative mx-auto h-[420px] w-full max-w-[480px] select-none">
-      <svg viewBox="0 0 480 420" className="absolute inset-0 size-full">
-        <path fill="var(--navy)" d="M262 34c74 6 150 52 164 128s-30 170-108 206-176 26-228-38S36 176 78 112 188 28 262 34Z" />
-        <circle cx="70" cy="70" r="5" fill="var(--highlight)" />
-        <circle cx="430" cy="360" r="38" fill="none" stroke="var(--highlight)" strokeWidth="2" strokeDasharray="4 6" />
-        {/* student */}
-        <path fill="#334155" d="M196 392c0-30 8-52 24-62h80c16 10 24 32 24 62Z" />
-        <path fill="var(--primary)" d="M180 300c0-46 34-74 80-74s80 28 80 74v38c0 8-6 14-14 14H194c-8 0-14-6-14-14Z" />
-        <rect x="236" y="208" width="48" height="30" rx="10" fill="#F2C6A0" />
-        <circle cx="260" cy="168" r="50" fill="#F8D7B4" />
-        <path fill="#3F2A1D" d="M210 160c0-34 22-56 52-56 28 0 50 20 50 52-14-14-34-20-56-18-18 2-32 10-46 22Z" />
-        <circle cx="242" cy="172" r="4" fill="#3F2A1D" />
-        <circle cx="278" cy="172" r="4" fill="#3F2A1D" />
-        <path d="M246 192c8 7 20 7 28 0" fill="none" stroke="#3F2A1D" strokeWidth="3" strokeLinecap="round" />
-        <rect x="214" y="262" width="92" height="66" rx="6" fill="var(--pastel-4)" transform="rotate(-8 260 295)" />
-        <rect x="222" y="272" width="44" height="6" rx="3" fill="var(--navy)" opacity=".5" transform="rotate(-8 260 295)" />
-        <path fill="var(--highlight)" d="m396 104 6 14 14 6-14 6-6 14-6-14-14-6 14-6Z" />
-      </svg>
-      <span className="absolute top-24 right-0 flex items-center gap-2 rounded-xl bg-success px-3 py-2 text-sm font-semibold text-white shadow-lg">
-        <BadgeCheck className="size-5" /> Hồ sơ đã duyệt
-      </span>
-      <span className="absolute bottom-6 left-2 flex items-center gap-3 rounded-xl bg-white px-3 py-2 shadow-lg">
+    <div aria-hidden="true" className="relative mx-auto w-full max-w-[460px] select-none py-6">
+      <span className="absolute inset-x-6 top-0 bottom-10 rounded-[40px] bg-navy" />
+      <span className="absolute -top-2 right-2 size-16 rounded-full border-4 border-dashed border-highlight/70" />
+
+      <div className="relative mx-6 mt-8 rounded-2xl bg-white p-5 shadow-[0_20px_50px_rgb(29_59_83/0.25)]">
+        <span className="absolute -top-3 left-5 rounded-full bg-highlight px-2.5 py-0.5 text-[11px] font-bold text-heading">Ví dụ hồ sơ</span>
+        <div className="flex items-center gap-3">
+          <span className="flex size-12 items-center justify-center rounded-full bg-accent text-lg font-bold text-primary">H</span>
+          <div className="min-w-0">
+            <p className="flex items-center gap-1.5 font-bold text-heading">Nguyễn Minh Hà <BadgeCheck className="size-4 text-success" /></p>
+            <p className="text-xs text-muted-foreground">Hạng 2 · Đã duyệt hồ sơ</p>
+          </div>
+        </div>
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {["Toán THCS", "Toán THPT", "Vật lý THCS"].map((s) => <span key={s} className="rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-heading">{s}</span>)}
+        </div>
+        <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          <span className="flex items-center gap-1"><Monitor className="size-3.5" /> Online, trực tiếp</span>
+          <span className="flex items-center gap-1"><MapPin className="size-3.5" /> Cầu Giấy, Hà Nội</span>
+        </div>
+        <p className="mt-4 text-xs font-semibold text-heading">Lịch rảnh trong tuần</p>
+        <div className="mt-2 grid grid-cols-7 gap-1 text-center text-[10px] text-muted-foreground">
+          {DAYS.map((d) => <span key={d}>{d}</span>)}
+          {[0, 1, 2].flatMap((row) => DAYS.map((d, i) => (
+            <span key={`${d}${row}`} className={`h-4 rounded ${FREE.has(`${i}-${row}`) ? "bg-primary" : "bg-muted"}`} />
+          )))}
+        </div>
+        <span className="mt-4 flex h-9 items-center justify-center rounded-lg bg-primary text-sm font-semibold text-white">Gửi yêu cầu học</span>
+      </div>
+
+      <div className="relative -mt-4 ml-auto mr-0 flex w-fit items-center gap-3 rounded-xl bg-white px-3 py-2 shadow-lg">
         <span className="flex size-9 items-center justify-center rounded-full bg-highlight text-heading"><CalendarCheck className="size-5" /></span>
-        <span className="grid text-xs text-muted-foreground"><span className="text-sm font-semibold text-heading">Đặt lịch thành công</span>Buổi học thứ 3, 19:00</span>
-      </span>
-      {[
-        { Icon: Calculator, cls: "top-16 left-6" },
-        { Icon: Languages, cls: "top-2 right-24" },
-        { Icon: FlaskConical, cls: "right-6 bottom-36" },
-      ].map(({ Icon, cls }) => (
-        <span key={cls} className={`absolute flex size-11 items-center justify-center rounded-xl bg-white text-primary shadow-md ${cls}`}><Icon className="size-5" /></span>
-      ))}
+        <span className="grid text-xs text-muted-foreground"><span className="text-sm font-semibold text-heading">Đã gửi yêu cầu học</span>Lịch được giữ 24 giờ chờ gia sư</span>
+      </div>
     </div>
   );
 }

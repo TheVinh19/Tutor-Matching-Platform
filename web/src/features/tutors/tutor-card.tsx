@@ -1,5 +1,7 @@
 import Link from "next/link";
+import { MapPin } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/common";
 import { MODE_LABEL } from "@/config/labels";
 import type { PublicTutor, SubjectLevel } from "@/types/api";
 
@@ -8,36 +10,54 @@ export function initials(name: string): string {
   return name.trim().split(/\s+/).at(-1)?.charAt(0).toUpperCase() || "?";
 }
 
-// Static class names: Tailwind cannot see classes built at runtime.
-const BAND = ["bg-pastel-1", "bg-pastel-2", "bg-pastel-3", "bg-pastel-4"];
-const band = (code = "") => BAND[[...code].reduce((sum, c) => sum + c.charCodeAt(0), 0) % BAND.length];
+const MAX_SUBJECTS = 4;
 
 /** Search result card: only fields the search API returns (no price, rating or session count). */
 export function TutorCard({ tutor: t, subjectLevel, area }: {
   tutor: PublicTutor; subjectLevel: (s: SubjectLevel) => string; area: (code: string) => string;
 }) {
-  const first = t.subjects[0];
+  const more = t.subjects.length - MAX_SUBJECTS;
   return (
-    <article className="flex flex-col overflow-hidden rounded-xl border bg-card transition-shadow hover:shadow-md">
-      <div className={`relative h-16 ${band(first?.subjectCode)}`}>
-        {first && <span className="absolute top-3 left-3 rounded-md bg-white px-2 py-0.5 text-xs font-semibold text-primary">{subjectLevel(first)}</span>}
-      </div>
-      <div className="grid flex-1 content-start gap-2 px-4 pb-4">
-        <span className="relative -mt-7 flex size-14 items-center justify-center rounded-full border-4 border-white bg-accent text-lg font-bold text-primary" aria-hidden>
+    <article className="flex h-full flex-col rounded-xl border bg-card p-4 transition hover:border-primary/40 hover:shadow-md">
+      <div className="flex items-start gap-3">
+        <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-accent text-lg font-bold text-primary" aria-hidden>
           {initials(t.fullName)}
         </span>
-        <h3 className="text-base font-semibold text-heading">
-          <Link href={`/tutors/${t.accountId}`} className="hover:text-primary">{t.fullName}</Link>
-        </h3>
-        <div className="flex flex-wrap gap-1.5">
-          <Badge>Hạng {t.rank}</Badge>
-          <Badge variant="outline">{MODE_LABEL[t.teachingMode]}</Badge>
+        <div className="grid min-w-0 gap-1">
+          <h3 className="truncate text-base font-semibold text-heading">
+            <Link href={`/tutors/${t.accountId}`} className="hover:text-primary">{t.fullName}</Link>
+          </h3>
+          <div className="flex flex-wrap gap-1.5">
+            <Badge>Hạng {t.rank}</Badge>
+            <Badge variant="outline">{MODE_LABEL[t.teachingMode]}</Badge>
+          </div>
         </div>
-        <p className="line-clamp-2 text-sm text-muted-foreground">{t.bio || "Chưa có giới thiệu."}</p>
-        <p className="line-clamp-2 text-sm"><span className="font-medium text-heading">Dạy:</span> {t.subjects.map(subjectLevel).join(", ")}</p>
-        {t.areaCodes.length > 0 && <p className="line-clamp-2 text-sm"><span className="font-medium text-heading">Khu vực:</span> {t.areaCodes.map(area).join("; ")}</p>}
       </div>
-      <Link href={`/tutors/${t.accountId}`} className="border-t px-4 py-3 text-sm font-medium text-primary hover:bg-muted">Xem hồ sơ →</Link>
+      <ul aria-label="Môn dạy" className="mt-3 flex flex-wrap gap-1.5">
+        {t.subjects.slice(0, MAX_SUBJECTS).map((s) => (
+          <li key={s.subjectCode + s.levelCode} className="rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-heading">{subjectLevel(s)}</li>
+        ))}
+        {more > 0 && <li className="rounded-md px-1 py-0.5 text-xs text-muted-foreground">+{more} môn</li>}
+      </ul>
+      {t.areaCodes.length > 0 && (
+        <p className="mt-2 flex items-start gap-1.5 text-sm text-muted-foreground">
+          <MapPin className="mt-0.5 size-4 shrink-0" aria-hidden /><span className="line-clamp-2">{t.areaCodes.map(area).join("; ")}</span>
+        </p>
+      )}
+      <p className="mt-2 line-clamp-2 text-sm text-muted-foreground">{t.bio || "Chưa có giới thiệu."}</p>
+      <Link href={`/tutors/${t.accountId}`} className="mt-auto pt-4 text-sm font-semibold text-primary hover:underline">Xem hồ sơ →</Link>
     </article>
+  );
+}
+
+/** Same footprint as TutorCard while results load. */
+export function TutorCardSkeleton() {
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border bg-card p-4">
+      <div className="flex items-center gap-3"><Skeleton className="size-12 rounded-full" /><div className="grid flex-1 gap-2"><Skeleton className="h-4 w-2/3" /><Skeleton className="h-4 w-1/3" /></div></div>
+      <Skeleton className="h-5 w-full" />
+      <Skeleton className="h-4 w-4/5" />
+      <Skeleton className="h-4 w-1/3" />
+    </div>
   );
 }
