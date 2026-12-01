@@ -15,7 +15,7 @@ import vn.giasu.identity.accounts.Account.Role;
 /**
  * Mock login (mục 3): upserts the demo accounts (5 users + 1 CSKH) when env DEMO_PASSWORD is set; no seeding otherwise.
  * Fixed UUIDs so tutor/booking seed data can reference the same accounts.
- * shortcut: no registration/email verification yet, replace with real sign-up when that task lands.
+ * Demo addresses are provisioned as verified.
  */
 @Component
 @ConditionalOnProperty("demo.password")
@@ -50,6 +50,7 @@ class DemoAccountSeeder implements ApplicationRunner {
         // save() merges by id: inserts on first run, refreshes the hash if DEMO_PASSWORD changed.
         ACCOUNTS.forEach(a -> {
             Account account = new Account(a.id(), a.email(), encoder.encode(password), a.role());
+            account.verifyEmail();
             account.setPhone(a.phone());
             accounts.save(account);
         });

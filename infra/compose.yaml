@@ -57,6 +57,8 @@ services:
     environment:
       JWT_SECRET: ${JWT_SECRET:?Required}
       DEMO_PASSWORD: ${DEMO_PASSWORD:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      NOTIFICATION_SERVICE_URL: http://notification-service:8085
       DB_URL: jdbc:postgresql://postgres:5432/account_db
       DB_USERNAME: account_app
       DB_PASSWORD: ${ACCOUNT_DB_PASSWORD:?Required}
@@ -124,6 +126,8 @@ services:
     environment:
       JWT_SECRET: ${JWT_SECRET:?Required}
       DB_URL: jdbc:postgresql://postgres:5432/notification_db
+      MAIL_HOST: ${MAIL_HOST:-mailpit}
+      MAIL_PORT: ${MAIL_PORT:-1025}
       DB_USERNAME: notification_app
       DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?Required}
     depends_on:
@@ -208,6 +212,7 @@ services:
     ports: ["127.0.0.1:3000:3000"]
     environment:
       API_GATEWAY_URL: http://api-gateway:8080
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       # Lets the login page offer one-click demo logins (mock login, mục 3). Empty = buttons only fill the email.
       DEMO_PASSWORD: ${DEMO_PASSWORD:-}
     depends_on: [api-gateway]

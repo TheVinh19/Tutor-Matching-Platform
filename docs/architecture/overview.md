@@ -47,7 +47,7 @@ Booking sở hữu lịch rảnh, giữ chỗ, kế hoạch, kỳ/buổi học, 
 - Entrypoint Spring Boot/Java 21 và Next.js/TypeScript, cùng cấu hình build và chạy local.
 - Gateway cấu hình năm route health `/api/v1/{identity|tutors|bookings|payments|notifications}/health`, chuyển đến `/actuator/health` của service tương ứng. Chưa có API nghiệp vụ.
 - Các trang `/`, `/learner`, `/tutor`, `/admin` là trang khung, chưa có xác thực/phân quyền frontend. `/learner` là giao diện tài khoản Người thuê; người học không phải vai trò riêng.
-- Compose có PostgreSQL, Kafka, Redis, Mailpit, các ứng dụng và Nginx HTTP trên loopback. Producer/consumer, cache và gửi email nghiệp vụ chưa được tích hợp.
+- Compose có PostgreSQL, Kafka, Redis, Mailpit, các ứng dụng và Nginx HTTP trên loopback. Identity gọi notification sau commit để gửi mã xác minh và đặt lại mật khẩu qua SMTP tới Mailpit. Producer/consumer và cache chưa được tích hợp.
 - Module có README là vị trí thiết kế. Chưa có ERD chi tiết, JWT, outbox, thanh toán, EXP hoặc xử lý tranh chấp.
 
 Lệnh chạy và kiểm tra nằm trong [README dự án](../../README.md). Có cấu hình hoặc entrypoint chưa đồng nghĩa toàn bộ luồng nghiệp vụ đã hoạt động.

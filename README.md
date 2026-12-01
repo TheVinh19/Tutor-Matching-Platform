@@ -85,7 +85,7 @@ Web (Next.js + Tailwind + shadcn/ui, theme cam kiểu Eduport, sidebar theo vai 
 
 ## Đăng nhập demo (mock)
 
-Chưa có đăng ký/xác minh email. Khi đặt `DEMO_PASSWORD`, identity tạo 5 tài khoản dùng chung mật khẩu đó; `POST /api/v1/identity/auth/login` trả JWT thật và phân quyền chạy như bình thường.
+Người dùng mới đăng ký bằng username, email và mật khẩu rồi nhập mã từ Mailpit. Trang quên mật khẩu cũng gửi mã qua email. Để bật đăng nhập Google, đặt `GOOGLE_CLIENT_ID` trong `.env` và khai báo origin của web (ví dụ `http://localhost:8088`) trong Authorized JavaScript origins của OAuth Web client. Khi đặt `DEMO_PASSWORD`, các tài khoản demo dùng chung mật khẩu đó và đăng nhập trực tiếp.
 
 | Email | Vai trò | Dữ liệu demo (profile `demo`) |
 |---|---|---|

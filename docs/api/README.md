@@ -4,7 +4,7 @@ Mọi API đi qua gateway `:8080` (hoặc Nginx `:8088`), prefix `/api/v1/<khu>`
 
 ## Quy ước chung
 
-- Header `Authorization: Bearer <accessToken>` lấy từ `POST /api/v1/identity/auth/login`. JWT HS256, hạn 2 giờ, claim `sub` (accountId), `role` (`LEARNER`/`TUTOR`/`ADMIN`/`SUPPORT`), `email`. `SUPPORT` là nhân viên CSKH, do admin tạo, không tự đăng ký.
+- Header `Authorization: Bearer <accessToken>` dùng JWT HS256 do identity cấp. Phiên mặc định dài 2 giờ, hoặc 30 ngày khi chọn ghi nhớ lúc đăng nhập bằng mật khẩu. Claim gồm `sub` (accountId), `role` (`LEARNER`/`TUTOR`/`ADMIN`/`SUPPORT`) và `email`. Admin tạo tài khoản `SUPPORT` cho nhân viên CSKH.
 - Lỗi: `{code,message,details,requestId}`. `401 UNAUTHORIZED`, `403 FORBIDDEN` (hoặc mã cụ thể như `NOT_PLAN_OWNER`), `400 VALIDATION_FAILED` (`details` = danh sách `{field,message}`), `404 *_NOT_FOUND`, `409` xung đột trạng thái/lịch, `503 *_UNAVAILABLE` khi service phụ thuộc không phản hồi.
 - Thời điểm trả về dạng ISO-8601 có offset; lịch tính theo giờ Việt Nam.
 
@@ -16,14 +16,22 @@ Mọi API đi qua gateway `:8080` (hoặc Nginx `:8088`), prefix `/api/v1/<khu>`
 
 | Method | Path | Quyền | Ghi chú |
 |---|---|---|---|
-| POST | `/api/v1/identity/auth/login` | công khai | `{email,password}` → `{accessToken,tokenType,expiresIn,role,accountId}`. Sai email/mật khẩu cùng trả `401 INVALID_CREDENTIALS` |
+| POST | `/api/v1/identity/auth/register` | công khai | `{username,email,password,role}` với role LEARNER/TUTOR → 201 `{email}`, gửi mã xác minh. Trùng username/email → 409 |
+| POST | `/api/v1/identity/auth/verify-email` | công khai | `{email,code}` → 200 và phiên đăng nhập. Mã sai hoặc hết hạn → 400 `INVALID_CODE` |
+| POST | `/api/v1/identity/auth/verify-email/resend` | công khai | `{email}` → 202. Gửi lại mã xác minh quá sớm → 429 `CODE_RESEND_TOO_SOON` |
+| POST | `/api/v1/identity/auth/login` | công khai | `{login,password,remember?}` với username hoặc email → `{accessToken,tokenType,expiresIn,role,accountId}`. Sai thông tin → 401. Đúng mật khẩu nhưng email chưa xác minh → 403 `EMAIL_NOT_VERIFIED`, email trong `details.email` |
+| POST | `/api/v1/identity/auth/password/forgot` | công khai | `{email}` → 202 cho mọi địa chỉ hợp lệ, kể cả khi vừa yêu cầu mã |
+| POST | `/api/v1/identity/auth/password/reset` | công khai | `{email,code,newPassword}` → 204, xác minh email và đổi mật khẩu |
+| POST | `/api/v1/identity/auth/google` | công khai | `{credential,role?}` → 200 và phiên đăng nhập. Email mới cần chọn LEARNER/TUTOR (409 `ROLE_REQUIRED`). Thiếu cấu hình → 503 `GOOGLE_DISABLED` |
 | GET | `/api/v1/identity/me` | đã đăng nhập | `{accountId,username,email,phone,role,status}` |
 | PUT | `/api/v1/identity/me/phone` | đã đăng nhập | `{phone}` 10 số, bắt đầu bằng 0; chưa xác minh OTP |
 | GET | `/api/v1/identity/internal/accounts/{id}/contact` | SERVICE | `{accountId,phone}` cho booking |
 | GET | `/api/v1/identity/admin/accounts` | ADMIN | danh sách tài khoản |
 | POST | `/api/v1/identity/admin/accounts/support` | ADMIN | `{username [A-Za-z0-9._]{3,50},password 8-128}` → `201` tài khoản `SUPPORT`; trùng → `409 USERNAME_TAKEN`. Đăng ký thường không nhận role SUPPORT |
 
-Đăng nhập mock: chưa có đăng ký/xác minh email. Tài khoản demo xem README gốc.
+Mã email gồm 6 chữ số, dùng một lần trong 10 phút. Hệ thống hủy mã sau 5 lần sai và chỉ phát mã mới cùng mục đích sau 60 giây. Tài khoản cũ chỉ có username và tài khoản demo vẫn đăng nhập bằng mật khẩu.
+
+Identity gửi thư sau khi giao dịch đã commit qua `POST /api/v1/notifications/internal/email` (JWT role SERVICE, body `{to,subject,body}`). Xem thư local trong Mailpit tại `http://localhost:8025`.
 
 ## Tutor
 

@@ -9,7 +9,9 @@ Bản ảnh PNG/SVG: thư mục [docs/diagrams/](../diagrams/).
 ```mermaid
 flowchart TD
     A([Bắt đầu]) --> B[Đăng ký<br/>POST /auth/register]
-    B --> C[Đăng nhập<br/>POST /auth/login]
+    B --> V[Xác minh mã email và đăng nhập<br/>POST /auth/verify-email]
+    A --> C[Đăng nhập<br/>POST /auth/login]
+    V --> D
     C --> D{Vai trò?}
     D -->|LEARNER| L([Tìm gia sư])
     D -->|ADMIN| AD([Trang quản trị])

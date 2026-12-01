@@ -19,6 +19,7 @@ public class Account {
     @Id
     private UUID id;
     private String email;
+    private Instant emailVerifiedAt;
     private String username;
     private String phone;
     private String passwordHash;
@@ -39,15 +40,22 @@ public class Account {
         this.status = Status.ACTIVE;
     }
 
-    /** Self sign-up: username only, email/phone are linked later. */
+    /** Staff accounts may use a username without an email address. */
     public static Account withUsername(UUID id, String username, String passwordHash, Role role) {
-        Account account = new Account(id, null, passwordHash, role);
+        return withUsernameAndEmail(id, username, null, passwordHash, role);
+    }
+
+    public static Account withUsernameAndEmail(UUID id, String username, String email, String passwordHash, Role role) {
+        Account account = new Account(id, email, passwordHash, role);
         account.username = username;
         return account;
     }
 
     public UUID getId() { return id; }
     public String getEmail() { return email; }
+    public boolean hasVerifiedEmail() { return emailVerifiedAt != null; }
+    public void verifyEmail() { if (emailVerifiedAt == null) emailVerifiedAt = Instant.now(); }
+    public void setPasswordHash(String hash) { passwordHash = hash; }
     public String getUsername() { return username; }
     /** What to show and put in the token: username if set, else email. */
     public String getLoginName() { return username != null ? username : email; }

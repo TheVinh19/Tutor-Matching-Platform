@@ -3,6 +3,13 @@ server:
 spring:
   application:
     name: notification-service
+  mail:
+    host: ${MAIL_HOST:localhost}
+    port: ${MAIL_PORT:1025}
+    properties:
+      mail.smtp.connectiontimeout: 3000
+      mail.smtp.timeout: 3000
+      mail.smtp.writetimeout: 3000
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/notification_db}
     username: ${DB_USERNAME:notification_app}
@@ -16,6 +23,9 @@ spring:
   flyway:
     enabled: true
 management:
+  health:
+    mail:
+      enabled: false
   endpoints:
     web:
       exposure:

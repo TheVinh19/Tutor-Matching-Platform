@@ -2,6 +2,8 @@ package vn.giasu.identity;
 
 import static org.hamcrest.Matchers.hasSize;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -25,6 +27,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 import vn.giasu.identity.accounts.Account;
 import vn.giasu.identity.accounts.AccountRepository;
+import vn.giasu.identity.authentication.EmailCodes;
 
 /** Login, /me, role checks and error format without a database (repository mocked). */
 @SpringBootTest(classes = IdentityApplication.class, properties = {
@@ -39,6 +42,7 @@ class AuthApiTest {
     @Autowired WebApplicationContext context;
     @Autowired PasswordEncoder encoder;
     @MockitoBean AccountRepository accounts;
+    @MockitoBean EmailCodes codes;
     MockMvc mvc;
 
     @BeforeEach
@@ -47,6 +51,8 @@ class AuthApiTest {
                 .addFilters(context.getBean("springSecurityFilterChain", jakarta.servlet.Filter.class)).build();
         Account admin = new Account(ADMIN_ID, "admin@demo.giasu.vn", encoder.encode(PASSWORD), Account.Role.ADMIN);
         Account learner = new Account(LEARNER_ID, "learner1@demo.giasu.vn", encoder.encode(PASSWORD), Account.Role.LEARNER);
+        admin.verifyEmail();
+        learner.verifyEmail();
         when(accounts.findByEmail(anyString())).thenReturn(Optional.empty());
         when(accounts.findByEmail("admin@demo.giasu.vn")).thenReturn(Optional.of(admin));
         when(accounts.findByEmail("learner1@demo.giasu.vn")).thenReturn(Optional.of(learner));
@@ -136,17 +142,18 @@ class AuthApiTest {
 
     @Test
     void registerCreatesTutorOrLearnerButNeverAdmin() throws Exception {
-        when(accounts.saveAndFlush(org.mockito.ArgumentMatchers.any(Account.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(accounts.insertIfAvailable(any(UUID.class), eq("giasu_moi"), eq("new@example.org"), anyString(), eq("TUTOR")))
+                .thenReturn(1);
         mvc.perform(post("/api/v1/identity/auth/register").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\":\"giasu_moi\",\"password\":\"matkhau123\",\"role\":\"TUTOR\"}"))
+                        .content("{\"username\":\"giasu_moi\",\"email\":\"new@example.org\",\"password\":\"matkhau123\",\"role\":\"TUTOR\"}"))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.role").value("TUTOR"))
-                .andExpect(jsonPath("$.accessToken").isNotEmpty());
+                .andExpect(jsonPath("$.email").value("new@example.org"))
+                .andExpect(jsonPath("$.accessToken").doesNotExist());
         mvc.perform(post("/api/v1/identity/auth/register").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\":\"hacker\",\"password\":\"matkhau123\",\"role\":\"ADMIN\"}"))
+                        .content("{\"username\":\"hacker\",\"email\":\"new@example.org\",\"password\":\"matkhau123\",\"role\":\"ADMIN\"}"))
                 .andExpect(status().isBadRequest());
         mvc.perform(post("/api/v1/identity/auth/register").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\":\"a b\",\"password\":\"short\",\"role\":\"LEARNER\"}"))
+                        .content("{\"username\":\"a b\",\"email\":\"new@example.org\",\"password\":\"short\",\"role\":\"LEARNER\"}"))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.details", hasSize(2)));
     }
 
@@ -155,7 +162,7 @@ class AuthApiTest {
         when(accounts.findByUsername("hocsinh1")).thenReturn(Optional.of(
                 Account.withUsername(UUID.randomUUID(), "hocsinh1", encoder.encode(PASSWORD), Account.Role.LEARNER)));
         mvc.perform(post("/api/v1/identity/auth/register").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\":\"HocSinh1\",\"password\":\"matkhau123\",\"role\":\"LEARNER\"}"))
+                        .content("{\"username\":\"HocSinh1\",\"email\":\"new@example.org\",\"password\":\"matkhau123\",\"role\":\"LEARNER\"}"))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("USERNAME_TAKEN"));
     }
 }

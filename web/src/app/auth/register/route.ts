@@ -1,6 +1,7 @@
-import { exchangeForSession } from "@/lib/auth-route";
+import { forwardAuth } from "@/lib/auth-route";
 
-/** Sign-up logs the new account in right away. */
-export function POST(request: Request) {
-  return exchangeForSession(request, "register");
+export async function POST(request: Request) {
+  const upstream = await forwardAuth(request, "register");
+  const data = await upstream.json().catch(() => ({}));
+  return Response.json(upstream.ok ? { email: data.email } : data, { status: upstream.status });
 }
