@@ -52,15 +52,15 @@ Người dùng chọn **Phương án 1**.
 
 | Token | Giá trị | Dùng cho |
 |---|---|---|
-| `--primary` | `#066AC9` | CTA, link, mục menu đang chọn |
+| `--primary` | `#C2410C` (cam, giữ màu thương hiệu theo yêu cầu 2026-12-01) | CTA, link, mục menu đang chọn |
 | `--primary-foreground` | `#FFFFFF` | |
-| `--ring` | `#066AC9` | focus |
+| `--ring` | `#C2410C` | focus |
 | `--background` | `#FFFFFF` (trang công khai) | |
 | `--page` (mới) | `#F5F7F9` | nền vùng làm việc workspace |
 | `--foreground` / `--heading` (mới) | `#24292D` | tiêu đề, chữ quan trọng |
 | `--muted-foreground` | `#595D69` | chữ phụ (đạt 4.5:1 trên trắng) |
 | `--border`, `--input` | `#E8ECF1` | viền |
-| `--accent` | `#E6F0FA`, `--accent-foreground` `#066AC9` | nền mục chọn, chip |
+| `--accent` | `#FFF1E6`, `--accent-foreground` `#C2410C` | nền mục chọn, chip |
 | `--navy` (mới) | `#1D3B53` | khối hero, footer |
 | `--highlight` (mới) | `#F7C32E` | gạch chân vàng, ngôi sao |
 | `--destructive` | `#D6293E` | |

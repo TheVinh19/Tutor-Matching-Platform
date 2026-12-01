@@ -68,19 +68,20 @@
     --card-foreground: #24292D;
     --popover: #FFFFFF;
     --popover-foreground: #24292D;
-    --primary: #066AC9;
+    /* Brand stays orange (user's choice); #C2410C keeps white button text at 5.2:1. */
+    --primary: #C2410C;
     --primary-foreground: #FFFFFF;
     --secondary: #F5F7F9;
     --secondary-foreground: #24292D;
     --muted: #F5F7F9;
     --muted-foreground: #595D69;
-    --accent: #E6F0FA;
-    --accent-foreground: #066AC9;
+    --accent: #FFF1E6;
+    --accent-foreground: #C2410C;
     --destructive: #C42032;
     --border: #E8ECF1;
     /* Darker than --border so form controls reach 3:1 against white (WCAG 1.4.11). */
     --input: #8C939E;
-    --ring: #066AC9;
+    --ring: #C2410C;
     --chart-1: oklch(0.705 0.213 47.604);
     --chart-2: oklch(0.556 0 0);
     --chart-3: oklch(0.439 0 0);

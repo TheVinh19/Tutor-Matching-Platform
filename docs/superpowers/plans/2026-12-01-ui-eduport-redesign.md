@@ -14,7 +14,7 @@
 
 - Không thêm dependency npm. Không đổi route, backend hay cách gọi API. Ngoại lệ: `/tutors` đọc `subjects`/`mode` từ URL (Task 3).
 - Tên thương hiệu **Lumi**. Font **Be Vietnam Pro**, thêm weight `800`.
-- Màu (hex): primary `#066AC9`, heading/foreground `#24292D`, muted-foreground `#595D69`, border `#E8ECF1`, accent `#E6F0FA`, page `#F5F7F9`, navy `#1D3B53`, highlight `#F7C32E`, pastel `#FEF5E4` / `#ECEEF1` / `#F1EEFB` / `#E7F5F6`, info `#066AC9` trên `#E6F0FA`, radius `0.5rem`.
+- Màu (hex): primary `#C2410C` (cam, người dùng yêu cầu giữ màu cam), heading/foreground `#24292D`, muted-foreground `#595D69`, border `#E8ECF1`, accent `#FFF1E6`, page `#F5F7F9`, navy `#1D3B53`, highlight `#F7C32E`, pastel `#FEF5E4` / `#ECEEF1` / `#F1EEFB` / `#E7F5F6`, info `#066AC9` trên `#E6F0FA`, radius `0.5rem`.
 - **Điều chỉnh so với spec để đạt WCAG AA** (đã tính tương phản): chữ success `#047857` (spec `#0A8F67` chỉ đạt 3.7:1) trên `#E7F8F3`; chữ warning `#92400E` (spec `#B7791F` chỉ đạt 3.4:1) trên `#FEF5E4`; destructive `#C42032` (spec `#D6293E` chỉ đạt 4.3:1 trên nền badge); viền control `--input` `#8C939E` (viền `#E8ECF1` chỉ đạt 1.2:1, cần ≥3:1). `--border` vẫn là `#E8ECF1` cho card và đường kẻ.
 - Không chép code, hình hay tài nguyên của Eduport. Không có số liệu giả: con số chỉ lấy từ API sẵn có; không có thì dùng câu mô tả không kèm số. Không tải ảnh ngoài lúc runtime. Hình hero là SVG tự vẽ, có `aria-hidden="true"`.
 - Không bao giờ truyền `session.token` xuống client component. Chỉ truyền `Pick<Session, "email" | "role">`.
@@ -76,18 +76,18 @@
     --card-foreground: #24292D;
     --popover: #FFFFFF;
     --popover-foreground: #24292D;
-    --primary: #066AC9;
+    --primary: #C2410C;
     --primary-foreground: #FFFFFF;
     --secondary: #F5F7F9;
     --secondary-foreground: #24292D;
     --muted: #F5F7F9;
     --muted-foreground: #595D69;
-    --accent: #E6F0FA;
-    --accent-foreground: #066AC9;
+    --accent: #FFF1E6;
+    --accent-foreground: #C2410C;
     --destructive: #C42032;
     --border: #E8ECF1;
     --input: #8C939E;
-    --ring: #066AC9;
+    --ring: #C2410C;
     --radius: 0.5rem;
     --page: #F5F7F9;
     --heading: #24292D;
@@ -137,7 +137,7 @@
 
 Chạy trong `web/`: `npm run typecheck`. Kết quả mong đợi: exit 0, không in lỗi.
 Chạy: `npm run build`. Kết quả mong đợi: in "Compiled successfully" và bảng route.
-Rebuild docker. Trên trình duyệt, kiểm tra: nút chính màu xanh `#066AC9` và cao 36px; `/tutors` hiện badge Hạng màu xanh; đăng nhập learner1, mở một kế hoạch thì badge trạng thái có màu theo bảng Step 5; không trang nào vỡ bố cục. Lúc này header cũ vẫn còn, đó là đúng.
+Rebuild docker. Trên trình duyệt, kiểm tra: nút chính màu cam `#C2410C` và cao 36px; `/tutors` hiện badge Hạng màu xanh; đăng nhập learner1, mở một kế hoạch thì badge trạng thái có màu theo bảng Step 5; không trang nào vỡ bố cục. Lúc này header cũ vẫn còn, đó là đúng.
 
 - [ ] **Step 8: Commit**
 
