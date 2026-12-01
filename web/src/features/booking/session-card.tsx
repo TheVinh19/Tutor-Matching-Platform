@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ErrorBox, ReasonAction, StatusBadge, useAction } from "@/components/common";
-import { PARTY_LABEL, SESSION_STATUS } from "@/config/labels";
+import { PARTY_LABEL, SESSION_STATUS, type Tone } from "@/config/labels";
 import { api, fmtClock, fmtDateTime } from "@/lib/api";
 import { RescheduleBox } from "@/features/booking/reschedule-box";
 import { CaseBox } from "@/features/disputes/case-box";
@@ -14,6 +14,11 @@ import type { Session } from "@/types/api";
 
 type Role = "LEARNER" | "TUTOR";
 const MINUTE = 60_000;
+/** Left bar repeats the status badge color so a long list scans at a glance. */
+const BAR: Record<Tone, string> = {
+  success: "border-l-success", warning: "border-l-warning", info: "border-l-info", default: "border-l-info",
+  destructive: "border-l-destructive", secondary: "border-l-border", outline: "border-l-border",
+};
 
 /** One session with the actions its current status allows for this role. */
 export function SessionCard({ session: s, role, onChange }: { session: Session; role: Role; onChange: () => void }) {
@@ -37,7 +42,7 @@ export function SessionCard({ session: s, role, onChange }: { session: Session; 
   const waited = now >= startMs + 15 * MINUTE;
 
   return (
-    <li className="grid gap-2 rounded-lg border p-3">
+    <li className={`grid gap-2 rounded-lg border border-l-4 bg-card p-3 ${BAR[SESSION_STATUS[s.status][1]]}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-medium">{fmtDateTime(s.startAt)} · đến {fmtClock(s.endAt)}</span>
         <StatusBadge value={SESSION_STATUS[s.status]} />
