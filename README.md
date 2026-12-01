@@ -40,7 +40,7 @@ Cập nhật code vừa sửa, giữ nguyên dữ liệu (chỉ build lại và 
 docker compose --env-file .env -f infra/compose.yaml --profile app up -d --build web tutor-service
 ```
 
-Chỉ xóa dữ liệu mới thêm, giữ dữ liệu demo (không trả lịch rảnh demo về mặc định): `cd infra; powershell -File postgres/clean-non-demo.ps1`.
+Chỉ xóa dữ liệu mới thêm, giữ mọi tài khoản demo (kể cả tutor3–tutor17) cùng hồ sơ, lịch rảnh và kế hoạch seed (không trả lịch rảnh hay hồ sơ demo đã sửa về mặc định): `cd infra; powershell -File postgres/clean-non-demo.ps1`.
 
 Tài khoản demo đăng nhập bằng email `admin@`, `support@` (nhân viên CSKH), `tutor1@`, `tutor2@`, `learner1@`, `learner2@` + `demo.giasu.vn`, mật khẩu là `DEMO_PASSWORD` (mặc định `Demo@12345`).
 
@@ -92,6 +92,7 @@ Người dùng mới đăng ký bằng username, email và mật khẩu rồi nh
 | `admin@demo.giasu.vn` | ADMIN | Duyệt hồ sơ |
 | `tutor1@demo.giasu.vn` | TUTOR | Hồ sơ đã duyệt (Toán/Anh, linh hoạt), lịch rảnh T2/T4/T6/T7 08–12, T3/T5 18–22 |
 | `tutor2@demo.giasu.vn` | TUTOR | Hồ sơ chờ duyệt (Văn, online) |
+| `tutor3@` … `tutor17@demo.giasu.vn` | TUTOR | 15 hồ sơ đã duyệt, có video, phủ đủ mọi môn × cấp, hạng 1–3, lịch rảnh sáng/chiều/tối/cuối tuần |
 | `learner1@demo.giasu.vn` | LEARNER | Kế hoạch đã chốt với tutor1, T3/T5 18:00–20:00 |
 | `learner2@demo.giasu.vn` | LEARNER | Trống, để demo đặt lịch |
 
