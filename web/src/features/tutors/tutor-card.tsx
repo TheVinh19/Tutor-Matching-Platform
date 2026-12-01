@@ -23,7 +23,7 @@ export function TutorCard({ tutor: t, subjectLevel, area }: {
         {first && <span className="absolute top-3 left-3 rounded-md bg-white px-2 py-0.5 text-xs font-semibold text-primary">{subjectLevel(first)}</span>}
       </div>
       <div className="grid flex-1 content-start gap-2 px-4 pb-4">
-        <span className="-mt-7 flex size-14 items-center justify-center rounded-full border-4 border-white bg-accent text-lg font-bold text-primary" aria-hidden>
+        <span className="relative -mt-7 flex size-14 items-center justify-center rounded-full border-4 border-white bg-accent text-lg font-bold text-primary" aria-hidden>
           {initials(t.fullName)}
         </span>
         <h3 className="text-base font-semibold text-heading">

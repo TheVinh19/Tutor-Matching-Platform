@@ -108,6 +108,12 @@ Token mới phải được map trong `@theme inline` (`--color-page`, `--color-
 7. **Badge trạng thái**: thêm biến thể `success`, `warning`, `info` vào `components/ui/badge.tsx`; mở rộng kiểu variant của `StatusBadge` cho nhận thêm 3 giá trị này (chữ ký `[label, variant]` giữ nguyên). Mapping nhãn ở `config/labels.ts` cập nhật dần sang biến thể mới.
 8. **"Trở thành gia sư"** dẫn tới `/register` (form đã có lựa chọn vai trò Gia sư).
 
+### 5.7 Điều chỉnh khi triển khai (người dùng yêu cầu 2026-12-01)
+
+1. **Giữ màu cam** làm màu thương hiệu: primary `#C2410C`, accent `#FFF1E6`. Navy, vàng nhấn và màu badge trạng thái giữ nguyên.
+2. **Đăng nhập dạng popup**: nút "Đăng nhập" trên header mở hộp thoại (Base UI Dialog) chứa form đăng nhập và tài khoản demo. Trang `/login` vẫn giữ cho các lần chuyển hướng từ trang cần đăng nhập.
+3. **Trang chủ thêm mục**: "Chọn môn bạn muốn học" (môn lấy từ catalog, bấm vào lọc `/tutors?subjects=…`) và "Học với Lumi trong 3 bước" (thay 3 khối tính năng). Tiêu đề mục căn giữa, có dòng nhỏ màu cam phía trên.
+
 ## 6. Để người làm tự quyết
 
 - Chi tiết vẽ SVG minh hoạ hero và icon môn học.

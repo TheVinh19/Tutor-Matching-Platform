@@ -2,6 +2,8 @@ import { Suspense } from "react";
 import { LoginForm } from "@/features/identity/login-form";
 
 export const metadata = { title: "Đăng nhập · Lumi" };
+// Read DEMO_PASSWORD at request time; a static build would bake in whatever the build machine had.
+export const dynamic = "force-dynamic";
 
 export default function LoginPage() {
   // Demo mode only (mục 3 mock login): the shared demo password is meant to be public on this page.

@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Menu, X } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { AccountMenu } from "@/components/layout/account-menu";
+import { LoginDialog } from "@/components/layout/login-dialog";
 import { activeHref } from "@/components/layout/active-href";
 import { Logo } from "@/components/layout/logo";
 import { HOME_BY_ROLE, type Session } from "@/lib/session";
@@ -12,7 +13,7 @@ import { cn } from "@/lib/utils";
 
 type Account = Pick<Session, "email" | "role"> | null;
 
-export function PublicHeader({ account }: { account: Account }) {
+export function PublicHeader({ account, demoPassword }: { account: Account; demoPassword: string | null }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   // Signed-in users get redirected away from /register, so the link is only for guests.
@@ -33,7 +34,8 @@ export function PublicHeader({ account }: { account: Account }) {
     </>
   ) : (
     <>
-      <Link href="/login" onClick={close} className={buttonVariants({ variant: "outline" })}>Đăng nhập</Link>
+      {/* No close() here: closing the mobile panel would unmount the popup it opens. */}
+      <LoginDialog demoPassword={demoPassword} />
       <Link href="/register" onClick={close} className={buttonVariants()}>Đăng ký</Link>
     </>
   );

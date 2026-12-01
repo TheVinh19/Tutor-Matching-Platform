@@ -7,7 +7,7 @@ export default async function PublicLayout({ children }: { children: React.React
   // Only email and role go to the client; the token stays in the httpOnly cookie.
   return (
     <>
-      <PublicHeader account={s && { email: s.email, role: s.role }} />
+      <PublicHeader account={s && { email: s.email, role: s.role }} demoPassword={process.env.DEMO_PASSWORD || null} />
       <main>{children}</main>
       <SiteFooter />
     </>

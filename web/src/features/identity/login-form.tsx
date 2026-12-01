@@ -23,8 +23,11 @@ function safeNext(next: string | null) {
   return next && next.startsWith("/") && !next.startsWith("//") ? next : null;
 }
 
-export function LoginForm({ demoPassword }: { demoPassword: string | null }) {
-  const next = safeNext(useSearchParams().get("next"));
+/** inDialog: the header popup (h2, two columns); next overrides ?next, e.g. the page the popup was opened on. */
+export function LoginForm({ demoPassword, inDialog, next: nextOverride }: { demoPassword: string | null; inDialog?: boolean; next?: string }) {
+  const params = useSearchParams();
+  const next = safeNext(nextOverride ?? params.get("next"));
+  const Heading = inDialog ? "h2" : "h1";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const { pending, error, run } = useAction();
@@ -40,10 +43,10 @@ export function LoginForm({ demoPassword }: { demoPassword: string | null }) {
   });
 
   return (
-    <div className="grid gap-6">
+    <div className={inDialog ? "grid gap-4 md:grid-cols-2" : "grid gap-6"}>
       <Card>
         <CardHeader>
-          <CardTitle><h1 className="text-2xl font-bold text-heading">Đăng nhập</h1></CardTitle>
+          <CardTitle><Heading className="text-2xl font-bold text-heading">Đăng nhập</Heading></CardTitle>
           <CardDescription>Dùng tên đăng nhập và mật khẩu của bạn.</CardDescription>
         </CardHeader>
         <CardContent>
