@@ -1,0 +1,69 @@
+import {
+  BadgeCheck, Bell, CalendarClock, CalendarDays, CircleQuestionMark, ClipboardList, HeartHandshake, LayoutDashboard, LifeBuoy, ListChecks,
+  MessageSquareText, Scale, Ticket, Trophy, UserRound, UserSearch, type LucideIcon,
+} from "lucide-react";
+import type { Role } from "@/lib/session";
+
+export type NavItem = { href: string; label: string; icon: LucideIcon };
+export type NavGroup = { title: string; items: NavItem[] };
+
+export const NAV: Record<Role, NavGroup[]> = {
+  LEARNER: [
+    { title: "Học tập", items: [
+      { href: "/learner", label: "Tổng quan", icon: LayoutDashboard },
+      { href: "/learner/schedule", label: "Lịch học", icon: CalendarDays },
+      { href: "/learner/exams", label: "Bài kiểm tra", icon: ClipboardList },
+      { href: "/tutors", label: "Tìm gia sư", icon: UserSearch },
+    ] },
+    { title: "Tài khoản", items: [
+      { href: "/learner/notifications", label: "Thông báo", icon: Bell },
+      { href: "/learner/support", label: "Hỗ trợ", icon: LifeBuoy },
+    ] },
+  ],
+  TUTOR: [
+    { title: "Giảng dạy", items: [
+      { href: "/tutor", label: "Tổng quan", icon: LayoutDashboard },
+      { href: "/tutor/availability", label: "Lịch rảnh", icon: CalendarClock },
+      { href: "/tutor/schedule", label: "Lịch dạy", icon: CalendarDays },
+      { href: "/tutor/exams", label: "Khảo thí", icon: ClipboardList },
+    ] },
+    { title: "Phát triển", items: [
+      { href: "/tutor/profile", label: "Hồ sơ", icon: UserRound },
+      { href: "/tutor/rank", label: "EXP & Hạng", icon: Trophy },
+      { href: "/tutor/reviews", label: "Nhận xét", icon: MessageSquareText },
+    ] },
+    { title: "Tài khoản", items: [
+      { href: "/tutor/notifications", label: "Thông báo", icon: Bell },
+      { href: "/tutor/support", label: "Hỗ trợ", icon: LifeBuoy },
+    ] },
+  ],
+  ADMIN: [
+    { title: "Kiểm duyệt", items: [
+      { href: "/admin", label: "Duyệt hồ sơ", icon: BadgeCheck },
+      { href: "/admin/ranks", label: "Xét Hạng", icon: Trophy },
+      { href: "/admin/reviews", label: "Nhận xét", icon: MessageSquareText },
+      { href: "/admin/questions", label: "Câu hỏi", icon: ListChecks },
+    ] },
+    { title: "Vận hành", items: [
+      { href: "/admin/cases", label: "Vụ việc", icon: Scale },
+      { href: "/admin/support", label: "CSKH", icon: HeartHandshake },
+      { href: "/tutors", label: "Xem gia sư", icon: UserSearch },
+    ] },
+  ],
+  SUPPORT: [
+    { title: "Chăm sóc", items: [
+      { href: "/support", label: "Tổng quan", icon: LayoutDashboard },
+      { href: "/support/care", label: "Chăm sóc", icon: HeartHandshake },
+      { href: "/support/tickets", label: "Phiếu hỗ trợ", icon: Ticket },
+    ] },
+    { title: "Xử lý", items: [
+      { href: "/support/cases", label: "Vụ việc", icon: Scale },
+      { href: "/support/faqs", label: "FAQ", icon: CircleQuestionMark },
+    ] },
+  ],
+};
+
+export const ROLE_LABEL: Record<Role, string> = { LEARNER: "Học sinh", TUTOR: "Gia sư", ADMIN: "Quản trị", SUPPORT: "CSKH" };
+
+/** Only learners and tutors have a notifications page. */
+export const NOTIFICATIONS_HREF: Partial<Record<Role, string>> = { LEARNER: "/learner/notifications", TUTOR: "/tutor/notifications" };

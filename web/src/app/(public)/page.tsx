@@ -12,7 +12,7 @@ const FEATURES = [
 export default async function Home() {
   const session = await getSession();
   return (
-    <div className="grid gap-12">
+    <div className="mx-auto grid max-w-6xl gap-12 px-4 py-8">
       <section className="rounded-2xl bg-gradient-to-br from-accent to-background px-6 py-14 text-center sm:px-12">
         <h1 className="text-3xl font-bold tracking-tight sm:text-5xl">
           Kết nối gia sư <span className="text-primary">đúng nhu cầu</span>
