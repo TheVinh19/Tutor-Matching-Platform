@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -28,6 +28,8 @@ export function LoginForm({ demoPassword, inDialog, next: nextOverride }: { demo
   const params = useSearchParams();
   const next = safeNext(nextOverride ?? params.get("next"));
   const Heading = inDialog ? "h2" : "h1";
+  // Unique ids: the header popup and the /login page form can be on screen together.
+  const id = useId();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const { pending, error, run } = useAction();
@@ -52,12 +54,12 @@ export function LoginForm({ demoPassword, inDialog, next: nextOverride }: { demo
         <CardContent>
           <form className="grid gap-4" onSubmit={(ev) => { ev.preventDefault(); void login(email, password); }}>
             <div className="grid gap-1.5">
-              <Label htmlFor="email">Tên đăng nhập</Label>
-              <Input id="email" autoComplete="username" required placeholder="Tên đăng nhập hoặc email demo" value={email} onChange={(ev) => setEmail(ev.target.value)} />
+              <Label htmlFor={`${id}-login`}>Tên đăng nhập</Label>
+              <Input id={`${id}-login`} autoComplete="username" required placeholder="Tên đăng nhập hoặc email demo" value={email} onChange={(ev) => setEmail(ev.target.value)} />
             </div>
             <div className="grid gap-1.5">
-              <Label htmlFor="password">Mật khẩu</Label>
-              <Input id="password" type="password" autoComplete="current-password" required value={password} onChange={(ev) => setPassword(ev.target.value)} />
+              <Label htmlFor={`${id}-password`}>Mật khẩu</Label>
+              <Input id={`${id}-password`} type="password" autoComplete="current-password" required value={password} onChange={(ev) => setPassword(ev.target.value)} />
             </div>
             <ErrorBox error={error} />
             <Button type="submit" size="lg" disabled={pending}>{pending ? "Đang đăng nhập…" : "Đăng nhập"}</Button>

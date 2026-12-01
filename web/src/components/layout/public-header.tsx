@@ -13,7 +13,8 @@ import { cn } from "@/lib/utils";
 
 type Account = Pick<Session, "email" | "role"> | null;
 
-export function PublicHeader({ account, demoPassword }: { account: Account; demoPassword: string | null }) {
+/** loginLink: plain /login link instead of the popup (on /login and /register the popup would sit on top of the same form). */
+export function PublicHeader({ account, demoPassword = null, loginLink }: { account: Account; demoPassword?: string | null; loginLink?: boolean }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   // Signed-in users get redirected away from /register, so the link is only for guests.
@@ -35,7 +36,7 @@ export function PublicHeader({ account, demoPassword }: { account: Account; demo
   ) : (
     <>
       {/* No close() here: closing the mobile panel would unmount the popup it opens. */}
-      <LoginDialog demoPassword={demoPassword} />
+      {loginLink ? <Link href="/login" onClick={close} className={buttonVariants({ variant: "outline" })}>Đăng nhập</Link> : <LoginDialog demoPassword={demoPassword} />}
       <Link href="/register" onClick={close} className={buttonVariants()}>Đăng ký</Link>
     </>
   );
