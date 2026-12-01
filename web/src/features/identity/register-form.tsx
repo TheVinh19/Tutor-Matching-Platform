@@ -31,9 +31,9 @@ export function RegisterForm() {
   });
 
   return (
-    <Card className="mx-auto max-w-md">
+    <Card className="w-full">
       <CardHeader>
-        <CardTitle className="text-xl">Tạo tài khoản</CardTitle>
+        <CardTitle><h1 className="text-2xl font-bold text-heading">Tạo tài khoản</h1></CardTitle>
         <CardDescription>Chỉ cần tên đăng nhập và mật khẩu. Email, số điện thoại có thể bổ sung sau.</CardDescription>
       </CardHeader>
       <CardContent>

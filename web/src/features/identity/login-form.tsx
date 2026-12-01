@@ -40,10 +40,10 @@ export function LoginForm({ demoPassword }: { demoPassword: string | null }) {
   });
 
   return (
-    <div className="mx-auto grid max-w-4xl gap-6 md:grid-cols-2">
+    <div className="grid gap-6">
       <Card>
         <CardHeader>
-          <CardTitle className="text-xl">Đăng nhập</CardTitle>
+          <CardTitle><h1 className="text-2xl font-bold text-heading">Đăng nhập</h1></CardTitle>
           <CardDescription>Dùng tên đăng nhập và mật khẩu của bạn.</CardDescription>
         </CardHeader>
         <CardContent>
