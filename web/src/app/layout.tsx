@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 import { SiteHeader } from "@/components/layout/site-header";
 
 // Geist has no Vietnamese subset; Be Vietnam Pro renders diacritics correctly.
-const font = Be_Vietnam_Pro({ subsets: ["latin", "vietnamese"], weight: ["400", "500", "600", "700"], variable: "--font-sans" });
+const font = Be_Vietnam_Pro({ subsets: ["latin", "vietnamese"], weight: ["400", "500", "600", "700", "800"], variable: "--font-sans" });
 
 export const metadata: Metadata = { title: "Lumi", description: "Nền tảng kết nối gia sư" };
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

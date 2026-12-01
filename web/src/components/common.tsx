@@ -1,8 +1,11 @@
 "use client";
 import { useState } from "react";
+import Link from "next/link";
+import type { LucideIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import type { Tone } from "@/config/labels";
 import { ApiError, fmtDateTime } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -10,7 +13,7 @@ export function PageTitle({ title, description, children }: { title: string; des
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+        <h1 className="text-2xl font-bold tracking-tight text-heading">{title}</h1>
         {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
       </div>
       {children}
@@ -18,8 +21,33 @@ export function PageTitle({ title, description, children }: { title: string; des
   );
 }
 
-export function StatusBadge({ value }: { value: [string, "default" | "secondary" | "outline" | "destructive"] }) {
+export function StatusBadge({ value }: { value: [string, Tone] }) {
   return <Badge variant={value[1]}>{value[0]}</Badge>;
+}
+
+// Static class names: Tailwind cannot see classes built at runtime.
+const PASTEL = { 1: "bg-pastel-1", 2: "bg-pastel-2", 3: "bg-pastel-3", 4: "bg-pastel-4" } as const;
+
+/** Pastel number tile; with href the whole tile is a link. */
+export function StatCard({ label, value, hint, icon: Icon, tone, href }: {
+  label: React.ReactNode; value: React.ReactNode; hint?: string; icon: LucideIcon; tone: 1 | 2 | 3 | 4; href?: string;
+}) {
+  const body = (
+    <>
+      <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-white text-heading"><Icon className="size-5" aria-hidden /></span>
+      <span className="grid min-w-0 gap-0.5">
+        <span className="text-2xl font-bold text-heading tabular-nums">{value}</span>
+        <span className="text-sm text-heading">{label}</span>
+        {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
+      </span>
+    </>
+  );
+  const className = cn("flex items-start gap-3 rounded-xl p-4", PASTEL[tone]);
+  return href ? (
+    <Link href={href} className={cn(className, "ring-1 ring-transparent transition hover:ring-primary/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none")}>
+      {body}
+    </Link>
+  ) : <div className={className}>{body}</div>;
 }
 
 /** Shows the backend message; for schedule conflicts also lists the clashing sessions. */
@@ -57,7 +85,7 @@ export function Empty({ children }: { children: React.ReactNode }) {
 }
 
 export const selectClass =
-  "h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
+  "h-9 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
 
 export function NativeSelect({ className, ...props }: React.ComponentProps<"select">) {
   return <select className={cn(selectClass, className)} {...props} />;
