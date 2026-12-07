@@ -1,5 +1,6 @@
 # ai
 
-Vị trí dự kiến cho phần ai. Chưa có code nghiệp vụ hoặc cấu hình tích hợp hoạt động. Các trách nhiệm chi tiết nằm trong bản đồ nghiệp vụ của dự án.
+- `ai-config.tsx`: trang `/admin/ai-config` (provider, model, hạn mức, bật/tắt, thử prompt).
+- `ai-logs.tsx`: trang `/admin/ai-logs` (nhật ký và lượt dùng theo ngày).
 
-Xem [bản đồ toàn dự án](../../../../docs/architecture/domain-map.md).
+Chưa có màn chat cho học sinh và gia sư. Xem [bản đồ toàn dự án](../../../../docs/architecture/domain-map.md).

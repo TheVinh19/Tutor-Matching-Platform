@@ -11,7 +11,7 @@ Mỗi service sở hữu database và role riêng. `infra/postgres/init.sql` và
 | notification-service | notification_db | notification_app | Thông báo web, email và lịch sử gửi |
 | assessment-service | assessment_db | assessment_app | Ngân hàng câu hỏi, bài kiểm tra, lượt làm, câu trả lời |
 | care-service | care_db | care_app | Phiếu hỗ trợ, FAQ, khoảng trống FAQ, tầng chăm sóc, việc cần gọi, nhật ký liên hệ, nhật ký xem số điện thoại |
-| ai-service | ai_db | ai_app | Lượt hỏi đáp của trợ lý, phản hồi hữu ích, phiếu đã chuyển |
+| ai-service | ai_db | ai_app | Lượt hỏi đáp của trợ lý, phản hồi hữu ích, phiếu đã chuyển, cấu hình AI, nhật ký gọi mô hình, lượt dùng theo ngày |
 
 Khi thiết kế, lưu ERD tại `docs/database/erd.md` và thêm migration tại `server/services/<service>/src/main/resources/db/migration`.
 

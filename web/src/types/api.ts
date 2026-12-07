@@ -171,3 +171,20 @@ export type StrikeProposal = {
   id: number; learnerId: string; kind: "SELF_CANCEL" | "NO_SHOW"; sessionId: string | null; reason: string; proposedBy: string;
   status: "PENDING" | "APPROVED" | "REJECTED"; decidedBy: string | null; decisionNote: string | null; createdAt: string; decidedAt: string | null;
 };
+
+// ---- P17 ----
+export type AiProvider = "OPENAI" | "GEMINI" | "CLAUDE" | "MOCK";
+export type AiFeature = "CHAT" | "EXPLAIN" | "SUMMARY" | "QUESTION_DRAFT" | "TEST";
+export type AiCallStatus = "OK" | "ERROR" | "BLOCKED";
+export type AiConfig = {
+  provider: AiProvider; model: string; temperature: number; maxTokens: number; dailyLimitPerUser: number; enabled: boolean;
+  updatedBy: string | null; updatedAt: string; providers: { provider: AiProvider; defaultModel: string; keyConfigured: boolean }[];
+};
+export type AiLog = {
+  id: number; userId: string; feature: AiFeature; provider: string; model: string; promptMasked: string; response: string | null;
+  tokensIn: number | null; tokensOut: number | null; latencyMs: number | null; status: AiCallStatus; errorMessage: string | null; createdAt: string;
+};
+export type AiLogPage = { items: AiLog[]; page: number; size: number; total: number };
+/** key: the day in byDay, the feature in byFeature. */
+export type AiUsage = { key: string; total: number; ok: number; error: number; blocked: number; tokensIn: number; tokensOut: number };
+export type AiUsageSummary = { from: string; to: string; total: AiUsage; byDay: AiUsage[]; byFeature: AiUsage[] };

@@ -1,5 +1,5 @@
 import type {
-  CaseInfo, CaseOutcome, Channel, ExamKind, ExpEntry, Mode, PlanStatus, ProfileStatus, QuestionStatus, RankFlag, ReviewStatus, SessionStatus, Strike,
+  AiCallStatus, AiFeature, AiProvider, CaseInfo, CaseOutcome, Channel, ExamKind, ExpEntry, Mode, PlanStatus, ProfileStatus, QuestionStatus, RankFlag, ReviewStatus, SessionStatus, Strike,
   StrikeProposal, TicketCategory, TicketStatus,
 } from "@/types/api";
 
@@ -75,3 +75,12 @@ export const PROPOSAL_STATUS: Record<StrikeProposal["status"], [string, Tone]> =
 export const STARTED_PLAN: PlanStatus[] = ["CONFIRMED", "HOAN_TAT_NGHIA_VU", "KET_THUC_CO_HOAN_MOT_PHAN", "HET_KY_CON_NGHIA_VU"];
 /** Care staff see accounts by the last 8 characters of the id (care-service returns no names; demo ids share their prefix). */
 export const shortId = (id: string) => id.slice(-8);
+
+// ---- P17 ----
+export const AI_PROVIDER: Record<AiProvider, string> = {
+  OPENAI: "OpenAI", GEMINI: "Google Gemini", CLAUDE: "Anthropic Claude", MOCK: "Mock (không gọi mạng)",
+};
+export const AI_FEATURE: Record<AiFeature, string> = {
+  CHAT: "Hỏi đáp", EXPLAIN: "Giải thích câu sai", SUMMARY: "Tóm tắt trình độ", QUESTION_DRAFT: "Soạn nháp câu hỏi", TEST: "Thử prompt",
+};
+export const AI_STATUS: Record<AiCallStatus, string> = { OK: "Thành công", ERROR: "Lỗi", BLOCKED: "Bị chặn" };

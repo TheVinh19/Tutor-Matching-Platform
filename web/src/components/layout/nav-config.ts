@@ -1,6 +1,6 @@
 import {
   BadgeCheck, Bell, CalendarClock, CalendarDays, CircleQuestionMark, ClipboardList, HeartHandshake, LayoutDashboard, LifeBuoy, ListChecks,
-  MessageSquareText, Scale, Ticket, Trophy, UserRound, UserSearch, type LucideIcon,
+  MessageSquareText, Scale, ScrollText, SlidersHorizontal, Ticket, Trophy, UserRound, UserSearch, type LucideIcon,
 } from "lucide-react";
 import type { Role } from "@/lib/session";
 
@@ -48,6 +48,10 @@ export const NAV: Record<Role, NavGroup[]> = {
       { href: "/admin/cases", label: "Vụ việc", icon: Scale },
       { href: "/admin/support", label: "CSKH", icon: HeartHandshake },
       { href: "/tutors", label: "Xem gia sư", icon: UserSearch },
+    ] },
+    { title: "Trợ lý AI", items: [
+      { href: "/admin/ai-config", label: "Cấu hình AI", icon: SlidersHorizontal },
+      { href: "/admin/ai-logs", label: "Nhật ký AI", icon: ScrollText },
     ] },
   ],
   SUPPORT: [

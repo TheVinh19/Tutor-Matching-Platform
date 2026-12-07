@@ -192,17 +192,22 @@ Xếp tầng (job 06:00 giờ Việt Nam): T4 có vụ việc mở, đang bị k
 
 ## AI
 
-Trợ lý mức 2 (P17), mô hình Google Gemini; hiện chạy chế độ truy xuất, chưa gọi Gemini: trả lời từ bộ quy định có sẵn và FAQ của care, kèm nguồn; không tra dữ liệu riêng, không thao tác thay người dùng.
+Trợ lý mức 2 (P17), mô hình Google Gemini; tìm trong bộ quy định có sẵn và FAQ của care rồi nhờ mô hình diễn đạt lại, kèm nguồn; mô hình lỗi thì trả nguyên văn nguồn; không tra dữ liệu riêng, không thao tác thay người dùng.
 
 | Method | Path | Quyền | Ghi chú |
 |---|---|---|---|
-| POST | `/api/v1/ai/chat` | LEARNER/TUTOR | `{question ≤1000,conversationId?}` → `{turnId,conversationId,answer,matched,sources:[{type: FAQ\|POLICY,ref,title}],related,remainingToday}`. Không khớp → `matched=false`, câu trả lời mời chuyển CSKH, báo khoảng trống FAQ. Quá 30 câu/ngày → `429 DAILY_LIMIT`. Số điện thoại/email bị che trước khi lưu |
+| POST | `/api/v1/ai/chat` | LEARNER/TUTOR | `{question ≤1000,conversationId?}` → `{turnId,conversationId,answer,matched,sources:[{type: FAQ\|POLICY,ref,title}],related,remainingToday}`. Không khớp → `matched=false`, câu trả lời mời chuyển CSKH, báo khoảng trống FAQ. Quá hạn mức ngày (mặc định 30) → `429 DAILY_LIMIT`; admin tắt AI → `503 AI_DISABLED`. Số điện thoại/email/CCCD bị che trước khi lưu |
 | POST | `/api/v1/ai/chat/turns/{id}/feedback` | người hỏi | `{helpful}`; không hữu ích → báo khoảng trống FAQ |
 | POST | `/api/v1/ai/chat/turns/{id}/escalate` | người hỏi | tạo phiếu care (nguồn CHATBOT) với câu hỏi và câu trả lời → `{ticketId}`; lần hai → `409 ALREADY_ESCALATED` |
 | GET | `/api/v1/ai/chat/history?conversationId=` | LEARNER/TUTOR | 50 lượt gần nhất của chính mình |
 | GET | `/api/v1/ai/learning/exams/{examId}/explain` | học sinh hoặc gia sư của bài | câu sai kèm đáp án đúng và lời giải thích, chủ đề cần ôn (< 80%) |
 | GET | `/api/v1/ai/learning/plans/{planId}/summary` | 2 bên của kỳ | số bài, điểm đầu vào/gần nhất, chủ đề vững (≥ 80%), cần ôn (< 50%), tiến bộ/giảm so với đầu vào, đoạn tóm tắt |
 | GET | `/api/v1/ai/admin/stats` | ADMIN, SUPPORT | 30 ngày: số lượt, tỉ lệ trả lời được, hữu ích/không, số chuyển CSKH |
+| GET | `/api/v1/ai/status` | đã đăng nhập | `{enabled,message,dailyLimit,usedToday,remainingToday}` |
+| GET/PUT | `/api/v1/ai/admin/config` | ADMIN | `{provider: OPENAI\|GEMINI\|CLAUDE\|MOCK, model, temperature 0–2, maxTokens 1–8192, dailyLimitPerUser 1–10000, enabled}`; có hiệu lực ngay. Trả thêm `updatedBy,updatedAt,providers[].keyConfigured` |
+| POST | `/api/v1/ai/admin/config/test-prompt` | ADMIN | `{prompt ≤4000}` → `{maskedPrompt,response}`; tính lượt và ghi nhật ký `TEST`. `429 DAILY_LIMIT`, `503 AI_DISABLED`, `503 AI_UNAVAILABLE` (mô hình lỗi) |
+| GET | `/api/v1/ai/admin/logs?feature=&userId=&status=&from=&to=&page=0&size=20` | ADMIN | `{items,page,size,total}`, mới nhất trước; `status`: `OK`, `ERROR`, `BLOCKED`; ngày theo giờ Việt Nam, gồm cả hai đầu. Câu hỏi không tìm thấy nguồn không gọi mô hình nên không có trong nhật ký |
+| GET | `/api/v1/ai/admin/usage/summary?from=&to=` | ADMIN | `{from,to,total,byDay[],byFeature[]}`; mặc định 14 ngày, tối đa 92 ngày |
 
 ## Notification
 

@@ -183,6 +183,12 @@ services:
       BOOKING_SERVICE_URL: http://booking-service:8083
       DB_URL: jdbc:postgresql://postgres:5432/ai_db
       DB_USERNAME: ai_app
+      AI_PROVIDER: ${AI_PROVIDER:-mock}
+      AI_MODEL: ${AI_MODEL:-}
+      AI_OPENAI_API_KEY: ${AI_OPENAI_API_KEY:-}
+      AI_GEMINI_API_KEY: ${AI_GEMINI_API_KEY:-}
+      AI_CLAUDE_API_KEY: ${AI_CLAUDE_API_KEY:-}
+      AI_TIMEOUT_SECONDS: ${AI_TIMEOUT_SECONDS:-10}
       DB_PASSWORD: ${AI_DB_PASSWORD:-local_ai_change_me}
     depends_on:
       postgres:
