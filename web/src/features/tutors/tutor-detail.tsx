@@ -20,13 +20,13 @@ export function TutorDetail({ id, role }: { id: string; role: Role | null }) {
   const { data: tutor, error } = useLoad<PublicTutor>(`/v1/tutors/${id}`);
   const { data: free } = useLoad<WeekWindow[]>(`/v1/bookings/availability/tutors/${id}/free?fromDate=${isoToday()}&weeks=4`);
   const { data: reviews } = useLoad<Review[]>(`/v1/tutors/${id}/reviews`);
-  const { catalog, subject, level, area } = useCatalog();
+  const { subject, level, levels, area } = useCatalog();
 
   if (error) return <ErrorBox error={error} />;
   if (!tutor) return <p className="text-muted-foreground">Đang tải…</p>;
 
   const videos = tutor.videos ?? [];
-  const levels = (codes: string[]) => (catalog ? catalog.levels.map((l) => l.code).filter((c) => codes.includes(c)) : codes).map(level).join(", ");
+  const groups = groupSubjects(tutor.subjects).map((g) => ({ ...g, credentials: tutor.credentials?.filter((c) => c.subjectCodes.includes(g.subjectCode)) ?? [] }));
 
   return (
     <div className="grid gap-6 lg:grid-cols-[1fr_440px]">
@@ -52,8 +52,8 @@ export function TutorDetail({ id, role }: { id: string; role: Role | null }) {
         <Card>
           <CardHeader><CardTitle>Gia sư dạy gì?</CardTitle></CardHeader>
           <CardContent className="grid gap-4 text-sm">
-            {groupSubjects(tutor.subjects, tutor.credentials ?? []).map((g) => (
-              <section key={g.subjectCode + g.levelCodes.join()} className="grid gap-1.5 border-b pb-4 last:border-0 last:pb-0">
+            {groups.map((g) => (
+              <section key={g.key} className="grid gap-1.5 border-b pb-4 last:border-0 last:pb-0">
                 <h2 className="text-base font-semibold text-heading">{subject(g.subjectCode)} · {levels(g.levelCodes)}</h2>
                 {g.credentials.map((c, i) => (
                   <p key={i} className="flex gap-2">
@@ -61,7 +61,7 @@ export function TutorDetail({ id, role }: { id: string; role: Role | null }) {
                     <span><span className="font-medium">Lumi đã đối chiếu {EVIDENCE_LABEL[c.kind].toLowerCase()}:</span> {c.title}</span>
                   </p>
                 ))}
-                {g.credentials.length === 0 && <p className="text-muted-foreground">Chưa có bằng cấp hay kinh nghiệm được Lumi đối chiếu cho phần này.</p>}
+                {g.credentials.length === 0 && <p className="text-muted-foreground">Chưa có bằng cấp hay kinh nghiệm được Lumi đối chiếu cho môn này.</p>}
                 {videos.map((v, i) => v.subjectCode === g.subjectCode && g.levelCodes.includes(v.levelCode ?? "") && (
                   <a key={i} href={`#video-${i}`} className="flex w-fit gap-2 text-primary hover:underline">
                     <CirclePlay className="mt-0.5 size-4 shrink-0" aria-hidden /> Xem cách giảng: {v.title}

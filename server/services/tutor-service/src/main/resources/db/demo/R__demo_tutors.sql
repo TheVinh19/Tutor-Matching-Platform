@@ -62,8 +62,8 @@ WITH e AS (
          LATERAL (VALUES ('DEGREE', split_part(d.bio, ',', 1)), ('EXPERIENCE', rtrim(d.experience, '.'))) AS k (kind, title)
     WHERE d.rank >= 2 AND NOT EXISTS (SELECT 1 FROM tutor_evidence x WHERE x.account_id = p.account_id)
     RETURNING id, account_id)
-INSERT INTO evidence_subjects (evidence_id, subject_code, level_code)
-SELECT e.id, s.subject_code, s.level_code FROM e JOIN tutor_subjects s ON s.account_id = e.account_id AND s.status = 'APPROVED';
+INSERT INTO evidence_subjects (evidence_id, subject_code)
+SELECT DISTINCT e.id, s.subject_code FROM e JOIN tutor_subjects s ON s.account_id = e.account_id AND s.status = 'APPROVED';
 
 -- EXP matching the rank: rank 2 = entry 1200 (as AdminProfileController grants), rank 3 = 3800.
 INSERT INTO exp_ledger (id, tutor_id, source_key, type, points, reason, actor_id, occurred_at)

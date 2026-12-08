@@ -1,0 +1,336 @@
+"use client";
+import { useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { ChevronDown, ChevronLeft, ExternalLink } from "lucide-react";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Empty, ErrorBox, PageTitle, ReasonAction, Skeleton, StatusBadge, useAction } from "@/components/common";
+import { EVIDENCE_LABEL, MODE_LABEL, PROFILE_STATUS, REVIEW_STATUS } from "@/config/labels";
+import { useLoad } from "@/hooks/use-load";
+import { api, fmtDateTime } from "@/lib/api";
+import { useCatalog } from "@/features/tutors/catalog";
+import { groupSubjects, rank2Gaps, reviewBySubject } from "@/features/tutors/subject-groups";
+import type { EvidenceKind, HistoryEntry, ItemDecision, ProfileExtras, ReviewStatus, TutorProfile, TutorVideo } from "@/types/api";
+
+type Names = ReturnType<typeof useCatalog>;
+type Post = (path: string, body?: unknown) => Promise<void>;
+type Review = ReturnType<typeof reviewBySubject>;
+type Evidence = Review["other"]["evidence"][number];
+/** Shared by every item: whose it is, whether decisions are possible now, and how to send one. */
+type Context = { accountId: string; open: boolean; post: Post; names: Names };
+
+const ACTION_LABEL: Record<string, string> = { SUBMIT: "Gửi duyệt", APPROVE: "Duyệt", REJECT: "Từ chối" };
+const subjectId = (code: string) => `mon-${code}`;
+const evidenceId = (id: number) => `minh-chung-${id}`;
+
+/** Scrolls to an item, opening the subject it sits in. */
+function jump(id: string) {
+  const el = document.getElementById(id);
+  el?.closest("details")?.setAttribute("open", "");
+  el?.scrollIntoView({ block: "center" });
+  el?.focus({ preventScroll: true });
+}
+
+/** /admin/profiles/[id]: one tutor, reviewed subject by subject; the decision on the whole profile comes last. */
+export function ProfileReviewDetail({ id }: { id: string }) {
+  const back = useSearchParams().toString();
+  const detail = useLoad<{ profile: TutorProfile; history: HistoryEntry[] }>(`/v1/tutors/admin/profiles/${id}`);
+  const extras = useLoad<ProfileExtras>(`/v1/tutors/admin/profiles/${id}/extras`);
+  const names = useCatalog();
+  const reload = async () => { await Promise.all([detail.reload(), extras.reload()]); };
+  // Reloads after a refusal too: it usually means someone changed the item meanwhile.
+  const post: Post = async (path, body) => {
+    try {
+      await api(`/v1/tutors/admin/${path}`, { method: "POST", body });
+    } finally {
+      await reload();
+    }
+  };
+  const p = detail.data?.profile;
+  const context: Context = { accountId: id, open: p?.status === "PENDING" || p?.status === "APPROVED", post, names };
+  const review = extras.data && reviewBySubject(extras.data);
+  const error = detail.error ?? extras.error;
+
+  return (
+    <>
+      <Link href={`/admin${back && `?${back}`}`} className="mb-3 inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"><ChevronLeft className="size-4" aria-hidden /> Quay lại hàng đợi</Link>
+      {error && <div className="mb-4"><ErrorBox error={error} onRetry={() => void reload()} /></div>}
+      {!error && !(p && extras.data) && <div role="status" className="grid gap-3"><span className="sr-only">Đang tải hồ sơ…</span><Skeleton className="h-12" /><Skeleton className="h-40" /><Skeleton className="h-60" /></div>}
+      {p && extras.data && review && (
+        <>
+          <PageTitle title={p.fullName} description={`${MODE_LABEL[p.teachingMode]} · Hạng ${p.rank} · gửi ${fmtDateTime(p.submittedAt)}`}><StatusBadge value={PROFILE_STATUS[p.status]} /></PageTitle>
+          <div className="grid gap-6">
+            <Card>
+              <CardHeader><CardTitle>Thông tin gia sư tự khai</CardTitle></CardHeader>
+              <CardContent className="grid gap-2">
+                <p className="whitespace-pre-line"><span className="text-muted-foreground">Giới thiệu:</span> {p.bio || "—"}</p>
+                <p className="whitespace-pre-line"><span className="text-muted-foreground">Kinh nghiệm:</span> {p.experience || "—"}</p>
+                {p.areaCodes.length > 0 && <p><span className="text-muted-foreground">Địa bàn:</span> {p.areaCodes.map(names.area).join("; ")}</p>}
+                {p.rejectReason && <p><span className="text-muted-foreground">Lý do từ chối:</span> {p.rejectReason}</p>}
+              </CardContent>
+            </Card>
+
+            <section aria-labelledby="nang-luc" className="grid gap-3">
+              <div>
+                <h2 id="nang-luc" className="text-xl font-semibold text-heading">Năng lực theo môn</h2>
+                <p className="text-sm text-muted-foreground">Mỗi môn duyệt một lần ở cấp cao nhất; cấp thấp hơn được duyệt theo.</p>
+              </div>
+              {review.subjects.length === 0 && <Empty>Gia sư chưa chọn môn nào.</Empty>}
+              {review.subjects.map((s) => <SubjectCard key={s.subjectCode} subject={s} context={context} />)}
+              {review.other.evidence.length + review.other.videos.length > 0 && (
+                <Card>
+                  <CardHeader><CardTitle>Mục không thuộc môn nào trong hồ sơ</CardTitle></CardHeader>
+                  <CardContent>
+                    <ul>
+                      {review.other.evidence.map((e) => <EvidenceItem key={e.id} evidence={e} context={context} />)}
+                      {review.other.videos.map((v) => <VideoItem key={v.id} video={v} context={context} />)}
+                    </ul>
+                  </CardContent>
+                </Card>
+              )}
+            </section>
+
+            <ProfileDecision profile={p} history={detail.data!.history} extras={extras.data} context={context} />
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+
+/** One subject with everything that proves it, then the decision on the subject itself. */
+function SubjectCard({ subject: { subjectCode, groups, evidence, videos }, context }: { subject: Review["subjects"][number]; context: Context }) {
+  const { names } = context;
+  const waiting = [...groups.map((g) => g.first), ...evidence, ...videos].filter((i) => i.status === "PENDING").length;
+  // Starts open when something waits; stays as the admin left it after a decision.
+  const [open, setOpen] = useState(waiting > 0);
+  const kinds = Object.keys(EVIDENCE_LABEL) as EvidenceKind[];
+  return (
+    <Card className="py-0">
+      <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)} className="group">
+        <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 px-4 py-3 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset [&::-webkit-details-marker]:hidden">
+          <ChevronDown className="size-4 shrink-0 -rotate-90 transition-transform group-open:rotate-0" aria-hidden />
+          <h3 className="text-base font-semibold text-heading">{names.subject(subjectCode)} · {names.levels(groups.flatMap((g) => g.levelCodes))}</h3>
+          <span className="ml-auto flex items-center gap-2">
+            {waiting > 0 && <span className="text-xs text-muted-foreground">{waiting} mục chờ duyệt</span>}
+            {groups.map((g) => <StatusBadge key={g.key} value={REVIEW_STATUS[g.first.status]} />)}
+          </span>
+        </summary>
+        <div className="grid gap-4 border-t px-4 py-4">
+          {kinds.map((kind) => {
+            const items = evidence.filter((e) => e.kind === kind);
+            return (
+              <Block key={kind} title={EVIDENCE_LABEL[kind]} empty={items.length === 0}>
+                {items.map((e) => e.decidedUnder === subjectCode
+                  ? <EvidenceItem key={e.id} evidence={e} context={context} />
+                  : <SharedEvidence key={e.id} evidence={e} names={names} />)}
+              </Block>
+            );
+          })}
+          <Block title="Video dạy minh họa" empty={videos.length === 0}>
+            {videos.map((v) => <VideoItem key={v.id} video={v} context={context} />)}
+          </Block>
+          <section className="rounded-lg bg-muted px-3 pt-3">
+            <h4 className="font-semibold text-heading">Quyết định môn {names.subject(subjectCode)}</h4>
+            <ul>
+              {groups.map(({ key, levelCodes, first }) => {
+                const body = { accountId: context.accountId, subjectCode, levelCodes };
+                return (
+                  <ReviewItem key={key} id={first.status === "PENDING" ? subjectId(subjectCode) : undefined} context={context} type="SUBJECT" itemId={subjectCode} what={`môn ${names.subject(subjectCode)}`} status={first.status} reason={first.rejectReason}
+                    approve={() => context.post("subjects/approve", body)} reject={(reason) => context.post("subjects/reject", { ...body, reason })}>
+                    <p className="font-medium">{names.subject(subjectCode)} · {names.levels(levelCodes)}</p>
+                  </ReviewItem>
+                );
+              })}
+            </ul>
+          </section>
+        </div>
+      </details>
+    </Card>
+  );
+}
+
+function Block({ title, empty, children }: { title: string; empty: boolean; children: React.ReactNode }) {
+  return (
+    <section>
+      <h4 className="font-semibold text-heading">{title}</h4>
+      {empty ? <p className="mt-1 text-muted-foreground">Chưa có.</p> : <ul>{children}</ul>}
+    </section>
+  );
+}
+
+function EvidenceItem({ evidence: e, context }: { evidence: Evidence; context: Context }) {
+  const { post, names } = context;
+  return (
+    <ReviewItem id={evidenceId(e.id)} context={context} type="EVIDENCE" itemId={String(e.id)} what="minh chứng" status={e.status} reason={e.rejectReason}
+      link={<DocLink href={e.url}>Xem giấy tờ</DocLink>}
+      blocked={!e.title || e.subjectCodes.length === 0 ? "Thiếu tiêu đề hoặc môn: chọn Yêu cầu sửa để gia sư bổ sung." : undefined}
+      approve={() => post(`evidence/${e.id}/approve`)} reject={(reason) => post(`evidence/${e.id}/reject`, { reason })}>
+      <p className="font-medium">{e.title || EVIDENCE_LABEL[e.kind]}</p>
+      {!e.decidedUnder && <p className="text-muted-foreground">{EVIDENCE_LABEL[e.kind]} · {e.subjectCodes.map(names.subject).join(", ") || "chưa gắn môn"}</p>}
+      {e.note && <p className="text-muted-foreground">Ghi chú: {e.note}</p>}
+      {e.subjectCodes.length > 1 && <p className="text-info">Dùng chung cho {e.subjectCodes.map(names.subject).join(", ")}. Chỉ duyệt một lần, áp dụng cho tất cả.</p>}
+    </ReviewItem>
+  );
+}
+
+/** The same evidence under another subject: shown for reference, decided once at its first subject. */
+function SharedEvidence({ evidence: e, names }: { evidence: Evidence; names: Names }) {
+  const owner = names.subject(e.decidedUnder!);
+  return (
+    <li className="grid gap-2 border-t py-3 first:border-t-0">
+      <div className="flex items-start justify-between gap-2">
+        <div className="grid min-w-0 gap-0.5">
+          <p className="font-medium">{e.title || EVIDENCE_LABEL[e.kind]}</p>
+          <p className="text-info">Cùng một minh chứng với môn {owner}, duyệt một lần ở đó.</p>
+        </div>
+        <StatusBadge value={REVIEW_STATUS[e.status]} />
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <DocLink href={e.url}>Xem giấy tờ</DocLink>
+        <Button size="sm" variant="link" onClick={() => jump(evidenceId(e.id))}>Đến mục ở môn {owner}</Button>
+      </div>
+    </li>
+  );
+}
+
+function VideoItem({ video: v, context }: { video: TutorVideo; context: Context }) {
+  const { post, names } = context;
+  return (
+    <ReviewItem context={context} type="VIDEO" itemId={v.id} what="video" status={v.status} reason={v.rejectReason} link={<DocLink href={v.url}>Xem video</DocLink>}
+      approve={() => post(`videos/${v.id}/approve`)} reject={(reason) => post(`videos/${v.id}/reject`, { reason })}>
+      <p className="font-medium break-words">{v.title ?? v.url}</p>
+      {v.subjectCode && v.levelCode && <p className="text-muted-foreground">{names.subjectLevel({ subjectCode: v.subjectCode, levelCode: v.levelCode })}</p>}
+    </ReviewItem>
+  );
+}
+
+/** One item with its own decision. A reason on a waiting item is the previous decision. */
+function ReviewItem({ id, context, type, itemId, what, status, reason, link, blocked, approve, reject, children }: {
+  id?: string; context: Context; type: ItemDecision["itemType"]; itemId: string;
+  /** "môn Toán", "minh chứng", "video": names the buttons. */
+  what: string;
+  status: ReviewStatus; reason: string | null; link?: React.ReactNode;
+  /** Why this item cannot be approved as it is; it can still be sent back. */
+  blocked?: string;
+  approve: () => Promise<void>; reject: (reason: string) => Promise<void>; children: React.ReactNode;
+}) {
+  const { pending, error, run } = useAction();
+  return (
+    <li id={id} tabIndex={-1} className="grid gap-2 border-t py-3 outline-none first:border-t-0 focus:bg-accent">
+      <div className="flex items-start justify-between gap-2">
+        <div className="grid min-w-0 gap-0.5">{children}</div>
+        <StatusBadge value={REVIEW_STATUS[status]} />
+      </div>
+      {reason && <p className="text-muted-foreground">{status === "PENDING" ? "Lần trước yêu cầu sửa" : "Lý do"}: {reason}</p>}
+      <div className="flex flex-wrap gap-2">
+        {link}
+        {context.open && status === "PENDING" && (
+          <>
+            <Button size="sm" variant="outline" disabled={pending || !!blocked} onClick={() => run(approve)}>{pending ? "Đang duyệt…" : `Duyệt ${what}`}</Button>
+            <ReasonAction label={`Yêu cầu sửa ${what}`} variant="destructive" placeholder="Cần sửa gì ở mục này (gia sư sẽ thấy)" onSubmit={reject} />
+            {blocked && <span className="w-full text-xs text-muted-foreground">{blocked}</span>}
+          </>
+        )}
+      </div>
+      <ErrorBox error={error} />
+      {/* Remounted after each decision, so an open history is never stale. */}
+      <ItemHistory key={status} accountId={context.accountId} type={type} id={itemId} />
+    </li>
+  );
+}
+
+/** Past decisions on one item: who, when and why. Loaded when opened. */
+function ItemHistory({ accountId, type, id }: { accountId: string; type: ItemDecision["itemType"]; id: string }) {
+  const [show, setShow] = useState(false);
+  const { data, error } = useLoad<ItemDecision[]>(show ? `/v1/tutors/admin/profiles/${accountId}/decisions` : null);
+  const own = data?.filter((d) => d.itemType === type && d.itemId === id);
+  return (
+    <div className="grid gap-1 text-xs text-muted-foreground">
+      <button type="button" aria-expanded={show} className="w-fit hover:text-primary hover:underline" onClick={() => setShow(!show)}>{show ? "Ẩn lịch sử mục" : "Lịch sử mục này"}</button>
+      {show && (
+        <>
+          <ErrorBox error={error} />
+          {own?.length === 0 && <p>Chưa có quyết định nào.</p>}
+          <ul className="grid gap-1">
+            {own?.map((d, i) => (
+              <li key={i}>{fmtDateTime(d.createdAt)} · {d.actorEmail ?? "Admin"} · {REVIEW_STATUS[d.status][0]}{d.reason && `: ${d.reason}`}</li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** The last word on the whole profile, with whatever still prevents it. */
+function ProfileDecision({ profile: p, history, extras, context: { post, names } }: {
+  profile: TutorProfile; history: HistoryEntry[]; extras: ProfileExtras; context: Context;
+}) {
+  const [entryRank2, setEntryRank2] = useState(false);
+  const { pending, error, run } = useAction();
+  const undecided = groupSubjects(extras.subjects).filter((g) => g.first.status === "PENDING");
+  const approved = extras.subjects.filter((s) => s.status === "APPROVED");
+  const gaps = entryRank2 ? rank2Gaps(extras) : [];
+  const blocked = undecided.length > 0 || approved.length === 0 || gaps.length > 0;
+  const waiting = [...extras.evidence, ...extras.videos].filter((i) => i.status === "PENDING").length;
+  const publicVideo = extras.videos.some((v) => v.status === "APPROVED"
+    && (!v.subjectCode || approved.some((s) => s.subjectCode === v.subjectCode && s.levelCode === v.levelCode)));
+
+  return (
+    <Card>
+      <CardHeader><CardTitle><h2 className="text-xl font-semibold text-heading">Quyết định toàn hồ sơ</h2></CardTitle></CardHeader>
+      <CardContent className="grid gap-3">
+        {p.status === "PENDING" && (
+          <>
+            {blocked && (
+              <div className="rounded-lg border border-warning/30 bg-warning-soft p-3">
+                <p className="font-medium text-warning">Chưa duyệt được hồ sơ:</p>
+                <ul className="mt-1 list-disc pl-5">
+                  {undecided.map((g) => (
+                    <li key={g.key}>
+                      Chưa quyết định môn {names.subject(g.subjectCode)} · {names.levels(g.levelCodes)}. <button type="button" className="font-medium text-primary hover:underline" onClick={() => jump(subjectId(g.subjectCode))}>Đến môn này</button>
+                    </li>
+                  ))}
+                  {undecided.length === 0 && approved.length === 0 && <li>Không có môn nào được duyệt. Cần ít nhất một môn, nếu không hãy từ chối hồ sơ.</li>}
+                  {gaps.map((g) => <li key={g.subjectCode}>Hạng 2: môn {names.subject(g.subjectCode)} thiếu {g.missing.map((k) => EVIDENCE_LABEL[k].toLowerCase()).join(" và ")} đã duyệt.</li>)}
+                </ul>
+              </div>
+            )}
+            {!blocked && (waiting > 0 || !publicVideo) && (
+              <div className="rounded-lg bg-info-soft p-3">
+                {waiting > 0 && <p>Còn {waiting} minh chứng hoặc video chờ duyệt. Vẫn duyệt hồ sơ được và quay lại xử lý sau.</p>}
+                {!publicVideo && <p>Hồ sơ chưa hiện công khai sau khi duyệt, vì chưa có video được duyệt cho môn đã duyệt.</p>}
+              </div>
+            )}
+            <label className="flex items-start gap-2">
+              <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-primary" checked={entryRank2} onChange={(e) => setEntryRank2(e.target.checked)} />
+              Xếp Hạng 2 đầu vào (mỗi môn được duyệt phải có bằng cấp và ≥ 1 năm kinh nghiệm đã duyệt; khởi tạo 1.200 EXP)
+            </label>
+            <ErrorBox error={error} />
+            <div className="flex flex-wrap items-center gap-2">
+              <Button disabled={pending || blocked} onClick={() => run(() => post(`profiles/${p.accountId}/approve`, { entryRank2 }))}>{pending ? "Đang duyệt…" : "Duyệt hồ sơ"}</Button>
+              <ReasonAction label="Từ chối hồ sơ" variant="destructive" placeholder="Lý do từ chối (gia sư sẽ thấy)" onSubmit={(reason) => post(`profiles/${p.accountId}/reject`, { reason })} />
+            </div>
+          </>
+        )}
+        {p.status === "APPROVED" && <p>Hồ sơ đã duyệt {fmtDateTime(p.reviewedAt)}. Mục mới của gia sư được duyệt ngay tại từng môn ở trên.</p>}
+        {p.status === "REJECTED" && <p>Hồ sơ đã bị từ chối {fmtDateTime(p.reviewedAt)}. Chờ gia sư sửa và gửi lại.</p>}
+        {p.status === "DRAFT" && <p>Gia sư đang soạn hồ sơ và chưa gửi duyệt.</p>}
+        {history.length > 0 && (
+          <details className="text-xs text-muted-foreground">
+            <summary className="w-fit cursor-pointer text-sm text-primary hover:underline">Lịch sử hồ sơ</summary>
+            <ul className="mt-2 grid gap-1">
+              {history.map((h, i) => <li key={i}>{fmtDateTime(h.createdAt)} · {ACTION_LABEL[h.action] ?? h.action}{h.reason ? ` · ${h.reason}` : ""}</li>)}
+            </ul>
+          </details>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function DocLink({ href, children }: { href: string; children: React.ReactNode }) {
+  return <a href={href} target="_blank" rel="noreferrer" className={buttonVariants({ size: "sm", variant: "outline", className: "text-primary" })}>{children} <ExternalLink aria-hidden /></a>;
+}

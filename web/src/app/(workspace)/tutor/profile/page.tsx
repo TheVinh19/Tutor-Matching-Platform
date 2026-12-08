@@ -1,5 +1,6 @@
+import { Suspense } from "react";
 import { ProfileEditor } from "@/features/tutors/profile-editor";
 
 export default function Page() {
-  return <ProfileEditor />;
+  return <Suspense><ProfileEditor /></Suspense>;
 }

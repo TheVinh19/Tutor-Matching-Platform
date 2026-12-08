@@ -41,15 +41,15 @@ WITH e AS (
     FROM tutor_profiles p WHERE account_id = '00000000-0000-0000-0000-000000000002'
         AND NOT EXISTS (SELECT 1 FROM tutor_evidence x WHERE x.account_id = p.account_id)
     RETURNING id)
-INSERT INTO evidence_subjects (evidence_id, subject_code, level_code)
-SELECT e.id, 'TOAN', l FROM e, unnest(ARRAY['THCS', 'THPT']) AS l;
+INSERT INTO evidence_subjects (evidence_id, subject_code)
+SELECT e.id, 'TOAN' FROM e;
 
--- tutor2 (pending): both subjects and one degree wait for the admin.
+-- tutor2 (pending): the subject and one degree wait for the admin.
 WITH e AS (
     INSERT INTO tutor_evidence (account_id, kind, title, url)
     SELECT account_id, 'DEGREE', 'Cử nhân Ngữ văn', 'https://drive.google.com/demo'
     FROM tutor_profiles p WHERE account_id = '00000000-0000-0000-0000-000000000003' AND status = 'PENDING'
         AND NOT EXISTS (SELECT 1 FROM tutor_evidence x WHERE x.account_id = p.account_id)
     RETURNING id)
-INSERT INTO evidence_subjects (evidence_id, subject_code, level_code)
-SELECT e.id, 'VAN', l FROM e, unnest(ARRAY['THPT', 'LUYEN_THI']) AS l;
+INSERT INTO evidence_subjects (evidence_id, subject_code)
+SELECT e.id, 'VAN' FROM e;

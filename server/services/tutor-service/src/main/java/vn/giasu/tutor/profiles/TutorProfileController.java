@@ -46,7 +46,7 @@ class TutorProfileController {
                          List<PublicVideo> videos, List<Credential> credentials, boolean newcomer) {}
     record PublicVideo(String url, String title, String subjectCode, String levelCode) {}
     /** Evidence an admin checked, per approved subject. The document link itself is never public. */
-    record Credential(String kind, String title, List<SubjectLevel> subjects) {}
+    record Credential(String kind, String title, List<String> subjectCodes) {}
 
     /** For booking-service: is this tutor allowed to take learners. */
     record InternalProfile(UUID accountId, String fullName, Status status, Mode teachingMode, int rank, List<SubjectLevel> subjects,
@@ -106,6 +106,7 @@ class TutorProfileController {
             throw new ApiException(HttpStatus.CONFLICT, "INVALID_STATUS", "Hồ sơ không ở trạng thái nháp hoặc bị từ chối");
         }
         jdbc.sql("UPDATE tutor_subjects SET status = 'PENDING' WHERE account_id = ? AND status = 'REJECTED'").param(accountId).update();
+        store.approveCoveredLevels(accountId);
         return store.find(accountId).orElseThrow();
     }
 
@@ -121,8 +122,9 @@ class TutorProfileController {
                 SELECT coalesce(min(created_at) > now() - interval '30 days', false) FROM approval_history WHERE account_id = ? AND action = 'APPROVE'""")
                 .param(accountId).query(Boolean.class).single();
         List<Credential> credentials = store.evidence(accountId).stream().filter(e -> "APPROVED".equals(e.status()))
-                .map(e -> new Credential(e.kind(), e.title(), e.subjects().stream().filter(p.subjects()::contains).toList()))
-                .filter(c -> !c.subjects().isEmpty()).toList();
+                .map(e -> new Credential(e.kind(), e.title(), e.subjectCodes().stream()
+                        .filter(code -> p.subjects().stream().anyMatch(x -> x.subjectCode().equals(code))).toList()))
+                .filter(c -> !c.subjectCodes().isEmpty()).toList();
         ExpLedger.Stats s = ledger.stats(accountId);
         return new PublicProfile(p.accountId(), p.fullName(), p.bio(), p.experience(), p.teachingMode(), p.rank(), p.subjects(), p.areaCodes(),
                 s.taughtSessions(), RankRules.completionRate(s.taughtSessions(), s.tutorFaultFailed()), s.tutorFaultFailed(), videos, credentials, newcomer);

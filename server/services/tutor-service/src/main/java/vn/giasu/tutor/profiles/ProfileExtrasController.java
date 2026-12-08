@@ -29,7 +29,7 @@ import vn.giasu.tutor.profiles.ProfileStore.SubjectLevel;
 
 /**
  * Parts of a tutor profile reviewed one by one: subjects (P09), teaching videos (P12, YouTube links, at most 3, ≥1 approved to be
- * public) and evidence links (degree, ≥1 year experience). Videos and evidence name the subject/level they prove.
+ * public) and evidence links (degree, ≥1 year experience). Evidence names the subjects it proves, a video its subject and level.
  */
 @RestController
 class ProfileExtrasController {
@@ -40,17 +40,18 @@ class ProfileExtrasController {
                         String url,
                         @NotBlank @Size(max = 150) String title, @NotBlank @Size(max = 32) String subjectCode, @NotBlank @Size(max = 32) String levelCode) {}
     record SubjectRequest(@NotBlank @Size(max = 32) String subjectCode, @NotBlank @Size(max = 32) String levelCode) {}
-    record SubjectDecision(@NotNull UUID accountId, @NotBlank String subjectCode, @NotBlank String levelCode, @Size(max = 1000) String reason) {}
+    /** One decision per subject. levelCodes: the waiting levels the admin saw, so one added meanwhile is not decided unseen. */
+    record SubjectDecision(@NotNull UUID accountId, @NotBlank String subjectCode, @NotEmpty List<@NotBlank String> levelCodes, @Size(max = 1000) String reason) {}
     /** title is what learners see once approved ("Cử nhân Sư phạm Toán"); url and note are for the admin only. */
     record EvidenceRequest(@NotNull EvidenceKind kind, @NotBlank @Size(max = 150) String title,
-                           @NotEmpty @Size(max = 30) List<@Valid @NotNull SubjectRequest> subjects, @NotBlank @Size(max = 500) @Pattern(regexp = "https://\\S+", message = "phải là link https") String url,
+                           @NotEmpty @Size(max = 30) List<@NotBlank String> subjectCodes, @NotBlank @Size(max = 500) @Pattern(regexp = "https://\\S+", message = "phải là link https") String url,
                            @Size(max = 1000) String note) {}
     record ReasonRequest(@NotBlank @Size(max = 1000) String reason) {}
 
     record Video(UUID id, UUID accountId, String url, String title, String subjectCode, String levelCode, String status, String rejectReason, OffsetDateTime reviewedAt, OffsetDateTime createdAt) {}
     record SubjectItem(UUID accountId, String subjectCode, String levelCode, String status, String rejectReason) {}
     record Extras(List<Video> videos, List<SubjectItem> subjects, List<Evidence> evidence) {}
-    /** itemId: evidence id, video id, or SUBJECT|LEVEL. */
+    /** itemId: evidence id, video id, or subject code. */
     record ItemDecision(String itemType, String itemId, String status, String reason, String actorEmail, OffsetDateTime createdAt) {}
     record ReviewState(String status, boolean entryRank2) {}
 
@@ -125,6 +126,7 @@ class ProfileExtrasController {
                 INSERT INTO tutor_subjects (account_id, subject_code, level_code, status) VALUES (?, ?, ?, 'PENDING')
                 ON CONFLICT (account_id, subject_code, level_code) DO UPDATE SET status = 'PENDING'""")
                 .params(me, r.subjectCode(), r.levelCode()).update();
+        store.approveCoveredLevels(me);
         return extras(me);
     }
 
@@ -133,10 +135,10 @@ class ProfileExtrasController {
     @Transactional
     Extras addEvidence(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody EvidenceRequest r) {
         UUID me = lockedProfile(TutorProfileController.id(jwt));
-        requireDeclared(me, r.subjects());
+        requireDeclared(me, r.subjectCodes());
         long id = jdbc.sql("INSERT INTO tutor_evidence (account_id, kind, title, url, note) VALUES (?, ?, ?, ?, ?) RETURNING id")
                 .params(me, r.kind().name(), r.title().strip(), r.url().strip(), note(r)).query(Long.class).single();
-        linkSubjects(id, r.subjects());
+        linkSubjects(id, r.subjectCodes());
         return extras(me);
     }
 
@@ -146,14 +148,14 @@ class ProfileExtrasController {
     @Transactional
     Extras resubmitEvidence(@AuthenticationPrincipal Jwt jwt, @PathVariable long id, @Valid @RequestBody EvidenceRequest r) {
         UUID me = lockedProfile(TutorProfileController.id(jwt));
-        requireDeclared(me, r.subjects());
+        requireDeclared(me, r.subjectCodes());
         int updated = jdbc.sql("""
                 UPDATE tutor_evidence SET kind = ?, title = ?, url = ?, note = ?, status = 'PENDING'
                 WHERE id = ? AND account_id = ? AND status = 'REJECTED'""")
                 .params(r.kind().name(), r.title().strip(), r.url().strip(), note(r), id, me).update();
         if (updated == 0) throw notRejected();
         jdbc.sql("DELETE FROM evidence_subjects WHERE evidence_id = ?").param(id).update();
-        linkSubjects(id, r.subjects());
+        linkSubjects(id, r.subjectCodes());
         return extras(me);
     }
 
@@ -235,7 +237,7 @@ class ProfileExtrasController {
                 SELECT EXISTS (SELECT 1 FROM tutor_evidence e WHERE id = ?
                     AND (title = '' OR NOT EXISTS (SELECT 1 FROM evidence_subjects s WHERE s.evidence_id = e.id)))""")
                 .param(id).query(Boolean.class).single();
-        if (incomplete) throw new ApiException(HttpStatus.CONFLICT, "EVIDENCE_INCOMPLETE", "Minh chứng thiếu tiêu đề hoặc môn/cấp, hãy yêu cầu gia sư sửa");
+        if (incomplete) throw new ApiException(HttpStatus.CONFLICT, "EVIDENCE_INCOMPLETE", "Minh chứng thiếu tiêu đề hoặc môn, hãy yêu cầu gia sư sửa");
         UUID accountId = jdbc.sql("""
                 UPDATE tutor_evidence SET status = ?, reject_reason = ?, reviewed_by = ?, reviewed_at = now()
                 WHERE id = ? AND status = 'PENDING' RETURNING account_id""")
@@ -253,14 +255,15 @@ class ProfileExtrasController {
             throw new ApiException(HttpStatus.CONFLICT, "INVALID_STATUS", "Hồ sơ chưa được gửi duyệt");
         }
         if ("APPROVED".equals(to) && profile.entryRank2()) {
-            store.requireRank2Evidence(r.accountId(), List.of(new SubjectLevel(r.subjectCode(), r.levelCode())));
+            store.requireRank2Evidence(r.accountId(), List.of(r.subjectCode()));
         }
         int updated = jdbc.sql("""
                 UPDATE tutor_subjects SET status = ?, reject_reason = ?, reviewed_by = ?, reviewed_at = now()
-                WHERE account_id = ? AND subject_code = ? AND level_code = ? AND status = 'PENDING'""")
-                .params(to, reason, UUID.fromString(jwt.getSubject()), r.accountId(), r.subjectCode(), r.levelCode()).update();
+                WHERE account_id = ? AND subject_code = ? AND level_code = ANY (?) AND status = 'PENDING'""")
+                .params(to, reason, UUID.fromString(jwt.getSubject()), r.accountId(), r.subjectCode(), r.levelCodes().toArray(String[]::new)).update();
         if (updated == 0) throw new ApiException(HttpStatus.CONFLICT, "INVALID_STATUS", "Không có môn đang chờ duyệt này");
-        logDecision(jwt, r.accountId(), "SUBJECT", r.subjectCode() + "|" + r.levelCode(), to, reason);
+        store.approveCoveredLevels(r.accountId());
+        logDecision(jwt, r.accountId(), "SUBJECT", r.subjectCode(), to, reason);
         return extras(r.accountId());
     }
 
@@ -277,23 +280,26 @@ class ProfileExtrasController {
 
     /** replaced: the video being replaced, null when adding. */
     private void checkVideo(UUID me, UUID replaced, VideoRequest r) {
-        requireDeclared(me, List.of(new SubjectRequest(r.subjectCode(), r.levelCode())));
+        List<SubjectRequest> declared = jdbc.sql("SELECT subject_code, level_code FROM tutor_subjects WHERE account_id = ?")
+                .param(me).query(SubjectRequest.class).list();
+        if (!declared.contains(new SubjectRequest(r.subjectCode(), r.levelCode()))) throw notDeclared();
         long live = jdbc.sql("SELECT count(*) FROM tutor_videos WHERE account_id = ? AND status <> 'REJECTED' AND id IS DISTINCT FROM ?::uuid").params(me, replaced).query(Long.class).single();
         if (live >= MAX_VIDEOS) throw new ApiException(HttpStatus.CONFLICT, "VIDEO_LIMIT", "Tối đa 3 video");
     }
 
-    /** Evidence and videos are only about subjects the tutor declared, whatever their review status. */
-    private void requireDeclared(UUID me, List<SubjectRequest> subjects) {
-        List<SubjectRequest> declared = jdbc.sql("SELECT subject_code, level_code FROM tutor_subjects WHERE account_id = ?")
-                .param(me).query(SubjectRequest.class).list();
-        if (!declared.containsAll(subjects)) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "SUBJECT_NOT_DECLARED", "Chỉ chọn được môn/cấp đã khai trong hồ sơ");
-        }
+    /** Evidence (like videos) is only about subjects the tutor declared, whatever their review status. */
+    private void requireDeclared(UUID me, List<String> subjectCodes) {
+        List<String> declared = jdbc.sql("SELECT DISTINCT subject_code FROM tutor_subjects WHERE account_id = ?").param(me).query(String.class).list();
+        if (!declared.containsAll(subjectCodes)) throw notDeclared();
     }
 
-    private void linkSubjects(long evidenceId, List<SubjectRequest> subjects) {
-        subjects.stream().distinct().forEach(s -> jdbc.sql("INSERT INTO evidence_subjects (evidence_id, subject_code, level_code) VALUES (?, ?, ?)")
-                .params(evidenceId, s.subjectCode(), s.levelCode()).update());
+    private static ApiException notDeclared() {
+        return new ApiException(HttpStatus.BAD_REQUEST, "SUBJECT_NOT_DECLARED", "Chỉ chọn được môn/cấp đã khai trong hồ sơ");
+    }
+
+    private void linkSubjects(long evidenceId, List<String> subjectCodes) {
+        subjectCodes.stream().distinct().forEach(code -> jdbc.sql("INSERT INTO evidence_subjects (evidence_id, subject_code) VALUES (?, ?)")
+                .params(evidenceId, code).update());
     }
 
     private static String note(EvidenceRequest r) {

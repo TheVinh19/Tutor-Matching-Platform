@@ -64,7 +64,7 @@ class AdminProfileController {
         ProfileDetail approved = decide(accountId, Status.APPROVED, jwt, request == null ? null : request.note());
         if (store.hasPendingSubjects(accountId)) throw new ApiException(HttpStatus.CONFLICT, "SUBJECTS_PENDING", "Cần duyệt hoặc yêu cầu sửa từng môn trước");
         if (approved.profile().subjects().isEmpty()) throw new ApiException(HttpStatus.CONFLICT, "NO_APPROVED_SUBJECT", "Cần ít nhất một môn được duyệt");
-        if (entryRank2) store.requireRank2Evidence(accountId, approved.profile().subjects());
+        if (entryRank2) store.requireRank2Evidence(accountId, approved.profile().subjects().stream().map(ProfileStore.SubjectLevel::subjectCode).toList());
         if (entryRank2 && approved.profile().rank() == 1) {
             UUID admin = UUID.fromString(jwt.getSubject());
             jdbc.sql("UPDATE tutor_profiles SET rank = 2, entry_rank2 = true, rank_since = now(), updated_at = now() WHERE account_id = ?")

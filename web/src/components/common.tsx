@@ -97,6 +97,21 @@ export function NativeSelect({ className, ...props }: React.ComponentProps<"sele
   return <select className={cn(selectClass, className)} {...props} />;
 }
 
+/** Visible label above one control. Fields are required unless marked optional. */
+export function Field({ label, optional, hint, children }: { label: string; optional?: boolean; hint?: string; children: React.ReactNode }) {
+  return (
+    <div className="grid gap-1.5">
+      <label className="grid gap-1.5">
+        <span className="text-sm font-medium">
+          {label} {optional ? <span className="font-normal text-muted-foreground">(tùy chọn)</span> : <span aria-hidden className="text-destructive">*</span>}
+        </span>
+        {children}
+      </label>
+      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+    </div>
+  );
+}
+
 /** Runs an async action and keeps its error/pending state. */
 export function useAction() {
   const [pending, setPending] = useState(false);

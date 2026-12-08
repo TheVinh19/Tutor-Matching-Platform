@@ -21,7 +21,7 @@ export type PublicTutor = Pick<TutorProfile, "accountId" | "fullName" | "bio" | 
   credentials?: Credential[]; newcomer?: boolean;
 };
 export type EvidenceKind = "DEGREE" | "EXPERIENCE";
-export type Credential = { kind: EvidenceKind; title: string; subjects: SubjectLevel[] };
+export type Credential = { kind: EvidenceKind; title: string; subjectCodes: string[] };
 export type SearchPage = { items: PublicTutor[]; page: number; size: number; total: number };
 export type Review = { id: string; planId: string; content: string; createdAt: string; reply: string | null; repliedAt: string | null };
 export type FullReview = Review & {
@@ -93,9 +93,9 @@ export type TutorVideo = {
 export type SubjectItem = { accountId: string; subjectCode: string; levelCode: string; status: ReviewStatus; rejectReason: string | null };
 export type TutorEvidence = {
   id: number; kind: EvidenceKind; title: string; url: string; note: string | null; status: ReviewStatus; rejectReason: string | null;
-  createdAt: string; subjects: SubjectLevel[];
+  createdAt: string; subjectCodes: string[];
 };
-/** itemId: evidence id, video id, or SUBJECT|LEVEL. actorEmail null on decisions made before it was recorded. */
+/** itemId: evidence id, video id, or subject code. actorEmail null on decisions made before it was recorded. */
 export type ItemDecision = {
   itemType: "SUBJECT" | "EVIDENCE" | "VIDEO"; itemId: string; status: "APPROVED" | "REJECTED"; reason: string | null; actorEmail: string | null; createdAt: string;
 };

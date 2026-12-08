@@ -30,7 +30,7 @@ public class ProfileStore {
     }
 
     public record Evidence(long id, String kind, String title, String url, String note, String status, String rejectReason,
-                           java.time.OffsetDateTime createdAt, List<SubjectLevel> subjects) {}
+                           java.time.OffsetDateTime createdAt, List<String> subjectCodes) {}
 
     /** Videos learners may see: approved, and not about a subject the tutor is not approved for. */
     public static final String PUBLIC_VIDEO = """
@@ -135,10 +135,10 @@ public class ProfileStore {
     }
 
     public List<Evidence> evidence(UUID accountId) {
-        Map<Long, List<SubjectLevel>> subjects = jdbc.sql("""
-                SELECT es.evidence_id, es.subject_code, es.level_code FROM evidence_subjects es JOIN tutor_evidence e ON e.id = es.evidence_id
-                WHERE e.account_id = ? ORDER BY es.subject_code, es.level_code""").param(accountId)
-                .query((rs, n) -> Map.entry(rs.getLong(1), new SubjectLevel(rs.getString(2), rs.getString(3)))).list().stream()
+        Map<Long, List<String>> subjects = jdbc.sql("""
+                SELECT es.evidence_id, es.subject_code FROM evidence_subjects es JOIN tutor_evidence e ON e.id = es.evidence_id
+                WHERE e.account_id = ? ORDER BY es.subject_code""").param(accountId)
+                .query((rs, n) -> Map.entry(rs.getLong(1), rs.getString(2))).list().stream()
                 .collect(Collectors.groupingBy(Map.Entry::getKey, Collectors.mapping(Map.Entry::getValue, Collectors.toList())));
         return jdbc.sql("SELECT id, kind, title, url, note, status, reject_reason, created_at FROM tutor_evidence WHERE account_id = ? ORDER BY id")
                 .param(accountId)
@@ -149,14 +149,24 @@ public class ProfileStore {
     }
 
     /** Rank is account-wide and sets the price, so rank 2 entry needs approved degree and experience evidence for every subject taught. */
-    public void requireRank2Evidence(UUID accountId, List<SubjectLevel> subjects) {
+    public void requireRank2Evidence(UUID accountId, Collection<String> subjectCodes) {
         List<Evidence> approved = evidence(accountId).stream().filter(e -> "APPROVED".equals(e.status())).toList();
-        List<SubjectLevel> missing = subjects.stream()
-                .filter(s -> approved.stream().filter(e -> e.subjects().contains(s)).map(Evidence::kind).distinct().count() < 2).toList();
+        List<String> missing = subjectCodes.stream().distinct()
+                .filter(s -> approved.stream().filter(e -> e.subjectCodes().contains(s)).map(Evidence::kind).distinct().count() < 2).toList();
         if (!missing.isEmpty()) {
             throw new ApiException(HttpStatus.CONFLICT, "EVIDENCE_REQUIRED",
-                    "Hạng 2 đầu vào: mỗi môn/cấp cần bằng cấp và kinh nghiệm ≥ 1 năm đã duyệt", missing);
+                    "Hạng 2 đầu vào: mỗi môn cần bằng cấp và kinh nghiệm ≥ 1 năm đã duyệt", missing);
         }
+    }
+
+    /** Whoever is approved for a level may teach the lower levels of that subject they declared. */
+    public void approveCoveredLevels(UUID accountId) {
+        jdbc.sql("""
+                UPDATE tutor_subjects s SET status = 'APPROVED', reject_reason = NULL FROM levels l
+                WHERE s.account_id = ? AND l.code = s.level_code AND s.status <> 'APPROVED'
+                  AND EXISTS (SELECT 1 FROM tutor_subjects a JOIN levels al ON al.code = a.level_code
+                      WHERE a.account_id = s.account_id AND a.subject_code = s.subject_code AND a.status = 'APPROVED' AND al.sort_order > l.sort_order)""")
+                .param(accountId).update();
     }
 
     public boolean hasPendingSubjects(UUID accountId) {

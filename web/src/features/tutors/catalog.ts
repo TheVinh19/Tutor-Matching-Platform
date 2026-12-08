@@ -15,6 +15,8 @@ export function useCatalog() {
       const a = data?.areas.find((x) => x.code === code);
       return a ? `${a.name}, ${a.province}` : code;
     },
+    /** "THCS, THPT", lowest level first. */
+    levels: (codes: string[]) => (data ? data.levels.map((l) => l.code).filter((c) => codes.includes(c)) : codes).map((c) => find(data?.levels, c)).join(", "),
     subjectLevel(s: SubjectLevel) {
       return `${find(data?.subjects, s.subjectCode)} ${find(data?.levels, s.levelCode)}`;
     },

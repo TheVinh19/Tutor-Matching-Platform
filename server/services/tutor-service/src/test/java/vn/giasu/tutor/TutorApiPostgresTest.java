@@ -83,7 +83,8 @@ class TutorApiPostgresTest {
     static String videoJson(String url, String subject) { return "{\"url\":\"" + url + "\",\"title\":\"Bài giảng mẫu\"," + subject.substring(1); }
 
     static String evidenceJson(String kind, String title, String... subjects) {
-        return "{\"kind\":\"%s\",\"title\":\"%s\",\"url\":\"https://drive.google.com/x\",\"subjects\":[%s]}".formatted(kind, title, String.join(",", subjects));
+        return "{\"kind\":\"%s\",\"title\":\"%s\",\"url\":\"https://drive.google.com/x\",\"subjectCodes\":[%s]}".formatted(kind, title,
+                java.util.Arrays.stream(subjects).map(s -> "\"" + JsonPath.<String>read(s, "$.subjectCode") + "\"").collect(java.util.stream.Collectors.joining(",")));
     }
 
     /** Adds evidence as the tutor and returns its id. */
@@ -95,7 +96,8 @@ class TutorApiPostgresTest {
 
     ResultActions decideSubject(UUID tutor, String subject, boolean approve) throws Exception {
         return call(post("/api/v1/tutors/admin/subjects/" + (approve ? "approve" : "reject")), admin, "ADMIN",
-                "{\"accountId\":\"" + tutor + "\",\"reason\":\"Cần bổ sung minh chứng\"," + subject.substring(1));
+                "{\"accountId\":\"" + tutor + "\",\"reason\":\"Cần bổ sung minh chứng\",\"subjectCode\":\"" + JsonPath.<String>read(subject, "$.subjectCode")
+                        + "\",\"levelCodes\":[\"" + JsonPath.<String>read(subject, "$.levelCode") + "\"]}");
     }
 
     void approveDeclaredSubjects(UUID tutor, String subjects) throws Exception {
@@ -324,7 +326,7 @@ class TutorApiPostgresTest {
         call(post("/api/v1/tutors/admin/evidence/" + degree + "/approve"), admin, "ADMIN", null).andExpect(status().isOk());
         // Both groups submitted but only one approved: still not enough, and the failed approval leaves the profile pending.
         call(post(approve), admin, "ADMIN", entry).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("EVIDENCE_REQUIRED"))
-                .andExpect(jsonPath("$.details[0].subjectCode").value("TOAN"));
+                .andExpect(jsonPath("$.details[0]").value("TOAN"));
         call(get("/api/v1/tutors/me/profile"), tutor, "TUTOR", null).andExpect(jsonPath("$.status").value("PENDING")).andExpect(jsonPath("$.rank").value(1));
         call(post("/api/v1/tutors/admin/evidence/" + experience + "/approve"), admin, "ADMIN", null).andExpect(status().isOk());
         call(post(approve), admin, "ADMIN", entry).andExpect(jsonPath("$.profile.rank").value(2));
@@ -371,7 +373,7 @@ class TutorApiPostgresTest {
         call(get("/api/v1/tutors/internal/profiles/" + tutor), UUID.randomUUID(), "SERVICE", null)
                 .andExpect(jsonPath("$.subjects", org.hamcrest.Matchers.hasSize(1))).andExpect(jsonPath("$.rankUnderReview").value(false));
         call(get("/api/v1/tutors/search?subjects=ANH"), null, null, null).andExpect(jsonPath("$.items[*].accountId", not(hasItem(tutor.toString()))));
-        String decision = "{\"accountId\":\"" + tutor + "\",\"subjectCode\":\"ANH\",\"levelCode\":\"THCS\"}";
+        String decision = "{\"accountId\":\"" + tutor + "\",\"subjectCode\":\"ANH\",\"levelCodes\":[\"THCS\"]}";
         call(post("/api/v1/tutors/admin/subjects/reject"), admin, "ADMIN", decision).andExpect(status().isBadRequest());
         call(post("/api/v1/tutors/admin/subjects/approve"), admin, "ADMIN", decision).andExpect(jsonPath("$.subjects[*].status", not(hasItem("PENDING"))));
         call(get("/api/v1/tutors/search?subjects=ANH"), null, null, null).andExpect(jsonPath("$.items[*].accountId", hasItem(tutor.toString())));
@@ -404,7 +406,7 @@ class TutorApiPostgresTest {
         call(put("/api/v1/tutors/me/profile"), tutor, "TUTOR", both).andExpect(jsonPath("$.subjects", org.hamcrest.Matchers.hasSize(2)));
         call(put("/api/v1/tutors/me/evidence/" + degree), UUID.randomUUID(), "TUTOR", evidenceJson("DEGREE", "Cử nhân", TOAN)).andExpect(status().isNotFound());
         call(put("/api/v1/tutors/me/evidence/" + degree), tutor, "TUTOR", evidenceJson("DEGREE", "Cử nhân Sư phạm Toán", TOAN))
-                .andExpect(jsonPath("$.evidence[0].status").value("PENDING")).andExpect(jsonPath("$.evidence[0].subjects", org.hamcrest.Matchers.hasSize(1)))
+                .andExpect(jsonPath("$.evidence[0].status").value("PENDING")).andExpect(jsonPath("$.evidence[0].subjectCodes", org.hamcrest.Matchers.hasSize(1)))
                 .andExpect(jsonPath("$.evidence[0].rejectReason").value("Bằng Toán không gắn được với Lý"));
         call(put("/api/v1/tutors/me/evidence/" + degree), tutor, "TUTOR", evidenceJson("DEGREE", "Khác", TOAN)).andExpect(status().isConflict());
         call(post("/api/v1/tutors/me/profile/submit"), tutor, "TUTOR", null).andExpect(status().isOk());
@@ -478,8 +480,28 @@ class TutorApiPostgresTest {
                 .andExpect(jsonPath("$[?(@.itemType == 'EVIDENCE')].status", org.hamcrest.Matchers.contains("APPROVED", "REJECTED")))
                 .andExpect(jsonPath("$[?(@.itemType == 'EVIDENCE')].reason", hasItem("Thiếu thời gian giảng dạy")))
                 .andExpect(jsonPath("$[0].actorEmail").value("admin@t.vn"))
-                .andExpect(jsonPath("$[?(@.itemType == 'SUBJECT')].itemId", hasItem("TOAN|THCS")))
+                .andExpect(jsonPath("$[?(@.itemType == 'SUBJECT')].itemId", hasItem("TOAN")))
                 .andExpect(jsonPath("$[*].itemType", hasItem("VIDEO")));
+    }
+
+    /** One decision at the highest level covers the lower ones; only a higher level needs a new review. */
+    @Test
+    void approvedLevelCoversLowerLevelsOfTheSubject() throws Exception {
+        UUID tutor = UUID.randomUUID();
+        String thpt = "{\"subjectCode\":\"TOAN\",\"levelCode\":\"THPT\"}";
+        String primary = "{\"subjectCode\":\"TOAN\",\"levelCode\":\"TIEU_HOC\"}";
+        String exam = "{\"subjectCode\":\"TOAN\",\"levelCode\":\"LUYEN_THI\"}";
+        call(put("/api/v1/tutors/me/profile"), tutor, "TUTOR", profileJson("ONLINE", TOAN + "," + thpt, "")).andExpect(status().isOk());
+        call(post("/api/v1/tutors/me/profile/submit"), tutor, "TUTOR", null).andExpect(status().isOk());
+        decideSubject(tutor, thpt, true).andExpect(jsonPath("$.subjects[*].status", org.hamcrest.Matchers.contains("APPROVED", "APPROVED")));
+        call(post("/api/v1/tutors/admin/profiles/" + tutor + "/approve"), admin, "ADMIN", null).andExpect(status().isOk());
+
+        call(post("/api/v1/tutors/me/subjects"), tutor, "TUTOR", primary).andExpect(jsonPath("$.subjects[*].status", not(hasItem("PENDING"))));
+        call(post("/api/v1/tutors/me/subjects"), tutor, "TUTOR", exam)
+                .andExpect(jsonPath("$.subjects[?(@.levelCode == 'LUYEN_THI')].status", hasItem("PENDING")));
+        call(post("/api/v1/tutors/me/subjects"), tutor, "TUTOR", "{\"subjectCode\":\"VAN\",\"levelCode\":\"TIEU_HOC\"}")
+                .andExpect(jsonPath("$.subjects[?(@.subjectCode == 'VAN')].status", hasItem("PENDING")));
+        decideSubject(tutor, thpt, true).andExpect(status().isConflict()); // the waiting level is not the one the admin saw
     }
 
     @Test
