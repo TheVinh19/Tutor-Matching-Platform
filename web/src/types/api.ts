@@ -95,6 +95,10 @@ export type TutorEvidence = {
   id: number; kind: EvidenceKind; title: string; url: string; note: string | null; status: ReviewStatus; rejectReason: string | null;
   createdAt: string; subjects: SubjectLevel[];
 };
+/** itemId: evidence id, video id, or SUBJECT|LEVEL. actorEmail null on decisions made before it was recorded. */
+export type ItemDecision = {
+  itemType: "SUBJECT" | "EVIDENCE" | "VIDEO"; itemId: string; status: "APPROVED" | "REJECTED"; reason: string | null; actorEmail: string | null; createdAt: string;
+};
 export type ProfileExtras = { videos: TutorVideo[]; subjects: SubjectItem[]; evidence: TutorEvidence[] };
 export type Session = {
   id: string; planId: string; tutorId: string; learnerId: string; startAt: string; endAt: string; status: SessionStatus;

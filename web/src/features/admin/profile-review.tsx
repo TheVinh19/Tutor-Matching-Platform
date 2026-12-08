@@ -8,7 +8,7 @@ import { useLoad } from "@/hooks/use-load";
 import { api, fmtDateTime } from "@/lib/api";
 import { useCatalog } from "@/features/tutors/catalog";
 import { subjectKey } from "@/features/tutors/subject-groups";
-import type { HistoryEntry, ProfileExtras, ProfileStatus, ReviewStatus, TutorProfile } from "@/types/api";
+import type { HistoryEntry, ItemDecision, ProfileExtras, ProfileStatus, ReviewStatus, TutorProfile } from "@/types/api";
 
 const ACTION_LABEL: Record<string, string> = { SUBMIT: "Gửi duyệt", APPROVE: "Duyệt", REJECT: "Từ chối" };
 
@@ -44,8 +44,11 @@ export function ProfileReview() {
 }
 
 /** One item with its own decision. A reason on a waiting item is the previous decision. */
-function ReviewItem({ status, reason, open, pending, onApprove, onReject, children }: {
+function ReviewItem({ accountId, type, id, status, reason, open, pending, blocked, onApprove, onReject, children }: {
+  accountId: string; type: ItemDecision["itemType"]; id: string;
   status: ReviewStatus; reason: string | null; open: boolean; pending: boolean;
+  /** Why this item cannot be approved as it is; it can still be sent back. */
+  blocked?: string;
   onApprove: () => Promise<unknown>; onReject: (reason: string) => Promise<unknown>; children: React.ReactNode;
 }) {
   return (
@@ -57,11 +60,37 @@ function ReviewItem({ status, reason, open, pending, onApprove, onReject, childr
       {reason && <p className="text-xs text-muted-foreground">{status === "PENDING" ? "Lần trước yêu cầu sửa" : "Lý do"}: {reason}</p>}
       {open && status === "PENDING" && (
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" disabled={pending} onClick={onApprove}>Duyệt</Button>
+          <Button size="sm" variant="outline" disabled={pending || !!blocked} onClick={onApprove}>Duyệt</Button>
           <ReasonAction label="Cần sửa" variant="destructive" placeholder="Cần sửa gì ở mục này (gia sư sẽ thấy)" onSubmit={onReject} />
+          {blocked && <span className="w-full text-xs text-muted-foreground">{blocked}</span>}
         </div>
       )}
+      {/* Remounted after each decision, so an open history is never stale. */}
+      <ItemHistory key={status} accountId={accountId} type={type} id={id} />
     </li>
+  );
+}
+
+/** Past decisions on one item: who, when and why. Loaded when opened. */
+function ItemHistory({ accountId, type, id }: { accountId: string; type: ItemDecision["itemType"]; id: string }) {
+  const [show, setShow] = useState(false);
+  const { data, error } = useLoad<ItemDecision[]>(show ? `/v1/tutors/admin/profiles/${accountId}/decisions` : null);
+  const own = data?.filter((d) => d.itemType === type && d.itemId === id);
+  return (
+    <div className="grid gap-1 text-xs text-muted-foreground">
+      <button type="button" aria-expanded={show} className="w-fit hover:text-primary hover:underline" onClick={() => setShow(!show)}>{show ? "Ẩn lịch sử mục" : "Lịch sử mục này"}</button>
+      {show && (
+        <>
+          <ErrorBox error={error} />
+          {own?.length === 0 && <p>Chưa có quyết định nào.</p>}
+          <ul className="grid gap-1">
+            {own?.map((d, i) => (
+              <li key={i}>{fmtDateTime(d.createdAt)} · {d.actorEmail ?? "Admin"} · {REVIEW_STATUS[d.status][0]}{d.reason && `: ${d.reason}`}</li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -103,7 +132,7 @@ function ProfileCard({ profile: p, onChange }: { profile: TutorProfile; onChange
                 const body = { accountId: p.accountId, subjectCode: s.subjectCode, levelCode: s.levelCode };
                 const proof = extras.evidence.filter((e) => e.subjects.some((x) => subjectKey(x) === subjectKey(s)));
                 return (
-                  <ReviewItem key={subjectKey(s)} status={s.status} reason={s.rejectReason} open={open} pending={pending}
+                  <ReviewItem key={subjectKey(s)} accountId={p.accountId} type="SUBJECT" id={subjectKey(s)} status={s.status} reason={s.rejectReason} open={open} pending={pending}
                     onApprove={() => decideItem("subjects/approve", body)} onReject={(reason) => decideItem("subjects/reject", { ...body, reason })}>
                     <span className="font-medium">{subjectLevel(s)}</span>
                     <span className="text-muted-foreground"> · {proof.map((e) => `${e.title} (${REVIEW_STATUS[e.status][0].toLowerCase()})`).join(", ") || "chưa có minh chứng"}</span>
@@ -114,7 +143,8 @@ function ProfileCard({ profile: p, onChange }: { profile: TutorProfile; onChange
             {extras.evidence.length > 0 && <h3 className="mt-2 font-semibold text-heading">Bằng cấp và kinh nghiệm</h3>}
             <ul>
               {extras.evidence.map((e) => (
-                <ReviewItem key={e.id} status={e.status} reason={e.rejectReason} open={open} pending={pending}
+                <ReviewItem key={e.id} accountId={p.accountId} type="EVIDENCE" id={String(e.id)} status={e.status} reason={e.rejectReason} open={open} pending={pending}
+                  blocked={!e.title || e.subjects.length === 0 ? "Thiếu tiêu đề hoặc môn/cấp: chọn Cần sửa để gia sư bổ sung." : undefined}
                   onApprove={() => decideItem(`evidence/${e.id}/approve`)} onReject={(reason) => decideItem(`evidence/${e.id}/reject`, { reason })}>
                   <span className="font-medium">{e.title || EVIDENCE_LABEL[e.kind]}</span>
                   <span className="text-muted-foreground"> · {EVIDENCE_LABEL[e.kind]} · {e.subjects.map(subjectLevel).join(", ") || "chưa gắn môn"} · </span>
@@ -126,7 +156,7 @@ function ProfileCard({ profile: p, onChange }: { profile: TutorProfile; onChange
             {extras.videos.length > 0 && <h3 className="mt-2 font-semibold text-heading">Video</h3>}
             <ul>
               {extras.videos.map((v) => (
-                <ReviewItem key={v.id} status={v.status} reason={v.rejectReason} open={open} pending={pending}
+                <ReviewItem key={v.id} accountId={p.accountId} type="VIDEO" id={v.id} status={v.status} reason={v.rejectReason} open={open} pending={pending}
                   onApprove={() => decideItem(`videos/${v.id}/approve`)} onReject={(reason) => decideItem(`videos/${v.id}/reject`, { reason })}>
                   <a href={v.url} target="_blank" rel="noreferrer" className="break-all text-primary hover:underline">{v.title ?? v.url}</a>
                   {v.subjectCode && v.levelCode && <span className="text-muted-foreground"> · {subjectLevel({ subjectCode: v.subjectCode, levelCode: v.levelCode })}</span>}
@@ -148,7 +178,7 @@ function ProfileCard({ profile: p, onChange }: { profile: TutorProfile; onChange
           </div>
         )}
         <Button size="sm" variant="link" className="w-fit px-0" onClick={() => setShowHistory(!showHistory)}>
-          {showHistory ? "Ẩn lịch sử" : "Xem lịch sử duyệt"}
+          {showHistory ? "Ẩn lịch sử" : "Xem lịch sử hồ sơ"}
         </Button>
         {showHistory && (
           <ul className="grid gap-1 text-xs text-muted-foreground">

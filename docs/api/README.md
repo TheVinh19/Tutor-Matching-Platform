@@ -62,12 +62,13 @@ Identity gửi thư sau khi giao dịch đã commit qua `POST /api/v1/notificati
 | GET | `/api/v1/tutors/internal/profiles/{id}` | SERVICE | trạng thái duyệt, hình thức, Hạng, môn/cấp |
 
 | GET | `/api/v1/tutors/me/extras` | TUTOR | `{videos,subjects,evidence}`, mỗi mục có `status` và `rejectReason` (giữ lý do lần trước khi gửi lại) (admin: `/admin/profiles/{id}/extras`) |
-| POST | `/api/v1/tutors/me/videos` | TUTOR | `{url,title,subjectCode,levelCode}` link YouTube; môn/cấp phải đã khai (`400 SUBJECT_NOT_DECLARED`); tối đa 3 chưa bị từ chối (`409 VIDEO_LIMIT`). `PUT .../{id}` gửi lại video bị yêu cầu sửa |
+| POST | `/api/v1/tutors/me/videos` | TUTOR | `{url,title,subjectCode,levelCode}` link YouTube; môn/cấp phải đã khai (`400 SUBJECT_NOT_DECLARED`); tối đa 3 chưa bị từ chối (`409 VIDEO_LIMIT`). `PUT .../{id}` sửa hoặc thay video, luôn về chờ duyệt (`409 INVALID_STATUS` nếu video đang được admin duyệt) |
 | POST | `/api/v1/tutors/me/subjects` | TUTOR (hồ sơ APPROVED) | `{subjectCode,levelCode}` → chờ duyệt riêng (`409 SUBJECT_EXISTS`) |
 | POST | `/api/v1/tutors/me/evidence` | TUTOR | `{kind: DEGREE\|EXPERIENCE, title, url, note?, subjects[{subjectCode,levelCode}]}`; chỉ `title` được công khai. `PUT .../{id}` gửi lại minh chứng bị yêu cầu sửa |
 | GET | `/api/v1/tutors/admin/review-queue` | ADMIN | hồ sơ đã duyệt còn môn, video hoặc minh chứng chờ duyệt (chi tiết: `/admin/profiles/{id}/extras`) |
 | POST | `/api/v1/tutors/admin/videos/{id}/approve` · `/reject` | ADMIN | reject cần `{reason}` |
-| POST | `/api/v1/tutors/admin/evidence/{id}/approve` · `/reject` | ADMIN | reject cần `{reason}` |
+| POST | `/api/v1/tutors/admin/evidence/{id}/approve` · `/reject` | ADMIN | reject cần `{reason}`; không duyệt được khi thiếu tiêu đề hoặc môn (`409 EVIDENCE_INCOMPLETE`) |
+| GET | `/api/v1/tutors/admin/profiles/{id}/decisions` | ADMIN | mọi quyết định theo mục, mới nhất trước: `{itemType,itemId,status,reason,actorEmail,createdAt}` |
 | POST | `/api/v1/tutors/admin/subjects/approve` · `/reject` | ADMIN | `{accountId,subjectCode,levelCode,reason?}` (reject cần reason); hồ sơ phải PENDING hoặc APPROVED; gia sư Hạng 2 đầu vào cần đủ minh chứng cho môn (`409 EVIDENCE_REQUIRED`) |
 
 Tìm kiếm và hồ sơ công khai chỉ hiện gia sư có ít nhất 1 video đã duyệt (của môn đã duyệt) và chỉ dùng môn đã duyệt; hồ sơ công khai có `videos[{url,title,subjectCode,levelCode}]`, `credentials[{kind,title,subjects}]` (minh chứng đã duyệt), `newcomer` (30 ngày từ lần duyệt đầu). Hồ sơ nội bộ cho booking có `rankUnderReview`.

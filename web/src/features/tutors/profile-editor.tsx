@@ -12,11 +12,12 @@ import { api } from "@/lib/api";
 import { useCatalog } from "@/features/tutors/catalog";
 import { ProfileExtrasPanel } from "@/features/tutors/profile-extras";
 import { subjectKey as key } from "@/features/tutors/subject-groups";
-import type { Mode, SubjectLevel, TutorProfile } from "@/types/api";
+import type { Mode, ProfileExtras, SubjectLevel, TutorProfile } from "@/types/api";
 
 export function ProfileEditor() {
   const { data: profile, error: loadError, reload } = useLoad<TutorProfile>("/v1/tutors/me/profile");
-  const { catalog } = useCatalog();
+  const extras = useLoad<ProfileExtras>(profile ? "/v1/tutors/me/extras" : null);
+  const { catalog, subjectLevel } = useCatalog();
   const [form, setForm] = useState({ fullName: "", bio: "", experience: "", teachingMode: "ONLINE" as Mode, subjects: [] as SubjectLevel[], areaCodes: [] as string[] });
   const save = useAction();
   const submit = useAction();
@@ -28,6 +29,8 @@ export function ProfileEditor() {
   // 404 just means "no profile yet": start with an empty form.
   const noProfile = loadError?.code === "PROFILE_NOT_FOUND";
   const locked = profile?.status === "PENDING" || profile?.status === "APPROVED";
+  const orphanVideos = extras.data?.videos.filter((v) => v.subjectCode && v.levelCode
+    && !form.subjects.some((s) => s.subjectCode === v.subjectCode && s.levelCode === v.levelCode)) ?? [];
   const toggleSubject = (s: SubjectLevel) => setForm({ ...form, subjects: form.subjects.some((x) => key(x) === key(s)) ? form.subjects.filter((x) => key(x) !== key(s)) : [...form.subjects, s] });
   const toggleArea = (code: string) => setForm({ ...form, areaCodes: form.areaCodes.includes(code) ? form.areaCodes.filter((c) => c !== code) : [...form.areaCodes, code] });
 
@@ -47,7 +50,7 @@ export function ProfileEditor() {
       )}
       <form className="grid gap-6 lg:grid-cols-2" onSubmit={(e) => {
         e.preventDefault();
-        void save.run(async () => { await api("/v1/tutors/me/profile", { method: "PUT", body: form }); await reload(); });
+        void save.run(async () => { await api("/v1/tutors/me/profile", { method: "PUT", body: form }); await reload(); await extras.reload(); });
       }}>
         <fieldset disabled={locked} className="contents">
           <Card>
@@ -118,6 +121,14 @@ export function ProfileEditor() {
         </fieldset>
         <div className="flex flex-wrap items-center gap-3 lg:col-span-2">
           <ErrorBox error={save.error ?? submit.error} />
+          {!locked && orphanVideos.length > 0 && (
+            <div role="status" className="w-full rounded-lg bg-accent p-3 text-sm">
+              Các video sau gắn với môn không còn trong hồ sơ nên học viên sẽ không thấy. Lưu nháp rồi bấm “Thay video” bên dưới:
+              <ul className="list-disc pl-5">
+                {orphanVideos.map((v) => <li key={v.id}>{v.title} · {subjectLevel({ subjectCode: v.subjectCode!, levelCode: v.levelCode! })}</li>)}
+              </ul>
+            </div>
+          )}
           <Button type="submit" variant="outline" disabled={locked || save.pending}>Lưu nháp</Button>
           {/* Save what is on screen first, so ticks not yet saved as draft are included. */}
           <Button type="button" disabled={locked || submit.pending}
@@ -125,13 +136,14 @@ export function ProfileEditor() {
               await api("/v1/tutors/me/profile", { method: "PUT", body: form });
               await api("/v1/tutors/me/profile/submit", { method: "POST" });
               await reload();
+              await extras.reload();
             })}>
             Gửi duyệt
           </Button>
         </div>
       </form>
       {/* Remounted when the saved subjects change, so evidence and videos offer the current list. */}
-      {profile && <ProfileExtrasPanel key={profile.status + profile.subjects.map(key).join()} profile={profile} />}
+      {profile && <ProfileExtrasPanel key={profile.status + profile.subjects.map(key).join()} profile={profile} extras={extras} />}
     </>
   );
 }

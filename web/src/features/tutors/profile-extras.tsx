@@ -18,9 +18,8 @@ const fromKey = (k: string): SubjectLevel => {
   return { subjectCode, levelCode };
 };
 
-/** /tutor/profile, below the editor: the items an admin reviews one by one. Only items sent back can be edited. */
-export function ProfileExtrasPanel({ profile }: { profile: TutorProfile }) {
-  const { data, error, reload } = useLoad<ProfileExtras>("/v1/tutors/me/extras");
+/** /tutor/profile, below the editor: the items an admin reviews one by one. Evidence can be edited once sent back; videos can also be replaced. */
+export function ProfileExtrasPanel({ profile, extras: { data, error, reload } }: { profile: TutorProfile; extras: ReturnType<typeof useLoad<ProfileExtras>> }) {
   const { catalog, subjectLevel } = useCatalog();
   const [video, setVideo] = useState(NEW_VIDEO);
   const [evidence, setEvidence] = useState(NEW_EVIDENCE);
@@ -32,6 +31,9 @@ export function ProfileExtrasPanel({ profile }: { profile: TutorProfile }) {
   });
   const liveVideos = data?.videos.filter((v) => v.status !== "REJECTED").length ?? 0;
   const subjects = data?.subjects ?? [];
+  const canEditVideo = (status: ReviewStatus) => status === "APPROVED"
+    || (status === "REJECTED" ? liveVideos < 3 : profile.status === "DRAFT" || profile.status === "REJECTED");
+  const replacingApproved = data?.videos.some((v) => v.id === video.id && v.status === "APPROVED");
 
   return (
     <div className="mt-6 grid gap-4 lg:grid-cols-2">
@@ -45,7 +47,7 @@ export function ProfileExtrasPanel({ profile }: { profile: TutorProfile }) {
           </p>
           <ul className="grid gap-2">
             {data?.evidence.map((e) => (
-              <Item key={e.id} status={e.status} reason={e.rejectReason} onEdit={() => setEvidence({
+              <Item key={e.id} status={e.status} reason={e.rejectReason} onEdit={e.status !== "REJECTED" ? undefined : () => setEvidence({
                 id: e.id, kind: e.kind, title: e.title, url: e.url, note: e.note ?? "",
                 // Subjects dropped from the profile since then have no checkbox to untick.
                 subjects: e.subjects.map(subjectKey).filter((k) => subjects.some((s) => subjectKey(s) === k)),
@@ -102,7 +104,7 @@ export function ProfileExtrasPanel({ profile }: { profile: TutorProfile }) {
             <p className="text-muted-foreground">Dán link YouTube, tối đa 3 video. Hồ sơ chỉ hiện công khai khi có ít nhất 1 video được duyệt cho môn đã duyệt.</p>
             <ul className="grid gap-2">
               {data?.videos.map((v) => (
-                <Item key={v.id} status={v.status} reason={v.rejectReason} onEdit={liveVideos < 3 ? () => setVideo({
+                <Item key={v.id} status={v.status} reason={v.rejectReason} editLabel="Thay video" onEdit={canEditVideo(v.status) ? () => setVideo({
                   id: v.id, url: v.url, title: v.title ?? "",
                   subject: v.subjectCode && v.levelCode ? subjectKey({ subjectCode: v.subjectCode, levelCode: v.levelCode }) : "",
                 }) : undefined}>
@@ -111,11 +113,14 @@ export function ProfileExtrasPanel({ profile }: { profile: TutorProfile }) {
                 </Item>
               ))}
             </ul>
-            {liveVideos < 3 && (
+            {(liveVideos < 3 || video.id !== null) && (
               <form className="grid gap-2 border-t pt-3" onSubmit={(e) => {
                 e.preventDefault(); void send("videos", video.id, { url: video.url, title: video.title, ...fromKey(video.subject) }, () => setVideo(NEW_VIDEO));
               }}>
-                <p className="font-medium">{video.id === null ? "Thêm video" : "Sửa video"}</p>
+                <p className="font-medium">{video.id === null ? "Thêm video" : "Thay video"}</p>
+                {replacingApproved && (
+                  <p className="rounded-lg bg-accent p-3">Video đang hiện sẽ ẩn ngay và bản mới phải chờ duyệt. Nếu đây là video duy nhất, hồ sơ tạm không xuất hiện công khai.</p>
+                )}
                 <Input type="url" aria-label="Link YouTube" required placeholder="https://www.youtube.com/watch?v=..." value={video.url} onChange={(e) => setVideo({ ...video, url: e.target.value })} />
                 <Input aria-label="Tên bài" required maxLength={150} placeholder="Ví dụ: Giải phương trình bậc nhất, Toán 8" value={video.title} onChange={(e) => setVideo({ ...video, title: e.target.value })} />
                 <NativeSelect aria-label="Môn và cấp của video" required value={video.subject} onChange={(e) => setVideo({ ...video, subject: e.target.value })}>
@@ -163,7 +168,10 @@ export function ProfileExtrasPanel({ profile }: { profile: TutorProfile }) {
 }
 
 /** One reviewed item: what it is, its decision, and the reason when it was sent back. */
-function Item({ status, reason, onEdit, children }: { status: ReviewStatus; reason: string | null; onEdit?: () => void; children: React.ReactNode }) {
+function Item({ status, reason, editLabel = "Sửa mục này", onEdit, children }: {
+  status: ReviewStatus; reason: string | null; editLabel?: string; onEdit?: () => void; children: React.ReactNode;
+}) {
+  const edit = onEdit && <Button type="button" size="sm" variant="outline" className="w-fit" onClick={onEdit}>{editLabel}</Button>;
   return (
     <li className="grid gap-1">
       <div className="flex items-start justify-between gap-2">
@@ -173,9 +181,10 @@ function Item({ status, reason, onEdit, children }: { status: ReviewStatus; reas
       {status === "REJECTED" && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2">
           <span className="min-w-0 flex-1">{reason}</span>
-          {onEdit && <Button type="button" size="sm" variant="outline" onClick={onEdit}>Sửa mục này</Button>}
+          {edit}
         </div>
       )}
+      {status !== "REJECTED" && edit}
     </li>
   );
 }

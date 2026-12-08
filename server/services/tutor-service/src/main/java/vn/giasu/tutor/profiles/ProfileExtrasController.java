@@ -50,6 +50,8 @@ class ProfileExtrasController {
     record Video(UUID id, UUID accountId, String url, String title, String subjectCode, String levelCode, String status, String rejectReason, OffsetDateTime reviewedAt, OffsetDateTime createdAt) {}
     record SubjectItem(UUID accountId, String subjectCode, String levelCode, String status, String rejectReason) {}
     record Extras(List<Video> videos, List<SubjectItem> subjects, List<Evidence> evidence) {}
+    /** itemId: evidence id, video id, or SUBJECT|LEVEL. */
+    record ItemDecision(String itemType, String itemId, String status, String reason, String actorEmail, OffsetDateTime createdAt) {}
     record ReviewState(String status, boolean entryRank2) {}
 
     static final int MAX_VIDEOS = 3;
@@ -75,24 +77,28 @@ class ProfileExtrasController {
     @Transactional
     Extras addVideo(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody VideoRequest r) {
         UUID me = lockedProfile(TutorProfileController.id(jwt));
-        checkVideo(me, r);
+        checkVideo(me, null, r);
         jdbc.sql("INSERT INTO tutor_videos (id, account_id, url, title, subject_code, level_code) VALUES (?, ?, ?, ?, ?, ?)")
                 .params(UUID.randomUUID(), me, r.url().strip(), r.title().strip(), r.subjectCode(), r.levelCode()).update();
         return extras(me);
     }
 
-    /** Fixes a video the admin sent back; the last reason stays for the admin to see. */
+    /**
+     * Fixes a video the admin sent back, or replaces one so old videos never block the limit. It always waits for review again.
+     * A video an admin may be looking at (pending on a submitted profile) cannot change.
+     */
     @PutMapping("/api/v1/tutors/me/videos/{id}")
     @PreAuthorize("hasRole('TUTOR')")
     @Transactional
-    Extras resubmitVideo(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody VideoRequest r) {
+    Extras replaceVideo(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody VideoRequest r) {
         UUID me = lockedProfile(TutorProfileController.id(jwt));
-        checkVideo(me, r);
+        checkVideo(me, id, r);
         int updated = jdbc.sql("""
-                UPDATE tutor_videos SET url = ?, title = ?, subject_code = ?, level_code = ?, status = 'PENDING'
-                WHERE id = ? AND account_id = ? AND status = 'REJECTED'""")
+                UPDATE tutor_videos v SET url = ?, title = ?, subject_code = ?, level_code = ?, status = 'PENDING'
+                WHERE id = ? AND account_id = ? AND (status <> 'PENDING' OR EXISTS (
+                    SELECT 1 FROM tutor_profiles p WHERE p.account_id = v.account_id AND p.status IN ('DRAFT', 'REJECTED')))""")
                 .params(r.url().strip(), r.title().strip(), r.subjectCode(), r.levelCode(), id, me).update();
-        if (updated == 0) throw notRejected();
+        if (updated == 0) throw new ApiException(HttpStatus.CONFLICT, "INVALID_STATUS", "Video đang chờ admin duyệt, chưa thay được");
         return extras(me);
     }
 
@@ -157,6 +163,13 @@ class ProfileExtrasController {
         return extras(profile(accountId).accountId());
     }
 
+    @GetMapping("/api/v1/tutors/admin/profiles/{accountId}/decisions")
+    @PreAuthorize("hasRole('ADMIN')")
+    List<ItemDecision> decisions(@PathVariable UUID accountId) {
+        return jdbc.sql("SELECT item_type, item_id, status, reason, actor_email, created_at FROM item_decisions WHERE account_id = ? ORDER BY id DESC")
+                .param(accountId).query(ItemDecision.class).list();
+    }
+
     @GetMapping("/api/v1/tutors/admin/review-queue")
     @PreAuthorize("hasRole('ADMIN')")
     List<Profile> queue() {
@@ -212,15 +225,23 @@ class ProfileExtrasController {
         if (!"PENDING".equals(v.status())) throw new ApiException(HttpStatus.CONFLICT, "INVALID_STATUS", "Video đã được xử lý");
         jdbc.sql("UPDATE tutor_videos SET status = ?, reject_reason = ?, reviewed_by = ?, reviewed_at = now() WHERE id = ?")
                 .params(to, reason, UUID.fromString(jwt.getSubject()), id).update();
+        logDecision(jwt, v.accountId(), "VIDEO", id.toString(), to, reason);
         return extras(v.accountId());
     }
 
     private Extras decideEvidence(Jwt jwt, long id, String to, String reason) {
+        // Evidence from before subjects were linked: approving it would show nothing to learners and lock it for the tutor.
+        boolean incomplete = "APPROVED".equals(to) && jdbc.sql("""
+                SELECT EXISTS (SELECT 1 FROM tutor_evidence e WHERE id = ?
+                    AND (title = '' OR NOT EXISTS (SELECT 1 FROM evidence_subjects s WHERE s.evidence_id = e.id)))""")
+                .param(id).query(Boolean.class).single();
+        if (incomplete) throw new ApiException(HttpStatus.CONFLICT, "EVIDENCE_INCOMPLETE", "Minh chứng thiếu tiêu đề hoặc môn/cấp, hãy yêu cầu gia sư sửa");
         UUID accountId = jdbc.sql("""
                 UPDATE tutor_evidence SET status = ?, reject_reason = ?, reviewed_by = ?, reviewed_at = now()
                 WHERE id = ? AND status = 'PENDING' RETURNING account_id""")
                 .params(to, reason, UUID.fromString(jwt.getSubject()), id).query(UUID.class).optional()
                 .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "INVALID_STATUS", "Không có minh chứng đang chờ duyệt này"));
+        logDecision(jwt, accountId, "EVIDENCE", String.valueOf(id), to, reason);
         return extras(accountId);
     }
 
@@ -239,7 +260,13 @@ class ProfileExtrasController {
                 WHERE account_id = ? AND subject_code = ? AND level_code = ? AND status = 'PENDING'""")
                 .params(to, reason, UUID.fromString(jwt.getSubject()), r.accountId(), r.subjectCode(), r.levelCode()).update();
         if (updated == 0) throw new ApiException(HttpStatus.CONFLICT, "INVALID_STATUS", "Không có môn đang chờ duyệt này");
+        logDecision(jwt, r.accountId(), "SUBJECT", r.subjectCode() + "|" + r.levelCode(), to, reason);
         return extras(r.accountId());
+    }
+
+    private void logDecision(Jwt jwt, UUID accountId, String type, String itemId, String status, String reason) {
+        jdbc.sql("INSERT INTO item_decisions (account_id, item_type, item_id, status, reason, actor_id, actor_email) VALUES (?, ?, ?, ?, ?, ?, ?)")
+                .params(accountId, type, itemId, status, reason, UUID.fromString(jwt.getSubject()), jwt.getClaimAsString("email")).update();
     }
 
     private Extras extras(UUID accountId) {
@@ -248,9 +275,10 @@ class ProfileExtrasController {
                 store.evidence(accountId));
     }
 
-    private void checkVideo(UUID me, VideoRequest r) {
+    /** replaced: the video being replaced, null when adding. */
+    private void checkVideo(UUID me, UUID replaced, VideoRequest r) {
         requireDeclared(me, List.of(new SubjectRequest(r.subjectCode(), r.levelCode())));
-        long live = jdbc.sql("SELECT count(*) FROM tutor_videos WHERE account_id = ? AND status <> 'REJECTED'").param(me).query(Long.class).single();
+        long live = jdbc.sql("SELECT count(*) FROM tutor_videos WHERE account_id = ? AND status <> 'REJECTED' AND id IS DISTINCT FROM ?::uuid").params(me, replaced).query(Long.class).single();
         if (live >= MAX_VIDEOS) throw new ApiException(HttpStatus.CONFLICT, "VIDEO_LIMIT", "Tối đa 3 video");
     }
 
