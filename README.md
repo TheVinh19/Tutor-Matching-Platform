@@ -40,7 +40,7 @@ Cập nhật code vừa sửa, giữ nguyên dữ liệu (chỉ build lại và 
 docker compose --env-file .env -f infra/compose.yaml --profile app up -d --build web tutor-service
 ```
 
-Chỉ xóa dữ liệu mới thêm, giữ dữ liệu demo (không trả lịch rảnh demo về mặc định): `cd infra; powershell -File postgres/clean-non-demo.ps1`.
+Chỉ xóa dữ liệu mới thêm, giữ mọi tài khoản demo (kể cả tutor3–tutor17) cùng hồ sơ, lịch rảnh và kế hoạch seed (không trả lịch rảnh hay hồ sơ demo đã sửa về mặc định): `cd infra; powershell -File postgres/clean-non-demo.ps1`.
 
 Tài khoản demo đăng nhập bằng email `admin@`, `support@` (nhân viên CSKH), `tutor1@`, `tutor2@`, `learner1@`, `learner2@` + `demo.giasu.vn`, mật khẩu là `DEMO_PASSWORD` (mặc định `Demo@12345`).
 
@@ -81,17 +81,18 @@ npm ci
 npm run dev
 ```
 
-Web (Next.js + Tailwind + shadcn/ui, theme trắng cam) giữ JWT trong cookie httpOnly: `/auth/login` đăng nhập và đặt cookie, `/bff/v1/...` gắn Bearer token rồi chuyển tới gateway `/api/v1/...`. `src/proxy.ts` chặn vào `/learner`, `/tutor`, `/admin`, `/support` sai vai trò (chỉ phục vụ trải nghiệm; backend vẫn kiểm tra quyền). Đặt `DEMO_PASSWORD` cho web để trang `/login` có nút đăng nhập nhanh. Gateway mở health và API nghiệp vụ identity/tutors/bookings/notifications/assessments/care/ai (xem [docs/api](docs/api/README.md)), chặn `/api/v1/*/internal/**` và API payment.
+Web (Next.js + Tailwind + shadcn/ui, theme cam kiểu Eduport, sidebar theo vai trò) giữ JWT trong cookie httpOnly: `/auth/login` đăng nhập và đặt cookie, `/bff/v1/...` gắn Bearer token rồi chuyển tới gateway `/api/v1/...`. `src/proxy.ts` chặn vào `/learner`, `/tutor`, `/admin`, `/support` sai vai trò (chỉ phục vụ trải nghiệm; backend vẫn kiểm tra quyền). Đặt `DEMO_PASSWORD` cho web để trang `/login` có nút đăng nhập nhanh. Gateway mở health và API nghiệp vụ identity/tutors/bookings/notifications/assessments/care/ai (xem [docs/api](docs/api/README.md)), chặn `/api/v1/*/internal/**` và API payment.
 
 ## Đăng nhập demo (mock)
 
-Chưa có đăng ký/xác minh email. Khi đặt `DEMO_PASSWORD`, identity tạo 5 tài khoản dùng chung mật khẩu đó; `POST /api/v1/identity/auth/login` trả JWT thật và phân quyền chạy như bình thường.
+Người dùng mới đăng ký bằng username, email và mật khẩu rồi nhập mã từ Mailpit. Trang quên mật khẩu cũng gửi mã qua email. Để bật đăng nhập Google, đặt `GOOGLE_CLIENT_ID` trong `.env` và khai báo origin của web (ví dụ `http://localhost:8088`) trong Authorized JavaScript origins của OAuth Web client. Khi đặt `DEMO_PASSWORD`, các tài khoản demo dùng chung mật khẩu đó và đăng nhập trực tiếp.
 
 | Email | Vai trò | Dữ liệu demo (profile `demo`) |
 |---|---|---|
 | `admin@demo.giasu.vn` | ADMIN | Duyệt hồ sơ |
 | `tutor1@demo.giasu.vn` | TUTOR | Hồ sơ đã duyệt (Toán/Anh, linh hoạt), lịch rảnh T2/T4/T6/T7 08–12, T3/T5 18–22 |
 | `tutor2@demo.giasu.vn` | TUTOR | Hồ sơ chờ duyệt (Văn, online) |
+| `tutor3@` … `tutor17@demo.giasu.vn` | TUTOR | 15 hồ sơ đã duyệt, có video, phủ đủ mọi môn × cấp, hạng 1–3, lịch rảnh sáng/chiều/tối/cuối tuần |
 | `learner1@demo.giasu.vn` | LEARNER | Kế hoạch đã chốt với tutor1, T3/T5 18:00–20:00 |
 | `learner2@demo.giasu.vn` | LEARNER | Trống, để demo đặt lịch |
 

@@ -1,43 +1,54 @@
 import Link from "next/link";
-import { CalendarCheck, Search, ShieldCheck } from "lucide-react";
+import { CalendarCheck, GraduationCap, Search, TrendingUp } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
+import { HomeTop } from "@/features/home/home-top";
+import { SectionHeading } from "@/features/home/section-heading";
 import { getSession } from "@/lib/server-session";
+import { cn } from "@/lib/utils";
 
-const FEATURES = [
-  { icon: Search, title: "Tìm đúng gia sư", text: "Lọc theo môn, cấp học, Hạng, hình thức, địa bàn và lịch rảnh." },
-  { icon: CalendarCheck, title: "Đặt lịch rõ ràng", text: "Ca 120 phút, hệ thống tự kiểm tra trùng lịch và giữ chỗ 24 giờ." },
-  { icon: ShieldCheck, title: "Hồ sơ đã duyệt", text: "Chỉ gia sư được admin duyệt mới xuất hiện trong tìm kiếm." },
+const STEPS = [
+  { icon: Search, title: "Tìm đúng gia sư", text: "Lọc theo môn, cấp học, Hạng, hình thức, địa bàn và lịch rảnh. Chỉ gia sư được admin duyệt mới xuất hiện." },
+  { icon: CalendarCheck, title: "Gửi yêu cầu, nhận kế hoạch", text: "Ca 120 phút, hệ thống tự kiểm tra trùng lịch và giữ chỗ 24 giờ trong lúc gia sư lập kế hoạch." },
+  { icon: TrendingUp, title: "Học và theo dõi tiến bộ", text: "Xác nhận từng buổi, làm bài kiểm tra và xem bảng điểm ngay trên kế hoạch học." },
 ];
 
 export default async function Home() {
   const session = await getSession();
   return (
-    <div className="grid gap-12">
-      <section className="rounded-2xl bg-gradient-to-br from-accent to-background px-6 py-14 text-center sm:px-12">
-        <h1 className="text-3xl font-bold tracking-tight sm:text-5xl">
-          Kết nối gia sư <span className="text-primary">đúng nhu cầu</span>
-        </h1>
-        <p className="mx-auto mt-4 max-w-2xl text-muted-foreground">
-          Tìm gia sư theo môn và lịch học, nhận kế hoạch học cụ thể, theo dõi từng buổi và xác nhận khi hoàn thành.
-        </p>
-        <div className="mt-8 flex flex-wrap justify-center gap-3">
-          <Link href="/tutors" className={buttonVariants({ size: "lg" })}>Tìm gia sư</Link>
-          {session ? (
-            <Link href={`/${session.role.toLowerCase()}`} className={buttonVariants({ size: "lg", variant: "outline" })}>Vào trang của tôi</Link>
-          ) : (
-            <Link href="/login" className={buttonVariants({ size: "lg", variant: "outline" })}>Đăng nhập</Link>
-          )}
-        </div>
+    <div className="pb-20">
+      <HomeTop />
+      <section className="mx-auto max-w-6xl px-4 pt-20">
+        <SectionHeading eyebrow="Cách hoạt động" title="Học với Lumi trong 3 bước" />
+        <ol className="relative mt-10 grid gap-6 md:grid-cols-3">
+          <span aria-hidden className="absolute top-8 right-[16%] left-[16%] hidden border-t-2 border-dashed border-primary/30 md:block" />
+          {STEPS.map(({ icon: Icon, title, text }, i) => (
+            <li key={title} className="relative rounded-2xl border bg-card p-6 text-center">
+              <span className="relative mx-auto flex size-16 items-center justify-center rounded-2xl bg-accent text-primary">
+                <Icon className="size-7" aria-hidden />
+                <span className="absolute -top-2 -right-2 flex size-7 items-center justify-center rounded-full bg-primary text-xs font-bold text-white">{i + 1}</span>
+              </span>
+              <h3 className="mt-5 text-lg font-bold text-heading">{title}</h3>
+              <p className="mt-2 text-sm text-muted-foreground">{text}</p>
+            </li>
+          ))}
+        </ol>
       </section>
-      <section className="grid gap-4 sm:grid-cols-3">
-        {FEATURES.map(({ icon: Icon, title, text }) => (
-          <div key={title} className="rounded-xl border p-5">
-            <Icon className="size-8 text-primary" aria-hidden />
-            <h2 className="mt-3 font-semibold">{title}</h2>
-            <p className="mt-1 text-sm text-muted-foreground">{text}</p>
+      {!session && (
+        <section className="mx-auto max-w-6xl px-4 pt-20">
+          <div className="relative flex flex-wrap items-center justify-between gap-6 overflow-hidden rounded-2xl bg-navy px-8 py-12 text-white">
+            <span aria-hidden className="absolute -top-20 -right-16 size-64 rounded-full bg-white/5" />
+            <span aria-hidden className="absolute -bottom-16 left-1/3 size-40 rounded-full border-8 border-highlight/30" />
+            <div className="relative flex items-center gap-5">
+              <span className="hidden size-16 shrink-0 items-center justify-center rounded-2xl bg-white/10 text-highlight sm:flex"><GraduationCap className="size-8" aria-hidden /></span>
+              <div>
+                <h2 className="text-2xl font-bold">Bạn muốn dạy kèm cùng Lumi?</h2>
+                <p className="mt-2 text-white/80">Khai hồ sơ, chờ duyệt rồi nhận học sinh.</p>
+              </div>
+            </div>
+            <Link href="/register" className={cn(buttonVariants({ size: "lg" }), "relative bg-white text-primary hover:bg-white/90")}>Trở thành gia sư</Link>
           </div>
-        ))}
-      </section>
+        </section>
+      )}
     </div>
   );
 }

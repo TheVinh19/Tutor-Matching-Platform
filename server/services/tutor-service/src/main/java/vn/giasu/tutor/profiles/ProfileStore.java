@@ -7,8 +7,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import vn.giasu.common.web.ApiException;
 
 /** Read/write of tutor_profiles + subjects + areas. Plain SQL: the search needs dynamic EXISTS filters anyway. */
 @Repository
@@ -26,6 +28,14 @@ public class ProfileStore {
                     submittedAt, reviewedAt, subjects, areaCodes);
         }
     }
+
+    public record Evidence(long id, String kind, String title, String url, String note, String status, String rejectReason,
+                           java.time.OffsetDateTime createdAt, List<String> subjectCodes) {}
+
+    /** Videos learners may see: approved, and not about a subject the tutor is not approved for. */
+    public static final String PUBLIC_VIDEO = """
+            v.status = 'APPROVED' AND (v.subject_code IS NULL OR EXISTS (SELECT 1 FROM tutor_subjects vs WHERE vs.account_id = v.account_id
+                AND vs.subject_code = v.subject_code AND vs.level_code = v.level_code AND vs.status = 'APPROVED'))""";
 
     private static final String SELECT = """
             SELECT account_id, full_name, bio, experience, teaching_mode, rank, status, reject_reason, submitted_at, reviewed_at
@@ -47,6 +57,16 @@ public class ProfileStore {
         return withDetails(base);
     }
 
+    /** Approved profiles with a subject, video or piece of evidence still waiting for a decision. */
+    public List<Profile> findWithPendingItems() {
+        return withDetails(jdbc.sql(SELECT + """
+                 p WHERE status = 'APPROVED' AND (
+                    EXISTS (SELECT 1 FROM tutor_subjects x WHERE x.account_id = p.account_id AND x.status = 'PENDING')
+                    OR EXISTS (SELECT 1 FROM tutor_videos x WHERE x.account_id = p.account_id AND x.status = 'PENDING')
+                    OR EXISTS (SELECT 1 FROM tutor_evidence x WHERE x.account_id = p.account_id AND x.status = 'PENDING'))
+                ORDER BY full_name, account_id""").query(this::row).list());
+    }
+
     public List<Profile> withDetails(List<Profile> profiles) {
         List<UUID> ids = profiles.stream().map(Profile::accountId).toList();
         Map<UUID, List<SubjectLevel>> subjects = subjects(ids);
@@ -56,9 +76,11 @@ public class ProfileStore {
                 .toList();
     }
 
+    /** Approved subjects; before the profile itself is approved, everything the tutor declared. */
     Map<UUID, List<SubjectLevel>> subjects(Collection<UUID> ids) {
         if (ids.isEmpty()) return Map.of();
-        return jdbc.sql("SELECT account_id, subject_code, level_code FROM tutor_subjects WHERE account_id IN (:ids) AND status = 'APPROVED' ORDER BY subject_code, level_code")
+        return jdbc.sql("SELECT s.account_id, s.subject_code, s.level_code FROM tutor_subjects s JOIN tutor_profiles p ON p.account_id = s.account_id"
+                        + " WHERE s.account_id IN (:ids) AND (s.status = 'APPROVED' OR p.status <> 'APPROVED') ORDER BY s.subject_code, s.level_code")
                 .param("ids", ids)
                 .query((rs, n) -> Map.entry(rs.getObject(1, UUID.class), new SubjectLevel(rs.getString(2), rs.getString(3))))
                 .list().stream()
@@ -83,9 +105,11 @@ public class ProfileStore {
                     teaching_mode = :mode, status = 'DRAFT', updated_at = now()""")
                 .param("id", accountId).param("name", fullName).param("bio", bio).param("exp", experience)
                 .param("mode", mode.name()).update();
-        jdbc.sql("DELETE FROM tutor_subjects WHERE account_id = ?").param(accountId).update();
+        // Subjects that stay keep their decision, so after a rejection the tutor only has to fix what was marked.
+        String[] keep = subjects.stream().map(s -> s.subjectCode() + "|" + s.levelCode()).toArray(String[]::new);
+        jdbc.sql("DELETE FROM tutor_subjects WHERE account_id = ? AND subject_code || '|' || level_code <> ALL (?)").params(accountId, keep).update();
         jdbc.sql("DELETE FROM tutor_areas WHERE account_id = ?").param(accountId).update();
-        subjects.stream().distinct().forEach(s -> jdbc.sql("INSERT INTO tutor_subjects (account_id, subject_code, level_code) VALUES (?, ?, ?)")
+        subjects.stream().distinct().forEach(s -> jdbc.sql("INSERT INTO tutor_subjects (account_id, subject_code, level_code, status) VALUES (?, ?, ?, 'PENDING') ON CONFLICT DO NOTHING")
                 .params(accountId, s.subjectCode(), s.levelCode()).update());
         areaCodes.stream().distinct().forEach(a -> jdbc.sql("INSERT INTO tutor_areas (account_id, area_code) VALUES (?, ?)")
                 .params(accountId, a).update());
@@ -108,6 +132,46 @@ public class ProfileStore {
         jdbc.sql("INSERT INTO approval_history (account_id, action, reason, actor_id) VALUES (?, ?, ?, ?)")
                 .params(accountId, action, reason, actorId).update();
         return true;
+    }
+
+    public List<Evidence> evidence(UUID accountId) {
+        Map<Long, List<String>> subjects = jdbc.sql("""
+                SELECT es.evidence_id, es.subject_code FROM evidence_subjects es JOIN tutor_evidence e ON e.id = es.evidence_id
+                WHERE e.account_id = ? ORDER BY es.subject_code""").param(accountId)
+                .query((rs, n) -> Map.entry(rs.getLong(1), rs.getString(2))).list().stream()
+                .collect(Collectors.groupingBy(Map.Entry::getKey, Collectors.mapping(Map.Entry::getValue, Collectors.toList())));
+        return jdbc.sql("SELECT id, kind, title, url, note, status, reject_reason, created_at FROM tutor_evidence WHERE account_id = ? ORDER BY id")
+                .param(accountId)
+                .query((rs, n) -> new Evidence(rs.getLong("id"), rs.getString("kind"), rs.getString("title"), rs.getString("url"), rs.getString("note"),
+                        rs.getString("status"), rs.getString("reject_reason"), rs.getObject("created_at", java.time.OffsetDateTime.class),
+                        subjects.getOrDefault(rs.getLong("id"), List.of())))
+                .list();
+    }
+
+    /** Rank is account-wide and sets the price, so rank 2 entry needs approved degree and experience evidence for every subject taught. */
+    public void requireRank2Evidence(UUID accountId, Collection<String> subjectCodes) {
+        List<Evidence> approved = evidence(accountId).stream().filter(e -> "APPROVED".equals(e.status())).toList();
+        List<String> missing = subjectCodes.stream().distinct()
+                .filter(s -> approved.stream().filter(e -> e.subjectCodes().contains(s)).map(Evidence::kind).distinct().count() < 2).toList();
+        if (!missing.isEmpty()) {
+            throw new ApiException(HttpStatus.CONFLICT, "EVIDENCE_REQUIRED",
+                    "Hạng 2 đầu vào: mỗi môn cần bằng cấp và kinh nghiệm ≥ 1 năm đã duyệt", missing);
+        }
+    }
+
+    /** Whoever is approved for a level may teach the lower levels of that subject they declared. */
+    public void approveCoveredLevels(UUID accountId) {
+        jdbc.sql("""
+                UPDATE tutor_subjects s SET status = 'APPROVED', reject_reason = NULL FROM levels l
+                WHERE s.account_id = ? AND l.code = s.level_code AND s.status <> 'APPROVED'
+                  AND EXISTS (SELECT 1 FROM tutor_subjects a JOIN levels al ON al.code = a.level_code
+                      WHERE a.account_id = s.account_id AND a.subject_code = s.subject_code AND a.status = 'APPROVED' AND al.sort_order > l.sort_order)""")
+                .param(accountId).update();
+    }
+
+    public boolean hasPendingSubjects(UUID accountId) {
+        return jdbc.sql("SELECT EXISTS (SELECT 1 FROM tutor_subjects WHERE account_id = ? AND status = 'PENDING')")
+                .param(accountId).query(Boolean.class).single();
     }
 
     public record HistoryEntry(String action, String reason, UUID actorId, java.time.OffsetDateTime createdAt) {}

@@ -112,7 +112,8 @@ Trợ lý AI mức 2 theo P17; mô tả trong `server/services/ai-service/README
 
 - Hỏi đáp dựa trên FAQ (từ care) và quy định đã duyệt, có dẫn nguồn; không chắc thì tạo phiếu ở care.
 - Trợ lý học tập: giải thích câu sai, gợi ý ôn tập, tóm tắt trình độ cho gia sư. Sinh nháp câu hỏi cho assessment (bắt buộc duyệt) làm khi tích hợp Gemini.
-- Hiện chạy chế độ truy xuất, chưa gọi Gemini: so khớp câu hỏi với bộ quy định có sẵn và FAQ, dưới ngưỡng thì không đoán; giới hạn 30 câu/người/ngày; che số điện thoại/email trước khi lưu.
+- So khớp câu hỏi với bộ quy định có sẵn và FAQ, dưới ngưỡng thì không đoán; tìm thấy thì mô hình diễn đạt lại, mô hình lỗi thì trả nguyên văn. Giới hạn lượt/người/ngày (mặc định 30); che số điện thoại/email/CCCD trước khi gửi mô hình và trước khi lưu.
+- Admin đổi provider, model, hạn mức, bật/tắt ở `/admin/ai-config` và xem nhật ký ở `/admin/ai-logs`. Mặc định provider Mock, không gọi mạng.
 - Không tra dữ liệu riêng, không thao tác thay người dùng, không gửi liên hệ/thanh toán/bằng chứng sang nhà cung cấp mô hình. Mô hình: Google Gemini (chốt 29/11/2026), chỉ gọi từ backend.
 - Không phải thuật toán gợi ý hay xếp hạng gia sư. LMS/đăng ký khóa học, SSO và cổng tuyển dụng vẫn ngoài phạm vi.
 
@@ -143,7 +144,7 @@ Mỗi service là chủ database riêng. Không giả định transaction chung 
 | Phạm vi | URL dự kiến | Nội dung chính |
 |---|---|---|
 | Công khai | `/`, `/tutors`, `/tutors/[tutorId]` | Giới thiệu, tìm kiếm và hồ sơ/video/nhận xét đã được phép công khai. |
-| Tài khoản | `/login`, `/register`, `/verify-email`, `/forgot-password`, `/reset-password` | Đăng ký, xác minh và truy cập tài khoản. |
+| Tài khoản | `/login`, `/register`, `/verify-email`, `/forgot-password`, `/reset-password` | Đăng ký và khôi phục mật khẩu qua mã email. Đăng nhập bằng username/email hoặc Google khi có cấu hình. |
 | Người thuê | `/learner`, `/learner/profile` | Tổng quan và thông tin tài khoản đứng tên đơn. |
 | Người thuê | `/learner/connections`, `/learner/connections/[id]` | Yêu cầu kết nối và trao đổi với gia sư. |
 | Người thuê | `/learner/plans`, `/learner/plans/[id]` | Xem phiên bản kế hoạch, xác nhận và thanh toán. |

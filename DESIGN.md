@@ -1,0 +1,82 @@
+# Lumi — Quy chuẩn giao diện
+
+Áp dụng cho toàn bộ `web/`. Màn mới làm theo chuẩn này; màn cũ chuyển dần khi được sửa. Đổi token, component hoặc pattern chung thì cập nhật tài liệu này trong cùng commit.
+
+## 1. Nguyên tắc
+
+1. **Thông tin giúp quyết định đi trước trang trí.** Với phụ huynh, thứ tự là: môn và cấp học, hình thức, địa bàn, lịch rảnh, tín hiệu tin cậy (đã duyệt, số buổi dạy, nhận xét).
+2. **Mỗi vùng có một hành động chính**, nhãn nói rõ kết quả: "Tìm gia sư", "Gửi yêu cầu học", "Lưu thay đổi".
+3. **Màu có mục đích.** Cam là màu thương hiệu, dùng cho CTA, link và mục đang chọn. Trạng thái nghiệp vụ dùng màu ngữ nghĩa.
+4. **Không có số liệu giả.** Con số lấy từ API. Hình minh hoạ có dữ liệu bịa phải ghi "Ví dụ".
+
+## 2. Token (`web/src/app/globals.css`)
+
+| Vai trò | Giá trị | Dùng cho |
+|---|---|---|
+| `primary` | `#C2410C` | CTA, link, mục menu đang chọn (chữ trắng trên nền này đạt 5.2:1) |
+| `accent` | `#FFF1E6` | Nền mục chọn, chip điều kiện lọc, avatar |
+| `heading` / `foreground` | `#24292D` | Tiêu đề, chữ quan trọng |
+| `muted-foreground` | `#595D69` | Chữ phụ, metadata |
+| `border` | `#E8ECF1` | Viền card, đường kẻ |
+| `input` | `#8C939E` | Viền ô nhập (đạt 3:1) |
+| `page` | `#F5F7F9` | Nền vùng làm việc |
+| `navy` | `#1D3B53` | Banner, footer, khối hero |
+| `highlight` | `#F7C32E` | Gạch chân tiêu đề, nhãn "Ví dụ", điểm nhấn nhỏ |
+| `pastel-1..4` | `#FEF5E4` `#ECEEF1` `#F1EEFB` `#E7F5F6` | Nền thẻ số liệu, ô icon (chỉ đặt icon, không đặt chữ màu cam lên `pastel-2`) |
+| `success` | `#047857` trên `#E7F8F3` | Đạt, xong, đã duyệt |
+| `warning` | `#92400E` trên `#FEF5E4` | Đang chờ |
+| `info` | `#066AC9` trên `#E6F0FA` | Đang diễn ra |
+| `destructive` | `#C42032` | Lỗi, thao tác phá huỷ |
+
+Màu trạng thái lấy từ `web/src/config/labels.ts` (`Tone`): chờ là `warning`, đang diễn ra là `info`, xong là `success`, trung tính là `outline`, xấu là `destructive`. Badge luôn có chữ.
+
+Class Tailwind phải viết tĩnh. Cần đổi theo dữ liệu thì dùng map hằng số (xem `PASTEL` trong `components/common.tsx`).
+
+## 3. Chữ, khoảng cách, hình dạng
+
+- Font **Be Vietnam Pro** (400–800), khai báo một lần trong `app/layout.tsx`.
+- Cỡ chữ: H1 trang `text-2xl font-bold`; H1 hero `text-4xl sm:text-5xl font-extrabold`; H2 mục `text-3xl font-extrabold` (trang chủ) hoặc `text-xl font-semibold` (workspace); nội dung `text-sm`; metadata `text-xs`.
+- Mỗi trang đúng một `h1`.
+- Khoảng cách theo bội số 4px. Giữa các mục lớn của trang chủ `pt-20`; giữa các card `gap-4`.
+- Bo góc: control 8px (`rounded-lg`), card 12px (`rounded-xl`), banner và popup 16px (`rounded-2xl`).
+- Nút: CTA chính `size="lg"` (40px); nút thường cao 36px; nút nhỏ trong bảng và danh sách `size="sm"`.
+
+## 4. Bố cục
+
+| Khu | Khung | Ghi chú |
+|---|---|---|
+| Công khai (`(public)`) | `PublicHeader` + `SiteFooter` | Nội dung `max-w-6xl px-4`. "Đăng nhập" mở popup (`LoginDialog`). |
+| Đăng nhập, đăng ký (`(auth)`) | `PublicHeader loginLink` + 2 cột từ 1024px | `/login` giữ cho các lần chuyển hướng từ trang cần đăng nhập. |
+| Workspace (`(workspace)`) | `WorkspaceShell` | Sidebar 240px từ 1024px; dưới 1024px dùng nút "Mở menu". Menu khai báo trong `components/layout/nav-config.ts`. |
+
+Breakpoint: dưới 768px một cột, `px-4`; từ 768px `px-6`; từ 1024px hiện sidebar và các bố cục 2 cột. Không trang nào được cuộn ngang ở 360px. Bảng rộng đặt trong khung có cuộn ngang riêng.
+
+## 5. Component dùng chung
+
+| Component | Nơi | Quy tắc |
+|---|---|---|
+| `PageTitle` | `components/common.tsx` | Tiêu đề trang workspace, hành động chính bên phải. |
+| `StatCard` | `components/common.tsx` | Thẻ số liệu pastel; có `href` thì cả thẻ là link. |
+| `StatusBadge` | `components/common.tsx` | Nhận `[nhãn, Tone]` từ `config/labels.ts`. |
+| `ErrorBox` | `components/common.tsx` | Lỗi từ backend; truyền `onRetry` khi lỗi tải dữ liệu để có nút "Thử lại". |
+| `Skeleton` | `components/common.tsx` | Khung chờ; đi kèm một chữ `role="status"` cho trình đọc màn hình. |
+| `Empty` | `components/common.tsx` | Trạng thái rỗng: nêu lý do và việc nên làm tiếp. |
+| `TutorCard` / `TutorCardSkeleton` | `features/tutors/tutor-card.tsx` | Chỉ dùng trường API tìm kiếm trả về. |
+
+## 6. Trạng thái của mỗi màn có dữ liệu
+
+| Trạng thái | Cách hiển thị |
+|---|---|
+| Đang tải | `Skeleton` cùng hình dạng nội dung thật. Khi đổi trang, giữ dữ liệu cũ và làm mờ. |
+| Lỗi | `ErrorBox` có "Thử lại". Ở trang chủ dùng dòng thông báo nhẹ kèm "Thử lại", không dùng hộp đỏ. |
+| Rỗng | `Empty` kèm hành động, ví dụ "Xóa bộ lọc". |
+| Đang gửi | Nút đổi nhãn ("Đang đăng nhập…") và bị khoá để không gửi trùng. |
+
+Danh sách có bộ lọc phải hiện các điều kiện đang áp dụng ngay cạnh số kết quả.
+
+## 7. Tiếp cận
+
+- Vùng bấm tối thiểu 36px; icon thao tác có `aria-label`.
+- Chữ thường đạt tương phản 4.5:1, viền control 3:1. Đổi màu nào thì đo lại.
+- Hình trang trí có `aria-hidden`. Popup và menu dùng Base UI (focus trap, Esc, trả focus về nút mở).
+- Chỉ hỗ trợ light theme.

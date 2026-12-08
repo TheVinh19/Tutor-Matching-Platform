@@ -11,11 +11,17 @@ import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.mail.SimpleMailMessage;
+import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 import vn.giasu.common.security.JwtIssuer;
+import vn.giasu.notification.email.EmailController;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 @SpringBootTest(classes = SecurityConfigTest.TestApp.class, properties = {
@@ -26,9 +32,10 @@ class SecurityConfigTest {
     static final String SECRET = "test-secret-test-secret-test-secret-123";
     @SpringBootConfiguration
     @EnableAutoConfiguration
-    @Import(SecurityConfig.class)
+    @Import({SecurityConfig.class, EmailController.class})
     static class TestApp {}
     @Autowired WebApplicationContext context;
+    @MockitoBean JavaMailSender mailSender;
     MockMvc mvc;
     @BeforeEach void setUp() {
         mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(context.getBean("springSecurityFilterChain", jakarta.servlet.Filter.class)).build();
@@ -63,5 +70,26 @@ class SecurityConfigTest {
     @Test void nonApiPathsStayDenied() throws Exception {
         mvc.perform(get("/actuator/env").header("Authorization", "Bearer " + token(SECRET, Duration.ofMinutes(5))))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test void emailDeliveryRequiresServiceRole() throws Exception {
+        var key = new SecretKeySpec(SECRET.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
+        String serviceToken = new JwtIssuer(key).issue(UUID.randomUUID(), "SERVICE", "identity", Duration.ofMinutes(5)).getTokenValue();
+        String endpoint = "/api/v1/notifications/internal/email";
+        String payload = """
+                {"to":"user@example.org","subject":"Xác minh","body":"Mã 123456"}
+                """;
+        mvc.perform(post(endpoint).contentType("application/json").content(payload)
+                .header("Authorization", "Bearer " + token(SECRET, Duration.ofMinutes(5))))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(endpoint).contentType("application/json").content(payload)
+                .header("Authorization", "Bearer " + serviceToken))
+                .andExpect(status().isNoContent());
+        var message = new SimpleMailMessage();
+        message.setFrom("no-reply@giasu.local");
+        message.setTo("user@example.org");
+        message.setSubject("Xác minh");
+        message.setText("Mã 123456");
+        verify(mailSender).send(message);
     }
 }

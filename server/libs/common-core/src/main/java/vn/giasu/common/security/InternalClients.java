@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.UUID;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.client.ClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 
 /**
@@ -21,14 +22,19 @@ public class InternalClients {
     }
 
     public RestClient create(String baseUrl) {
+        return create(baseUrl, null);
+    }
+
+    public RestClient create(String baseUrl, ClientHttpRequestFactory requestFactory) {
         UUID serviceId = UUID.nameUUIDFromBytes(serviceName.getBytes(StandardCharsets.UTF_8));
-        return RestClient.builder()
+        var builder = RestClient.builder()
                 .baseUrl(baseUrl)
                 .requestInterceptor((request, body, execution) -> {
                     String token = issuer.issue(serviceId, SERVICE_ROLE, serviceName, Duration.ofMinutes(5)).getTokenValue();
                     request.getHeaders().set(HttpHeaders.AUTHORIZATION, "Bearer " + token);
                     return execution.execute(request, body);
-                })
-                .build();
+                });
+        if (requestFactory != null) builder.requestFactory(requestFactory);
+        return builder.build();
     }
 }

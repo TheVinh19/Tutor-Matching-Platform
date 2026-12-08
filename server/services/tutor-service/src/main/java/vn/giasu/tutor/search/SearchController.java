@@ -54,7 +54,7 @@ class SearchController {
                 @RequestParam(defaultValue = "20") @Min(1) @Max(50) int size) {
         // P12: public only with at least one approved teaching video.
         StringBuilder where = new StringBuilder(" WHERE p.status = 'APPROVED'"
-                + " AND EXISTS (SELECT 1 FROM tutor_videos v WHERE v.account_id = p.account_id AND v.status = 'APPROVED')");
+                + " AND EXISTS (SELECT 1 FROM tutor_videos v WHERE v.account_id = p.account_id AND " + ProfileStore.PUBLIC_VIDEO + ")");
         List<Object[]> params = new ArrayList<>();
 
         if (subjects != null && !subjects.isEmpty()) {

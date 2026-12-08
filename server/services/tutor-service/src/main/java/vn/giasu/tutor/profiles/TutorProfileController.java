@@ -43,7 +43,10 @@ class TutorProfileController {
      */
     record PublicProfile(UUID accountId, String fullName, String bio, String experience, Mode teachingMode, int rank,
                          List<SubjectLevel> subjects, List<String> areaCodes, int taughtSessions, Double completionRate, int tutorFaultFailed,
-                         List<String> videos, boolean newcomer) {}
+                         List<PublicVideo> videos, List<Credential> credentials, boolean newcomer) {}
+    record PublicVideo(String url, String title, String subjectCode, String levelCode) {}
+    /** Evidence an admin checked, per approved subject. The document link itself is never public. */
+    record Credential(String kind, String title, List<String> subjectCodes) {}
 
     /** For booking-service: is this tutor allowed to take learners. */
     record InternalProfile(UUID accountId, String fullName, Status status, Mode teachingMode, int rank, List<SubjectLevel> subjects,
@@ -102,6 +105,8 @@ class TutorProfileController {
         if (!store.transition(accountId, List.of(Status.DRAFT, Status.REJECTED), Status.PENDING, accountId, null)) {
             throw new ApiException(HttpStatus.CONFLICT, "INVALID_STATUS", "Hồ sơ không ở trạng thái nháp hoặc bị từ chối");
         }
+        jdbc.sql("UPDATE tutor_subjects SET status = 'PENDING' WHERE account_id = ? AND status = 'REJECTED'").param(accountId).update();
+        store.approveCoveredLevels(accountId);
         return store.find(accountId).orElseThrow();
     }
 
@@ -109,15 +114,20 @@ class TutorProfileController {
     PublicProfile publicProfile(@PathVariable UUID accountId) {
         Profile p = store.find(accountId).filter(x -> x.status() == Status.APPROVED)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "TUTOR_NOT_FOUND", "Không tìm thấy gia sư"));
-        List<String> videos = jdbc.sql("SELECT url FROM tutor_videos WHERE account_id = ? AND status = 'APPROVED' ORDER BY created_at")
-                .param(accountId).query(String.class).list();
+        List<PublicVideo> videos = jdbc.sql("SELECT url, title, subject_code, level_code FROM tutor_videos v WHERE account_id = ? AND "
+                        + ProfileStore.PUBLIC_VIDEO + " ORDER BY created_at")
+                .param(accountId).query(PublicVideo.class).list();
         if (videos.isEmpty()) throw new ApiException(HttpStatus.NOT_FOUND, "TUTOR_NOT_FOUND", "Không tìm thấy gia sư"); // P12: not public yet
         boolean newcomer = jdbc.sql("""
                 SELECT coalesce(min(created_at) > now() - interval '30 days', false) FROM approval_history WHERE account_id = ? AND action = 'APPROVE'""")
                 .param(accountId).query(Boolean.class).single();
+        List<Credential> credentials = store.evidence(accountId).stream().filter(e -> "APPROVED".equals(e.status()))
+                .map(e -> new Credential(e.kind(), e.title(), e.subjectCodes().stream()
+                        .filter(code -> p.subjects().stream().anyMatch(x -> x.subjectCode().equals(code))).toList()))
+                .filter(c -> !c.subjectCodes().isEmpty()).toList();
         ExpLedger.Stats s = ledger.stats(accountId);
         return new PublicProfile(p.accountId(), p.fullName(), p.bio(), p.experience(), p.teachingMode(), p.rank(), p.subjects(), p.areaCodes(),
-                s.taughtSessions(), RankRules.completionRate(s.taughtSessions(), s.tutorFaultFailed()), s.tutorFaultFailed(), videos, newcomer);
+                s.taughtSessions(), RankRules.completionRate(s.taughtSessions(), s.tutorFaultFailed()), s.tutorFaultFailed(), videos, credentials, newcomer);
     }
 
     @GetMapping("/api/v1/tutors/internal/profiles/{accountId}")

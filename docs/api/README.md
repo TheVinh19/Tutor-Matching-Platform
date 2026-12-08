@@ -4,7 +4,7 @@ Mọi API đi qua gateway `:8080` (hoặc Nginx `:8088`), prefix `/api/v1/<khu>`
 
 ## Quy ước chung
 
-- Header `Authorization: Bearer <accessToken>` lấy từ `POST /api/v1/identity/auth/login`. JWT HS256, hạn 2 giờ, claim `sub` (accountId), `role` (`LEARNER`/`TUTOR`/`ADMIN`/`SUPPORT`), `email`. `SUPPORT` là nhân viên CSKH, do admin tạo, không tự đăng ký.
+- Header `Authorization: Bearer <accessToken>` dùng JWT HS256 do identity cấp. Phiên mặc định dài 2 giờ, hoặc 30 ngày khi chọn ghi nhớ lúc đăng nhập bằng mật khẩu. Claim gồm `sub` (accountId), `role` (`LEARNER`/`TUTOR`/`ADMIN`/`SUPPORT`) và `email`. Admin tạo tài khoản `SUPPORT` cho nhân viên CSKH.
 - Lỗi: `{code,message,details,requestId}`. `401 UNAUTHORIZED`, `403 FORBIDDEN` (hoặc mã cụ thể như `NOT_PLAN_OWNER`), `400 VALIDATION_FAILED` (`details` = danh sách `{field,message}`), `404 *_NOT_FOUND`, `409` xung đột trạng thái/lịch, `503 *_UNAVAILABLE` khi service phụ thuộc không phản hồi.
 - Thời điểm trả về dạng ISO-8601 có offset; lịch tính theo giờ Việt Nam.
 
@@ -16,14 +16,22 @@ Mọi API đi qua gateway `:8080` (hoặc Nginx `:8088`), prefix `/api/v1/<khu>`
 
 | Method | Path | Quyền | Ghi chú |
 |---|---|---|---|
-| POST | `/api/v1/identity/auth/login` | công khai | `{email,password}` → `{accessToken,tokenType,expiresIn,role,accountId}`. Sai email/mật khẩu cùng trả `401 INVALID_CREDENTIALS` |
+| POST | `/api/v1/identity/auth/register` | công khai | `{username,email,password,role}` với role LEARNER/TUTOR → 201 `{email}`, gửi mã xác minh. Trùng username/email → 409 |
+| POST | `/api/v1/identity/auth/verify-email` | công khai | `{email,code}` → 200 và phiên đăng nhập. Mã sai hoặc hết hạn → 400 `INVALID_CODE` |
+| POST | `/api/v1/identity/auth/verify-email/resend` | công khai | `{email}` → 202. Gửi lại mã xác minh quá sớm → 429 `CODE_RESEND_TOO_SOON` |
+| POST | `/api/v1/identity/auth/login` | công khai | `{login,password,remember?}` với username hoặc email → `{accessToken,tokenType,expiresIn,role,accountId}`. Sai thông tin → 401. Đúng mật khẩu nhưng email chưa xác minh → 403 `EMAIL_NOT_VERIFIED`, email trong `details.email` |
+| POST | `/api/v1/identity/auth/password/forgot` | công khai | `{email}` → 202 cho mọi địa chỉ hợp lệ, kể cả khi vừa yêu cầu mã |
+| POST | `/api/v1/identity/auth/password/reset` | công khai | `{email,code,newPassword}` → 204, xác minh email và đổi mật khẩu |
+| POST | `/api/v1/identity/auth/google` | công khai | `{credential,role?}` → 200 và phiên đăng nhập. Email mới cần chọn LEARNER/TUTOR (409 `ROLE_REQUIRED`). Thiếu cấu hình → 503 `GOOGLE_DISABLED` |
 | GET | `/api/v1/identity/me` | đã đăng nhập | `{accountId,username,email,phone,role,status}` |
 | PUT | `/api/v1/identity/me/phone` | đã đăng nhập | `{phone}` 10 số, bắt đầu bằng 0; chưa xác minh OTP |
 | GET | `/api/v1/identity/internal/accounts/{id}/contact` | SERVICE | `{accountId,phone}` cho booking |
 | GET | `/api/v1/identity/admin/accounts` | ADMIN | danh sách tài khoản |
 | POST | `/api/v1/identity/admin/accounts/support` | ADMIN | `{username [A-Za-z0-9._]{3,50},password 8-128}` → `201` tài khoản `SUPPORT`; trùng → `409 USERNAME_TAKEN`. Đăng ký thường không nhận role SUPPORT |
 
-Đăng nhập mock: chưa có đăng ký/xác minh email. Tài khoản demo xem README gốc.
+Mã email gồm 6 chữ số, dùng một lần trong 10 phút. Hệ thống hủy mã sau 5 lần sai và chỉ phát mã mới cùng mục đích sau 60 giây. Tài khoản cũ chỉ có username và tài khoản demo vẫn đăng nhập bằng mật khẩu.
+
+Identity gửi thư sau khi giao dịch đã commit qua `POST /api/v1/notifications/internal/email` (JWT role SERVICE, body `{to,subject,body}`). Xem thư local trong Mailpit tại `http://localhost:8025`.
 
 ## Tutor
 
@@ -53,17 +61,19 @@ Mọi API đi qua gateway `:8080` (hoặc Nginx `:8088`), prefix `/api/v1/<khu>`
 | POST | `/api/v1/tutors/admin/ranks/{id}/penalties` | ADMIN | `{points:30\|100\|200,reason,refType:SESSION\|PLAN,refId}`; một phạt/ref (`409 PENALTY_EXISTS`) |
 | GET | `/api/v1/tutors/internal/profiles/{id}` | SERVICE | trạng thái duyệt, hình thức, Hạng, môn/cấp |
 
-| GET | `/api/v1/tutors/me/extras` | TUTOR | `{videos,subjectRequests,evidence}` (admin: `/admin/profiles/{id}/extras`) |
-| POST | `/api/v1/tutors/me/videos` | TUTOR | `{url}` link YouTube; tối đa 3 chưa bị từ chối (`409 VIDEO_LIMIT`) |
-| POST | `/api/v1/tutors/me/subjects` | TUTOR (hồ sơ APPROVED) | `{subjectCode,levelCode}` → chờ duyệt riêng (`409 SUBJECT_EXISTS`) |
-| POST | `/api/v1/tutors/me/evidence` | TUTOR | `{kind: DEGREE\|EXPERIENCE, url, note?}` minh chứng Hạng 2 đầu vào |
-| GET | `/api/v1/tutors/admin/review-queue` | ADMIN | video và môn đang chờ duyệt |
+| GET | `/api/v1/tutors/me/extras` | TUTOR | `{videos,subjects,evidence}`, mỗi mục có `status` và `rejectReason` (giữ lý do lần trước khi gửi lại) (admin: `/admin/profiles/{id}/extras`) |
+| POST | `/api/v1/tutors/me/videos` | TUTOR | `{url,title,subjectCode,levelCode}` link YouTube; môn/cấp phải đã khai (`400 SUBJECT_NOT_DECLARED`); tối đa 3 chưa bị từ chối (`409 VIDEO_LIMIT`). `PUT .../{id}` sửa hoặc thay video, luôn về chờ duyệt (`409 INVALID_STATUS` nếu video đang được admin duyệt) |
+| POST | `/api/v1/tutors/me/subjects` | TUTOR (hồ sơ APPROVED) | `{subjectCode,levelCode}` → chờ duyệt riêng; được duyệt ngay nếu đã có cấp cao hơn của môn (`409 SUBJECT_EXISTS`) |
+| POST | `/api/v1/tutors/me/evidence` | TUTOR | `{kind: DEGREE\|EXPERIENCE, title, url, note?, subjectCodes[]}`; chỉ `title` được công khai. `PUT .../{id}` gửi lại minh chứng bị yêu cầu sửa |
+| GET | `/api/v1/tutors/admin/review-queue` | ADMIN | hồ sơ đã duyệt còn môn, video hoặc minh chứng chờ duyệt (chi tiết: `/admin/profiles/{id}/extras`) |
 | POST | `/api/v1/tutors/admin/videos/{id}/approve` · `/reject` | ADMIN | reject cần `{reason}` |
-| POST | `/api/v1/tutors/admin/subjects/approve` · `/reject` | ADMIN | `{accountId,subjectCode,levelCode,reason?}` (reject cần reason) |
+| POST | `/api/v1/tutors/admin/evidence/{id}/approve` · `/reject` | ADMIN | reject cần `{reason}`; không duyệt được khi thiếu tiêu đề hoặc môn (`409 EVIDENCE_INCOMPLETE`) |
+| GET | `/api/v1/tutors/admin/profiles/{id}/decisions` | ADMIN | mọi quyết định theo mục, mới nhất trước: `{itemType,itemId,status,reason,actorEmail,createdAt}` |
+| POST | `/api/v1/tutors/admin/subjects/approve` · `/reject` | ADMIN | `{accountId,subjectCode,levelCodes[],reason?}` (reject cần reason); `levelCodes` là các cấp đang chờ, cấp được duyệt bao các cấp thấp hơn đã khai; hồ sơ phải PENDING hoặc APPROVED; gia sư Hạng 2 đầu vào cần đủ minh chứng cho môn (`409 EVIDENCE_REQUIRED`) |
 
-Tìm kiếm và hồ sơ công khai chỉ hiện gia sư có ít nhất 1 video đã duyệt và chỉ dùng môn đã duyệt; hồ sơ công khai có `videos`, `newcomer` (30 ngày từ lần duyệt đầu). Hồ sơ nội bộ cho booking có `rankUnderReview`.
+Tìm kiếm và hồ sơ công khai chỉ hiện gia sư có ít nhất 1 video đã duyệt (của môn đã duyệt) và chỉ dùng môn đã duyệt; hồ sơ công khai có `videos[{url,title,subjectCode,levelCode}]`, `credentials[{kind,title,subjectCodes}]` (minh chứng đã duyệt), `newcomer` (30 ngày từ lần duyệt đầu). Hồ sơ nội bộ cho booking có `rankUnderReview`.
 
-Duyệt hồ sơ `POST /api/v1/tutors/admin/profiles/{id}/approve` nhận thêm `entryRank2: true` để xếp Hạng 2 đầu vào (+1.200 EXP khởi tạo); cần đủ minh chứng hai nhóm, nếu không `409 EVIDENCE_REQUIRED`. Hồ sơ công khai `GET /api/v1/tutors/{id}` có thêm `taughtSessions`, `completionRate` (null = chưa có dữ liệu), `tutorFaultFailed`; nhận xét công khai có `reply`, `repliedAt`.
+Duyệt hồ sơ `POST /api/v1/tutors/admin/profiles/{id}/approve` nhận thêm `entryRank2: true` để xếp Hạng 2 đầu vào (+1.200 EXP khởi tạo); mỗi môn (không tính cấp) được duyệt cần đủ hai nhóm minh chứng đã duyệt, nếu không `409 EVIDENCE_REQUIRED`. Phải quyết định mọi môn trước (`409 SUBJECTS_PENDING`) và có ít nhất một môn được duyệt (`409 NO_APPROVED_SUBJECT`). Hồ sơ công khai `GET /api/v1/tutors/{id}` có thêm `taughtSessions`, `completionRate` (null = chưa có dữ liệu), `tutorFaultFailed`; nhận xét công khai có `reply`, `repliedAt`.
 
 ## Booking
 
@@ -184,17 +194,22 @@ Xếp tầng (job 06:00 giờ Việt Nam): T4 có vụ việc mở, đang bị k
 
 ## AI
 
-Trợ lý mức 2 (P17), mô hình Google Gemini; hiện chạy chế độ truy xuất, chưa gọi Gemini: trả lời từ bộ quy định có sẵn và FAQ của care, kèm nguồn; không tra dữ liệu riêng, không thao tác thay người dùng.
+Trợ lý mức 2 (P17), mô hình Google Gemini; tìm trong bộ quy định có sẵn và FAQ của care rồi nhờ mô hình diễn đạt lại, kèm nguồn; mô hình lỗi thì trả nguyên văn nguồn; không tra dữ liệu riêng, không thao tác thay người dùng.
 
 | Method | Path | Quyền | Ghi chú |
 |---|---|---|---|
-| POST | `/api/v1/ai/chat` | LEARNER/TUTOR | `{question ≤1000,conversationId?}` → `{turnId,conversationId,answer,matched,sources:[{type: FAQ\|POLICY,ref,title}],related,remainingToday}`. Không khớp → `matched=false`, câu trả lời mời chuyển CSKH, báo khoảng trống FAQ. Quá 30 câu/ngày → `429 DAILY_LIMIT`. Số điện thoại/email bị che trước khi lưu |
+| POST | `/api/v1/ai/chat` | LEARNER/TUTOR | `{question ≤1000,conversationId?}` → `{turnId,conversationId,answer,matched,sources:[{type: FAQ\|POLICY,ref,title}],related,remainingToday}`. Không khớp → `matched=false`, câu trả lời mời chuyển CSKH, báo khoảng trống FAQ. Quá hạn mức ngày (mặc định 30) → `429 DAILY_LIMIT`; admin tắt AI → `503 AI_DISABLED`. Số điện thoại/email/CCCD bị che trước khi lưu |
 | POST | `/api/v1/ai/chat/turns/{id}/feedback` | người hỏi | `{helpful}`; không hữu ích → báo khoảng trống FAQ |
 | POST | `/api/v1/ai/chat/turns/{id}/escalate` | người hỏi | tạo phiếu care (nguồn CHATBOT) với câu hỏi và câu trả lời → `{ticketId}`; lần hai → `409 ALREADY_ESCALATED` |
 | GET | `/api/v1/ai/chat/history?conversationId=` | LEARNER/TUTOR | 50 lượt gần nhất của chính mình |
 | GET | `/api/v1/ai/learning/exams/{examId}/explain` | học sinh hoặc gia sư của bài | câu sai kèm đáp án đúng và lời giải thích, chủ đề cần ôn (< 80%) |
 | GET | `/api/v1/ai/learning/plans/{planId}/summary` | 2 bên của kỳ | số bài, điểm đầu vào/gần nhất, chủ đề vững (≥ 80%), cần ôn (< 50%), tiến bộ/giảm so với đầu vào, đoạn tóm tắt |
 | GET | `/api/v1/ai/admin/stats` | ADMIN, SUPPORT | 30 ngày: số lượt, tỉ lệ trả lời được, hữu ích/không, số chuyển CSKH |
+| GET | `/api/v1/ai/status` | đã đăng nhập | `{enabled,message,dailyLimit,usedToday,remainingToday}` |
+| GET/PUT | `/api/v1/ai/admin/config` | ADMIN | `{provider: OPENAI\|GEMINI\|CLAUDE\|MOCK, model, temperature 0–2, maxTokens 1–8192, dailyLimitPerUser 1–10000, enabled}`; có hiệu lực ngay. Trả thêm `updatedBy,updatedAt,providers[].keyConfigured` |
+| POST | `/api/v1/ai/admin/config/test-prompt` | ADMIN | `{prompt ≤4000}` → `{maskedPrompt,response}`; tính lượt và ghi nhật ký `TEST`. `429 DAILY_LIMIT`, `503 AI_DISABLED`, `503 AI_UNAVAILABLE` (mô hình lỗi) |
+| GET | `/api/v1/ai/admin/logs?feature=&userId=&status=&from=&to=&page=0&size=20` | ADMIN | `{items,page,size,total}`, mới nhất trước; `status`: `OK`, `ERROR`, `BLOCKED`; ngày theo giờ Việt Nam, gồm cả hai đầu. Câu hỏi không tìm thấy nguồn không gọi mô hình nên không có trong nhật ký |
+| GET | `/api/v1/ai/admin/usage/summary?from=&to=` | ADMIN | `{from,to,total,byDay[],byFeature[]}`; mặc định 14 ngày, tối đa 92 ngày |
 
 ## Notification
 

@@ -80,13 +80,38 @@ class TutorApiPostgresTest {
                  "subjects":[%s],"areaCodes":[%s]}""".formatted(mode, subjects, areas);
     }
 
+    static String videoJson(String url, String subject) { return "{\"url\":\"" + url + "\",\"title\":\"Bài giảng mẫu\"," + subject.substring(1); }
+
+    static String evidenceJson(String kind, String title, String... subjects) {
+        return "{\"kind\":\"%s\",\"title\":\"%s\",\"url\":\"https://drive.google.com/x\",\"subjectCodes\":[%s]}".formatted(kind, title,
+                java.util.Arrays.stream(subjects).map(s -> "\"" + JsonPath.<String>read(s, "$.subjectCode") + "\"").collect(java.util.stream.Collectors.joining(",")));
+    }
+
+    /** Adds evidence as the tutor and returns its id. */
+    int addEvidence(UUID tutor, String kind, String title, String... subjects) throws Exception {
+        List<Integer> ids = JsonPath.read(call(post("/api/v1/tutors/me/evidence"), tutor, "TUTOR", evidenceJson(kind, title, subjects))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.evidence[*].id");
+        return ids.get(ids.size() - 1);
+    }
+
+    ResultActions decideSubject(UUID tutor, String subject, boolean approve) throws Exception {
+        return call(post("/api/v1/tutors/admin/subjects/" + (approve ? "approve" : "reject")), admin, "ADMIN",
+                "{\"accountId\":\"" + tutor + "\",\"reason\":\"Cần bổ sung minh chứng\",\"subjectCode\":\"" + JsonPath.<String>read(subject, "$.subjectCode")
+                        + "\",\"levelCodes\":[\"" + JsonPath.<String>read(subject, "$.levelCode") + "\"]}");
+    }
+
+    void approveDeclaredSubjects(UUID tutor, String subjects) throws Exception {
+        for (String s : subjects.split("(?<=}),")) decideSubject(tutor, s, true).andExpect(status().isOk());
+    }
+
     /** Creates a tutor with an approved profile and an approved video (public, P12) and returns its id. */
     UUID approvedTutor(String mode, String subjects, String areas) throws Exception {
         UUID tutor = UUID.randomUUID();
         call(put("/api/v1/tutors/me/profile"), tutor, "TUTOR", profileJson(mode, subjects, areas)).andExpect(status().isOk());
         call(post("/api/v1/tutors/me/profile/submit"), tutor, "TUTOR", null).andExpect(status().isOk());
+        approveDeclaredSubjects(tutor, subjects);
         call(post("/api/v1/tutors/admin/profiles/" + tutor + "/approve"), admin, "ADMIN", null).andExpect(status().isOk());
-        String video = JsonPath.read(call(post("/api/v1/tutors/me/videos"), tutor, "TUTOR", "{\"url\":\"https://youtu.be/aqz-KE-bpKQ\"}")
+        String video = JsonPath.read(call(post("/api/v1/tutors/me/videos"), tutor, "TUTOR", videoJson("https://youtu.be/aqz-KE-bpKQ", subjects.split("(?<=}),")[0]))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.videos[0].id");
         call(post("/api/v1/tutors/admin/videos/" + video + "/approve"), admin, "ADMIN", null).andExpect(status().isOk());
         return tutor;
@@ -117,6 +142,7 @@ class TutorApiPostgresTest {
                 .andExpect(jsonPath("$[*].accountId", hasItem(tutor.toString())));
 
         call(post("/api/v1/tutors/admin/profiles/" + tutor + "/approve"), UUID.randomUUID(), "LEARNER", null).andExpect(status().isForbidden());
+        approveDeclaredSubjects(tutor, subjects);
         call(post("/api/v1/tutors/admin/profiles/" + tutor + "/approve"), admin, "ADMIN", null)
                 .andExpect(status().isOk()).andExpect(jsonPath("$.profile.status").value("APPROVED"))
                 .andExpect(jsonPath("$.history[*].action", hasItem("APPROVE")));
@@ -125,7 +151,8 @@ class TutorApiPostgresTest {
 
         // P12: approved but no approved video yet -> still hidden.
         call(get("/api/v1/tutors/" + tutor), null, null, null).andExpect(status().isNotFound());
-        String video = JsonPath.read(call(post("/api/v1/tutors/me/videos"), tutor, "TUTOR", "{\"url\":\"https://youtu.be/aqz-KE-bpKQ\"}")
+        String video = JsonPath.read(call(post("/api/v1/tutors/me/videos"), tutor, "TUTOR",
+                        videoJson("https://youtu.be/aqz-KE-bpKQ", "{\"subjectCode\":\"TOAN\",\"levelCode\":\"THPT\"}"))
                 .andReturn().getResponse().getContentAsString(), "$.videos[0].id");
         call(post("/api/v1/tutors/admin/videos/" + video + "/approve"), admin, "ADMIN", null).andExpect(status().isOk());
 
@@ -293,27 +320,42 @@ class TutorApiPostgresTest {
         call(post("/api/v1/tutors/me/profile/submit"), tutor, "TUTOR", null).andExpect(status().isOk());
         String approve = "/api/v1/tutors/admin/profiles/" + tutor + "/approve";
         String entry = "{\"note\":\"Bằng ĐH + 2 năm dạy\",\"entryRank2\":true}";
-        call(post("/api/v1/tutors/me/evidence"), tutor, "TUTOR", "{\"kind\":\"DEGREE\",\"url\":\"https://drive.google.com/bang\"}").andExpect(status().isOk());
-        call(post(approve), admin, "ADMIN", entry).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("EVIDENCE_REQUIRED"));
-        call(post("/api/v1/tutors/me/evidence"), tutor, "TUTOR", "{\"kind\":\"EXPERIENCE\",\"url\":\"https://drive.google.com/hd\",\"note\":\"HĐ trung tâm 2023-2025\"}")
-                .andExpect(jsonPath("$.evidence", org.hamcrest.Matchers.hasSize(2)));
+        approveDeclaredSubjects(tutor, TOAN);
+        int degree = addEvidence(tutor, "DEGREE", "Cử nhân Sư phạm Toán", TOAN);
+        int experience = addEvidence(tutor, "EXPERIENCE", "2 năm dạy Toán THCS", TOAN);
+        call(post("/api/v1/tutors/admin/evidence/" + degree + "/approve"), admin, "ADMIN", null).andExpect(status().isOk());
+        // Both groups submitted but only one approved: still not enough, and the failed approval leaves the profile pending.
+        call(post(approve), admin, "ADMIN", entry).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("EVIDENCE_REQUIRED"))
+                .andExpect(jsonPath("$.details[0]").value("TOAN"));
+        call(get("/api/v1/tutors/me/profile"), tutor, "TUTOR", null).andExpect(jsonPath("$.status").value("PENDING")).andExpect(jsonPath("$.rank").value(1));
+        call(post("/api/v1/tutors/admin/evidence/" + experience + "/approve"), admin, "ADMIN", null).andExpect(status().isOk());
         call(post(approve), admin, "ADMIN", entry).andExpect(jsonPath("$.profile.rank").value(2));
         call(get("/api/v1/tutors/me/exp"), tutor, "TUTOR", null).andExpect(jsonPath("$.view.exp").value(1200))
                 .andExpect(jsonPath("$.view.entryRank2").value(true)).andExpect(jsonPath("$.view.flag").value("OK"));
 
+        // Rank 2 is account-wide, so a subject added later also needs both evidence groups.
+        String ly = "{\"subjectCode\":\"LY\",\"levelCode\":\"THPT\"}";
+        call(post("/api/v1/tutors/me/subjects"), tutor, "TUTOR", ly).andExpect(status().isOk());
+        decideSubject(tutor, ly, true).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("EVIDENCE_REQUIRED"));
+        for (String kind : List.of("DEGREE", "EXPERIENCE")) {
+            call(post("/api/v1/tutors/admin/evidence/" + addEvidence(tutor, kind, "Vật lý", ly) + "/approve"), admin, "ADMIN", null).andExpect(status().isOk());
+        }
+        decideSubject(tutor, ly, true).andExpect(status().isOk());
+
         // P12: not public until a video is approved; then shown with the 30-day newcomer label.
         call(get("/api/v1/tutors/" + tutor), null, null, null).andExpect(status().isNotFound());
-        call(post("/api/v1/tutors/me/videos"), tutor, "TUTOR", "{\"url\":\"https://vimeo.com/1\"}").andExpect(status().isBadRequest());
+        call(post("/api/v1/tutors/me/videos"), tutor, "TUTOR", videoJson("https://vimeo.com/1", TOAN)).andExpect(status().isBadRequest());
         for (int i = 0; i < 3; i++) {
-            call(post("/api/v1/tutors/me/videos"), tutor, "TUTOR", "{\"url\":\"https://www.youtube.com/watch?v=aqz-KE-bpK" + i + "\"}").andExpect(status().isOk());
+            call(post("/api/v1/tutors/me/videos"), tutor, "TUTOR", videoJson("https://www.youtube.com/watch?v=aqz-KE-bpK" + i, TOAN)).andExpect(status().isOk());
         }
-        String extras = call(post("/api/v1/tutors/me/videos"), tutor, "TUTOR", "{\"url\":\"https://youtu.be/aqz-KE-bpKQ\"}")
+        String extras = call(post("/api/v1/tutors/me/videos"), tutor, "TUTOR", videoJson("https://youtu.be/aqz-KE-bpKQ", TOAN))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("VIDEO_LIMIT")).andReturn().getResponse().getContentAsString();
         String video = JsonPath.read(call(get("/api/v1/tutors/me/extras"), tutor, "TUTOR", null).andReturn().getResponse().getContentAsString(), "$.videos[0].id");
         call(post("/api/v1/tutors/admin/videos/" + video + "/reject"), admin, "ADMIN", "{\"reason\":\"Không thấy giảng\"}")
                 .andExpect(jsonPath("$.videos[0].status").value("REJECTED"));
-        List<String> pending = JsonPath.read(call(get("/api/v1/tutors/admin/review-queue"), admin, "ADMIN", null).andReturn().getResponse().getContentAsString(),
-                "$.videos[?(@.accountId == '" + tutor + "')].id");
+        call(get("/api/v1/tutors/admin/review-queue"), admin, "ADMIN", null).andExpect(jsonPath("$[*].accountId", hasItem(tutor.toString())));
+        List<String> pending = JsonPath.read(call(get("/api/v1/tutors/admin/profiles/" + tutor + "/extras"), admin, "ADMIN", null).andReturn().getResponse().getContentAsString(),
+                "$.videos[?(@.status == 'PENDING')].id");
         String second = pending.get(0);
         call(post("/api/v1/tutors/admin/videos/" + second + "/approve"), admin, "ADMIN", null).andExpect(status().isOk());
         call(get("/api/v1/tutors/" + tutor), null, null, null).andExpect(jsonPath("$.taughtSessions").value(0))
@@ -327,15 +369,139 @@ class TutorApiPostgresTest {
         UUID tutor = approvedTutor("ONLINE", TOAN, "");
         String subject = "{\"subjectCode\":\"ANH\",\"levelCode\":\"THCS\"}";
         call(post("/api/v1/tutors/me/subjects"), tutor, "TUTOR", TOAN).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SUBJECT_EXISTS"));
-        call(post("/api/v1/tutors/me/subjects"), tutor, "TUTOR", subject).andExpect(jsonPath("$.subjectRequests[0].status").value("PENDING"));
+        call(post("/api/v1/tutors/me/subjects"), tutor, "TUTOR", subject).andExpect(jsonPath("$.subjects[0].status").value("PENDING"));
         call(get("/api/v1/tutors/internal/profiles/" + tutor), UUID.randomUUID(), "SERVICE", null)
                 .andExpect(jsonPath("$.subjects", org.hamcrest.Matchers.hasSize(1))).andExpect(jsonPath("$.rankUnderReview").value(false));
         call(get("/api/v1/tutors/search?subjects=ANH"), null, null, null).andExpect(jsonPath("$.items[*].accountId", not(hasItem(tutor.toString()))));
-        String decision = "{\"accountId\":\"" + tutor + "\",\"subjectCode\":\"ANH\",\"levelCode\":\"THCS\"}";
+        String decision = "{\"accountId\":\"" + tutor + "\",\"subjectCode\":\"ANH\",\"levelCodes\":[\"THCS\"]}";
         call(post("/api/v1/tutors/admin/subjects/reject"), admin, "ADMIN", decision).andExpect(status().isBadRequest());
-        call(post("/api/v1/tutors/admin/subjects/approve"), admin, "ADMIN", decision).andExpect(jsonPath("$.subjectRequests", org.hamcrest.Matchers.hasSize(0)));
+        call(post("/api/v1/tutors/admin/subjects/approve"), admin, "ADMIN", decision).andExpect(jsonPath("$.subjects[*].status", not(hasItem("PENDING"))));
         call(get("/api/v1/tutors/search?subjects=ANH"), null, null, null).andExpect(jsonPath("$.items[*].accountId", hasItem(tutor.toString())));
         call(post("/api/v1/tutors/admin/subjects/approve"), admin, "ADMIN", decision).andExpect(status().isConflict());
+    }
+
+    /** The defence demo: Maths and Physics declared, only Maths proven; learners see Physics once its own evidence is in. */
+    @Test
+    void eachSubjectIsReviewedWithItsOwnEvidence() throws Exception {
+        UUID tutor = UUID.randomUUID();
+        String ly = "{\"subjectCode\":\"LY\",\"levelCode\":\"THPT\"}";
+        String approve = "/api/v1/tutors/admin/profiles/" + tutor + "/approve";
+        String both = profileJson("ONLINE", TOAN + "," + ly, "");
+        call(put("/api/v1/tutors/me/profile"), tutor, "TUTOR", both).andExpect(jsonPath("$.subjects", org.hamcrest.Matchers.hasSize(2)));
+        call(post("/api/v1/tutors/me/evidence"), tutor, "TUTOR", evidenceJson("DEGREE", "Cử nhân", "{\"subjectCode\":\"HOA\",\"levelCode\":\"THPT\"}"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("SUBJECT_NOT_DECLARED"));
+        call(post("/api/v1/tutors/me/evidence"), tutor, "TUTOR", evidenceJson("DEGREE", "Cử nhân")).andExpect(status().isBadRequest());
+        int degree = addEvidence(tutor, "DEGREE", "Cử nhân Sư phạm Toán", TOAN, ly);
+        call(post("/api/v1/tutors/me/videos"), tutor, "TUTOR", videoJson("https://youtu.be/aqz-KE-bpKQ", ly)).andExpect(status().isOk());
+        decideSubject(tutor, TOAN, true).andExpect(status().isConflict()); // not submitted yet
+        call(post("/api/v1/tutors/me/profile/submit"), tutor, "TUTOR", null).andExpect(status().isOk());
+        call(post("/api/v1/tutors/admin/evidence/" + degree + "/approve"), tutor, "TUTOR", null).andExpect(status().isForbidden());
+
+        // Sent back with a reason per item; the whole profile is returned, Maths keeps its approval through the re-save.
+        call(post("/api/v1/tutors/admin/evidence/" + degree + "/reject"), admin, "ADMIN", "{\"reason\":\"Bằng Toán không gắn được với Lý\"}").andExpect(status().isOk());
+        call(post(approve), admin, "ADMIN", null).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SUBJECTS_PENDING"));
+        decideSubject(tutor, TOAN, true).andExpect(status().isOk());
+        decideSubject(tutor, ly, false).andExpect(status().isOk());
+        call(post("/api/v1/tutors/admin/profiles/" + tutor + "/reject"), admin, "ADMIN", "{\"reason\":\"Sửa mục được đánh dấu\"}").andExpect(status().isOk());
+        call(put("/api/v1/tutors/me/profile"), tutor, "TUTOR", both).andExpect(jsonPath("$.subjects", org.hamcrest.Matchers.hasSize(2)));
+        call(put("/api/v1/tutors/me/evidence/" + degree), UUID.randomUUID(), "TUTOR", evidenceJson("DEGREE", "Cử nhân", TOAN)).andExpect(status().isNotFound());
+        call(put("/api/v1/tutors/me/evidence/" + degree), tutor, "TUTOR", evidenceJson("DEGREE", "Cử nhân Sư phạm Toán", TOAN))
+                .andExpect(jsonPath("$.evidence[0].status").value("PENDING")).andExpect(jsonPath("$.evidence[0].subjectCodes", org.hamcrest.Matchers.hasSize(1)))
+                .andExpect(jsonPath("$.evidence[0].rejectReason").value("Bằng Toán không gắn được với Lý"));
+        call(put("/api/v1/tutors/me/evidence/" + degree), tutor, "TUTOR", evidenceJson("DEGREE", "Khác", TOAN)).andExpect(status().isConflict());
+        call(post("/api/v1/tutors/me/profile/submit"), tutor, "TUTOR", null).andExpect(status().isOk());
+        call(get("/api/v1/tutors/admin/profiles/" + tutor + "/extras"), admin, "ADMIN", null)
+                .andExpect(jsonPath("$.subjects[?(@.subjectCode == 'TOAN')].status", hasItem("APPROVED")))
+                .andExpect(jsonPath("$.subjects[?(@.subjectCode == 'LY')].status", hasItem("PENDING")));
+
+        // Maths goes public alone; the Physics video alone does not make the profile public.
+        call(post("/api/v1/tutors/admin/evidence/" + degree + "/approve"), admin, "ADMIN", null).andExpect(status().isOk());
+        decideSubject(tutor, ly, false).andExpect(status().isOk());
+        call(post(approve), admin, "ADMIN", null).andExpect(jsonPath("$.profile.subjects", org.hamcrest.Matchers.hasSize(1)));
+        String lyVideo = JsonPath.read(call(post("/api/v1/tutors/me/videos"), tutor, "TUTOR", videoJson("https://youtu.be/aqz-KE-bpKW", TOAN))
+                .andReturn().getResponse().getContentAsString(), "$.videos[0].id");
+        call(post("/api/v1/tutors/admin/videos/" + lyVideo + "/approve"), admin, "ADMIN", null).andExpect(status().isOk());
+        call(get("/api/v1/tutors/" + tutor), null, null, null).andExpect(status().isNotFound());
+        call(get("/api/v1/tutors/search?subjects=TOAN&size=50"), null, null, null).andExpect(jsonPath("$.items[*].accountId", not(hasItem(tutor.toString()))));
+        String toanVideo = JsonPath.read(call(get("/api/v1/tutors/me/extras"), tutor, "TUTOR", null).andReturn().getResponse().getContentAsString(), "$.videos[1].id");
+        call(put("/api/v1/tutors/me/videos/" + toanVideo), tutor, "TUTOR", videoJson("https://youtu.be/aqz-KE-bpKE", TOAN)).andExpect(status().isConflict()); // under review
+        call(post("/api/v1/tutors/admin/videos/" + toanVideo + "/reject"), admin, "ADMIN", "{\"reason\":\"Âm thanh nhỏ\"}").andExpect(status().isOk());
+        call(put("/api/v1/tutors/me/videos/" + toanVideo), tutor, "TUTOR", videoJson("https://youtu.be/aqz-KE-bpKE", TOAN)).andExpect(status().isOk());
+        call(post("/api/v1/tutors/admin/videos/" + toanVideo + "/approve"), admin, "ADMIN", null).andExpect(status().isOk());
+        call(get("/api/v1/tutors/" + tutor), null, null, null).andExpect(status().isOk())
+                .andExpect(jsonPath("$.subjects", org.hamcrest.Matchers.hasSize(1)))
+                .andExpect(jsonPath("$.videos", org.hamcrest.Matchers.hasSize(1))).andExpect(jsonPath("$.videos[0].url").value("https://youtu.be/aqz-KE-bpKE"))
+                .andExpect(jsonPath("$.credentials[0].title").value("Cử nhân Sư phạm Toán"))
+                .andExpect(jsonPath("$.credentials[0].url").doesNotExist());
+
+        // Physics is asked again, approved (rank 1 needs no evidence), and its video shows up with it.
+        call(post("/api/v1/tutors/me/subjects"), tutor, "TUTOR", ly).andExpect(status().isOk());
+        decideSubject(tutor, ly, true).andExpect(status().isOk());
+        call(get("/api/v1/tutors/" + tutor), null, null, null).andExpect(jsonPath("$.subjects", org.hamcrest.Matchers.hasSize(2)))
+                .andExpect(jsonPath("$.videos", org.hamcrest.Matchers.hasSize(2)));
+    }
+
+    /** Three Maths videos must not lock out a tutor who moves to Physics. */
+    @Test
+    void videosOfADroppedSubjectCanBeReplaced() throws Exception {
+        UUID tutor = UUID.randomUUID();
+        String ly = "{\"subjectCode\":\"LY\",\"levelCode\":\"THPT\"}";
+        call(put("/api/v1/tutors/me/profile"), tutor, "TUTOR", profileJson("ONLINE", TOAN, "")).andExpect(status().isOk());
+        for (int i = 0; i < 3; i++) {
+            call(post("/api/v1/tutors/me/videos"), tutor, "TUTOR", videoJson("https://youtu.be/aqz-KE-bpK" + i, TOAN)).andExpect(status().isOk());
+        }
+        List<String> ids = JsonPath.read(call(get("/api/v1/tutors/me/extras"), tutor, "TUTOR", null).andReturn().getResponse().getContentAsString(), "$.videos[*].id");
+        for (String id : ids.subList(0, 2)) call(post("/api/v1/tutors/admin/videos/" + id + "/approve"), admin, "ADMIN", null).andExpect(status().isOk());
+        call(put("/api/v1/tutors/me/profile"), tutor, "TUTOR", profileJson("ONLINE", ly, "")).andExpect(status().isOk());
+        call(post("/api/v1/tutors/me/videos"), tutor, "TUTOR", videoJson("https://youtu.be/aqz-KE-bpKQ", ly)).andExpect(jsonPath("$.code").value("VIDEO_LIMIT"));
+        call(put("/api/v1/tutors/me/videos/" + ids.get(0)), UUID.randomUUID(), "TUTOR", videoJson("https://youtu.be/aqz-KE-bpKQ", ly)).andExpect(status().isNotFound());
+        // Approved, and pending on a draft nobody is reviewing: both replaceable, and both wait for review.
+        for (String id : List.of(ids.get(0), ids.get(2))) {
+            call(put("/api/v1/tutors/me/videos/" + id), tutor, "TUTOR", videoJson("https://youtu.be/aqz-KE-bpKQ", ly)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.videos[?(@.id == '" + id + "')].status", hasItem("PENDING")))
+                    .andExpect(jsonPath("$.videos[?(@.id == '" + id + "')].subjectCode", hasItem("LY")));
+        }
+    }
+
+    @Test
+    void incompleteEvidenceCannotBeApprovedAndEveryDecisionIsKept() throws Exception {
+        UUID tutor = approvedTutor("ONLINE", TOAN, "");
+        int legacy = jdbc.sql("INSERT INTO tutor_evidence (account_id, kind, url) VALUES (?, 'EXPERIENCE', 'https://drive.google.com/old') RETURNING id")
+                .param(tutor).query(Integer.class).single();
+        String base = "/api/v1/tutors/admin/evidence/" + legacy;
+        call(post(base + "/approve"), admin, "ADMIN", null).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("EVIDENCE_INCOMPLETE"));
+        call(post(base + "/reject"), admin, "ADMIN", "{\"reason\":\"Thiếu thời gian giảng dạy\"}").andExpect(status().isOk());
+        call(put("/api/v1/tutors/me/evidence/" + legacy), tutor, "TUTOR", evidenceJson("EXPERIENCE", "1 năm dạy Toán THCS", TOAN)).andExpect(status().isOk());
+        call(post(base + "/approve"), UUID.randomUUID(), "ADMIN", null).andExpect(status().isOk());
+
+        String decisions = "/api/v1/tutors/admin/profiles/" + tutor + "/decisions";
+        call(get(decisions), tutor, "TUTOR", null).andExpect(status().isForbidden());
+        call(get(decisions), admin, "ADMIN", null)
+                .andExpect(jsonPath("$[?(@.itemType == 'EVIDENCE')].status", org.hamcrest.Matchers.contains("APPROVED", "REJECTED")))
+                .andExpect(jsonPath("$[?(@.itemType == 'EVIDENCE')].reason", hasItem("Thiếu thời gian giảng dạy")))
+                .andExpect(jsonPath("$[0].actorEmail").value("admin@t.vn"))
+                .andExpect(jsonPath("$[?(@.itemType == 'SUBJECT')].itemId", hasItem("TOAN")))
+                .andExpect(jsonPath("$[*].itemType", hasItem("VIDEO")));
+    }
+
+    /** One decision at the highest level covers the lower ones; only a higher level needs a new review. */
+    @Test
+    void approvedLevelCoversLowerLevelsOfTheSubject() throws Exception {
+        UUID tutor = UUID.randomUUID();
+        String thpt = "{\"subjectCode\":\"TOAN\",\"levelCode\":\"THPT\"}";
+        String primary = "{\"subjectCode\":\"TOAN\",\"levelCode\":\"TIEU_HOC\"}";
+        String exam = "{\"subjectCode\":\"TOAN\",\"levelCode\":\"LUYEN_THI\"}";
+        call(put("/api/v1/tutors/me/profile"), tutor, "TUTOR", profileJson("ONLINE", TOAN + "," + thpt, "")).andExpect(status().isOk());
+        call(post("/api/v1/tutors/me/profile/submit"), tutor, "TUTOR", null).andExpect(status().isOk());
+        decideSubject(tutor, thpt, true).andExpect(jsonPath("$.subjects[*].status", org.hamcrest.Matchers.contains("APPROVED", "APPROVED")));
+        call(post("/api/v1/tutors/admin/profiles/" + tutor + "/approve"), admin, "ADMIN", null).andExpect(status().isOk());
+
+        call(post("/api/v1/tutors/me/subjects"), tutor, "TUTOR", primary).andExpect(jsonPath("$.subjects[*].status", not(hasItem("PENDING"))));
+        call(post("/api/v1/tutors/me/subjects"), tutor, "TUTOR", exam)
+                .andExpect(jsonPath("$.subjects[?(@.levelCode == 'LUYEN_THI')].status", hasItem("PENDING")));
+        call(post("/api/v1/tutors/me/subjects"), tutor, "TUTOR", "{\"subjectCode\":\"VAN\",\"levelCode\":\"TIEU_HOC\"}")
+                .andExpect(jsonPath("$.subjects[?(@.subjectCode == 'VAN')].status", hasItem("PENDING")));
+        decideSubject(tutor, thpt, true).andExpect(status().isConflict()); // the waiting level is not the one the admin saw
     }
 
     @Test

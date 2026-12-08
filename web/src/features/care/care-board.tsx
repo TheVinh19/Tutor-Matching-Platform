@@ -5,7 +5,8 @@ import { useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
-import { Empty, ErrorBox, NativeSelect, PageTitle, ReasonAction, StatusBadge, useAction } from "@/components/common";
+import { Users } from "lucide-react";
+import { Empty, ErrorBox, NativeSelect, PageTitle, ReasonAction, StatCard, StatusBadge, useAction } from "@/components/common";
 import { CHANNEL_LABEL, TICKET_CATEGORY, TIER_LABEL, shortId } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtDateTime } from "@/lib/api";
@@ -18,6 +19,8 @@ const TIER_HINT: Record<number, string> = {
   4: "Can thiệp: CSKH phụ trách riêng, đề xuất đổi gia sư/lịch, đẩy vụ việc lên admin.",
 };
 
+const TIER_TONE: Record<number, 1 | 2 | 3 | 4> = { 1: 4, 2: 2, 3: 1, 4: 3 };
+
 /** /support: learners per tier, open tasks, contacts, ticket response times, today's call list (P18). */
 export function SupportHome() {
   const { data: stats, error } = useLoad<CareStats>("/v1/care/support/care/stats");
@@ -28,11 +31,8 @@ export function SupportHome() {
       <ErrorBox error={error} />
       <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {[1, 2, 3, 4].map((t) => (
-          <Link key={t} href={`/support/care?tier=${t}`} className="grid gap-1 rounded-lg border p-3 hover:border-primary/50">
-            <StatusBadge value={TIER_LABEL[t]} />
-            <span className="text-2xl font-semibold tabular-nums">{stats?.tiers.find((x) => x.tier === t)?.learners ?? 0}</span>
-            <span className="text-xs text-muted-foreground">{TIER_HINT[t]}</span>
-          </Link>
+          <StatCard key={t} href={`/support/care?tier=${t}`} tone={TIER_TONE[t]} icon={Users}
+            label={<StatusBadge value={TIER_LABEL[t]} />} value={stats?.tiers.find((x) => x.tier === t)?.learners ?? 0} hint={TIER_HINT[t]} />
         ))}
       </div>
       <div className="grid gap-4 lg:grid-cols-2">

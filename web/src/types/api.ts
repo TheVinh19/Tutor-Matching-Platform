@@ -16,9 +16,12 @@ export type TutorProfile = {
 export type PublicTutor = Pick<TutorProfile, "accountId" | "fullName" | "bio" | "experience" | "teachingMode" | "rank" | "subjects" | "areaCodes"> & {
   /** Only on the profile endpoint, not in search results. completionRate null = no data yet. */
   taughtSessions?: number; completionRate?: number | null; tutorFaultFailed?: number;
-  /** Approved YouTube links; newcomer = within 30 days of the first approval. */
-  videos?: string[]; newcomer?: boolean;
+  /** Approved videos (subject null on old ones) and checked evidence; newcomer = within 30 days of the first approval. */
+  videos?: { url: string; title: string | null; subjectCode: string | null; levelCode: string | null }[];
+  credentials?: Credential[]; newcomer?: boolean;
 };
+export type EvidenceKind = "DEGREE" | "EXPERIENCE";
+export type Credential = { kind: EvidenceKind; title: string; subjectCodes: string[] };
 export type SearchPage = { items: PublicTutor[]; page: number; size: number; total: number };
 export type Review = { id: string; planId: string; content: string; createdAt: string; reply: string | null; repliedAt: string | null };
 export type FullReview = Review & {
@@ -82,11 +85,21 @@ export type Strike = {
 export type Restriction = { activeStrikes: number; restrictedUntil: string | null; strikes: Strike[] };
 
 export type ReviewStatus = "PENDING" | "APPROVED" | "REJECTED";
-export type TutorVideo = { id: string; accountId: string; url: string; status: ReviewStatus; rejectReason: string | null; reviewedAt: string | null; createdAt: string };
+/** rejectReason stays while a resubmitted item is PENDING: it is the previous decision. */
+export type TutorVideo = {
+  id: string; accountId: string; url: string; title: string | null; subjectCode: string | null; levelCode: string | null;
+  status: ReviewStatus; rejectReason: string | null; reviewedAt: string | null; createdAt: string;
+};
 export type SubjectItem = { accountId: string; subjectCode: string; levelCode: string; status: ReviewStatus; rejectReason: string | null };
-export type TutorEvidence = { id: number; kind: "DEGREE" | "EXPERIENCE"; url: string; note: string | null; createdAt: string };
-export type ProfileExtras = { videos: TutorVideo[]; subjectRequests: SubjectItem[]; evidence: TutorEvidence[] };
-export type ReviewQueue = { videos: TutorVideo[]; subjects: SubjectItem[] };
+export type TutorEvidence = {
+  id: number; kind: EvidenceKind; title: string; url: string; note: string | null; status: ReviewStatus; rejectReason: string | null;
+  createdAt: string; subjectCodes: string[];
+};
+/** itemId: evidence id, video id, or subject code. actorEmail null on decisions made before it was recorded. */
+export type ItemDecision = {
+  itemType: "SUBJECT" | "EVIDENCE" | "VIDEO"; itemId: string; status: "APPROVED" | "REJECTED"; reason: string | null; actorEmail: string | null; createdAt: string;
+};
+export type ProfileExtras = { videos: TutorVideo[]; subjects: SubjectItem[]; evidence: TutorEvidence[] };
 export type Session = {
   id: string; planId: string; tutorId: string; learnerId: string; startAt: string; endAt: string; status: SessionStatus;
   meetLink: string | null; cancelReason: string | null; cancelledBy: string | null; cancelledAt: string | null;
@@ -171,3 +184,20 @@ export type StrikeProposal = {
   id: number; learnerId: string; kind: "SELF_CANCEL" | "NO_SHOW"; sessionId: string | null; reason: string; proposedBy: string;
   status: "PENDING" | "APPROVED" | "REJECTED"; decidedBy: string | null; decisionNote: string | null; createdAt: string; decidedAt: string | null;
 };
+
+// ---- P17 ----
+export type AiProvider = "OPENAI" | "GEMINI" | "CLAUDE" | "MOCK";
+export type AiFeature = "CHAT" | "EXPLAIN" | "SUMMARY" | "QUESTION_DRAFT" | "TEST";
+export type AiCallStatus = "OK" | "ERROR" | "BLOCKED";
+export type AiConfig = {
+  provider: AiProvider; model: string; temperature: number; maxTokens: number; dailyLimitPerUser: number; enabled: boolean;
+  updatedBy: string | null; updatedAt: string; providers: { provider: AiProvider; defaultModel: string; keyConfigured: boolean }[];
+};
+export type AiLog = {
+  id: number; userId: string; feature: AiFeature; provider: string; model: string; promptMasked: string; response: string | null;
+  tokensIn: number | null; tokensOut: number | null; latencyMs: number | null; status: AiCallStatus; errorMessage: string | null; createdAt: string;
+};
+export type AiLogPage = { items: AiLog[]; page: number; size: number; total: number };
+/** key: the day in byDay, the feature in byFeature. */
+export type AiUsage = { key: string; total: number; ok: number; error: number; blocked: number; tokensIn: number; tokensOut: number };
+export type AiUsageSummary = { from: string; to: string; total: AiUsage; byDay: AiUsage[]; byFeature: AiUsage[] };

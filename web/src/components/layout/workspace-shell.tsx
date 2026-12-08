@@ -1,0 +1,70 @@
+"use client";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useState } from "react";
+import { Bell, Menu, X } from "lucide-react";
+import { AccountMenu } from "@/components/layout/account-menu";
+import { activeHref } from "@/components/layout/active-href";
+import { Logo } from "@/components/layout/logo";
+import { NAV, NOTIFICATIONS_HREF, ROLE_LABEL } from "@/components/layout/nav-config";
+import type { Role, Session } from "@/lib/session";
+import { cn } from "@/lib/utils";
+
+function SideNav({ role, label, onNavigate }: { role: Role; label: string; onNavigate?: () => void }) {
+  const groups = NAV[role];
+  const active = activeHref(usePathname(), groups.flatMap((g) => g.items.map((i) => i.href)));
+  return (
+    <nav aria-label={label} className="grid content-start gap-0.5 p-3">
+      {groups.map((g) => (
+        <div key={g.title} className="grid gap-0.5">
+          <p className="px-3 pt-4 pb-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">{g.title}</p>
+          {g.items.map(({ href, label: text, icon: Icon }) => (
+            <Link key={href} href={href} onClick={onNavigate} aria-current={href === active ? "page" : undefined}
+              className={cn("flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
+                href === active ? "bg-accent text-primary hover:bg-accent" : "text-heading")}>
+              <Icon className="size-4.5 shrink-0" aria-hidden /> {text}
+            </Link>
+          ))}
+        </div>
+      ))}
+    </nav>
+  );
+}
+
+export function WorkspaceShell({ email, role, children }: Pick<Session, "email" | "role"> & { children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const notifications = NOTIFICATIONS_HREF[role];
+  return (
+    <div className="min-h-screen bg-page lg:grid lg:grid-cols-[240px_1fr]">
+      <aside className="sticky top-0 hidden h-screen flex-col border-r bg-white lg:flex">
+        <div className="flex h-14 shrink-0 items-center border-b px-4"><Logo /></div>
+        <div className="flex-1 overflow-y-auto"><SideNav role={role} label="Điều hướng chính" /></div>
+        <p className="m-3 rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">Vai trò: <span className="font-semibold text-heading">{ROLE_LABEL[role]}</span></p>
+      </aside>
+      <div className="flex min-w-0 flex-col">
+        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b bg-white px-4 md:px-6">
+          <button type="button" className="flex size-10 items-center justify-center rounded-lg text-heading hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none lg:hidden"
+            aria-label={open ? "Đóng menu" : "Mở menu"} aria-expanded={open} aria-controls="workspace-nav-mobile" onClick={() => setOpen(!open)}>
+            {open ? <X aria-hidden /> : <Menu aria-hidden />}
+          </button>
+          <div className="lg:hidden"><Logo /></div>
+          <div className="ml-auto flex items-center gap-2">
+            {notifications && (
+              <Link href={notifications} aria-label="Thông báo"
+                className="flex size-10 items-center justify-center rounded-full text-heading hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+                <Bell className="size-5" aria-hidden />
+              </Link>
+            )}
+            <AccountMenu email={email} role={role} />
+          </div>
+        </header>
+        {open && (
+          <div id="workspace-nav-mobile" className="border-b bg-white lg:hidden">
+            <SideNav role={role} label="Điều hướng chính (di động)" onNavigate={() => setOpen(false)} />
+          </div>
+        )}
+        <main className="min-w-0 flex-1 px-4 py-6 md:px-6 lg:px-8"><div className="mx-auto max-w-6xl">{children}</div></main>
+      </div>
+    </div>
+  );
+}

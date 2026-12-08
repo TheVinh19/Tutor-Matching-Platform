@@ -6,7 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ErrorBox, useAction } from "@/components/common";
-import { ApiError } from "@/lib/api";
+import { emailPage, postAuth } from "./auth-client";
 
 const ROLES = [
   { value: "LEARNER", label: "Học sinh", hint: "Tìm gia sư và đặt lịch học" },
@@ -15,6 +15,7 @@ const ROLES = [
 
 export function RegisterForm() {
   const [username, setUsername] = useState("");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [role, setRole] = useState<"LEARNER" | "TUTOR">("LEARNER");
@@ -22,19 +23,15 @@ export function RegisterForm() {
 
   const submit = () => run(async () => {
     if (password !== confirm) throw new Error("Mật khẩu nhập lại không khớp");
-    const response = await fetch("/auth/register", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, password, role }),
-    });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new ApiError(response.status, data.code ?? "REGISTER_FAILED", data.message ?? "Đăng ký thất bại", data.details);
-    window.location.href = role === "TUTOR" ? "/tutor/profile" : data.home;
+    const data = await postAuth<{ email: string }>("/auth/register", { username, email, password, role });
+    window.location.href = `${emailPage("/verify-email", data.email)}&sentAt=${Date.now()}`;
   });
 
   return (
-    <Card className="mx-auto max-w-md">
+    <Card className="w-full">
       <CardHeader>
-        <CardTitle className="text-xl">Tạo tài khoản</CardTitle>
-        <CardDescription>Chỉ cần tên đăng nhập và mật khẩu. Email, số điện thoại có thể bổ sung sau.</CardDescription>
+        <CardTitle><h1 className="text-2xl font-bold text-heading">Tạo tài khoản</h1></CardTitle>
+        <CardDescription>Chúng tôi sẽ gửi mã xác minh đến email của bạn.</CardDescription>
       </CardHeader>
       <CardContent>
         <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
@@ -50,6 +47,10 @@ export function RegisterForm() {
               ))}
             </div>
           </fieldset>
+          <div className="grid gap-1.5">
+            <Label htmlFor="email">Email</Label>
+            <Input id="email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+          </div>
           <div className="grid gap-1.5">
             <Label htmlFor="username">Tên đăng nhập</Label>
             <Input id="username" autoComplete="username" required minLength={3} maxLength={50} pattern="[A-Za-z0-9._]{3,50}"

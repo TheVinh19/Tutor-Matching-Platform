@@ -1,5 +1,6 @@
 package vn.giasu.identity;
 
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -11,6 +12,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import vn.giasu.identity.authentication.GoogleCredentials;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
@@ -29,6 +34,9 @@ class DemoAccountsPostgresTest {
     static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
 
     @Autowired WebApplicationContext context;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired PasswordEncoder encoder;
+    @MockitoBean GoogleCredentials google;
 
     @Test
     void allDemoAccountsLogInWithTheirRole() throws Exception {
@@ -46,17 +54,87 @@ class DemoAccountsPostgresTest {
     }
 
     @Test
-    void registerWithUsernameThenLogInAndDuplicateIsRejected() throws Exception {
+    void registerVerifyThenLogInAndRejectDuplicateRegistration() throws Exception {
         MockMvc mvc = MockMvcBuilders.webAppContextSetup(context)
                 .addFilters(context.getBean("springSecurityFilterChain", jakarta.servlet.Filter.class)).build();
-        String body = "{\"username\":\"HocSinh.An\",\"password\":\"matkhau123\",\"role\":\"LEARNER\"}";
+        String body = "{\"username\":\"HocSinh.An\",\"email\":\"an@example.org\",\"password\":\"matkhau123\",\"role\":\"LEARNER\"}";
         mvc.perform(post("/api/v1/identity/auth/register").contentType(MediaType.APPLICATION_JSON).content(body))
-                .andExpect(status().isCreated()).andExpect(jsonPath("$.role").value("LEARNER"));
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.email").value("an@example.org"));
         mvc.perform(post("/api/v1/identity/auth/register").contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("USERNAME_TAKEN"));
         mvc.perform(post("/api/v1/identity/auth/login").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"login\":\"hocsinh.an\",\"password\":\"matkhau123\"}"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("EMAIL_NOT_VERIFIED"))
+                .andExpect(jsonPath("$.details.email").value("an@example.org"));
+        auth(mvc, "/verify-email/resend", "{\"email\":\"an@example.org\"}")
+                .andExpect(status().isTooManyRequests());
+        setCode("an@example.org", "VERIFY");
+        auth(mvc, "/verify-email", "{\"email\":\"an@example.org\",\"code\":\"123456\"}")
                 .andExpect(status().isOk()).andExpect(jsonPath("$.role").value("LEARNER"));
+        auth(mvc, "/login", "{\"login\":\"hocsinh.an\",\"password\":\"matkhau123\",\"remember\":true}")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.expiresIn").value(2592000));
+    }
+
+    @Test
+    void forgottenPasswordUsesGenericResponseAndInvalidatesOldPassword() throws Exception {
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context)
+                .addFilters(context.getBean("springSecurityFilterChain", jakarta.servlet.Filter.class)).build();
+        auth(mvc, "/register", "{\"username\":\"recover.me\",\"email\":\"recover@example.org\",\"password\":\"old-pass-123\",\"role\":\"LEARNER\"}")
+                .andExpect(status().isCreated());
+        auth(mvc, "/password/forgot", "{\"email\":\"unknown@example.org\"}").andExpect(status().isAccepted());
+        auth(mvc, "/password/forgot", "{\"email\":\"recover@example.org\"}").andExpect(status().isAccepted());
+        setCode("recover@example.org", "RESET");
+        auth(mvc, "/password/reset", "{\"email\":\"recover@example.org\",\"code\":\"123456\",\"newPassword\":\"new-pass-123\"}")
+                .andExpect(status().isNoContent());
+        auth(mvc, "/login", "{\"login\":\"recover.me\",\"password\":\"old-pass-123\"}").andExpect(status().isUnauthorized());
+        auth(mvc, "/login", "{\"login\":\"recover.me\",\"password\":\"new-pass-123\"}").andExpect(status().isOk());
+    }
+
+    @Test
+    void fiveWrongAttemptsInvalidateCodeAndExpiredCodeIsRejected() throws Exception {
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context)
+                .addFilters(context.getBean("springSecurityFilterChain", jakarta.servlet.Filter.class)).build();
+        auth(mvc, "/register", "{\"username\":\"attempts\",\"email\":\"attempts@example.org\",\"password\":\"old-pass-123\",\"role\":\"LEARNER\"}")
+                .andExpect(status().isCreated());
+        setCode("attempts@example.org", "VERIFY");
+        for (int i = 0; i < 5; i++) {
+            auth(mvc, "/verify-email", "{\"email\":\"attempts@example.org\",\"code\":\"000000\"}")
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_CODE"));
+        }
+        String correct = "{\"email\":\"attempts@example.org\",\"code\":\"123456\"}";
+        auth(mvc, "/verify-email", correct).andExpect(status().isBadRequest());
+        jdbc.update("UPDATE email_codes SET attempts = 0, expires_at = now() - interval '1 second' "
+                + "WHERE account_id = (SELECT id FROM accounts WHERE email = 'attempts@example.org')");
+        auth(mvc, "/verify-email", correct).andExpect(status().isBadRequest());
+    }
+
+    private void setCode(String email, String purpose) {
+        jdbc.update("UPDATE email_codes SET code_hash = ? WHERE purpose = ? AND account_id = (SELECT id FROM accounts WHERE email = ?)",
+                encoder.encode("123456"), purpose, email);
+    }
+
+    @Test
+    void googleCreatesOrLinksByVerifiedEmailAndReplacesUnverifiedPassword() throws Exception {
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context)
+                .addFilters(context.getBean("springSecurityFilterChain", jakarta.servlet.Filter.class)).build();
+        when(google.verifiedEmail("new")).thenReturn("google@example.org");
+        when(google.verifiedEmail("existing")).thenReturn("learner1@demo.giasu.vn");
+        when(google.verifiedEmail("reserved")).thenReturn("reserved@example.org");
+        auth(mvc, "/google", "{\"credential\":\"new\"}").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ROLE_REQUIRED"));
+        auth(mvc, "/google", "{\"credential\":\"new\",\"role\":\"TUTOR\"}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("TUTOR"));
+        auth(mvc, "/google", "{\"credential\":\"existing\"}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.accountId").value("00000000-0000-0000-0000-000000000004"));
+        auth(mvc, "/register", "{\"username\":\"reserved\",\"email\":\"reserved@example.org\",\"password\":\"old-pass-123\",\"role\":\"LEARNER\"}")
+                .andExpect(status().isCreated());
+        auth(mvc, "/google", "{\"credential\":\"reserved\"}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("LEARNER"));
+        auth(mvc, "/login", "{\"login\":\"reserved\",\"password\":\"old-pass-123\"}").andExpect(status().isUnauthorized());
+    }
+
+    private static org.springframework.test.web.servlet.ResultActions auth(MockMvc mvc, String path, String body) throws Exception {
+        return mvc.perform(post("/api/v1/identity/auth" + path).contentType(MediaType.APPLICATION_JSON).content(body));
     }
 
     @Test
