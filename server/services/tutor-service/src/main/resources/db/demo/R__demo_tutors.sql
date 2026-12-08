@@ -49,6 +49,22 @@ SELECT md5('demo-video-' || n)::uuid, ('00000000-0000-0000-0000-000000000' || (1
 FROM demo_tutors
 ON CONFLICT (id) DO NOTHING;
 
+UPDATE tutor_videos v SET title = 'Bài giảng mẫu', subject_code = split_part(d.subjects, ':', 1),
+       level_code = split_part(split_part(d.subjects, ' ', 1), ':', 2)
+FROM demo_tutors d
+WHERE v.id = md5('demo-video-' || d.n)::uuid AND v.title IS NULL;
+
+-- Rank 2 and 3 tutors: checked degree and experience for every subject they teach.
+WITH e AS (
+    INSERT INTO tutor_evidence (account_id, kind, title, url, status, reviewed_by, reviewed_at)
+    SELECT p.account_id, k.kind, k.title, 'https://drive.google.com/demo', 'APPROVED', '00000000-0000-0000-0000-000000000001', now() - interval '59 days'
+    FROM demo_tutors d JOIN tutor_profiles p ON p.account_id = ('00000000-0000-0000-0000-000000000' || (100 + d.n))::uuid,
+         LATERAL (VALUES ('DEGREE', split_part(d.bio, ',', 1)), ('EXPERIENCE', rtrim(d.experience, '.'))) AS k (kind, title)
+    WHERE d.rank >= 2 AND NOT EXISTS (SELECT 1 FROM tutor_evidence x WHERE x.account_id = p.account_id)
+    RETURNING id, account_id)
+INSERT INTO evidence_subjects (evidence_id, subject_code, level_code)
+SELECT e.id, s.subject_code, s.level_code FROM e JOIN tutor_subjects s ON s.account_id = e.account_id AND s.status = 'APPROVED';
+
 -- EXP matching the rank: rank 2 = entry 1200 (as AdminProfileController grants), rank 3 = 3800.
 INSERT INTO exp_ledger (id, tutor_id, source_key, type, points, reason, actor_id, occurred_at)
 SELECT md5('demo-exp-' || n)::uuid, ('00000000-0000-0000-0000-000000000' || (100 + n))::uuid, 'initial', 'INITIAL',

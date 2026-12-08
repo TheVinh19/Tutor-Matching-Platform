@@ -4,106 +4,178 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { ErrorBox, NativeSelect, StatusBadge, useAction } from "@/components/common";
-import { REVIEW_STATUS } from "@/config/labels";
+import { EVIDENCE_LABEL, REVIEW_STATUS } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
-import { api, fmtDate } from "@/lib/api";
+import { api } from "@/lib/api";
 import { useCatalog } from "@/features/tutors/catalog";
-import type { ProfileExtras, TutorProfile } from "@/types/api";
+import { subjectKey } from "@/features/tutors/subject-groups";
+import type { EvidenceKind, ProfileExtras, ReviewStatus, SubjectLevel, TutorProfile } from "@/types/api";
 
-const EVIDENCE_LABEL = { DEGREE: "Bằng cấp / chứng chỉ", EXPERIENCE: "Kinh nghiệm ≥ 1 năm" } as const;
+const NEW_VIDEO = { id: null as string | null, url: "", title: "", subject: "" };
+const NEW_EVIDENCE = { id: null as number | null, kind: "DEGREE" as EvidenceKind, title: "", url: "", note: "", subjects: [] as string[] };
+const fromKey = (k: string): SubjectLevel => {
+  const [subjectCode, levelCode] = k.split("|");
+  return { subjectCode, levelCode };
+};
 
-/** /tutor/profile, below the editor: videos (P12), subjects added after approval (P09), rank 2 entry evidence. */
-export function ProfileExtrasPanel() {
-  const { data: profile } = useLoad<TutorProfile>("/v1/tutors/me/profile");
-  const { data, error, reload } = useLoad<ProfileExtras>(profile ? "/v1/tutors/me/extras" : null);
+/** /tutor/profile, below the editor: the items an admin reviews one by one. Only items sent back can be edited. */
+export function ProfileExtrasPanel({ profile }: { profile: TutorProfile }) {
+  const { data, error, reload } = useLoad<ProfileExtras>("/v1/tutors/me/extras");
   const { catalog, subjectLevel } = useCatalog();
-  const [video, setVideo] = useState("");
+  const [video, setVideo] = useState(NEW_VIDEO);
+  const [evidence, setEvidence] = useState(NEW_EVIDENCE);
   const [subject, setSubject] = useState("");
   const [level, setLevel] = useState("");
-  const [kind, setKind] = useState<"DEGREE" | "EXPERIENCE">("DEGREE");
-  const [url, setUrl] = useState("");
-  const [note, setNote] = useState("");
   const act = useAction();
-  if (!profile) return null;
-  const post = (path: string, body: unknown, reset: () => void) => act.run(async () => {
-    await api(`/v1/tutors/me/${path}`, { method: "POST", body }); reset(); await reload();
+  const send = (path: string, id: string | number | null, body: unknown, reset: () => void) => act.run(async () => {
+    await api(`/v1/tutors/me/${path}${id === null ? "" : `/${id}`}`, { method: id === null ? "POST" : "PUT", body }); reset(); await reload();
   });
   const liveVideos = data?.videos.filter((v) => v.status !== "REJECTED").length ?? 0;
+  const subjects = data?.subjects ?? [];
 
   return (
     <div className="mt-6 grid gap-4 lg:grid-cols-2">
-      <ErrorBox error={error ?? act.error} />
+      {(error ?? act.error) && <div className="lg:col-span-2"><ErrorBox error={error ?? act.error} /></div>}
       <Card>
-        <CardHeader><CardTitle>Video dạy minh họa</CardTitle></CardHeader>
-        <CardContent className="grid gap-2 text-sm">
-          <p className="text-muted-foreground">Dán link YouTube, tối đa 3 video. Hồ sơ chỉ hiện công khai khi có ít nhất 1 video được duyệt.</p>
-          <ul className="grid gap-1">
-            {data?.videos.map((v) => (
-              <li key={v.id} className="flex flex-wrap items-center justify-between gap-2">
-                <a href={v.url} target="_blank" rel="noreferrer" className="break-all text-primary hover:underline">{v.url}</a>
-                <span className="flex items-center gap-1"><StatusBadge value={REVIEW_STATUS[v.status]} />{v.rejectReason && <span className="text-xs text-muted-foreground">{v.rejectReason}</span>}</span>
-              </li>
-            ))}
-          </ul>
-          {liveVideos < 3 && (
-            <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void post("videos", { url: video }, () => setVideo("")); }}>
-              <Input type="url" aria-label="Link YouTube" required placeholder="https://www.youtube.com/watch?v=..." value={video} onChange={(e) => setVideo(e.target.value)} />
-              <Button type="submit" disabled={act.pending}>Gửi duyệt</Button>
-            </form>
-          )}
-        </CardContent>
-      </Card>
-
-      {profile.status === "APPROVED" && (
-        <Card>
-          <CardHeader><CardTitle>Thêm môn / cấp học</CardTitle></CardHeader>
-          <CardContent className="grid gap-2 text-sm">
-            <p className="text-muted-foreground">Môn mới được admin duyệt riêng, chưa dùng cho tìm kiếm và đặt lịch đến khi được duyệt.</p>
-            <ul className="grid gap-1">
-              {data?.subjectRequests.map((s) => (
-                <li key={`${s.subjectCode}-${s.levelCode}`} className="flex items-center justify-between gap-2">
-                  {subjectLevel(s)} <span className="flex items-center gap-1"><StatusBadge value={REVIEW_STATUS[s.status]} />{s.rejectReason && <span className="text-xs text-muted-foreground">{s.rejectReason}</span>}</span>
-                </li>
-              ))}
-            </ul>
-            <form className="flex flex-wrap gap-2" onSubmit={(e) => {
-              e.preventDefault(); void post("subjects", { subjectCode: subject, levelCode: level }, () => { setSubject(""); setLevel(""); });
-            }}>
-              <NativeSelect aria-label="Môn" required className="w-40" value={subject} onChange={(e) => setSubject(e.target.value)}>
-                <option value="">Môn…</option>{catalog?.subjects.map((s) => <option key={s.code} value={s.code}>{s.name}</option>)}
-              </NativeSelect>
-              <NativeSelect aria-label="Cấp học" required className="w-40" value={level} onChange={(e) => setLevel(e.target.value)}>
-                <option value="">Cấp…</option>{catalog?.levels.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
-              </NativeSelect>
-              <Button type="submit" disabled={act.pending}>Gửi duyệt</Button>
-            </form>
-          </CardContent>
-        </Card>
-      )}
-
-      <Card>
-        <CardHeader><CardTitle>Minh chứng xét Hạng 2 đầu vào</CardTitle></CardHeader>
-        <CardContent className="grid gap-2 text-sm">
-          <p className="text-muted-foreground">Cần đủ hai nhóm: bằng ĐH/CĐ đúng chuyên ngành hoặc chứng chỉ tương đương, và kinh nghiệm dạy ≥ 1 năm (hợp đồng, xác nhận trung tâm…). Gửi link Drive/ảnh.</p>
-          <ul className="grid gap-1">
+        <CardHeader><CardTitle>Bằng cấp và kinh nghiệm theo môn</CardTitle></CardHeader>
+        <CardContent className="grid content-start gap-3 text-sm">
+          <p className="text-muted-foreground">
+            Học sinh thấy tiêu đề minh chứng đã duyệt ngay cạnh môn. Lumi không công khai link giấy tờ; hãy đặt quyền xem trên Drive cho phù hợp.
+            Muốn vào thẳng Hạng 2, mỗi môn cần đủ bằng cấp đúng chuyên ngành và kinh nghiệm dạy từ 1 năm.
+          </p>
+          <ul className="grid gap-2">
             {data?.evidence.map((e) => (
-              <li key={e.id}><span className="font-medium">{EVIDENCE_LABEL[e.kind]}:</span>{" "}
-                <a href={e.url} target="_blank" rel="noreferrer" className="break-all text-primary hover:underline">{e.url}</a>
-                <span className="text-xs text-muted-foreground"> · {fmtDate(e.createdAt)}{e.note && ` · ${e.note}`}</span></li>
+              <Item key={e.id} status={e.status} reason={e.rejectReason} onEdit={() => setEvidence({
+                id: e.id, kind: e.kind, title: e.title, url: e.url, note: e.note ?? "",
+                // Subjects dropped from the profile since then have no checkbox to untick.
+                subjects: e.subjects.map(subjectKey).filter((k) => subjects.some((s) => subjectKey(s) === k)),
+              })}>
+                <span className="font-medium">{e.title || EVIDENCE_LABEL[e.kind]}</span>
+                <span className="text-muted-foreground"> · {EVIDENCE_LABEL[e.kind]} · {e.subjects.map(subjectLevel).join(", ") || "chưa gắn môn"} · </span>
+                <a href={e.url} target="_blank" rel="noreferrer" className="text-primary hover:underline">Xem giấy tờ</a>
+              </Item>
             ))}
           </ul>
-          <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); void post("evidence", { kind, url, note: note || null }, () => { setUrl(""); setNote(""); }); }}>
-            <div className="flex gap-1.5" role="group" aria-label="Nhóm minh chứng">
-              {(["DEGREE", "EXPERIENCE"] as const).map((k) => (
-                <Button key={k} type="button" size="sm" variant={k === kind ? "default" : "outline"} aria-pressed={k === kind} onClick={() => setKind(k)}>{EVIDENCE_LABEL[k]}</Button>
+          <form className="grid gap-2 border-t pt-3" onSubmit={(e) => {
+            e.preventDefault();
+            void send("evidence", evidence.id, { kind: evidence.kind, title: evidence.title, url: evidence.url, note: evidence.note || null, subjects: evidence.subjects.map(fromKey) },
+              () => setEvidence(NEW_EVIDENCE));
+          }}>
+            <p className="font-medium">{evidence.id === null ? "Thêm minh chứng" : "Sửa minh chứng"}</p>
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Loại minh chứng">
+              {(Object.keys(EVIDENCE_LABEL) as EvidenceKind[]).map((k) => (
+                <Button key={k} type="button" size="sm" variant={k === evidence.kind ? "default" : "outline"} aria-pressed={k === evidence.kind}
+                  onClick={() => setEvidence({ ...evidence, kind: k })}>{EVIDENCE_LABEL[k]}</Button>
               ))}
             </div>
-            <Input type="url" aria-label="Link minh chứng" required placeholder="https://drive.google.com/..." value={url} onChange={(e) => setUrl(e.target.value)} />
-            <Input aria-label="Ghi chú minh chứng" maxLength={1000} placeholder="Ghi chú (tùy chọn)" value={note} onChange={(e) => setNote(e.target.value)} />
-            <Button type="submit" className="w-fit" disabled={act.pending}>Thêm minh chứng</Button>
+            <Input aria-label="Tiêu đề minh chứng" required maxLength={150} value={evidence.title} onChange={(e) => setEvidence({ ...evidence, title: e.target.value })}
+              placeholder={evidence.kind === "DEGREE" ? "Ví dụ: Cử nhân Sư phạm Toán" : "Ví dụ: 1 năm dạy Toán THCS"} />
+            <Input type="url" aria-label="Link giấy tờ" required maxLength={500} placeholder="https://drive.google.com/..."
+              value={evidence.url} onChange={(e) => setEvidence({ ...evidence, url: e.target.value })} />
+            <Input aria-label="Ghi chú cho admin" maxLength={1000} placeholder="Ghi chú cho admin (tùy chọn)"
+              value={evidence.note} onChange={(e) => setEvidence({ ...evidence, note: e.target.value })} />
+            <fieldset>
+              <legend className="mb-1 font-medium">Chứng minh cho môn nào?</legend>
+              {subjects.length === 0 && <p className="text-muted-foreground">Chọn môn và lưu nháp hồ sơ trước.</p>}
+              <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+                {subjects.map(subjectKey).map((k) => (
+                  <label key={k} className="flex items-center gap-2">
+                    <input type="checkbox" className="size-4 accent-primary" checked={evidence.subjects.includes(k)}
+                      onChange={() => setEvidence({ ...evidence, subjects: evidence.subjects.includes(k) ? evidence.subjects.filter((x) => x !== k) : [...evidence.subjects, k] })} />
+                    {subjectLevel(fromKey(k))}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <div className="flex gap-2">
+              <Button type="submit" disabled={act.pending || evidence.subjects.length === 0}>{evidence.id === null ? "Gửi duyệt" : "Gửi lại"}</Button>
+              {evidence.id !== null && <Button type="button" variant="ghost" onClick={() => setEvidence(NEW_EVIDENCE)}>Hủy</Button>}
+            </div>
           </form>
         </CardContent>
       </Card>
+
+      <div className="grid content-start gap-4">
+        <Card>
+          <CardHeader><CardTitle>Video dạy minh họa</CardTitle></CardHeader>
+          <CardContent className="grid gap-3 text-sm">
+            <p className="text-muted-foreground">Dán link YouTube, tối đa 3 video. Hồ sơ chỉ hiện công khai khi có ít nhất 1 video được duyệt cho môn đã duyệt.</p>
+            <ul className="grid gap-2">
+              {data?.videos.map((v) => (
+                <Item key={v.id} status={v.status} reason={v.rejectReason} onEdit={liveVideos < 3 ? () => setVideo({
+                  id: v.id, url: v.url, title: v.title ?? "",
+                  subject: v.subjectCode && v.levelCode ? subjectKey({ subjectCode: v.subjectCode, levelCode: v.levelCode }) : "",
+                }) : undefined}>
+                  <a href={v.url} target="_blank" rel="noreferrer" className="break-all text-primary hover:underline">{v.title ?? v.url}</a>
+                  {v.subjectCode && v.levelCode && <span className="text-muted-foreground"> · {subjectLevel({ subjectCode: v.subjectCode, levelCode: v.levelCode })}</span>}
+                </Item>
+              ))}
+            </ul>
+            {liveVideos < 3 && (
+              <form className="grid gap-2 border-t pt-3" onSubmit={(e) => {
+                e.preventDefault(); void send("videos", video.id, { url: video.url, title: video.title, ...fromKey(video.subject) }, () => setVideo(NEW_VIDEO));
+              }}>
+                <p className="font-medium">{video.id === null ? "Thêm video" : "Sửa video"}</p>
+                <Input type="url" aria-label="Link YouTube" required placeholder="https://www.youtube.com/watch?v=..." value={video.url} onChange={(e) => setVideo({ ...video, url: e.target.value })} />
+                <Input aria-label="Tên bài" required maxLength={150} placeholder="Ví dụ: Giải phương trình bậc nhất, Toán 8" value={video.title} onChange={(e) => setVideo({ ...video, title: e.target.value })} />
+                <NativeSelect aria-label="Môn và cấp của video" required value={video.subject} onChange={(e) => setVideo({ ...video, subject: e.target.value })}>
+                  <option value="">{subjects.length ? "Môn và cấp…" : "Chọn môn và lưu nháp hồ sơ trước"}</option>
+                  {subjects.map(subjectKey).map((k) => <option key={k} value={k}>{subjectLevel(fromKey(k))}</option>)}
+                </NativeSelect>
+                <div className="flex gap-2">
+                  <Button type="submit" disabled={act.pending}>{video.id === null ? "Gửi duyệt" : "Gửi lại"}</Button>
+                  {video.id !== null && <Button type="button" variant="ghost" onClick={() => setVideo(NEW_VIDEO)}>Hủy</Button>}
+                </div>
+              </form>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader><CardTitle>Kết quả duyệt từng môn</CardTitle></CardHeader>
+          <CardContent className="grid gap-3 text-sm">
+            <ul className="grid gap-2">
+              {subjects.map((s) => <Item key={subjectKey(s)} status={s.status} reason={s.rejectReason}>{subjectLevel(s)}</Item>)}
+            </ul>
+            {profile.status === "APPROVED" && (
+              <>
+                <p className="text-muted-foreground">
+                  Thêm môn mới, hoặc gửi lại môn cần sửa sau khi bổ sung minh chứng. Môn chưa dùng cho tìm kiếm và đặt lịch đến khi được duyệt.
+                </p>
+                <form className="flex flex-wrap gap-2" onSubmit={(e) => {
+                  e.preventDefault(); void send("subjects", null, { subjectCode: subject, levelCode: level }, () => { setSubject(""); setLevel(""); });
+                }}>
+                  <NativeSelect aria-label="Môn" required className="w-40" value={subject} onChange={(e) => setSubject(e.target.value)}>
+                    <option value="">Môn…</option>{catalog?.subjects.map((s) => <option key={s.code} value={s.code}>{s.name}</option>)}
+                  </NativeSelect>
+                  <NativeSelect aria-label="Cấp học" required className="w-40" value={level} onChange={(e) => setLevel(e.target.value)}>
+                    <option value="">Cấp…</option>{catalog?.levels.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
+                  </NativeSelect>
+                  <Button type="submit" disabled={act.pending}>Gửi duyệt</Button>
+                </form>
+              </>
+            )}
+          </CardContent>
+        </Card>
+      </div>
     </div>
+  );
+}
+
+/** One reviewed item: what it is, its decision, and the reason when it was sent back. */
+function Item({ status, reason, onEdit, children }: { status: ReviewStatus; reason: string | null; onEdit?: () => void; children: React.ReactNode }) {
+  return (
+    <li className="grid gap-1">
+      <div className="flex items-start justify-between gap-2">
+        <span className="min-w-0">{children}</span>
+        <StatusBadge value={REVIEW_STATUS[status]} />
+      </div>
+      {status === "REJECTED" && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2">
+          <span className="min-w-0 flex-1">{reason}</span>
+          {onEdit && <Button type="button" size="sm" variant="outline" onClick={onEdit}>Sửa mục này</Button>}
+        </div>
+      )}
+    </li>
   );
 }

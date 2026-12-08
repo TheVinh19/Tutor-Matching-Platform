@@ -10,9 +10,9 @@ import { MODE_LABEL, PROFILE_STATUS } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { api } from "@/lib/api";
 import { useCatalog } from "@/features/tutors/catalog";
+import { ProfileExtrasPanel } from "@/features/tutors/profile-extras";
+import { subjectKey as key } from "@/features/tutors/subject-groups";
 import type { Mode, SubjectLevel, TutorProfile } from "@/types/api";
-
-const key = (s: SubjectLevel) => `${s.subjectCode}|${s.levelCode}`;
 
 export function ProfileEditor() {
   const { data: profile, error: loadError, reload } = useLoad<TutorProfile>("/v1/tutors/me/profile");
@@ -38,7 +38,7 @@ export function ProfileEditor() {
       </PageTitle>
       {loadError && !noProfile && <ErrorBox error={loadError} />}
       {profile?.status === "REJECTED" && profile.rejectReason && (
-        <p className="mb-4 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">Lý do từ chối: {profile.rejectReason}. Sửa hồ sơ rồi gửi duyệt lại.</p>
+        <p className="mb-4 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">Lý do từ chối: {profile.rejectReason}. Sửa các mục “Cần sửa” bên dưới rồi gửi duyệt lại; mục đã duyệt được giữ nguyên.</p>
       )}
       {locked && (
         <p className="mb-4 rounded-lg bg-accent p-3 text-sm">
@@ -130,6 +130,8 @@ export function ProfileEditor() {
           </Button>
         </div>
       </form>
+      {/* Remounted when the saved subjects change, so evidence and videos offer the current list. */}
+      {profile && <ProfileExtrasPanel key={profile.status + profile.subjects.map(key).join()} profile={profile} />}
     </>
   );
 }

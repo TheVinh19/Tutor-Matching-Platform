@@ -1,4 +1,4 @@
-import type {
+import type { EvidenceKind,
   AiCallStatus, AiFeature, AiProvider, CaseInfo, CaseOutcome, Channel, ExamKind, ExpEntry, Mode, PlanStatus, ProfileStatus, QuestionStatus, RankFlag, ReviewStatus, SessionStatus, Strike,
   StrikeProposal, TicketCategory, TicketStatus,
 } from "@/types/api";
@@ -45,8 +45,9 @@ export const OUTCOME_LABEL: Record<CaseOutcome, string> = {
 };
 export const STRIKE_LABEL: Record<Strike["kind"], string> = { SELF_CANCEL: "Tự ý hủy", NO_SHOW: "Vắng không báo", FALSE_COMPLAINT: "Khiếu nại sai" };
 export const REVIEW_STATUS: Record<ReviewStatus, [string, Tone]> = {
-  PENDING: ["Chờ duyệt", "warning"], APPROVED: ["Đã duyệt", "success"], REJECTED: ["Bị từ chối", "destructive"],
+  PENDING: ["Chờ duyệt", "warning"], APPROVED: ["Đã duyệt", "success"], REJECTED: ["Cần sửa", "destructive"],
 };
+export const EVIDENCE_LABEL: Record<EvidenceKind, string> = { DEGREE: "Bằng cấp / chứng chỉ", EXPERIENCE: "Kinh nghiệm dạy" };
 export const PARTY_LABEL = { LEARNER: "Học sinh", TUTOR: "Gia sư" } as const;
 /** Periods that are over normally: contact stays visible, the learner may review within 14 days. */
 export const CLOSED_PLAN: PlanStatus[] = ["HOAN_TAT_NGHIA_VU", "KET_THUC_CO_HOAN_MOT_PHAN"];

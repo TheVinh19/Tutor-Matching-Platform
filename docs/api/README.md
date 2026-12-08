@@ -61,17 +61,18 @@ Identity gửi thư sau khi giao dịch đã commit qua `POST /api/v1/notificati
 | POST | `/api/v1/tutors/admin/ranks/{id}/penalties` | ADMIN | `{points:30\|100\|200,reason,refType:SESSION\|PLAN,refId}`; một phạt/ref (`409 PENALTY_EXISTS`) |
 | GET | `/api/v1/tutors/internal/profiles/{id}` | SERVICE | trạng thái duyệt, hình thức, Hạng, môn/cấp |
 
-| GET | `/api/v1/tutors/me/extras` | TUTOR | `{videos,subjectRequests,evidence}` (admin: `/admin/profiles/{id}/extras`) |
-| POST | `/api/v1/tutors/me/videos` | TUTOR | `{url}` link YouTube; tối đa 3 chưa bị từ chối (`409 VIDEO_LIMIT`) |
+| GET | `/api/v1/tutors/me/extras` | TUTOR | `{videos,subjects,evidence}`, mỗi mục có `status` và `rejectReason` (giữ lý do lần trước khi gửi lại) (admin: `/admin/profiles/{id}/extras`) |
+| POST | `/api/v1/tutors/me/videos` | TUTOR | `{url,title,subjectCode,levelCode}` link YouTube; môn/cấp phải đã khai (`400 SUBJECT_NOT_DECLARED`); tối đa 3 chưa bị từ chối (`409 VIDEO_LIMIT`). `PUT .../{id}` gửi lại video bị yêu cầu sửa |
 | POST | `/api/v1/tutors/me/subjects` | TUTOR (hồ sơ APPROVED) | `{subjectCode,levelCode}` → chờ duyệt riêng (`409 SUBJECT_EXISTS`) |
-| POST | `/api/v1/tutors/me/evidence` | TUTOR | `{kind: DEGREE\|EXPERIENCE, url, note?}` minh chứng Hạng 2 đầu vào |
-| GET | `/api/v1/tutors/admin/review-queue` | ADMIN | video và môn đang chờ duyệt |
+| POST | `/api/v1/tutors/me/evidence` | TUTOR | `{kind: DEGREE\|EXPERIENCE, title, url, note?, subjects[{subjectCode,levelCode}]}`; chỉ `title` được công khai. `PUT .../{id}` gửi lại minh chứng bị yêu cầu sửa |
+| GET | `/api/v1/tutors/admin/review-queue` | ADMIN | hồ sơ đã duyệt còn môn, video hoặc minh chứng chờ duyệt (chi tiết: `/admin/profiles/{id}/extras`) |
 | POST | `/api/v1/tutors/admin/videos/{id}/approve` · `/reject` | ADMIN | reject cần `{reason}` |
-| POST | `/api/v1/tutors/admin/subjects/approve` · `/reject` | ADMIN | `{accountId,subjectCode,levelCode,reason?}` (reject cần reason) |
+| POST | `/api/v1/tutors/admin/evidence/{id}/approve` · `/reject` | ADMIN | reject cần `{reason}` |
+| POST | `/api/v1/tutors/admin/subjects/approve` · `/reject` | ADMIN | `{accountId,subjectCode,levelCode,reason?}` (reject cần reason); hồ sơ phải PENDING hoặc APPROVED; gia sư Hạng 2 đầu vào cần đủ minh chứng cho môn (`409 EVIDENCE_REQUIRED`) |
 
-Tìm kiếm và hồ sơ công khai chỉ hiện gia sư có ít nhất 1 video đã duyệt và chỉ dùng môn đã duyệt; hồ sơ công khai có `videos`, `newcomer` (30 ngày từ lần duyệt đầu). Hồ sơ nội bộ cho booking có `rankUnderReview`.
+Tìm kiếm và hồ sơ công khai chỉ hiện gia sư có ít nhất 1 video đã duyệt (của môn đã duyệt) và chỉ dùng môn đã duyệt; hồ sơ công khai có `videos[{url,title,subjectCode,levelCode}]`, `credentials[{kind,title,subjects}]` (minh chứng đã duyệt), `newcomer` (30 ngày từ lần duyệt đầu). Hồ sơ nội bộ cho booking có `rankUnderReview`.
 
-Duyệt hồ sơ `POST /api/v1/tutors/admin/profiles/{id}/approve` nhận thêm `entryRank2: true` để xếp Hạng 2 đầu vào (+1.200 EXP khởi tạo); cần đủ minh chứng hai nhóm, nếu không `409 EVIDENCE_REQUIRED`. Hồ sơ công khai `GET /api/v1/tutors/{id}` có thêm `taughtSessions`, `completionRate` (null = chưa có dữ liệu), `tutorFaultFailed`; nhận xét công khai có `reply`, `repliedAt`.
+Duyệt hồ sơ `POST /api/v1/tutors/admin/profiles/{id}/approve` nhận thêm `entryRank2: true` để xếp Hạng 2 đầu vào (+1.200 EXP khởi tạo); mỗi môn được duyệt cần đủ hai nhóm minh chứng đã duyệt, nếu không `409 EVIDENCE_REQUIRED`. Phải quyết định mọi môn trước (`409 SUBJECTS_PENDING`) và có ít nhất một môn được duyệt (`409 NO_APPROVED_SUBJECT`). Hồ sơ công khai `GET /api/v1/tutors/{id}` có thêm `taughtSessions`, `completionRate` (null = chưa có dữ liệu), `tutorFaultFailed`; nhận xét công khai có `reply`, `repliedAt`.
 
 ## Booking
 

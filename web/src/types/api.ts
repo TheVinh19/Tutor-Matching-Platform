@@ -16,9 +16,12 @@ export type TutorProfile = {
 export type PublicTutor = Pick<TutorProfile, "accountId" | "fullName" | "bio" | "experience" | "teachingMode" | "rank" | "subjects" | "areaCodes"> & {
   /** Only on the profile endpoint, not in search results. completionRate null = no data yet. */
   taughtSessions?: number; completionRate?: number | null; tutorFaultFailed?: number;
-  /** Approved YouTube links; newcomer = within 30 days of the first approval. */
-  videos?: string[]; newcomer?: boolean;
+  /** Approved videos (subject null on old ones) and checked evidence; newcomer = within 30 days of the first approval. */
+  videos?: { url: string; title: string | null; subjectCode: string | null; levelCode: string | null }[];
+  credentials?: Credential[]; newcomer?: boolean;
 };
+export type EvidenceKind = "DEGREE" | "EXPERIENCE";
+export type Credential = { kind: EvidenceKind; title: string; subjects: SubjectLevel[] };
 export type SearchPage = { items: PublicTutor[]; page: number; size: number; total: number };
 export type Review = { id: string; planId: string; content: string; createdAt: string; reply: string | null; repliedAt: string | null };
 export type FullReview = Review & {
@@ -82,11 +85,17 @@ export type Strike = {
 export type Restriction = { activeStrikes: number; restrictedUntil: string | null; strikes: Strike[] };
 
 export type ReviewStatus = "PENDING" | "APPROVED" | "REJECTED";
-export type TutorVideo = { id: string; accountId: string; url: string; status: ReviewStatus; rejectReason: string | null; reviewedAt: string | null; createdAt: string };
+/** rejectReason stays while a resubmitted item is PENDING: it is the previous decision. */
+export type TutorVideo = {
+  id: string; accountId: string; url: string; title: string | null; subjectCode: string | null; levelCode: string | null;
+  status: ReviewStatus; rejectReason: string | null; reviewedAt: string | null; createdAt: string;
+};
 export type SubjectItem = { accountId: string; subjectCode: string; levelCode: string; status: ReviewStatus; rejectReason: string | null };
-export type TutorEvidence = { id: number; kind: "DEGREE" | "EXPERIENCE"; url: string; note: string | null; createdAt: string };
-export type ProfileExtras = { videos: TutorVideo[]; subjectRequests: SubjectItem[]; evidence: TutorEvidence[] };
-export type ReviewQueue = { videos: TutorVideo[]; subjects: SubjectItem[] };
+export type TutorEvidence = {
+  id: number; kind: EvidenceKind; title: string; url: string; note: string | null; status: ReviewStatus; rejectReason: string | null;
+  createdAt: string; subjects: SubjectLevel[];
+};
+export type ProfileExtras = { videos: TutorVideo[]; subjects: SubjectItem[]; evidence: TutorEvidence[] };
 export type Session = {
   id: string; planId: string; tutorId: string; learnerId: string; startAt: string; endAt: string; status: SessionStatus;
   meetLink: string | null; cancelReason: string | null; cancelledBy: string | null; cancelledAt: string | null;

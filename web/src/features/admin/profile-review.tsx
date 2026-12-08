@@ -3,68 +3,65 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Empty, ErrorBox, NativeSelect, PageTitle, ReasonAction, StatusBadge, useAction } from "@/components/common";
-import { MODE_LABEL, PROFILE_STATUS, REVIEW_STATUS } from "@/config/labels";
+import { EVIDENCE_LABEL, MODE_LABEL, PROFILE_STATUS, REVIEW_STATUS } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtDateTime } from "@/lib/api";
 import { useCatalog } from "@/features/tutors/catalog";
-import type { HistoryEntry, ProfileExtras, ProfileStatus, ReviewQueue, TutorProfile } from "@/types/api";
+import { subjectKey } from "@/features/tutors/subject-groups";
+import type { HistoryEntry, ProfileExtras, ProfileStatus, ReviewStatus, TutorProfile } from "@/types/api";
 
 const ACTION_LABEL: Record<string, string> = { SUBMIT: "Gửi duyệt", APPROVE: "Duyệt", REJECT: "Từ chối" };
 
 export function ProfileReview() {
   const [status, setStatus] = useState<ProfileStatus>("PENDING");
   const { data, error, reload } = useLoad<TutorProfile[]>(`/v1/tutors/admin/profiles?status=${status}`);
+  const queue = useLoad<TutorProfile[]>("/v1/tutors/admin/review-queue");
+  const onChange = () => { void reload(); void queue.reload(); };
+  // Approved tutors with new items are listed once, in their own section.
+  const profiles = data?.filter((p) => !queue.data?.some((q) => q.accountId === p.accountId));
   return (
     <>
-      <PageTitle title="Duyệt hồ sơ gia sư" description="Duyệt hồ sơ, môn và cấp học. Lưu lý do, người duyệt và thời điểm.">
+      <PageTitle title="Duyệt hồ sơ gia sư" description="Duyệt từng môn, minh chứng và video. Lưu lý do, người duyệt và thời điểm.">
         <NativeSelect aria-label="Lọc trạng thái" className="w-44" value={status} onChange={(e) => setStatus(e.target.value as ProfileStatus)}>
           {(Object.keys(PROFILE_STATUS) as ProfileStatus[]).map((s) => <option key={s} value={s}>{PROFILE_STATUS[s][0]}</option>)}
         </NativeSelect>
       </PageTitle>
-      <ErrorBox error={error} />
-      <ReviewQueuePanel onChange={reload} />
-      {data?.length === 0 && <Empty>Không có hồ sơ nào ở trạng thái này.</Empty>}
-      <div className="grid gap-4 lg:grid-cols-2">
-        {data?.map((p) => <ProfileCard key={p.accountId} profile={p} onChange={reload} />)}
+      <ErrorBox error={error ?? queue.error} />
+      {queue.data && queue.data.length > 0 && (
+        <section className="mb-8 grid gap-4">
+          <h2 className="text-xl font-semibold text-heading">Gia sư đã duyệt có mục mới ({queue.data.length})</h2>
+          <div className="grid items-start gap-4 lg:grid-cols-2">
+            {queue.data.map((p) => <ProfileCard key={p.accountId} profile={p} onChange={onChange} />)}
+          </div>
+        </section>
+      )}
+      {profiles?.length === 0 && <Empty>Không có hồ sơ nào ở trạng thái này.</Empty>}
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        {profiles?.map((p) => <ProfileCard key={p.accountId} profile={p} onChange={onChange} />)}
       </div>
     </>
   );
 }
 
-/** Videos and subjects added after approval wait here, each approved or rejected on its own (P09/P12). */
-function ReviewQueuePanel({ onChange }: { onChange: () => void }) {
-  const { data, reload } = useLoad<ReviewQueue>("/v1/tutors/admin/review-queue");
-  const { subjectLevel } = useCatalog();
-  const { error, run } = useAction();
-  if (!data || (data.videos.length === 0 && data.subjects.length === 0)) return null;
-  const post = (path: string, body?: unknown) => run(async () => {
-    await api(`/v1/tutors/admin/${path}`, { method: "POST", body }); await reload(); onChange();
-  });
+/** One item with its own decision. A reason on a waiting item is the previous decision. */
+function ReviewItem({ status, reason, open, pending, onApprove, onReject, children }: {
+  status: ReviewStatus; reason: string | null; open: boolean; pending: boolean;
+  onApprove: () => Promise<unknown>; onReject: (reason: string) => Promise<unknown>; children: React.ReactNode;
+}) {
   return (
-    <Card className="mb-4">
-      <CardHeader><CardTitle>Chờ duyệt riêng: video và môn mới</CardTitle></CardHeader>
-      <CardContent className="grid gap-2 text-sm">
-        <ErrorBox error={error} />
-        {data.videos.map((v) => (
-          <div key={v.id} className="flex flex-wrap items-center gap-2">
-            <span className="text-muted-foreground">Video · gia sư {v.accountId.slice(0, 8)}</span>
-            <a href={v.url} target="_blank" rel="noreferrer" className="break-all text-primary hover:underline">{v.url}</a>
-            <Button size="sm" onClick={() => post(`videos/${v.id}/approve`)}>Duyệt</Button>
-            <ReasonAction label="Từ chối" variant="destructive" placeholder="Lý do từ chối video" onSubmit={(reason) => post(`videos/${v.id}/reject`, { reason })} />
-          </div>
-        ))}
-        {data.subjects.map((s) => {
-          const body = { accountId: s.accountId, subjectCode: s.subjectCode, levelCode: s.levelCode };
-          return (
-            <div key={`${s.accountId}-${s.subjectCode}-${s.levelCode}`} className="flex flex-wrap items-center gap-2">
-              <span className="text-muted-foreground">Môn mới · gia sư {s.accountId.slice(0, 8)}</span> {subjectLevel(s)}
-              <Button size="sm" onClick={() => post("subjects/approve", body)}>Duyệt</Button>
-              <ReasonAction label="Từ chối" variant="destructive" placeholder="Lý do từ chối môn" onSubmit={(reason) => post("subjects/reject", { ...body, reason })} />
-            </div>
-          );
-        })}
-      </CardContent>
-    </Card>
+    <li className="grid gap-1.5 border-t py-2">
+      <div className="flex items-start justify-between gap-2">
+        <span className="min-w-0">{children}</span>
+        <StatusBadge value={REVIEW_STATUS[status]} />
+      </div>
+      {reason && <p className="text-xs text-muted-foreground">{status === "PENDING" ? "Lần trước yêu cầu sửa" : "Lý do"}: {reason}</p>}
+      {open && status === "PENDING" && (
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" disabled={pending} onClick={onApprove}>Duyệt</Button>
+          <ReasonAction label="Cần sửa" variant="destructive" placeholder="Cần sửa gì ở mục này (gia sư sẽ thấy)" onSubmit={onReject} />
+        </div>
+      )}
+    </li>
   );
 }
 
@@ -73,12 +70,19 @@ function ProfileCard({ profile: p, onChange }: { profile: TutorProfile; onChange
   const [showHistory, setShowHistory] = useState(false);
   const [entryRank2, setEntryRank2] = useState(false);
   const { data: detail } = useLoad<{ history: HistoryEntry[] }>(showHistory ? `/v1/tutors/admin/profiles/${p.accountId}` : null);
-  const { data: extras } = useLoad<ProfileExtras>(`/v1/tutors/admin/profiles/${p.accountId}/extras`);
+  const { data: extras, error: extrasError, reload: reloadExtras } = useLoad<ProfileExtras>(`/v1/tutors/admin/profiles/${p.accountId}/extras`);
   const { pending, error, run } = useAction();
   const decide = (path: string, body?: unknown) => run(async () => {
     await api(`/v1/tutors/admin/profiles/${p.accountId}/${path}`, { method: "POST", body });
     onChange();
   });
+  const decideItem = (path: string, body?: unknown) => run(async () => {
+    await api(`/v1/tutors/admin/${path}`, { method: "POST", body });
+    await reloadExtras();
+    onChange();
+  });
+  const open = p.status === "PENDING" || p.status === "APPROVED";
+  const undecided = !extras || extras.subjects.some((s) => s.status === "PENDING");
 
   return (
     <Card>
@@ -88,31 +92,59 @@ function ProfileCard({ profile: p, onChange }: { profile: TutorProfile; onChange
       </CardHeader>
       <CardContent className="grid gap-2 text-sm">
         <p className="whitespace-pre-line">{p.bio || "—"}</p>
-        <p><span className="font-medium">Kinh nghiệm:</span> {p.experience || "—"}</p>
-        <p><span className="font-medium">Môn/cấp:</span> {p.subjects.map(subjectLevel).join(", ") || "—"}</p>
+        <p><span className="font-medium">Kinh nghiệm (tự khai):</span> {p.experience || "—"}</p>
         {p.areaCodes.length > 0 && <p><span className="font-medium">Địa bàn:</span> {p.areaCodes.map(area).join("; ")}</p>}
         {p.rejectReason && <p><span className="font-medium">Lý do từ chối:</span> {p.rejectReason}</p>}
-        {extras && extras.videos.length > 0 && (
-          <p><span className="font-medium">Video:</span> {extras.videos.map((v) => `${REVIEW_STATUS[v.status][0]}`).join(", ")}</p>
+        {extras && (
+          <>
+            <h3 className="mt-2 font-semibold text-heading">Môn và cấp học</h3>
+            <ul>
+              {extras.subjects.map((s) => {
+                const body = { accountId: p.accountId, subjectCode: s.subjectCode, levelCode: s.levelCode };
+                const proof = extras.evidence.filter((e) => e.subjects.some((x) => subjectKey(x) === subjectKey(s)));
+                return (
+                  <ReviewItem key={subjectKey(s)} status={s.status} reason={s.rejectReason} open={open} pending={pending}
+                    onApprove={() => decideItem("subjects/approve", body)} onReject={(reason) => decideItem("subjects/reject", { ...body, reason })}>
+                    <span className="font-medium">{subjectLevel(s)}</span>
+                    <span className="text-muted-foreground"> · {proof.map((e) => `${e.title} (${REVIEW_STATUS[e.status][0].toLowerCase()})`).join(", ") || "chưa có minh chứng"}</span>
+                  </ReviewItem>
+                );
+              })}
+            </ul>
+            {extras.evidence.length > 0 && <h3 className="mt-2 font-semibold text-heading">Bằng cấp và kinh nghiệm</h3>}
+            <ul>
+              {extras.evidence.map((e) => (
+                <ReviewItem key={e.id} status={e.status} reason={e.rejectReason} open={open} pending={pending}
+                  onApprove={() => decideItem(`evidence/${e.id}/approve`)} onReject={(reason) => decideItem(`evidence/${e.id}/reject`, { reason })}>
+                  <span className="font-medium">{e.title || EVIDENCE_LABEL[e.kind]}</span>
+                  <span className="text-muted-foreground"> · {EVIDENCE_LABEL[e.kind]} · {e.subjects.map(subjectLevel).join(", ") || "chưa gắn môn"} · </span>
+                  <a href={e.url} target="_blank" rel="noreferrer" className="text-primary hover:underline">Xem giấy tờ</a>
+                  {e.note && <span className="block text-muted-foreground">Ghi chú: {e.note}</span>}
+                </ReviewItem>
+              ))}
+            </ul>
+            {extras.videos.length > 0 && <h3 className="mt-2 font-semibold text-heading">Video</h3>}
+            <ul>
+              {extras.videos.map((v) => (
+                <ReviewItem key={v.id} status={v.status} reason={v.rejectReason} open={open} pending={pending}
+                  onApprove={() => decideItem(`videos/${v.id}/approve`)} onReject={(reason) => decideItem(`videos/${v.id}/reject`, { reason })}>
+                  <a href={v.url} target="_blank" rel="noreferrer" className="break-all text-primary hover:underline">{v.title ?? v.url}</a>
+                  {v.subjectCode && v.levelCode && <span className="text-muted-foreground"> · {subjectLevel({ subjectCode: v.subjectCode, levelCode: v.levelCode })}</span>}
+                </ReviewItem>
+              ))}
+            </ul>
+          </>
         )}
-        {extras && extras.evidence.length > 0 && (
-          <div><span className="font-medium">Minh chứng Hạng 2:</span>
-            {extras.evidence.map((e) => (
-              <a key={e.id} href={e.url} target="_blank" rel="noreferrer" className="block break-all text-primary hover:underline">
-                {e.kind === "DEGREE" ? "Bằng cấp" : "Kinh nghiệm"} · {e.url}{e.note && ` · ${e.note}`}
-              </a>
-            ))}
-          </div>
-        )}
-        <ErrorBox error={error} />
+        <ErrorBox error={error ?? extrasError} />
         {p.status === "PENDING" && (
           <div className="flex flex-wrap items-center gap-2 pt-1">
             <label className="flex w-full items-center gap-2 text-sm">
               <input type="checkbox" checked={entryRank2} onChange={(e) => setEntryRank2(e.target.checked)} />
-              Xếp Hạng 2 đầu vào (đã kiểm tra bằng cấp và ≥ 1 năm kinh nghiệm; khởi tạo 1.200 EXP)
+              Xếp Hạng 2 đầu vào (mỗi môn được duyệt phải có bằng cấp và ≥ 1 năm kinh nghiệm đã duyệt; khởi tạo 1.200 EXP)
             </label>
-            <Button size="sm" disabled={pending} onClick={() => decide("approve", { entryRank2 })}>Duyệt</Button>
-            <ReasonAction label="Từ chối" variant="destructive" placeholder="Lý do từ chối (gia sư sẽ thấy)" onSubmit={(reason) => decide("reject", { reason })} />
+            <Button size="sm" disabled={pending || undecided} onClick={() => decide("approve", { entryRank2 })}>Duyệt hồ sơ</Button>
+            <ReasonAction label="Từ chối hồ sơ" variant="destructive" placeholder="Lý do từ chối (gia sư sẽ thấy)" onSubmit={(reason) => decide("reject", { reason })} />
+            {undecided && <span className="text-xs text-muted-foreground">Quyết định từng môn trước khi duyệt hồ sơ.</span>}
           </div>
         )}
         <Button size="sm" variant="link" className="w-fit px-0" onClick={() => setShowHistory(!showHistory)}>

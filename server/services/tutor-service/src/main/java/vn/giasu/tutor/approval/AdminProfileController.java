@@ -59,15 +59,13 @@ class AdminProfileController {
     @PostMapping("/{accountId}/approve")
     @Transactional
     ProfileDetail approve(@PathVariable UUID accountId, @AuthenticationPrincipal Jwt jwt, @Valid @RequestBody(required = false) ApproveRequest request) {
-        if (request != null && Boolean.TRUE.equals(request.entryRank2())) {
-            // Rank 2 entry needs both evidence groups: degree/certificate and at least one year of teaching experience.
-            long groups = jdbc.sql("SELECT count(DISTINCT kind) FROM tutor_evidence WHERE account_id = ?").param(accountId).query(Long.class).single();
-            if (groups < 2) {
-                throw new ApiException(HttpStatus.CONFLICT, "EVIDENCE_REQUIRED", "Hạng 2 đầu vào cần đủ minh chứng bằng cấp và kinh nghiệm ≥ 1 năm");
-            }
-        }
+        boolean entryRank2 = request != null && Boolean.TRUE.equals(request.entryRank2());
+        // The status change locks the profile row; a failed check below rolls it back.
         ProfileDetail approved = decide(accountId, Status.APPROVED, jwt, request == null ? null : request.note());
-        if (request != null && Boolean.TRUE.equals(request.entryRank2()) && approved.profile().rank() == 1) {
+        if (store.hasPendingSubjects(accountId)) throw new ApiException(HttpStatus.CONFLICT, "SUBJECTS_PENDING", "Cần duyệt hoặc yêu cầu sửa từng môn trước");
+        if (approved.profile().subjects().isEmpty()) throw new ApiException(HttpStatus.CONFLICT, "NO_APPROVED_SUBJECT", "Cần ít nhất một môn được duyệt");
+        if (entryRank2) store.requireRank2Evidence(accountId, approved.profile().subjects());
+        if (entryRank2 && approved.profile().rank() == 1) {
             UUID admin = UUID.fromString(jwt.getSubject());
             jdbc.sql("UPDATE tutor_profiles SET rank = 2, entry_rank2 = true, rank_since = now(), updated_at = now() WHERE account_id = ?")
                     .param(accountId).update();

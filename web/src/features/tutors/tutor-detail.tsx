@@ -1,14 +1,16 @@
 "use client";
 import Link from "next/link";
+import { BadgeCheck, CirclePlay } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Empty, ErrorBox } from "@/components/common";
-import { fmtRate, MODE_LABEL } from "@/config/labels";
+import { EVIDENCE_LABEL, fmtRate, MODE_LABEL } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { fmtDate } from "@/lib/api";
 import { isoToday, norm, TimeGrid } from "@/components/time-grid";
 import { useCatalog } from "@/features/tutors/catalog";
+import { groupSubjects } from "@/features/tutors/subject-groups";
 import { initials } from "@/features/tutors/tutor-card";
 import { RequestWizard } from "@/features/booking/request-wizard";
 import type { Role } from "@/lib/session";
@@ -18,10 +20,13 @@ export function TutorDetail({ id, role }: { id: string; role: Role | null }) {
   const { data: tutor, error } = useLoad<PublicTutor>(`/v1/tutors/${id}`);
   const { data: free } = useLoad<WeekWindow[]>(`/v1/bookings/availability/tutors/${id}/free?fromDate=${isoToday()}&weeks=4`);
   const { data: reviews } = useLoad<Review[]>(`/v1/tutors/${id}/reviews`);
-  const { subjectLevel, area } = useCatalog();
+  const { catalog, subject, level, area } = useCatalog();
 
   if (error) return <ErrorBox error={error} />;
   if (!tutor) return <p className="text-muted-foreground">Đang tải…</p>;
+
+  const videos = tutor.videos ?? [];
+  const levels = (codes: string[]) => (catalog ? catalog.levels.map((l) => l.code).filter((c) => codes.includes(c)) : codes).map(level).join(", ");
 
   return (
     <div className="grid gap-6 lg:grid-cols-[1fr_440px]">
@@ -40,34 +45,60 @@ export function TutorDetail({ id, role }: { id: string; role: Role | null }) {
                 <Badge variant="outline">{MODE_LABEL[tutor.teachingMode]}</Badge>
                 {tutor.newcomer && <Badge variant="secondary">Mới tham gia</Badge>}
               </div>
-              <p className="text-sm text-muted-foreground">{tutor.taughtSessions ?? 0} buổi đã dạy · {reviews?.length ?? 0} nhận xét</p>
+              <p className="text-sm text-muted-foreground">{tutor.taughtSessions ?? 0} buổi đã dạy trên Lumi (tất cả các môn) · {reviews?.length ?? 0} nhận xét</p>
             </CardContent>
           </Card>
         </div>
         <Card>
+          <CardHeader><CardTitle>Gia sư dạy gì?</CardTitle></CardHeader>
+          <CardContent className="grid gap-4 text-sm">
+            {groupSubjects(tutor.subjects, tutor.credentials ?? []).map((g) => (
+              <section key={g.subjectCode + g.levelCodes.join()} className="grid gap-1.5 border-b pb-4 last:border-0 last:pb-0">
+                <h2 className="text-base font-semibold text-heading">{subject(g.subjectCode)} · {levels(g.levelCodes)}</h2>
+                {g.credentials.map((c, i) => (
+                  <p key={i} className="flex gap-2">
+                    <BadgeCheck className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
+                    <span><span className="font-medium">Lumi đã đối chiếu {EVIDENCE_LABEL[c.kind].toLowerCase()}:</span> {c.title}</span>
+                  </p>
+                ))}
+                {g.credentials.length === 0 && <p className="text-muted-foreground">Chưa có bằng cấp hay kinh nghiệm được Lumi đối chiếu cho phần này.</p>}
+                {videos.map((v, i) => v.subjectCode === g.subjectCode && g.levelCodes.includes(v.levelCode ?? "") && (
+                  <a key={i} href={`#video-${i}`} className="flex w-fit gap-2 text-primary hover:underline">
+                    <CirclePlay className="mt-0.5 size-4 shrink-0" aria-hidden /> Xem cách giảng: {v.title}
+                  </a>
+                ))}
+              </section>
+            ))}
+          </CardContent>
+        </Card>
+        <Card>
           <CardHeader><CardTitle>Giới thiệu</CardTitle></CardHeader>
           <CardContent className="grid gap-3 text-sm">
             <p className="whitespace-pre-line">{tutor.bio || "Chưa có giới thiệu."}</p>
-            <p><span className="font-medium">Kinh nghiệm:</span> {tutor.experience || "—"}</p>
-            <p><span className="font-medium">Môn/cấp đã duyệt:</span> {tutor.subjects.map(subjectLevel).join(", ")}</p>
+            <p><span className="font-medium">Kinh nghiệm (gia sư tự khai):</span> {tutor.experience || "—"}</p>
             {tutor.areaCodes.length > 0 && <p><span className="font-medium">Khu vực dạy trực tiếp:</span> {tutor.areaCodes.map(area).join("; ")}</p>}
             <p className="text-muted-foreground">
-              {tutor.taughtSessions ?? 0} buổi đã dạy · Tỷ lệ hoàn thành: {fmtRate(tutor.completionRate)}
+              Trên Lumi, tất cả các môn: {tutor.taughtSessions ?? 0} buổi đã dạy · Tỷ lệ hoàn thành: {fmtRate(tutor.completionRate)}
               {(tutor.tutorFaultFailed ?? 0) > 0 && <> · {tutor.tutorFaultFailed} buổi thất bại do gia sư</>}
             </p>
           </CardContent>
         </Card>
-        {tutor.videos && tutor.videos.length > 0 && (
+        {videos.length > 0 && (
           <Card>
             <CardHeader><CardTitle>Video dạy minh họa</CardTitle></CardHeader>
             <CardContent className="grid gap-3 sm:grid-cols-2">
-              {tutor.videos.map((url) => {
+              {videos.map(({ url, title, subjectCode, levelCode }, i) => {
                 const id = /(?:v=|youtu\.be\/)([\w-]{11})/.exec(url)?.[1];
-                return id ? (
-                  <iframe key={url} className="aspect-video w-full rounded-md" src={`https://www.youtube-nocookie.com/embed/${id}`}
-                    title={`Video dạy minh họa của ${tutor.fullName}`} loading="lazy" allowFullScreen
-                    allow="accelerometer; encrypted-media; gyroscope; picture-in-picture" />
-                ) : <a key={url} href={url} target="_blank" rel="noreferrer" className="text-primary hover:underline">{url}</a>;
+                return (
+                  <figure key={i} id={`video-${i}`} className="grid scroll-mt-24 content-start gap-1.5">
+                    {id ? (
+                      <iframe className="aspect-video w-full rounded-md" src={`https://www.youtube-nocookie.com/embed/${id}`}
+                        title={`${title ?? "Video dạy minh họa"} – ${tutor.fullName}`} loading="lazy" allowFullScreen
+                        allow="accelerometer; encrypted-media; gyroscope; picture-in-picture" />
+                    ) : <a href={url} target="_blank" rel="noreferrer" className="text-primary hover:underline">{url}</a>}
+                    {title && <figcaption className="text-sm font-medium">{title}{subjectCode && levelCode && ` · ${subject(subjectCode)} ${level(levelCode)}`}</figcaption>}
+                  </figure>
+                );
               })}
             </CardContent>
           </Card>
