@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import javax.sql.DataSource;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -26,10 +27,12 @@ class DemoClockController {
 
     private final DemoClock clock;
     private final ObjectProvider<DemoJob> jobs;
+    private final DataSource dataSource;
 
-    DemoClockController(DemoClock clock, ObjectProvider<DemoJob> jobs) {
+    DemoClockController(DemoClock clock, ObjectProvider<DemoJob> jobs, DataSource dataSource) {
         this.clock = clock;
         this.jobs = jobs;
+        this.dataSource = dataSource;
     }
 
     @GetMapping({"/demo/clock", "/internal/demo/clock"})
@@ -49,6 +52,15 @@ class DemoClockController {
         List<DemoJob> all = jobs.orderedStream().toList();
         all.forEach(DemoJob::runDue);
         if (last) all.forEach(DemoJob::afterJump);
+        return view();
+    }
+
+    /** Deletes everything outside the demo seed and goes back to real time: the only way back, since the clock moves forward only. */
+    @PostMapping("/internal/demo/reset")
+    ClockView reset() {
+        DemoReset.run(dataSource);
+        clock.set(Duration.ZERO);
+        jobs.orderedStream().forEach(DemoJob::reset);
         return view();
     }
 }

@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Function;
+import javax.sql.DataSource;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
@@ -17,6 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import vn.giasu.common.security.InternalClients;
+import vn.giasu.common.time.DemoReset;
 import vn.giasu.common.web.ApiException;
 
 /**
@@ -38,8 +40,9 @@ class DemoClockAdminController {
 
     /** Job order at each step: booking first, so services reading its results see them. */
     private final Map<String, RestClient> services = new LinkedHashMap<>();
+    private final DataSource dataSource;
 
-    DemoClockAdminController(InternalClients clients,
+    DemoClockAdminController(InternalClients clients, DataSource dataSource,
                              @Value("${BOOKING_SERVICE_URL:http://localhost:8083}") String booking,
                              @Value("${TUTOR_SERVICE_URL:http://localhost:8082}") String tutor,
                              @Value("${ASSESSMENT_SERVICE_URL:http://localhost:8086}") String assessment,
@@ -50,6 +53,7 @@ class DemoClockAdminController {
         services.put("assessment", clients.create(assessment + "/api/v1/assessments"));
         services.put("notification", clients.create(notification + "/api/v1/notifications"));
         services.put("care", clients.create(care + "/api/v1/care"));
+        this.dataSource = dataSource;
     }
 
     /** Demo time as booking sees it, with the earliest next deadline of any service. */
@@ -107,6 +111,17 @@ class DemoClockAdminController {
     @PostMapping("/run-jobs")
     ClockView runJobs() {
         services.keySet().forEach(name -> call(name, c -> c.post().uri("/internal/demo/jobs/run?last=true").retrieve().body(ClockView.class)));
+        return view();
+    }
+
+    /**
+     * Back to the demo seed and real time: every service deletes what is not seed data and sets its shift to 0, then the
+     * accounts outside the seed go. Same as infra/postgres/clean-non-demo.ps1. Safe to repeat if a service failed halfway.
+     */
+    @PostMapping("/reset")
+    ClockView reset() {
+        services.keySet().forEach(name -> call(name, c -> c.post().uri("/internal/demo/reset").retrieve().body(ClockView.class)));
+        DemoReset.run(dataSource);
         return view();
     }
 

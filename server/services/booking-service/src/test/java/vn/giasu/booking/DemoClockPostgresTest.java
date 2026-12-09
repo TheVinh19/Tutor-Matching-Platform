@@ -81,4 +81,21 @@ class DemoClockPostgresTest {
         call(post("/api/v1/bookings/internal/demo/jobs/run?last=true"), "SERVICE", null).andExpect(status().isOk());
         call(put("/api/v1/bookings/internal/demo/clock"), "SERVICE", "{\"shiftMillis\":0}").andExpect(status().isOk());
     }
+
+    @Test
+    void resetDeletesNonSeedDataAndGoesBackToRealTime() throws Exception {
+        UUID tutor = UUID.randomUUID();
+        call(put("/api/v1/bookings/internal/demo/clock"), "SERVICE", "{\"shiftMillis\":3600000}").andExpect(status().isOk());
+        mvc.perform(post("/api/v1/bookings/availability")
+                        .header("Authorization", "Bearer " + issuer.issue(tutor, "TUTOR", "x@t.vn", Duration.ofHours(1)).getTokenValue())
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"dayOfWeek":1,"startTime":"08:00","endTime":"12:00","mode":"FLEX","effectiveFrom":"%s"}""".formatted(Schedule.today())))
+                .andExpect(status().isCreated());
+
+        call(post("/api/v1/bookings/internal/demo/reset"), "ADMIN", null).andExpect(status().isForbidden());
+        call(post("/api/v1/bookings/internal/demo/reset"), "SERVICE", null).andExpect(status().isOk()).andExpect(jsonPath("$.shiftSeconds").value(0));
+
+        assertEquals(0, jdbc.sql("SELECT count(*) FROM availability_slots WHERE tutor_id = ?").param(tutor).query(Long.class).single());
+        assertEquals(0, jdbc.sql("SELECT extract(epoch FROM app_now() - now())::bigint").query(Long.class).single());
+    }
 }

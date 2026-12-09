@@ -13,4 +13,7 @@ public interface DemoJob {
 
     /** Once after the last step of a jump, for slow syncs that do not depend on exact timing. */
     default void afterJump() {}
+
+    /** After a demo reset (data back to the seed, clock back to real time): drop any state cached in memory. */
+    default void reset() {}
 }

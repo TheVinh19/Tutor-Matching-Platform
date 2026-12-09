@@ -197,7 +197,7 @@ Tua thời gian toàn hệ thống để hội đồng xem trong vài phút nh�
   - booking: hết hạn giữ lịch, tự nghiệm thu, xác nhận vắng, hết hạn báo hủy, hết hạn đổi ca.
   - care: mốc 06:00 hằng ngày (giờ Việt Nam). Cron giờ thật vẫn giữ; ở profile `demo`, mỗi mốc tua bù đúng một lần mốc 06:00 gần nhất chưa chạy.
   - tutor: đồng bộ EXP sau khi tua.
-- Chỉ cho tua tới. Muốn về giờ thật thì reset dữ liệu demo (`clean-non-demo.ps1` đặt lại shift = 0, hoặc `down -v`), vì tua lùi làm sai các mốc đã ghi.
+- Chỉ cho tua tới, vì tua lùi để lại các bản ghi mang giờ tương lai. Muốn về giờ thật thì đặt lại demo: nút "Đặt lại demo" (có xác nhận) gọi `POST /api/v1/identity/admin/demo/clock/reset`; mỗi service chạy `demo/reset.sql` của mình trong một transaction rồi đặt shift = 0, cuối cùng identity xóa tài khoản ngoài bộ demo. `clean-non-demo.ps1` chạy đúng các file SQL đó (thêm `chat_turns` của ai-service).
 - Chuyển trạng thái theo hạn ghi **thời điểm đến hạn**, không ghi lúc job chạy. Ví dụ buổi đến hạn tự nghiệm thu lúc 08:00 ngày 5: dù job chạy bù ngày 10, `confirmed_at` (và sau này `eligible_at`) vẫn là 08:00 ngày 5. Đã áp dụng cho tự nghiệm thu, hết hạn giữ lịch, hết hạn đổi ca.
 - VNPay sandbox chạy giờ thật. Khi đồng hồ đi trước (shift > 0), màn trả tiền chỉ cho chọn `PARTNER_MOCK`: đối tác giả lập theo đồng hồ demo, nên hạn QR, `paidAt` và hạn giữ lịch cùng một mốc giờ. Webhook gửi muộn của đối tác là một hạn trong `nextDue` của đối tác, nên tua tới là webhook đến đúng lúc.
 - Khi có payment: danh sách mốc thêm 23:59 ngày 8 và ngày 10. Tại mỗi mốc: chạy job booking → chờ outbox booking trống và payment đã tiêu thụ hết sự kiện → chạy job payment → chạy job các service khác. Nhờ vậy payment không chốt đợt trước khi nhận sự kiện nghiệm thu.
@@ -207,6 +207,7 @@ Tua thời gian toàn hệ thống để hội đồng xem trong vài phút nh�
 - Đồng hồ hệ thống hiện tại và độ lệch so với giờ thật.
 - Nút tua: +15 phút, +1 giờ, +2 giờ, +24 giờ, tới 23:59 ngày 8, tới ngày 10.
 - Nút "Chạy job ngay".
+- Nút "Đặt lại demo": hiện danh sách dữ liệu sẽ xóa, bấm "Xóa và về giờ thật" mới chạy.
 - Thanh trên cùng mọi trang làm việc ở profile `demo`, chỉ hiện khi đồng hồ đi trước: "Giờ demo: … (đi trước giờ thật …)". Thanh hỏi lại giờ mỗi 30 giây; giờ đổi thì trang tự tải lại, nên cửa sổ học sinh và gia sư mở song song cũng theo kịp.
 
 ### Kịch bản kiểm chứng

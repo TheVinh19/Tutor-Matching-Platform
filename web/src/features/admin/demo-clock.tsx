@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { CalendarClock, FastForward, Play } from "lucide-react";
+import { CalendarClock, FastForward, Play, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ErrorBox, PageTitle, Skeleton, useAction } from "@/components/common";
@@ -77,11 +77,52 @@ export function DemoClockPage() {
               </div>
               {act.pending && <p role="status" className="text-muted-foreground">Đang tua, hệ thống dừng ở từng mốc để chạy job đúng thứ tự…</p>}
               <ErrorBox error={act.error} />
-              <p className="text-xs text-muted-foreground">Chỉ tua tới. Muốn về giờ thật: chạy <code>infra/postgres/clean-non-demo.ps1</code> (xóa dữ liệu mới, giữ dữ liệu demo).</p>
+              <p className="text-xs text-muted-foreground">Chỉ tua tới: quay lùi sẽ để lại dữ liệu mang giờ tương lai. Muốn về giờ thật, dùng “Đặt lại demo” bên dưới.</p>
             </CardContent>
           </Card>
+          <ResetCard onDone={(c) => { setSteps(null); apply(c); }} />
         </div>
       )}
     </>
+  );
+}
+
+/** Back to the demo seed and real time, after a confirmation that says what is deleted. */
+function ResetCard({ onDone }: { onDone: (c: DemoClock) => void }) {
+  const [confirming, setConfirming] = useState(false);
+  const [done, setDone] = useState(false);
+  const act = useAction();
+  return (
+    <Card className="lg:col-span-2">
+      <CardHeader className="border-b"><CardTitle className="flex items-center gap-2"><RotateCcw className="size-4 text-destructive" aria-hidden />Đặt lại demo</CardTitle></CardHeader>
+      <CardContent className="grid gap-3 text-sm">
+        <p>Đưa hệ thống về dữ liệu demo ban đầu và về giờ thật.</p>
+        {!confirming ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <Button variant="destructive" onClick={() => { setDone(false); setConfirming(true); }}><RotateCcw aria-hidden />Đặt lại demo</Button>
+            {done && <p role="status" className="text-success">Đã đặt lại: dữ liệu demo ban đầu, giờ thật.</p>}
+          </div>
+        ) : (
+          <div role="alertdialog" aria-labelledby="reset-title" className="grid gap-3 rounded-xl border border-destructive/30 bg-destructive/5 p-4">
+            <p id="reset-title" className="font-semibold text-heading">Xóa vĩnh viễn, không hoàn tác được:</p>
+            <ul className="list-disc space-y-1 pl-5">
+              <li>Mọi tài khoản ngoài các tài khoản demo, kèm hồ sơ và lịch rảnh của họ.</li>
+              <li>Mọi kế hoạch, buổi học, vụ việc, nhận xét, đổi ca phát sinh (giữ kế hoạch mẫu).</li>
+              <li>Bài kiểm tra, câu hỏi, phiếu hỗ trợ, chăm sóc, thông báo phát sinh.</li>
+            </ul>
+            <p>Giữ lại: tài khoản demo, hồ sơ và lịch rảnh mẫu, FAQ mẫu. Ai đang đăng nhập bằng tài khoản bị xóa sẽ bị đăng xuất.</p>
+            <ErrorBox error={act.error} />
+            <div className="flex flex-wrap gap-2">
+              <Button variant="destructive" disabled={act.pending} onClick={() => void act.run(async () => {
+                onDone(await api<DemoClock>("/v1/identity/admin/demo/clock/reset", { method: "POST" }));
+                setConfirming(false);
+                setDone(true);
+              })}>{act.pending ? "Đang đặt lại…" : "Xóa và về giờ thật"}</Button>
+              <Button variant="outline" disabled={act.pending} onClick={() => setConfirming(false)}>Hủy</Button>
+            </div>
+          </div>
+        )}
+      </CardContent>
+    </Card>
   );
 }

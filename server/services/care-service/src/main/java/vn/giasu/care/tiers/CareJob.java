@@ -74,6 +74,10 @@ class CareJob implements DemoJob {
     @Override
     public Optional<Instant> nextDue() { return Optional.of(lastSlot().plusDays(1).toInstant()); }
 
+    /** care_tiers was emptied: read the last run again instead of keeping a demo-time one. */
+    @Override
+    public void reset() { lastRun = null; }
+
     /** The latest 06:00 (Vietnam) at or before the current business time. */
     private static ZonedDateTime lastSlot() {
         ZonedDateTime now = ZonedDateTime.now(AppTime.clock(AppTime.VN));
