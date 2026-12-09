@@ -6,7 +6,6 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -25,6 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
 import vn.giasu.booking.IdentityClient;
 import vn.giasu.booking.Notifier;
 import vn.giasu.booking.plans.Plans;
+import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
 
 /**
@@ -116,7 +116,7 @@ class CaseController {
         boolean tutor = me.equals(c.tutorId());
         Plans.require(tutor || me.equals(c.learnerId()), "NOT_CASE_PARTY", "Không phải bên trong vụ việc");
         Plans.requireStatus(!"DECIDED".equals(c.status()), "Vụ việc đã có kết luận; hãy kháng nghị để bổ sung căn cứ");
-        if (tutor && "OPEN".equals(c.status()) && OffsetDateTime.now(ZoneOffset.UTC).isAfter(c.evidenceDeadline())) {
+        if (tutor && "OPEN".equals(c.status()) && AppTime.now().isAfter(c.evidenceDeadline())) {
             throw new ApiException(HttpStatus.CONFLICT, "EVIDENCE_WINDOW_CLOSED", "Đã quá hạn 72 giờ nộp bằng chứng");
         }
         String note = r.note() == null || r.note().isBlank() ? null : r.note().strip();
@@ -124,7 +124,7 @@ class CaseController {
             jdbc.sql("INSERT INTO case_evidence (case_id, submitted_by, party, url, note) VALUES (?, ?, ?, ?, ?)")
                     .params(id, me, tutor ? "TUTOR" : "LEARNER", url.strip(), note).update();
         }
-        jdbc.sql("UPDATE cases SET updated_at = now() WHERE id = ?").param(id).update();
+        jdbc.sql("UPDATE cases SET updated_at = app_now() WHERE id = ?").param(id).update();
         return detailOf(get(id, false));
     }
 
@@ -136,7 +136,7 @@ class CaseController {
         UUID me = Plans.caller(jwt);
         Plans.require(me.equals(c.tutorId()) || me.equals(c.learnerId()), "NOT_CASE_PARTY", "Không phải bên trong vụ việc");
         Plans.requireStatus("DECIDED".equals(c.status()), "Chỉ kháng nghị vụ việc đã có kết luận");
-        jdbc.sql("UPDATE cases SET status = 'APPEALED', updated_at = now() WHERE id = ?").param(id).update();
+        jdbc.sql("UPDATE cases SET status = 'APPEALED', updated_at = app_now() WHERE id = ?").param(id).update();
         jdbc.sql("INSERT INTO case_events (case_id, action, actor_id, note) VALUES (?, 'APPEALED', ?, ?)").params(id, me, r.reason().strip()).update();
         notifier.send(me.equals(c.tutorId()) ? c.learnerId() : c.tutorId(), "CASE_APPEALED", "Vụ việc bị kháng nghị", r.reason().strip(), "CASE", id);
         return detailOf(get(id, false));
@@ -157,7 +157,7 @@ class CaseController {
         get(id, true);
         jdbc.sql("INSERT INTO case_contacts (case_id, actor_id, party, channel, reached, note) VALUES (?, ?, ?, ?, ?, ?)")
                 .params(id, Plans.caller(jwt), r.party().name(), r.channel().name(), r.reached(), r.note().strip()).update();
-        jdbc.sql("UPDATE cases SET updated_at = now() WHERE id = ?").param(id).update();
+        jdbc.sql("UPDATE cases SET updated_at = app_now() WHERE id = ?").param(id).update();
         return detailOf(get(id, false));
     }
 
@@ -171,7 +171,7 @@ class CaseController {
         UUID me = Plans.caller(jwt);
         String reason = r.reason().strip();
         jdbc.sql("""
-                UPDATE cases SET proposed_outcome = ?, proposal_reason = ?, proposed_by = ?, proposed_at = now(), updated_at = now()
+                UPDATE cases SET proposed_outcome = ?, proposal_reason = ?, proposed_by = ?, proposed_at = app_now(), updated_at = app_now()
                 WHERE id = ?""").params(r.outcome().name(), reason, me, id).update();
         jdbc.sql("INSERT INTO case_events (case_id, action, actor_id, note) VALUES (?, 'PROPOSED', ?, ?)")
                 .params(id, me, r.outcome().name() + ": " + reason).update();
@@ -202,17 +202,17 @@ class CaseController {
         plans.session(c.sessionId(), true);
         cases.revokeStrikesOf(id);
         switch (r.outcome()) {
-            case TUTOR_FAULT -> jdbc.sql("UPDATE sessions SET status = 'FAILED_TUTOR', updated_at = now() WHERE id = ?").param(c.sessionId()).update();
+            case TUTOR_FAULT -> jdbc.sql("UPDATE sessions SET status = 'FAILED_TUTOR', updated_at = app_now() WHERE id = ?").param(c.sessionId()).update();
             case LEARNER_WRONG -> {
-                jdbc.sql("UPDATE sessions SET status = 'CONFIRMED', confirmed_at = coalesce(confirmed_at, now()), updated_at = now() WHERE id = ?")
+                jdbc.sql("UPDATE sessions SET status = 'CONFIRMED', confirmed_at = coalesce(confirmed_at, app_now()), updated_at = app_now() WHERE id = ?")
                         .param(c.sessionId()).update();
                 cases.strike(c.learnerId(), "FALSE_COMPLAINT", id, c.sessionId(), "Khiếu nại sai đã xác minh: " + reason, admin);
             }
-            case NO_FAULT -> jdbc.sql("UPDATE sessions SET status = 'CANCELLED', cancelled_by = NULL, updated_at = now() WHERE id = ?")
+            case NO_FAULT -> jdbc.sql("UPDATE sessions SET status = 'CANCELLED', cancelled_by = NULL, updated_at = app_now() WHERE id = ?")
                     .param(c.sessionId()).update();
         }
         jdbc.sql("""
-                UPDATE cases SET status = 'DECIDED', outcome = ?, decision_reason = ?, decided_by = ?, decided_at = now(), updated_at = now()
+                UPDATE cases SET status = 'DECIDED', outcome = ?, decision_reason = ?, decided_by = ?, decided_at = app_now(), updated_at = app_now()
                 WHERE id = ?""").params(r.outcome().name(), reason, admin, id).update();
         jdbc.sql("INSERT INTO case_events (case_id, action, actor_id, note) VALUES (?, 'DECIDED', ?, ?)")
                 .params(id, admin, r.outcome().name() + ": " + reason).update();
@@ -249,7 +249,7 @@ class CaseController {
         List<Strike> strikes = jdbc.sql("""
                 SELECT id, kind, case_id, session_id, reason, restricted_until, revoked_at, created_at FROM learner_strikes
                 WHERE learner_id = ? ORDER BY created_at DESC""").param(learnerId).query(Strike.class).list();
-        OffsetDateTime since = OffsetDateTime.now(ZoneOffset.UTC).minus(Cases.STRIKE_WINDOW);
+        OffsetDateTime since = AppTime.now().minus(Cases.STRIKE_WINDOW);
         long active = strikes.stream().filter(s -> s.revokedAt() == null && s.createdAt().isAfter(since)).count();
         return new Restriction(active, cases.restrictedUntil(learnerId), strikes);
     }
@@ -260,7 +260,7 @@ class CaseController {
         List<Event> events = jdbc.sql("SELECT action, actor_id, note, created_at FROM case_events WHERE case_id = ? ORDER BY id")
                 .param(c.id()).query(Event.class).list();
         boolean noTutorEvidence = evidence.stream().noneMatch(e -> "TUTOR".equals(e.party()));
-        String suggested = !"DECIDED".equals(c.status()) && noTutorEvidence && OffsetDateTime.now(ZoneOffset.UTC).isAfter(c.evidenceDeadline())
+        String suggested = !"DECIDED".equals(c.status()) && noTutorEvidence && AppTime.now().isAfter(c.evidenceDeadline())
                 ? Outcome.TUTOR_FAULT.name() : null;
         List<Contact> contacts = jdbc.sql("SELECT id, actor_id, party, channel, reached, note, created_at FROM case_contacts WHERE case_id = ? ORDER BY id")
                 .param(c.id()).query(Contact.class).list();

@@ -7,6 +7,7 @@ import { CASE_KIND, CASE_STATUS, CHANNEL_LABEL, OUTCOME_LABEL, PARTY_LABEL } fro
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtDateTime } from "@/lib/api";
 import type { CaseDetail, CaseOutcome, Channel } from "@/types/api";
+import { appNow } from "@/lib/app-time";
 
 /** Booking writes proposals as "TUTOR_FAULT: reason"; show the outcome label instead of the code. */
 const eventNote = (note: string) => note.replace(/^(TUTOR_FAULT|LEARNER_WRONG|NO_FAULT):/, (_, code: CaseOutcome) => `${OUTCOME_LABEL[code]}:`);
@@ -34,7 +35,7 @@ export function CaseBox({ path, viewer, onChange }: { path: string; viewer: View
     await api(`/v1/bookings/${admin ? "admin/" : ""}cases/${c.id}/${sub}`, { method: "POST", body });
     await done();
   });
-  const pastDeadline = new Date(c.evidenceDeadline).getTime() < Date.now();
+  const pastDeadline = new Date(c.evidenceDeadline).getTime() < appNow();
   const party = viewer === "LEARNER" || viewer === "TUTOR";
   const canAddEvidence = party && c.status !== "DECIDED" && !(viewer === "TUTOR" && c.status === "OPEN" && pastDeadline);
   const chosen = outcome ?? data.suggestedOutcome;

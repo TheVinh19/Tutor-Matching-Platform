@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import vn.giasu.common.time.AppTime;
 
 /** Fixed schedule rules from the requirements (CA, DK, P02/P04/P08). Times are Vietnam local; DB stores timestamptz. */
 public final class Schedule {
@@ -34,5 +35,5 @@ public final class Schedule {
     public static final int DEFAULT_WEEKS = 4;
     public static final int MAX_WEEKS = 26;
 
-    public static LocalDate today() { return LocalDate.now(ZONE); }
+    public static LocalDate today() { return LocalDate.now(AppTime.clock(ZONE)); }
 }

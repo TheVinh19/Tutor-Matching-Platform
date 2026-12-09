@@ -225,7 +225,7 @@ class ProfileExtrasController {
         Video v = jdbc.sql(VIDEO + " WHERE id = ? FOR UPDATE").param(id).query(Video.class).optional()
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "VIDEO_NOT_FOUND", "Không tìm thấy video"));
         if (!"PENDING".equals(v.status())) throw new ApiException(HttpStatus.CONFLICT, "INVALID_STATUS", "Video đã được xử lý");
-        jdbc.sql("UPDATE tutor_videos SET status = ?, reject_reason = ?, reviewed_by = ?, reviewed_at = now() WHERE id = ?")
+        jdbc.sql("UPDATE tutor_videos SET status = ?, reject_reason = ?, reviewed_by = ?, reviewed_at = app_now() WHERE id = ?")
                 .params(to, reason, UUID.fromString(jwt.getSubject()), id).update();
         logDecision(jwt, v.accountId(), "VIDEO", id.toString(), to, reason);
         return extras(v.accountId());
@@ -239,7 +239,7 @@ class ProfileExtrasController {
                 .param(id).query(Boolean.class).single();
         if (incomplete) throw new ApiException(HttpStatus.CONFLICT, "EVIDENCE_INCOMPLETE", "Minh chứng thiếu tiêu đề hoặc môn, hãy yêu cầu gia sư sửa");
         UUID accountId = jdbc.sql("""
-                UPDATE tutor_evidence SET status = ?, reject_reason = ?, reviewed_by = ?, reviewed_at = now()
+                UPDATE tutor_evidence SET status = ?, reject_reason = ?, reviewed_by = ?, reviewed_at = app_now()
                 WHERE id = ? AND status = 'PENDING' RETURNING account_id""")
                 .params(to, reason, UUID.fromString(jwt.getSubject()), id).query(UUID.class).optional()
                 .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "INVALID_STATUS", "Không có minh chứng đang chờ duyệt này"));
@@ -258,7 +258,7 @@ class ProfileExtrasController {
             store.requireRank2Evidence(r.accountId(), List.of(r.subjectCode()));
         }
         int updated = jdbc.sql("""
-                UPDATE tutor_subjects SET status = ?, reject_reason = ?, reviewed_by = ?, reviewed_at = now()
+                UPDATE tutor_subjects SET status = ?, reject_reason = ?, reviewed_by = ?, reviewed_at = app_now()
                 WHERE account_id = ? AND subject_code = ? AND level_code = ANY (?) AND status = 'PENDING'""")
                 .params(to, reason, UUID.fromString(jwt.getSubject()), r.accountId(), r.subjectCode(), r.levelCodes().toArray(String[]::new)).update();
         if (updated == 0) throw new ApiException(HttpStatus.CONFLICT, "INVALID_STATUS", "Không có môn đang chờ duyệt này");

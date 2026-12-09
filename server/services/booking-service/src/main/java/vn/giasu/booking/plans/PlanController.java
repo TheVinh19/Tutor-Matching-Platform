@@ -11,7 +11,6 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -39,6 +38,7 @@ import vn.giasu.booking.cases.Cases;
 import vn.giasu.booking.holds.HoldJobs;
 import vn.giasu.booking.plans.Plans.Plan;
 import vn.giasu.booking.plans.Plans.Session;
+import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
 
 /**
@@ -218,7 +218,7 @@ class PlanController {
         checkSlotRules(r.slots());
         checkInsideAvailability(jdbc, plan.tutorId(), plan.mode(), r.slots(), start, end);
 
-        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        OffsetDateTime now = AppTime.now();
         List<OffsetDateTime[]> generated = generate(r.slots(), start, end);
         if (grid) {
             // The learner picked the start date days ago: drop sessions now too close to confirm, instead of failing the tutor.
@@ -247,7 +247,7 @@ class PlanController {
         OffsetDateTime hold = now.plus(Schedule.HOLD).isBefore(cutoff) ? now.plus(Schedule.HOLD) : cutoff;
         jdbc.sql("""
                 UPDATE plans SET status = 'PROPOSED', start_date = ?, end_date = ?, hold_expires_at = ?, meet_link = ?,
-                    proposed_at = now(), updated_at = now() WHERE id = ?""")
+                    proposed_at = app_now(), updated_at = app_now() WHERE id = ?""")
                 .params(start, end, hold, r.meetLink(), id).update();
         notifier.send(plan.learnerId(), "PLAN_PROPOSED", "Gia sư đã gửi kế hoạch học",
                 generated.size() + " buổi, cần xác nhận trước " + hold.atZoneSameInstant(Schedule.ZONE).toLocalDateTime() + ".", "PLAN", id);
@@ -261,12 +261,12 @@ class PlanController {
         Plan plan = plans.getForUpdate(id);
         Plans.require(plan.learnerId().equals(Plans.caller(jwt)), "NOT_PLAN_OWNER", "Chỉ tài khoản đứng tên đơn được xác nhận");
         Plans.requireStatus("PROPOSED".equals(plan.status()), "Kế hoạch không ở trạng thái chờ xác nhận");
-        if (!plan.holdExpiresAt().isAfter(OffsetDateTime.now(ZoneOffset.UTC))) {
+        if (!plan.holdExpiresAt().isAfter(AppTime.now())) {
             throw new ApiException(HttpStatus.CONFLICT, "HOLD_EXPIRED", "Đã hết thời gian giữ lịch, cần gia sư lập lại kế hoạch");
         }
-        jdbc.sql("UPDATE sessions SET status = 'SCHEDULED', meet_link = ?, updated_at = now() WHERE plan_id = ? AND status = 'HELD'")
+        jdbc.sql("UPDATE sessions SET status = 'SCHEDULED', meet_link = ?, updated_at = app_now() WHERE plan_id = ? AND status = 'HELD'")
                 .params(plan.meetLink(), id).update();
-        jdbc.sql("UPDATE plans SET status = 'CONFIRMED', payment_status = 'PAYMENT_PENDING_MOCK', confirmed_at = now(), updated_at = now() WHERE id = ?")
+        jdbc.sql("UPDATE plans SET status = 'CONFIRMED', payment_status = 'PAYMENT_PENDING_MOCK', confirmed_at = app_now(), updated_at = app_now() WHERE id = ?")
                 .param(id).update();
         notifier.send(plan.tutorId(), "PLAN_CONFIRMED", "Học sinh đã xác nhận kế hoạch", "Lịch học đã được chốt.", "PLAN", id);
         if (plan.renewedFrom() != null) plans.qualifyRenewal(plan.renewedFrom());
@@ -280,7 +280,7 @@ class PlanController {
         Plan plan = plans.getForUpdate(id);
         Plans.require(plan.tutorId().equals(Plans.caller(jwt)), "NOT_PLAN_TUTOR", "Không phải gia sư của kế hoạch này");
         Plans.requireStatus("REQUESTED".equals(plan.status()), "Chỉ từ chối được yêu cầu đang chờ");
-        jdbc.sql("UPDATE plans SET status = 'REJECTED', reject_reason = ?, closed_at = now(), updated_at = now() WHERE id = ?")
+        jdbc.sql("UPDATE plans SET status = 'REJECTED', reject_reason = ?, closed_at = app_now(), updated_at = app_now() WHERE id = ?")
                 .params(r.reason().strip(), id).update();
         notifier.send(plan.learnerId(), "PLAN_REJECTED", "Gia sư từ chối yêu cầu", r.reason().strip(), "PLAN", id);
         return detailOf(id);
@@ -294,8 +294,8 @@ class PlanController {
         Plans.require(plan.learnerId().equals(Plans.caller(jwt)), "NOT_PLAN_OWNER", "Chỉ tài khoản đứng tên đơn được hủy");
         Plans.requireStatus("REQUESTED".equals(plan.status()) || "PROPOSED".equals(plan.status()),
                 "Chỉ hủy được kế hoạch chưa chốt; buổi đã chốt dùng báo bận/hủy buổi");
-        jdbc.sql("UPDATE sessions SET status = 'RELEASED', updated_at = now() WHERE plan_id = ? AND status = 'HELD'").param(id).update();
-        jdbc.sql("UPDATE plans SET status = 'CANCELLED', closed_at = now(), updated_at = now() WHERE id = ?").param(id).update();
+        jdbc.sql("UPDATE sessions SET status = 'RELEASED', updated_at = app_now() WHERE plan_id = ? AND status = 'HELD'").param(id).update();
+        jdbc.sql("UPDATE plans SET status = 'CANCELLED', closed_at = app_now(), updated_at = app_now() WHERE id = ?").param(id).update();
         notifier.send(plan.tutorId(), "PLAN_CANCELLED", "Học sinh đã hủy yêu cầu", "Lịch giữ (nếu có) đã được giải phóng.", "PLAN", id);
         return detailOf(id);
     }

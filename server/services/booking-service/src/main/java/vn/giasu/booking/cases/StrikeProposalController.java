@@ -90,7 +90,7 @@ class StrikeProposalController {
     }
 
     private void decide(long id, String status, UUID admin, String note) {
-        jdbc.sql("UPDATE strike_proposals SET status = ?, decided_by = ?, decision_note = ?, decided_at = now() WHERE id = ?")
+        jdbc.sql("UPDATE strike_proposals SET status = ?, decided_by = ?, decision_note = ?, decided_at = app_now() WHERE id = ?")
                 .params(status, admin, note == null || note.isBlank() ? null : note.strip(), id).update();
     }
 

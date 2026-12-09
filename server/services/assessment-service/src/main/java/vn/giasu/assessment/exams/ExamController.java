@@ -8,7 +8,6 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -37,6 +36,7 @@ import org.springframework.web.bind.annotation.RestController;
 import vn.giasu.assessment.BookingClient;
 import vn.giasu.assessment.BookingClient.PlanSummary;
 import vn.giasu.assessment.Notifier;
+import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
 
 /**
@@ -161,7 +161,7 @@ class ExamController {
             throw new ApiException(HttpStatus.CONFLICT, "NOT_ENOUGH_QUESTIONS", "Ngân hàng câu hỏi không còn đủ câu cho bài này");
         }
         UUID attemptId = UUID.randomUUID();
-        jdbc.sql("INSERT INTO attempts (id, exam_id, learner_id, deadline_at, total) VALUES (?, ?, ?, now() + make_interval(mins => ?), ?)")
+        jdbc.sql("INSERT INTO attempts (id, exam_id, learner_id, deadline_at, total) VALUES (?, ?, ?, app_now() + make_interval(mins => ?), ?)")
                 .params(attemptId, id, e.learnerId(), e.durationMinutes(), picked.size()).update();
         for (int i = 0; i < picked.size(); i++) {
             jdbc.sql("INSERT INTO attempt_items (attempt_id, position, question_id, option_order) VALUES (?, ?, ?, ?)")
@@ -192,8 +192,8 @@ class ExamController {
             jdbc.sql("UPDATE attempt_items SET answer = ?, correct = ? WHERE attempt_id = ? AND position = ?")
                     .params(original, ok, a.id(), row.position()).update();
         }
-        boolean late = OffsetDateTime.now(ZoneOffset.UTC).isAfter(a.deadlineAt());
-        jdbc.sql("UPDATE attempts SET submitted_at = now(), late = ?, correct_count = ? WHERE id = ?").params(late, correct, a.id()).update();
+        boolean late = AppTime.now().isAfter(a.deadlineAt());
+        jdbc.sql("UPDATE attempts SET submitted_at = app_now(), late = ?, correct_count = ? WHERE id = ?").params(late, correct, a.id()).update();
         notifier.send(e.tutorId(), "EXAM_SUBMITTED", "Học sinh đã nộp bài", e.title() + ": " + correct + "/" + a.total(), "EXAM", id);
         return result(e);
     }

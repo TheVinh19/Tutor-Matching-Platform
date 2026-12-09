@@ -201,3 +201,7 @@ export type AiLogPage = { items: AiLog[]; page: number; size: number; total: num
 /** key: the day in byDay, the feature in byFeature. */
 export type AiUsage = { key: string; total: number; ok: number; error: number; blocked: number; tokensIn: number; tokensOut: number };
 export type AiUsageSummary = { from: string; to: string; total: AiUsage; byDay: AiUsage[]; byFeature: AiUsage[] };
+
+/** Demo clock (profile demo): business time = real time + shiftSeconds; nextDue = the next deadline a jump stops at. */
+export type DemoClock = { now: string; shiftSeconds: number; nextDue: string | null };
+export type DemoJump = { now: string; shiftSeconds: number; steps: number };

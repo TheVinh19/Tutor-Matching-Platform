@@ -71,7 +71,7 @@ class FaqController {
     @PreAuthorize("hasRole('SUPPORT')")
     Faq update(@PathVariable UUID id, @Valid @RequestBody FaqRequest r) {
         get(id);
-        jdbc.sql("UPDATE faqs SET question = ?, answer = ?, tags = ?, status = ?, updated_at = now() WHERE id = ?")
+        jdbc.sql("UPDATE faqs SET question = ?, answer = ?, tags = ?, status = ?, updated_at = app_now() WHERE id = ?")
                 .params(r.question().strip(), r.answer().strip(), r.tags() == null ? "" : r.tags().strip(),
                         r.status() == null ? "PUBLISHED" : r.status().name(), id)
                 .update();

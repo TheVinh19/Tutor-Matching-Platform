@@ -97,7 +97,7 @@ class RankController {
                 throw new ApiException(HttpStatus.CONFLICT, "NOT_ELIGIBLE", "Gia sư chưa đủ điều kiện lên Hạng " + r.rank());
             }
         }
-        jdbc.sql("UPDATE tutor_profiles SET rank = ?, rank_since = now(), entry_rank2 = entry_rank2 AND ? = 2, updated_at = now() WHERE account_id = ?")
+        jdbc.sql("UPDATE tutor_profiles SET rank = ?, rank_since = app_now(), entry_rank2 = entry_rank2 AND ? = 2, updated_at = app_now() WHERE account_id = ?")
                 .params(r.rank(), r.rank(), accountId).update();
         jdbc.sql("INSERT INTO rank_decisions (account_id, from_rank, to_rank, reason, actor_id) VALUES (?, ?, ?, ?, ?)")
                 .params(accountId, row.rank(), r.rank(), r.reason().strip(), UUID.fromString(jwt.getSubject())).update();

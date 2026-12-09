@@ -1,10 +1,15 @@
 package vn.giasu.care.tiers;
 
+import java.time.Instant;
+import java.time.LocalTime;
 import java.time.OffsetDateTime;
+import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
@@ -21,11 +26,14 @@ import vn.giasu.care.Clients;
 import vn.giasu.care.Clients.CareSignal;
 import vn.giasu.care.Clients.ScoreSignal;
 import vn.giasu.care.Notifier;
+import vn.giasu.common.time.AppTime;
+import vn.giasu.common.time.DemoJob;
 
 /** Daily P18 tiering: pulls signals from booking and assessment, stores tiers, opens staff tasks for T3/T4, reminds T2 learners. */
 @Component
-class CareJob {
+class CareJob implements DemoJob {
     private static final Logger log = LoggerFactory.getLogger(CareJob.class);
+    private static final LocalTime DAILY_AT = LocalTime.of(6, 0);
 
     record Run(int learners, Map<Integer, Long> byTier, int tasksCreated) {}
 
@@ -33,6 +41,8 @@ class CareJob {
     private final Clients clients;
     private final Notifier notifier;
     private final TransactionTemplate tx;
+    /** Business time of the last run; null until known (read from care_tiers on first use). */
+    private volatile Instant lastRun;
 
     CareJob(JdbcClient jdbc, Clients clients, Notifier notifier, PlatformTransactionManager txManager) {
         this.jdbc = jdbc;
@@ -51,19 +61,39 @@ class CareJob {
         }
     }
 
+    /** Demo clock: runs once when its step passes 06:00 (the cron above follows the real clock). */
+    @Override
+    public void runDue() {
+        if (lastRun == null) {
+            lastRun = jdbc.sql("SELECT max(computed_at) FROM care_tiers").query(OffsetDateTime.class).list().stream()
+                    .filter(Objects::nonNull).findFirst().map(OffsetDateTime::toInstant).orElse(Instant.EPOCH);
+        }
+        if (lastRun.isBefore(lastSlot().toInstant())) daily();
+    }
+
+    @Override
+    public Optional<Instant> nextDue() { return Optional.of(lastSlot().plusDays(1).toInstant()); }
+
+    /** The latest 06:00 (Vietnam) at or before the current business time. */
+    private static ZonedDateTime lastSlot() {
+        ZonedDateTime now = ZonedDateTime.now(AppTime.clock(AppTime.VN));
+        ZonedDateTime slot = now.toLocalDate().atTime(DAILY_AT).atZone(AppTime.VN);
+        return now.isBefore(slot) ? slot.minusDays(1) : slot;
+    }
+
     /** One transaction, also when called from the scheduler (a self-call would skip @Transactional). */
     Run recompute() {
         return tx.execute(status -> compute());
     }
 
     private Run compute() {
-        OffsetDateTime started = OffsetDateTime.now().truncatedTo(ChronoUnit.MICROS);
+        OffsetDateTime started = AppTime.now().truncatedTo(ChronoUnit.MICROS);
         Map<UUID, CareSignal> care = clients.careSignals().stream().collect(Collectors.toMap(CareSignal::learnerId, Function.identity(), (a, b) -> a));
         Map<UUID, ScoreSignal> scores = clients.scoreSignals().stream()
                 .collect(Collectors.toMap(ScoreSignal::learnerId, Function.identity(), (a, b) -> a));
         Set<UUID> overdue = Set.copyOf(jdbc.sql("""
                 SELECT DISTINCT author_id FROM tickets WHERE author_role = 'LEARNER' AND status <> 'RESOLVED'
-                AND created_at < now() - interval '48 hours'""").query(UUID.class).list());
+                AND created_at < app_now() - interval '48 hours'""").query(UUID.class).list());
         Map<UUID, Integer> previousTier = new HashMap<>();
         jdbc.sql("SELECT learner_id, tier FROM care_tiers").query((rs, n) -> previousTier.put(rs.getObject(1, UUID.class), rs.getInt(2))).list();
 
@@ -100,6 +130,7 @@ class CareJob {
         }
         // Learners no longer active (no plan, no overdue ticket) leave the tier lists; their history stays.
         jdbc.sql("DELETE FROM care_tiers WHERE computed_at < ?").param(started).update();
+        lastRun = started.toInstant();
         return new Run(learners.size(), byTier, tasks);
     }
 }

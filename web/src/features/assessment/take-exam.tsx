@@ -11,6 +11,7 @@ import { api, ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { ResultView } from "@/features/assessment/result-view";
 import type { AttemptView, Choice, ExamResult, ExamView } from "@/types/api";
+import { appNow } from "@/lib/app-time";
 
 const LETTERS: Choice[] = ["A", "B", "C", "D"];
 type Answers = Record<number, Choice>;
@@ -83,7 +84,7 @@ function BackLink() {
 
 function AttemptForm({ examId, attempt, onDone }: { examId: string; attempt: AttemptView; onDone: (r: ExamResult) => void }) {
   const [answers, setAnswers] = useState<Answers>(() => loadAnswers(attempt.attemptId));
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(() => appNow());
   const [confirming, setConfirming] = useState(false);
   const submit = useAction();
   const sent = useRef(false);
@@ -115,7 +116,7 @@ function AttemptForm({ examId, attempt, onDone }: { examId: string; attempt: Att
   }, [attempt.attemptId, examId, onDone, submit]);
 
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000);
+    const t = setInterval(() => setNow(appNow()), 1000);
     return () => clearInterval(t);
   }, []);
   useEffect(() => { if (left <= 0) send(); }, [left, send]);

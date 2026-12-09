@@ -8,6 +8,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import vn.giasu.common.time.AppTime;
 import vn.giasu.tutor.BookingClient;
 import vn.giasu.tutor.BookingClient.ExpEvent;
 import vn.giasu.tutor.BookingClient.ExpSources;
@@ -47,7 +48,7 @@ public class ExpLedger {
                 INSERT INTO exp_ledger (id, tutor_id, source_key, type, points, ref_type, ref_id, reason, actor_id, occurred_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (tutor_id, source_key) DO NOTHING""")
                 .params(UUID.randomUUID(), tutorId, sourceKey, type, points, refType, refId, reason, actorId,
-                        (occurredAt != null ? occurredAt : Instant.now()).atOffset(ZoneOffset.UTC))
+                        (occurredAt != null ? occurredAt : AppTime.instant()).atOffset(ZoneOffset.UTC))
                 .update() > 0;
     }
 
@@ -64,9 +65,9 @@ public class ExpLedger {
         BookingClient.ExpStats s = sources.stats();
         jdbc.sql("""
                 INSERT INTO tutor_stats (account_id, taught_sessions, tutor_fault_failed, distinct_learners, renewals, open_issues, synced_at)
-                VALUES (?, ?, ?, ?, ?, ?, now())
+                VALUES (?, ?, ?, ?, ?, ?, app_now())
                 ON CONFLICT (account_id) DO UPDATE SET taught_sessions = excluded.taught_sessions, tutor_fault_failed = excluded.tutor_fault_failed,
-                    distinct_learners = excluded.distinct_learners, renewals = excluded.renewals, open_issues = excluded.open_issues, synced_at = now()""")
+                    distinct_learners = excluded.distinct_learners, renewals = excluded.renewals, open_issues = excluded.open_issues, synced_at = app_now()""")
                 .params(tutorId, s.taughtSessions(), s.tutorFaultFailed(), s.distinctLearners(), s.renewals(), s.openIssues()).update();
         return added;
     }
