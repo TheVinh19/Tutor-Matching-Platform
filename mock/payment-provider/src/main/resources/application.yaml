@@ -1,0 +1,15 @@
+server:
+  port: ${SERVER_PORT:9000}
+spring:
+  application:
+    name: payment-provider
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/partner_db}
+    username: ${DB_USERNAME:partner_app}
+    password: ${DB_PASSWORD:}
+partner:
+  # The platform sends this key on every API call; webhooks are signed with the secret (HMAC-SHA256 of the body).
+  api-key: ${PARTNER_API_KEY:}
+  webhook-secret: ${PARTNER_WEBHOOK_SECRET:}
+  # Address of the payment page as the learner's browser reaches it.
+  public-url: ${PARTNER_PUBLIC_URL:http://localhost:9000}

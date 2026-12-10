@@ -43,8 +43,8 @@ import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
 
 /**
- * Plan lifecycle: learner REQUESTED -> tutor PROPOSED (sessions HELD up to 24h) -> learner CONFIRMED (sessions SCHEDULED).
- * Payment is mục 4: confirm sets payment_status=PAYMENT_PENDING_MOCK instead of taking money.
+ * Plan lifecycle: learner REQUESTED -> tutor PROPOSED (sessions HELD up to 24h) -> CONFIRMED (sessions SCHEDULED) once the learner
+ * has paid and the partner holds the money: PlanPayments, on payment-service's PaymentSucceeded event.
  */
 @RestController
 class PlanController {
@@ -195,7 +195,7 @@ class PlanController {
         Plan plan = plans.getForUpdate(id);
         Plans.require(plan.tutorId().equals(Plans.caller(jwt)), "NOT_PLAN_TUTOR", "Không phải gia sư của kế hoạch này");
         Plans.requireStatus("REQUESTED".equals(plan.status()), "Chỉ lập kế hoạch cho yêu cầu đang chờ");
-        requireCanTakeNew(plan.tutorId());
+        int rank = requireCanTakeNew(plan.tutorId()).rank(); // P15: the plan is priced at the rank it was proposed with
 
         boolean grid = plan.sessionsPerWeek() != null;
         if (grid) {
@@ -248,30 +248,11 @@ class PlanController {
         }
         OffsetDateTime hold = now.plus(Schedule.HOLD).isBefore(cutoff) ? now.plus(Schedule.HOLD) : cutoff;
         jdbc.sql("""
-                UPDATE plans SET status = 'PROPOSED', start_date = ?, end_date = ?, hold_expires_at = ?, meet_link = ?,
+                UPDATE plans SET status = 'PROPOSED', start_date = ?, end_date = ?, hold_expires_at = ?, meet_link = ?, tutor_rank = ?,
                     proposed_at = app_now(), updated_at = app_now() WHERE id = ?""")
-                .params(start, end, hold, r.meetLink(), id).update();
+                .params(start, end, hold, r.meetLink(), rank, id).update();
         notifier.send(plan.learnerId(), "PLAN_PROPOSED", "Gia sư đã gửi kế hoạch học",
                 generated.size() + " buổi, cần xác nhận trước " + hold.atZoneSameInstant(Schedule.ZONE).toLocalDateTime() + ".", "PLAN", id);
-        return detailOf(id);
-    }
-
-    @PostMapping("/api/v1/bookings/plans/{id}/confirm")
-    @PreAuthorize("hasRole('LEARNER')")
-    @Transactional
-    PlanDetail confirm(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
-        Plan plan = plans.getForUpdate(id);
-        Plans.require(plan.learnerId().equals(Plans.caller(jwt)), "NOT_PLAN_OWNER", "Chỉ tài khoản đứng tên đơn được xác nhận");
-        Plans.requireStatus("PROPOSED".equals(plan.status()), "Kế hoạch không ở trạng thái chờ xác nhận");
-        if (!plan.holdExpiresAt().isAfter(AppTime.now())) {
-            throw new ApiException(HttpStatus.CONFLICT, "HOLD_EXPIRED", "Đã hết thời gian giữ lịch, cần gia sư lập lại kế hoạch");
-        }
-        jdbc.sql("UPDATE sessions SET status = 'SCHEDULED', meet_link = ?, updated_at = app_now() WHERE plan_id = ? AND status = 'HELD'")
-                .params(plan.meetLink(), id).update();
-        jdbc.sql("UPDATE plans SET status = 'CONFIRMED', payment_status = 'PAYMENT_PENDING_MOCK', confirmed_at = app_now(), updated_at = app_now() WHERE id = ?")
-                .param(id).update();
-        notifier.send(plan.tutorId(), "PLAN_CONFIRMED", "Học sinh đã xác nhận kế hoạch", "Lịch học đã được chốt.", "PLAN", id);
-        if (plan.renewedFrom() != null) plans.qualifyRenewal(plan.renewedFrom());
         return detailOf(id);
     }
 

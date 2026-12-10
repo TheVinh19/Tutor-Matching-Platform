@@ -16,7 +16,7 @@ import org.junit.jupiter.api.Test;
  * services drift apart when the clock is moved forward.
  */
 class ClockUsageTest {
-    private static final List<String> SERVICES = List.of("tutor-service", "booking-service", "notification-service", "assessment-service", "care-service");
+    private static final List<String> SERVICES = List.of("tutor-service", "booking-service", "notification-service", "assessment-service", "care-service", "payment-service");
     private static final Pattern SQL_NOW = Pattern.compile("(?<![\\w.])now\\(\\)");
     private static final Pattern JAVA_NOW = Pattern.compile("\\b(Instant|OffsetDateTime|LocalDate|LocalDateTime|LocalTime|ZonedDateTime)\\.now\\((?!AppTime\\.clock)");
 

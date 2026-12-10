@@ -1,23 +1,46 @@
-# Hợp đồng mock thanh toán dự kiến
+# Hợp đồng đối tác giữ tiền giả lập
 
-Mock phục vụ tích hợp local khi triển khai luồng tiền. Hiện thư mục mock mới là vị trí thiết kế; chưa có server hay endpoint chạy ở cổng 9000. Payment là mô phỏng theo phạm vi dự án.
+`mock/payment-provider` đóng vai đối tác được cấp phép giữ tiền (spec `docs/superpowers/specs/2026-12-10-payment-escrow-demo-clock-design.md`). Ứng dụng riêng, cổng 9000, database `partner_db`; không dùng chung code hay database với nền tảng. Không dùng tiền thật.
 
 ## Ranh giới
 
-Payment-service gửi yêu cầu QR/giao dịch đến mock và nhận callback khi có contract. Booking chỉ nhận kết quả tiền đã được payment kiểm tra; mock không quyết định giữ/chốt lịch, EXP hay đóng vụ việc.
+Payment-service tạo yêu cầu thu, ra lệnh giữ và hoàn; đối tác báo kết quả bằng webhook có chữ ký. Booking chỉ nhận kết quả tiền đã được payment kiểm tra (sự kiện `PaymentSucceeded` trên Kafka); đối tác không quyết định chốt lịch, EXP hay vụ việc. Không tin số tiền do phía khách nhập: payment so số đối tác báo đã nhận với số tiền đã chốt theo buổi.
 
-Contract cần được chốt cùng chức năng: mã yêu cầu/giao dịch duy nhất, số tiền kỳ vọng cố định, thời điểm hết hạn, số nhận thực tế, thời điểm nhận, cách xác thực callback và cách xử lý lặp. Không tin ảnh chuyển khoản hoặc số tiền do phía khách nhập. Chưa ấn định endpoint hay payload như thể đã triển khai.
+## API cho nền tảng
 
-| Kịch bản cần hỗ trợ | Kết quả phải kiểm tra |
+Mọi lệnh gửi header `X-Api-Key` (`PARTNER_API_KEY` trong `.env`). Sai key → 401.
+
+| Lệnh | Payload | Trả về |
+|---|---|---|
+| `POST /api/charges` | `chargeId`, `amount`, `expiresAt`, `returnUrl`, `webhookUrl` | `payUrl`. Cùng `chargeId` gửi lại không tạo giao dịch mới |
+| `GET /api/charges/{id}` | | `status` (`PENDING`, `PAID`, `FAILED`), `providerRef`, `paidAmount`, `paidAt`. Dùng cho nút "Kiểm tra trạng thái" |
+| `POST /api/commands` | `commandId`, `kind` (`HOLD`, `REFUND_CHARGE`), `chargeId`, `amount`, `webhookUrl` | `ACCEPTED`; kết quả về bằng webhook. Cùng `commandId` chỉ thực hiện một lần |
+| `GET /api/commands/{id}` | | `OK`, `REJECTED` hoặc `NOT_FOUND` (chưa nhận lệnh) |
+| `PUT /api/demo/clock`, `POST /api/demo/reset` | `shiftMillis` | Đồng hồ demo và đặt lại dữ liệu, do payment-service gọi |
+
+## Webhook
+
+`POST` tới `webhookUrl`, header `X-Partner-Signature` = HMAC-SHA256 (hex) của nguyên body với `PARTNER_WEBHOOK_SECRET`. Payment từ chối chữ ký sai (401).
+
+- Kết quả thanh toán: `{"type":"PAYMENT","chargeId","providerRef","status","paidAmount","paidAt"}`. `paidAt` là lúc học sinh trả, nằm trong phần được ký; payment xét hạn theo mốc này. Cùng `providerRef` gửi lại thì payment bỏ qua.
+- Kết quả lệnh: `{"type":"COMMAND","commandId","kind","result"}`, `result` là `OK` hoặc `REJECTED`. Cùng `commandId` gửi lại thì payment bỏ qua.
+
+## Trang trả tiền và các ca lỗi
+
+`/pay/{chargeId}` hiện số tiền, hạn, giờ đối tác (theo đồng hồ demo) và các nút:
+
+| Nút | Kết quả phía nền tảng |
 |---|---|
-| Đúng tiền trong hạn | Payment ghi nhận một lần; booking chốt nếu điều kiện giữ lịch còn hợp lệ |
-| Giao dịch hết hạn | Không chốt dựa trên kết quả thất bại; giải phóng đúng phần giữ theo nghiệp vụ |
-| Tiền đến muộn | Xử lý hoàn/đảo theo P03/P08, không tự chốt lịch đã hết hạn |
-| Sai số tiền | Giữ kết quả đối soát và xử lý theo chính sách, không tin số tiền kỳ vọng là tiền đã nhận |
-| Callback lặp hoặc thử lại | Không ghi tiền, chốt lịch hoặc thưởng lại |
-| Đổi lịch có thu bù | Giữ lịch cũ và mới trong thanh toán; thành công mới chuyển nguyên tử, thất bại bỏ giữ mới |
-| Hoàn/chi lặp | Khi triển khai, không hoàn hoặc chi mô phỏng hai lần |
+| Trả đúng số tiền | Giữ tiền, booking chốt lịch nếu kế hoạch còn giữ lịch |
+| Trả thiếu 50.000đ | Hoàn đúng số đã nhận, lý do `MISMATCH` |
+| Trả, gửi xác nhận muộn | Chưa báo ngay; bấm "Gửi xác nhận" sau khi tua đồng hồ quá hạn: trả trong hạn vẫn được chốt, trả sau hạn thì hoàn `LATE` |
+| Thanh toán thất bại | `FAILED`, học sinh tạo yêu cầu mới nếu kế hoạch còn giữ lịch |
+| Gửi lại webhook | Cùng `providerRef`, không ghi tiền hai lần |
+| Khi giữ tiền: từ chối | Hoàn `HOLD_FAILED` |
+| Khi giữ tiền: xác nhận muộn | Sau 10 phút charge `HOLD_UNKNOWN` ("Đang tra soát"), payment tra `GET /api/commands/{id}` mỗi phút |
 
-Mailpit nhận SMTP ở môi trường dev nên không cần email mock riêng. Meet là link gia sư nhập/cập nhật, không cần mock Meet. Không tích hợp LMS, SSO hoặc mock khoảng thiếu hụt học tập. Chỉ thiết kế mock Gemini sau khi có đặc tả AI riêng.
+Chưa làm: tài khoản giữ tiền theo từng buổi, giải ngân, chi cho gia sư, CSV đối soát (bước 4–5 của spec).
+
+Mailpit nhận SMTP ở môi trường dev nên không cần email mock riêng. Meet là link gia sư nhập/cập nhật, không cần mock Meet.
 
 Xem [API](api/README.md), [domain map](architecture/domain-map.md) và [tổng quan kiến trúc](architecture/overview.md).
