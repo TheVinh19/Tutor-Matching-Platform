@@ -81,7 +81,7 @@ class CareController {
     @PostMapping("/api/v1/care/support/care/tasks/{id}/done")
     @PreAuthorize("hasRole('SUPPORT')")
     Task done(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody DoneRequest r) {
-        int n = jdbc.sql("UPDATE care_tasks SET status = 'DONE', done_at = now(), done_by = ?, done_note = ? WHERE id = ? AND status = 'OPEN'")
+        int n = jdbc.sql("UPDATE care_tasks SET status = 'DONE', done_at = app_now(), done_by = ?, done_note = ? WHERE id = ? AND status = 'OPEN'")
                 .params(caller(jwt), r.note().strip(), id).update();
         Task task = jdbc.sql(TASKS + " WHERE id = ?").param(id).query(Task.class).optional()
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "TASK_NOT_FOUND", "Không tìm thấy việc cần làm"));
@@ -122,8 +122,8 @@ class CareController {
     Stats stats() {
         return new Stats(jdbc.sql("SELECT tier, count(*) AS learners FROM care_tiers GROUP BY tier ORDER BY tier").query(TierCount.class).list(),
                 jdbc.sql("SELECT count(*) FROM care_tasks WHERE status = 'OPEN'").query(Long.class).single(),
-                jdbc.sql("SELECT count(*) FROM care_contacts WHERE created_at > now() - interval '30 days'").query(Long.class).single(),
-                jdbc.sql("SELECT count(*) FROM care_contacts WHERE reached AND created_at > now() - interval '30 days'").query(Long.class).single());
+                jdbc.sql("SELECT count(*) FROM care_contacts WHERE created_at > app_now() - interval '30 days'").query(Long.class).single(),
+                jdbc.sql("SELECT count(*) FROM care_contacts WHERE reached AND created_at > app_now() - interval '30 days'").query(Long.class).single());
     }
 
     private static UUID caller(Jwt jwt) { return UUID.fromString(jwt.getSubject()); }

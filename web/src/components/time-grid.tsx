@@ -2,6 +2,7 @@
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { DAY_LABEL } from "@/config/labels";
 import { cn } from "@/lib/utils";
+import { appNow } from "@/lib/app-time";
 
 /** A weekday time range, "HH:MM". */
 export type Block = { dayOfWeek: number; startTime: string; endTime: string };
@@ -228,7 +229,7 @@ export function countSessions(blocks: Block[], startDate: string, endDate: strin
 }
 
 /** ISO date helpers in Vietnam time. */
-export const isoToday = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" });
+export const isoToday = () => new Date(appNow()).toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" });
 export const addDays = (iso: string, days: number) => {
   const d = new Date(`${iso}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);

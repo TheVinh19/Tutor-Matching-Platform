@@ -58,7 +58,13 @@ services:
       JWT_SECRET: ${JWT_SECRET:?Required}
       DEMO_PASSWORD: ${DEMO_PASSWORD:-}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      # Profile demo turns on the demo clock (identity drives it, the other services follow).
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
       NOTIFICATION_SERVICE_URL: http://notification-service:8085
+      BOOKING_SERVICE_URL: http://booking-service:8083
+      TUTOR_SERVICE_URL: http://tutor-service:8082
+      ASSESSMENT_SERVICE_URL: http://assessment-service:8086
+      CARE_SERVICE_URL: http://care-service:8087
       DB_URL: jdbc:postgresql://postgres:5432/account_db
       DB_USERNAME: account_app
       DB_PASSWORD: ${ACCOUNT_DB_PASSWORD:?Required}
@@ -125,6 +131,7 @@ services:
         MODULE: services/notification-service
     environment:
       JWT_SECRET: ${JWT_SECRET:?Required}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
       DB_URL: jdbc:postgresql://postgres:5432/notification_db
       MAIL_HOST: ${MAIL_HOST:-mailpit}
       MAIL_PORT: ${MAIL_PORT:-1025}
@@ -142,6 +149,7 @@ services:
         MODULE: services/assessment-service
     environment:
       JWT_SECRET: ${JWT_SECRET:?Required}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
       BOOKING_SERVICE_URL: http://booking-service:8083
       NOTIFICATION_SERVICE_URL: http://notification-service:8085
       DB_URL: jdbc:postgresql://postgres:5432/assessment_db
@@ -159,6 +167,7 @@ services:
         MODULE: services/care-service
     environment:
       JWT_SECRET: ${JWT_SECRET:?Required}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
       BOOKING_SERVICE_URL: http://booking-service:8083
       ASSESSMENT_SERVICE_URL: http://assessment-service:8086
       IDENTITY_SERVICE_URL: http://identity-service:8081

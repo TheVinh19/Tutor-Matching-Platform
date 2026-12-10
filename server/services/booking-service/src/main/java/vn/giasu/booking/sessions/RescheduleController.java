@@ -15,6 +15,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
@@ -36,6 +37,7 @@ import vn.giasu.booking.availability.FreeTime.Window;
 import vn.giasu.booking.plans.Plans;
 import vn.giasu.booking.plans.Plans.Session;
 import vn.giasu.booking.sessions.SessionController.ReasonRequest;
+import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
 
 /**
@@ -96,9 +98,10 @@ class RescheduleController {
             jdbc.sql("""
                     UPDATE sessions SET status = 'SCHEDULED', start_at = ?, end_at = ?, block_until = ?, offer_from = NULL, offer_to = NULL,
                         cancel_reason = NULL, cancelled_by = NULL, cancelled_at = NULL, cancel_deadline = NULL,
-                        reminded_60_at = NULL, reminded_30_at = NULL, updated_at = now() WHERE id = ?""")
+                        reminded_60_at = NULL, reminded_30_at = NULL, updated_at = app_now() WHERE id = ?""")
                     .params(start, end, end.plus(Schedule.GAP), id).update();
-        } catch (DataIntegrityViolationException e) {
+        } catch (DataIntegrityViolationException | ConcurrencyFailureException e) {
+            // Concurrent inserts into the EXCLUDE constraint can also end in a deadlock; either way this request lost.
             // Lost a race with another booking after the check above; the EXCLUDE constraints decided.
             throw new ApiException(HttpStatus.CONFLICT, "SCHEDULE_CONFLICT", "Ca vừa được đặt, hãy chọn ca khác");
         }
@@ -136,7 +139,7 @@ class RescheduleController {
             jdbc.sql("INSERT INTO session_offer_windows (session_id, day_of_week, start_time, end_time) VALUES (?, ?, ?, ?)")
                     .params(id, w.dayOfWeek(), w.startTime(), w.endTime()).update();
         }
-        jdbc.sql("UPDATE sessions SET offer_from = ?, offer_to = ?, updated_at = now() WHERE id = ?").params(r.fromDate(), r.toDate(), id).update();
+        jdbc.sql("UPDATE sessions SET offer_from = ?, offer_to = ?, updated_at = app_now() WHERE id = ?").params(r.fromDate(), r.toDate(), id).update();
         notifier.send(s.tutorId(), "SESSION_RESCHEDULE_OFFER", "Học viên gửi lịch có thể học",
                 "Chọn 1 ca để dời buổi " + SessionController.local(s.startAt()) + ".", "SESSION", id);
         return plans.session(id, false);
@@ -151,7 +154,7 @@ class RescheduleController {
         Plans.require(s.tutorId().equals(Plans.caller(jwt)), "NOT_SESSION_TUTOR", "Không phải gia sư của buổi này");
         Plans.requireStatus(s.offerFrom() != null, "Học viên chưa gửi lịch có thể học");
         jdbc.sql("DELETE FROM session_offer_windows WHERE session_id = ?").param(id).update();
-        jdbc.sql("UPDATE sessions SET offer_from = NULL, offer_to = NULL, updated_at = now() WHERE id = ?").param(id).update();
+        jdbc.sql("UPDATE sessions SET offer_from = NULL, offer_to = NULL, updated_at = app_now() WHERE id = ?").param(id).update();
         notifier.send(s.learnerId(), "SESSION_RESCHEDULE_DECLINED", "Gia sư không xếp được lịch bạn gửi", r.reason().strip(), "SESSION", id);
         return plans.session(id, false);
     }
@@ -193,7 +196,7 @@ class RescheduleController {
             if (w.effectiveTo() != null && w.effectiveTo().isBefore(date)) continue;
             if (planMode != null && !"FLEX".equals(w.mode()) && !planMode.equals(w.mode())) continue;
             List<int[]> dayCuts = new ArrayList<>(cuts.getOrDefault(w.dayOfWeek(), List.of()));
-            if (date.equals(today)) dayCuts.add(new int[] {0, FreeTime.minutes(LocalTime.now(Schedule.ZONE)) + 1});
+            if (date.equals(today)) dayCuts.add(new int[] {0, FreeTime.minutes(LocalTime.now(AppTime.clock(Schedule.ZONE))) + 1});
             free.addAll(FreeTime.remaining(w.dayOfWeek(), w.startTime(), w.endTime(), dayCuts));
         }
         return free;

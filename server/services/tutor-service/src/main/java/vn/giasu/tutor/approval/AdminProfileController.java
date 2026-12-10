@@ -67,7 +67,7 @@ class AdminProfileController {
         if (entryRank2) store.requireRank2Evidence(accountId, approved.profile().subjects().stream().map(ProfileStore.SubjectLevel::subjectCode).toList());
         if (entryRank2 && approved.profile().rank() == 1) {
             UUID admin = UUID.fromString(jwt.getSubject());
-            jdbc.sql("UPDATE tutor_profiles SET rank = 2, entry_rank2 = true, rank_since = now(), updated_at = now() WHERE account_id = ?")
+            jdbc.sql("UPDATE tutor_profiles SET rank = 2, entry_rank2 = true, rank_since = app_now(), updated_at = app_now() WHERE account_id = ?")
                     .param(accountId).update();
             ledger.add(accountId, "initial", "INITIAL", 1200, null, null, "Hạng 2 đầu vào", admin, null);
             jdbc.sql("INSERT INTO rank_decisions (account_id, from_rank, to_rank, reason, actor_id) VALUES (?, 1, 2, ?, ?)")

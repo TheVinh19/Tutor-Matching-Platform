@@ -102,7 +102,7 @@ public class ProfileStore {
                 INSERT INTO tutor_profiles (account_id, full_name, bio, experience, teaching_mode, status)
                 VALUES (:id, :name, :bio, :exp, :mode, 'DRAFT')
                 ON CONFLICT (account_id) DO UPDATE SET full_name = :name, bio = :bio, experience = :exp,
-                    teaching_mode = :mode, status = 'DRAFT', updated_at = now()""")
+                    teaching_mode = :mode, status = 'DRAFT', updated_at = app_now()""")
                 .param("id", accountId).param("name", fullName).param("bio", bio).param("exp", experience)
                 .param("mode", mode.name()).update();
         // Subjects that stay keep their decision, so after a rejection the tutor only has to fix what was marked.
@@ -118,11 +118,11 @@ public class ProfileStore {
     /** Conditional status change; returns false if the profile was not in one of the expected statuses (race-safe). */
     public boolean transition(UUID accountId, Collection<Status> from, Status to, UUID actorId, String reason) {
         String timestamps = to == Status.PENDING
-                ? "submitted_at = now(), reject_reason = NULL"
-                : "reviewed_at = now(), reviewed_by = :actor, reject_reason = :reason"
+                ? "submitted_at = app_now(), reject_reason = NULL"
+                : "reviewed_at = app_now(), reviewed_by = :actor, reject_reason = :reason"
                         // Days at the current rank count from the first approval (P10).
-                        + (to == Status.APPROVED ? ", rank_since = coalesce(rank_since, now())" : "");
-        int updated = jdbc.sql("UPDATE tutor_profiles SET status = :to, updated_at = now(), " + timestamps
+                        + (to == Status.APPROVED ? ", rank_since = coalesce(rank_since, app_now())" : "");
+        int updated = jdbc.sql("UPDATE tutor_profiles SET status = :to, updated_at = app_now(), " + timestamps
                         + " WHERE account_id = :id AND status IN (:from)")
                 .param("to", to.name()).param("id", accountId).param("actor", actorId).param("reason", reason)
                 .param("from", from.stream().map(Enum::name).toList())

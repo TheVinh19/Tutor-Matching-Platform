@@ -161,7 +161,7 @@ class QuestionController {
     }
 
     private Question review(Jwt jwt, UUID id, String to, String note) {
-        int updated = jdbc.sql("UPDATE questions SET status = ?, reviewed_by = ?, review_note = ?, reviewed_at = now() WHERE id = ? AND status = 'PENDING'")
+        int updated = jdbc.sql("UPDATE questions SET status = ?, reviewed_by = ?, review_note = ?, reviewed_at = app_now() WHERE id = ? AND status = 'PENDING'")
                 .params(to, UUID.fromString(jwt.getSubject()), note == null || note.isBlank() ? null : note.strip(), id).update();
         if (updated == 0) {
             get(id);
@@ -176,7 +176,7 @@ class QuestionController {
                 INSERT INTO questions (id, subject_code, level_code, topic, difficulty, content, option_a, option_b, option_c, option_d, correct,
                     explanation, source, origin, status, owner_tutor_id, created_by, reviewed_by, reviewed_at)
                 VALUES (:id, :subject, :level, :topic, :difficulty, :content, :a, :b, :c, :d, :correct, :explanation, :source, :origin, :status,
-                    cast(:owner AS uuid), :createdBy, cast(:reviewedBy AS uuid), CASE WHEN cast(:reviewedBy AS uuid) IS NULL THEN NULL ELSE now() END)""")
+                    cast(:owner AS uuid), :createdBy, cast(:reviewedBy AS uuid), CASE WHEN cast(:reviewedBy AS uuid) IS NULL THEN NULL ELSE app_now() END)""")
                 .param("id", id).param("subject", r.subjectCode()).param("level", r.levelCode()).param("topic", r.topic().strip())
                 .param("difficulty", r.difficulty()).param("content", r.content().strip())
                 .param("a", r.options().get(0).strip()).param("b", r.options().get(1).strip())

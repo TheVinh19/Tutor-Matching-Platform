@@ -11,6 +11,7 @@ import { api, fmtClock, fmtDateTime } from "@/lib/api";
 import { RescheduleBox } from "@/features/booking/reschedule-box";
 import { CaseBox } from "@/features/disputes/case-box";
 import type { Session } from "@/types/api";
+import { appNow } from "@/lib/app-time";
 
 type Role = "LEARNER" | "TUTOR";
 const MINUTE = 60_000;
@@ -34,7 +35,7 @@ export function SessionCard({ session: s, role, onChange }: { session: Session; 
   const [endEarly, setEndEarly] = useState(false);
   const [earlyBy, setEarlyBy] = useState<"LEARNER" | "TUTOR">("LEARNER");
   const [earlyNote, setEarlyNote] = useState("");
-  const now = Date.now();
+  const now = appNow();
   const startMs = new Date(s.startAt).getTime();
   const endMs = new Date(s.endAt).getTime();
   const canStart = now >= startMs - 15 * MINUTE;
@@ -82,7 +83,7 @@ export function SessionCard({ session: s, role, onChange }: { session: Session; 
           </Button>
         )}
         {role === "TUTOR" && s.status === "IN_PROGRESS" && !endEarly && (
-          <Button size="sm" disabled={pending} onClick={() => (Date.now() < endMs ? setEndEarly(true) : post("complete"))}>Kết thúc buổi học</Button>
+          <Button size="sm" disabled={pending} onClick={() => (appNow() < endMs ? setEndEarly(true) : post("complete"))}>Kết thúc buổi học</Button>
         )}
         {role === "TUTOR" && s.status === "IN_PROGRESS" && waited && (
           <ReasonAction label="Báo học sinh vắng" variant="destructive" placeholder="Đã chờ 15 phút, đã liên hệ thế nào?" onSubmit={(reason) => post("learner-absent", { reason })} />

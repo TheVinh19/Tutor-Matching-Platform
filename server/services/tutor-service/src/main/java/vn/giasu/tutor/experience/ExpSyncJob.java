@@ -7,11 +7,12 @@ import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import vn.giasu.common.time.DemoJob;
 import vn.giasu.common.web.ApiException;
 
 /** Keeps the ledger and rank inputs current for every approved tutor; rank itself is never changed here (P09). */
 @Component
-public class ExpSyncJob {
+public class ExpSyncJob implements DemoJob {
     private static final Logger log = LoggerFactory.getLogger(ExpSyncJob.class);
 
     private final JdbcClient jdbc;
@@ -38,4 +39,11 @@ public class ExpSyncJob {
         }
         return synced;
     }
+
+    /** EXP events carry their own times from booking, so the demo clock syncs once after a jump, not at every step. */
+    @Override
+    public void runDue() {}
+
+    @Override
+    public void afterJump() { syncAll(); }
 }

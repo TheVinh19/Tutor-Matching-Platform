@@ -8,6 +8,7 @@ import { DAY_LABEL } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtDate } from "@/lib/api";
 import type { Session, WeekWindow } from "@/types/api";
+import { appNow } from "@/lib/app-time";
 
 const mondayOf = (iso: string) => addDays(iso, -((new Date(`${iso}T00:00:00Z`).getUTCDay() + 6) % 7));
 /**
@@ -16,7 +17,7 @@ const mondayOf = (iso: string) => addDays(iso, -((new Date(`${iso}T00:00:00Z`).g
  */
 function pastLimits(week: string) {
   const today = isoToday();
-  const vn = new Date(Date.now() + 7 * 3600_000);
+  const vn = new Date(appNow() + 7 * 3600_000);
   const minute = Math.ceil((vn.getUTCHours() * 60 + vn.getUTCMinutes()) / STEP) * STEP;
   const day = vn.getUTCDay() || 7;
   const todayInWeek = addDays(week, day - 1) === today;

@@ -87,7 +87,7 @@ function Queue({ view, q, back }: { view: View; q: string; back: string }) {
       <p role="status" className="mb-2 text-sm text-muted-foreground">{rows.length} hồ sơ</p>
       <div className="overflow-hidden rounded-xl bg-white text-sm ring-1 ring-foreground/10">
         <div aria-hidden className={`hidden gap-4 border-b bg-muted px-4 py-2 text-xs font-semibold text-muted-foreground md:grid ${COLUMNS}`}>
-          <span>Gia sư</span><span>Môn và cấp</span><span>Ngày gửi</span><span>Trạng thái</span><span className="w-20" />
+          <span>Gia sư</span><span>Môn và cấp</span><span>Ngày gửi hồ sơ</span><span>Trạng thái</span><span className="w-20" />
         </div>
         <ul className="divide-y">
           {rows.map((p) => {
@@ -99,7 +99,7 @@ function Queue({ view, q, back }: { view: View; q: string; back: string }) {
                   <span>{groupSubjects(p.subjects).map((g) => `${names.subject(g.subjectCode)} · ${names.levels(g.levelCodes)}`).join("; ") || "Chưa có môn"}</span>
                   {isNew && <NewItems id={p.accountId} names={names} />}
                 </div>
-                <span className="text-muted-foreground"><span className="md:hidden">Gửi </span>{fmtDate(p.submittedAt)}</span>
+                <span className="text-muted-foreground"><span className="md:hidden">Gửi hồ sơ </span>{fmtDate(p.submittedAt)}</span>
                 <span className="flex flex-wrap gap-1"><StatusBadge value={PROFILE_STATUS[p.status]} />{isNew && <Badge variant="warning">Có mục mới</Badge>}</span>
                 <Link href={`/admin/profiles/${p.accountId}${back && `?${back}`}`} aria-label={`Mở hồ sơ ${p.fullName}`} className={buttonVariants({ size: "sm", variant: "outline", className: "w-fit border-primary/40 text-primary" })}
                   onClick={() => sessionStorage.setItem(SCROLL_KEY, String(window.scrollY))}>Mở hồ sơ</Link>

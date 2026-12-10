@@ -1,7 +1,10 @@
 package vn.giasu.booking.holds;
 
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -11,13 +14,15 @@ import org.springframework.transaction.annotation.Transactional;
 import vn.giasu.booking.Notifier;
 import vn.giasu.booking.Schedule;
 import vn.giasu.booking.plans.Plans;
+import vn.giasu.common.time.DemoJob;
 
 /**
  * Time-based transitions: expired holds free their slots; taught sessions not confirmed or disputed in 24h are accepted (P04);
  * absence reports and cancel reports run out; slot change requests expire; reminders before sessions and before a period ends.
+ * Each transition records its deadline, not the moment the job ran, so a late run (or the demo clock jumping ahead) keeps the times.
  */
 @Component
-public class HoldJobs {
+public class HoldJobs implements DemoJob {
     record Due(UUID id, UUID planId, UUID tutorId, UUID learnerId, OffsetDateTime startAt) {}
 
     private final JdbcClient jdbc;
@@ -41,14 +46,31 @@ public class HoldJobs {
         remindRenewals();
     }
 
+    @Override
+    public void runDue() { tick(); }
+
+    /** The earliest deadline still ahead; the demo clock stops there so the transition happens at its own time. */
+    @Override
+    public Optional<Instant> nextDue() {
+        return jdbc.sql("""
+                SELECT min(t) FROM (
+                    SELECT min(hold_expires_at) AS t FROM plans WHERE status = 'PROPOSED' AND hold_expires_at > app_now()
+                    UNION ALL SELECT min(confirm_deadline) FROM sessions
+                        WHERE status = 'COMPLETED_PENDING_CONFIRM' AND started_at IS NOT NULL AND confirm_deadline > app_now()
+                    UNION ALL SELECT min(absent_deadline) FROM sessions WHERE status = 'LEARNER_ABSENT_PENDING' AND absent_deadline > app_now()
+                    UNION ALL SELECT min(cancel_deadline) FROM sessions WHERE status = 'CANCEL_REPORTED' AND cancel_deadline > app_now()
+                    UNION ALL SELECT min(expires_at) FROM slot_changes WHERE status = 'PENDING' AND expires_at > app_now()) d""")
+                .query(OffsetDateTime.class).list().stream().filter(Objects::nonNull).findFirst().map(OffsetDateTime::toInstant);
+    }
+
     /** Own transaction so callers can free expired slots before taking new ones. */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public int releaseExpired() {
         return jdbc.sql("""
                 WITH expired AS (
-                    UPDATE plans SET status = 'EXPIRED', closed_at = now(), updated_at = now()
-                    WHERE status = 'PROPOSED' AND hold_expires_at <= now() RETURNING id)
-                UPDATE sessions SET status = 'RELEASED', updated_at = now()
+                    UPDATE plans SET status = 'EXPIRED', closed_at = hold_expires_at, updated_at = app_now()
+                    WHERE status = 'PROPOSED' AND hold_expires_at <= app_now() RETURNING id)
+                UPDATE sessions SET status = 'RELEASED', updated_at = app_now()
                 WHERE status = 'HELD' AND plan_id IN (SELECT id FROM expired)""").update();
     }
 
@@ -56,8 +78,8 @@ public class HoldJobs {
     @Transactional
     public int autoConfirm() {
         List<UUID> planIds = jdbc.sql("""
-                UPDATE sessions SET status = 'CONFIRMED', confirmed_at = now(), auto_confirmed = true, updated_at = now()
-                WHERE status = 'COMPLETED_PENDING_CONFIRM' AND confirm_deadline <= now() AND started_at IS NOT NULL RETURNING plan_id""")
+                UPDATE sessions SET status = 'CONFIRMED', confirmed_at = confirm_deadline, auto_confirmed = true, updated_at = app_now()
+                WHERE status = 'COMPLETED_PENDING_CONFIRM' AND confirm_deadline <= app_now() AND started_at IS NOT NULL RETURNING plan_id""")
                 .query(UUID.class).list();
         planIds.stream().distinct().forEach(plans::closeIfDone);
         return planIds.size();
@@ -67,8 +89,8 @@ public class HoldJobs {
     @Transactional
     public int confirmAbsences() {
         List<UUID> planIds = jdbc.sql("""
-                UPDATE sessions SET status = 'LEARNER_ABSENT', updated_at = now()
-                WHERE status = 'LEARNER_ABSENT_PENDING' AND absent_deadline <= now() RETURNING plan_id""")
+                UPDATE sessions SET status = 'LEARNER_ABSENT', updated_at = app_now()
+                WHERE status = 'LEARNER_ABSENT_PENDING' AND absent_deadline <= app_now() RETURNING plan_id""")
                 .query(UUID.class).list();
         planIds.stream().distinct().forEach(plans::closeIfDone);
         return planIds.size();
@@ -78,8 +100,8 @@ public class HoldJobs {
     @Transactional
     public int cancelExpiredReports() {
         List<Due> cancelled = jdbc.sql("""
-                UPDATE sessions SET status = 'CANCELLED', offer_from = NULL, offer_to = NULL, updated_at = now()
-                WHERE status = 'CANCEL_REPORTED' AND cancel_deadline <= now() RETURNING id, plan_id, tutor_id, learner_id, start_at""")
+                UPDATE sessions SET status = 'CANCELLED', offer_from = NULL, offer_to = NULL, updated_at = app_now()
+                WHERE status = 'CANCEL_REPORTED' AND cancel_deadline <= app_now() RETURNING id, plan_id, tutor_id, learner_id, start_at""")
                 .query(Due.class).list();
         for (Due d : cancelled) {
             jdbc.sql("DELETE FROM session_offer_windows WHERE session_id = ?").param(d.id()).update();
@@ -94,7 +116,7 @@ public class HoldJobs {
     /** Unanswered weekly slot changes expire; the old schedule stays (P12). */
     @Transactional
     public int expireSlotChanges() {
-        return jdbc.sql("UPDATE slot_changes SET status = 'EXPIRED', decided_at = now() WHERE status = 'PENDING' AND expires_at <= now()").update();
+        return jdbc.sql("UPDATE slot_changes SET status = 'EXPIRED', decided_at = expires_at WHERE status = 'PENDING' AND expires_at <= app_now()").update();
     }
 
     /** Reminders 60 and 30 minutes before a scheduled session, to both parties, once each. */
@@ -104,8 +126,8 @@ public class HoldJobs {
     }
 
     private int remind(String column, String after, String upTo, String label) {
-        List<Due> due = jdbc.sql("UPDATE sessions SET " + column + " = now() WHERE status = 'SCHEDULED' AND " + column + " IS NULL"
-                        + " AND start_at > now() + interval '" + after + "' AND start_at <= now() + interval '" + upTo + "'"
+        List<Due> due = jdbc.sql("UPDATE sessions SET " + column + " = app_now() WHERE status = 'SCHEDULED' AND " + column + " IS NULL"
+                        + " AND start_at > app_now() + interval '" + after + "' AND start_at <= app_now() + interval '" + upTo + "'"
                         + " RETURNING id, plan_id, tutor_id, learner_id, start_at")
                 .query(Due.class).list();
         for (Due d : due) {
@@ -120,7 +142,7 @@ public class HoldJobs {
     @Transactional
     public int remindRenewals() {
         List<UUID[]> due = jdbc.sql("""
-                UPDATE plans p SET renewal_reminded_at = now()
+                UPDATE plans p SET renewal_reminded_at = app_now()
                 WHERE p.status = 'CONFIRMED' AND p.renewal_reminded_at IS NULL AND p.end_date <= :limit
                   AND NOT EXISTS (SELECT 1 FROM plans r WHERE r.renewed_from = p.id AND r.status IN ('REQUESTED', 'PROPOSED', 'CONFIRMED'))
                 RETURNING p.id, p.learner_id""")

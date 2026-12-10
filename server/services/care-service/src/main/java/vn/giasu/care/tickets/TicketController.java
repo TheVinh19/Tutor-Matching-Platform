@@ -94,13 +94,13 @@ class TicketController {
                 .params(id, caller(jwt), role(jwt), r.body().strip()).update();
         if (staff) {
             jdbc.sql("""
-                    UPDATE tickets SET first_response_at = coalesce(first_response_at, now()), assignee_id = coalesce(assignee_id, ?),
-                        status = CASE WHEN status = 'NEW' THEN 'IN_PROGRESS' ELSE status END, updated_at = now() WHERE id = ?""")
+                    UPDATE tickets SET first_response_at = coalesce(first_response_at, app_now()), assignee_id = coalesce(assignee_id, ?),
+                        status = CASE WHEN status = 'NEW' THEN 'IN_PROGRESS' ELSE status END, updated_at = app_now() WHERE id = ?""")
                     .params(caller(jwt), id).update();
             notifier.send(t.authorId(), "TICKET_REPLIED", "CSKH đã trả lời phiếu hỗ trợ", t.subject(), "TICKET", id);
         } else {
             jdbc.sql("UPDATE tickets SET status = CASE WHEN status = 'RESOLVED' THEN 'IN_PROGRESS' ELSE status END, resolved_at = NULL, "
-                    + "updated_at = now() WHERE id = ?").param(id).update();
+                    + "updated_at = app_now() WHERE id = ?").param(id).update();
         }
         return detailOf(id);
     }
@@ -118,7 +118,7 @@ class TicketController {
     Detail resolve(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
         Ticket t = get(id, true);
         if ("RESOLVED".equals(t.status())) throw new ApiException(HttpStatus.CONFLICT, "INVALID_STATUS", "Phiếu đã giải quyết");
-        jdbc.sql("UPDATE tickets SET status = 'RESOLVED', resolved_at = now(), assignee_id = coalesce(assignee_id, ?), updated_at = now() WHERE id = ?")
+        jdbc.sql("UPDATE tickets SET status = 'RESOLVED', resolved_at = app_now(), assignee_id = coalesce(assignee_id, ?), updated_at = app_now() WHERE id = ?")
                 .params(caller(jwt), id).update();
         notifier.send(t.authorId(), "TICKET_RESOLVED", "Phiếu hỗ trợ đã giải quyết", t.subject(), "TICKET", id);
         return detailOf(id);
@@ -135,7 +135,7 @@ class TicketController {
         String firstMessage = jdbc.sql("SELECT body FROM ticket_messages WHERE ticket_id = ? ORDER BY id LIMIT 1").param(id).query(String.class)
                 .optional().orElse("");
         UUID caseId = clients.caseFromTicket(t.sessionId(), "Từ phiếu hỗ trợ: " + t.subject() + ". " + firstMessage);
-        jdbc.sql("UPDATE tickets SET case_id = ?, status = 'IN_PROGRESS', assignee_id = coalesce(assignee_id, ?), updated_at = now() WHERE id = ?")
+        jdbc.sql("UPDATE tickets SET case_id = ?, status = 'IN_PROGRESS', assignee_id = coalesce(assignee_id, ?), updated_at = app_now() WHERE id = ?")
                 .params(caseId, caller(jwt), id).update();
         jdbc.sql("INSERT INTO ticket_messages (ticket_id, author_id, author_role, body) VALUES (?, ?, 'SUPPORT', ?)")
                 .params(id, caller(jwt), "Đã chuyển thành vụ việc của buổi học; admin sẽ kết luận sau khi đối chiếu hai bên.").update();

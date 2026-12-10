@@ -59,7 +59,7 @@ export function ProfileReviewDetail({ id }: { id: string }) {
       {!error && !(p && extras.data) && <div role="status" className="grid gap-3"><span className="sr-only">Đang tải hồ sơ…</span><Skeleton className="h-12" /><Skeleton className="h-40" /><Skeleton className="h-60" /></div>}
       {p && extras.data && review && (
         <>
-          <PageTitle title={p.fullName} description={`${MODE_LABEL[p.teachingMode]} · Hạng ${p.rank} · gửi ${fmtDateTime(p.submittedAt)}`}><StatusBadge value={PROFILE_STATUS[p.status]} /></PageTitle>
+          <PageTitle title={p.fullName} description={`${MODE_LABEL[p.teachingMode]} · Hạng ${p.rank} · gửi hồ sơ ${fmtDateTime(p.submittedAt)}`}><StatusBadge value={PROFILE_STATUS[p.status]} /></PageTitle>
           <div className="grid gap-6">
             <Card>
               <CardHeader><CardTitle>Thông tin gia sư tự khai</CardTitle></CardHeader>
@@ -111,11 +111,13 @@ function SubjectCard({ subject: { subjectCode, groups, evidence, videos }, conte
       <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)} className="group">
         <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 px-4 py-3 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset [&::-webkit-details-marker]:hidden">
           <ChevronDown className="size-4 shrink-0 -rotate-90 transition-transform group-open:rotate-0" aria-hidden />
-          <h3 className="text-base font-semibold text-heading">{names.subject(subjectCode)} · {names.levels(groups.flatMap((g) => g.levelCodes))}</h3>
-          <span className="ml-auto flex items-center gap-2">
-            {waiting > 0 && <span className="text-xs text-muted-foreground">{waiting} mục chờ duyệt</span>}
-            {groups.map((g) => <StatusBadge key={g.key} value={REVIEW_STATUS[g.first.status]} />)}
-          </span>
+          <div className="grid min-w-0 flex-1 gap-1">
+            <h3 className="text-base font-semibold text-heading">{names.subject(subjectCode)}</h3>
+            <div className="flex flex-wrap gap-x-4 gap-y-1">
+              {groups.map((g) => <span key={g.key} className="flex flex-wrap items-center gap-1.5">{names.levels(g.levelCodes)} <StatusBadge value={REVIEW_STATUS[g.first.status]} /></span>)}
+            </div>
+          </div>
+          {waiting > 0 && <span className="ml-auto text-xs text-muted-foreground">{waiting} mục chờ duyệt</span>}
         </summary>
         <div className="grid gap-4 border-t px-4 py-4">
           {kinds.map((kind) => {

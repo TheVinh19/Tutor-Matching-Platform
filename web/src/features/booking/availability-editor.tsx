@@ -7,6 +7,7 @@ import { addDays, addWindow, block, describeBlocks, isoToday, norm, sameBlock, T
 import { useLoad } from "@/hooks/use-load";
 import { api } from "@/lib/api";
 import type { Session, Slot } from "@/types/api";
+import { appNow } from "@/lib/app-time";
 
 const ACTIVE: Session["status"][] = ["HELD", "SCHEDULED", "CANCEL_REPORTED"];
 /** Weekday + Vietnam clock time of a session (UTC+7, no DST). */
@@ -28,7 +29,7 @@ export function AvailabilityEditor() {
   const [saved, setSaved] = useState(false);
   const save = useAction();
   const { data: sessions } = useLoad<Session[]>(`/v1/bookings/sessions/me?from=${isoToday()}&to=${addDays(isoToday(), 190)}`);
-  const locked = (sessions ?? []).filter((s) => ACTIVE.includes(s.status) && new Date(s.startAt).getTime() > Date.now()).map(weekly)
+  const locked = (sessions ?? []).filter((s) => ACTIVE.includes(s.status) && new Date(s.startAt).getTime() > appNow()).map(weekly)
     .filter((b, i, all) => all.findIndex((x) => sameBlock(x, b)) === i);
   const original = data?.map(norm) ?? [];
   const dirty = data !== null && describeBlocks(windows) !== describeBlocks(original);

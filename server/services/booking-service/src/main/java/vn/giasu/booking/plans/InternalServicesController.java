@@ -54,19 +54,19 @@ class InternalServicesController {
                     WHERE status IN ('CONFIRMED', 'HOAN_TAT_NGHIA_VU', 'KET_THUC_CO_HOAN_MOT_PHAN', 'HET_KY_CON_NGHIA_VU'))
                 SELECT l.learner_id,
                     (SELECT count(*) FROM sessions s WHERE s.learner_id = l.learner_id AND s.cancelled_by = l.learner_id
-                        AND s.cancelled_at > now() - interval '30 days') AS cancels30d,
+                        AND s.cancelled_at > app_now() - interval '30 days') AS cancels30d,
                     (SELECT count(*) FROM sessions s WHERE s.learner_id = l.learner_id
-                        AND s.status IN ('LEARNER_ABSENT', 'LEARNER_ABSENT_PENDING') AND s.start_at > now() - interval '30 days') AS absences30d,
+                        AND s.status IN ('LEARNER_ABSENT', 'LEARNER_ABSENT_PENDING') AND s.start_at > app_now() - interval '30 days') AS absences30d,
                     (SELECT count(*) FROM cases c WHERE c.learner_id = l.learner_id AND c.kind = 'DISPUTE'
-                        AND c.created_at > now() - interval '30 days') AS disputes30d,
+                        AND c.created_at > app_now() - interval '30 days') AS disputes30d,
                     (SELECT count(*) FROM cases c WHERE c.learner_id = l.learner_id AND c.status <> 'DECIDED') AS open_cases,
                     EXISTS (SELECT 1 FROM learner_strikes k WHERE k.learner_id = l.learner_id AND k.revoked_at IS NULL
-                        AND k.restricted_until > now()) AS restricted,
+                        AND k.restricted_until > app_now()) AS restricted,
                     EXISTS (SELECT 1 FROM plans p WHERE p.learner_id = l.learner_id AND p.status = 'CONFIRMED' AND p.end_date <= :limit
                         AND NOT EXISTS (SELECT 1 FROM plans r WHERE r.renewed_from = p.id
                             AND r.status IN ('REQUESTED', 'PROPOSED', 'CONFIRMED'))) AS ending_without_renewal,
                     coalesce((SELECT bool_and(x.status = 'LEARNER_ABSENT') AND count(*) = 2 FROM (
-                        SELECT status FROM sessions s WHERE s.learner_id = l.learner_id AND s.start_at < now()
+                        SELECT status FROM sessions s WHERE s.learner_id = l.learner_id AND s.start_at < app_now()
                             AND s.status IN ('CONFIRMED', 'LEARNER_ABSENT', 'FAILED_TUTOR', 'COMPLETED_PENDING_CONFIRM', 'DISPUTED')
                         ORDER BY s.start_at DESC LIMIT 2) x), false) AS last_two_absent
                 FROM learners l""")

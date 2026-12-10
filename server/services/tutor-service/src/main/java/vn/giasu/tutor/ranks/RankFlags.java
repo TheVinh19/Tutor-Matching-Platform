@@ -6,6 +6,7 @@ import java.time.OffsetDateTime;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
+import vn.giasu.common.time.AppTime;
 import vn.giasu.tutor.experience.ExpLedger;
 import vn.giasu.tutor.ranks.RankRules.Flag;
 
@@ -22,9 +23,9 @@ public class RankFlags {
 
     public Flag flag(UUID id, int rank, boolean entryRank2, OffsetDateTime rankSince) {
         ExpLedger.Stats s = ledger.stats(id);
-        long days = rankSince == null ? 0 : Duration.between(rankSince.toInstant(), Instant.now()).toDays();
+        long days = rankSince == null ? 0 : Duration.between(rankSince.toInstant(), AppTime.instant()).toDays();
         return RankRules.flag(new RankRules.Input(rank, ledger.total(id), s.distinctLearners(), s.renewals(), s.taughtSessions(),
-                s.tutorFaultFailed(), s.openIssues(), entryRank2, days, ledger.penalizedSince(id, Instant.now().minus(Duration.ofDays(90)))));
+                s.tutorFaultFailed(), s.openIssues(), entryRank2, days, ledger.penalizedSince(id, AppTime.instant().minus(Duration.ofDays(90)))));
     }
 
     /** P09: lost a rank condition -> no new plans until the admin decides. */

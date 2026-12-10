@@ -13,6 +13,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
 import vn.giasu.tutor.BookingClient;
 import vn.giasu.tutor.profiles.ProfileStore;
@@ -86,7 +87,7 @@ class SearchController {
                     || java.util.stream.IntStream.range(0, n).anyMatch(i -> !from.get(i).isBefore(to.get(i)))) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_SCHEDULE_FILTER", "Lọc theo lịch cần đủ thứ, giờ bắt đầu < giờ kết thúc (tối đa 7 buổi)");
             }
-            LocalDate start = fromDate != null ? fromDate : LocalDate.now();
+            LocalDate start = fromDate != null ? fromDate : AppTime.today();
             LocalDate end = toDate != null ? toDate : start;
             if (end.isBefore(start)) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_SCHEDULE_FILTER", "Ngày kết thúc trước ngày bắt đầu");

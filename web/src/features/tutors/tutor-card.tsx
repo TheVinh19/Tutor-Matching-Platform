@@ -18,14 +18,15 @@ export function TutorCard({ tutor: t, subjectLevel, area }: {
 }) {
   const more = t.subjects.length - MAX_SUBJECTS;
   return (
-    <article className="flex h-full flex-col rounded-xl border bg-card p-4 transition hover:border-primary/40 hover:shadow-md">
+    // The name link stretches over the whole card, so a click anywhere opens the profile (one link for screen readers).
+    <article className="group relative flex h-full flex-col rounded-xl border bg-card p-4 transition focus-within:ring-2 focus-within:ring-ring hover:border-primary/40 hover:shadow-md">
       <div className="flex items-start gap-3">
         <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-accent text-lg font-bold text-primary" aria-hidden>
           {initials(t.fullName)}
         </span>
         <div className="grid min-w-0 gap-1">
           <h3 className="truncate text-base font-semibold text-heading">
-            <Link href={`/tutors/${t.accountId}`} className="hover:text-primary">{t.fullName}</Link>
+            <Link href={`/tutors/${t.accountId}`} className="outline-none group-hover:text-primary after:absolute after:inset-0 after:rounded-xl">{t.fullName}</Link>
           </h3>
           <div className="flex flex-wrap gap-1.5">
             <Badge>Hạng {t.rank}</Badge>
@@ -45,7 +46,7 @@ export function TutorCard({ tutor: t, subjectLevel, area }: {
         </p>
       )}
       <p className="mt-2 line-clamp-2 text-sm text-muted-foreground">{t.bio || "Chưa có giới thiệu."}</p>
-      <Link href={`/tutors/${t.accountId}`} className="mt-auto pt-4 text-sm font-semibold text-primary hover:underline">Xem hồ sơ →</Link>
+      <span aria-hidden className="mt-auto pt-4 text-sm font-semibold text-primary group-hover:underline">Xem hồ sơ →</span>
     </article>
   );
 }

@@ -8,6 +8,7 @@ import { fmtDateTime } from "@/lib/api";
 import { FaqForm, NEW_FAQ, type FaqDraft } from "@/features/care/faq-manager";
 import { TicketThread } from "@/features/care/ticket-thread";
 import type { Ticket, TicketStatus } from "@/types/api";
+import { appNow } from "@/lib/app-time";
 
 const HOUR = 3_600_000;
 
@@ -32,7 +33,7 @@ export function TicketQueue() {
             {data?.length === 0 ? <Empty>Không có phiếu.</Empty> : (
               <ul className="grid gap-1.5">
                 {data?.map((t) => {
-                  const overdue = t.status !== "RESOLVED" && Date.now() - new Date(t.createdAt).getTime() > 48 * HOUR;
+                  const overdue = t.status !== "RESOLVED" && appNow() - new Date(t.createdAt).getTime() > 48 * HOUR;
                   return (
                     <li key={t.id}>
                       <button type="button" onClick={() => { setSelected(t.id); setFaq(null); }}

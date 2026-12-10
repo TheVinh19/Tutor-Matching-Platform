@@ -120,7 +120,7 @@ public class Plans {
         }
         if (next.equals(plan.status())) return;
         boolean closed = !"HET_KY_CON_NGHIA_VU".equals(next);
-        jdbc.sql("UPDATE plans SET status = ?, closed_at = CASE WHEN ? THEN now() END, updated_at = now() WHERE id = ?")
+        jdbc.sql("UPDATE plans SET status = ?, closed_at = CASE WHEN ? THEN app_now() END, updated_at = app_now() WHERE id = ?")
                 .params(next, closed, planId).update();
         if (closed) {
             notifier.send(plan.learnerId(), "PLAN_COMPLETED", "Kỳ học đã kết thúc", "Bạn có 14 ngày để gửi nhận xét về gia sư.", "PLAN", planId);
@@ -136,7 +136,7 @@ public class Plans {
     /** Renewal counts (+50 EXP input) once the old period is HOAN_TAT_NGHIA_VU and the new one is paid; idempotent. */
     public void qualifyRenewal(UUID oldPlanId) {
         jdbc.sql("""
-                UPDATE plans n SET renewal_qualified_at = now(), updated_at = now() FROM plans o
+                UPDATE plans n SET renewal_qualified_at = app_now(), updated_at = app_now() FROM plans o
                 WHERE n.renewed_from = o.id AND o.id = ? AND o.status = 'HOAN_TAT_NGHIA_VU' AND n.renewal_qualified_at IS NULL
                   AND n.status IN ('CONFIRMED', 'HOAN_TAT_NGHIA_VU', 'KET_THUC_CO_HOAN_MOT_PHAN', 'HET_KY_CON_NGHIA_VU')""")
                 .param(oldPlanId).update();

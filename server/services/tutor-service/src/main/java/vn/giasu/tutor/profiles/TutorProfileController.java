@@ -119,7 +119,7 @@ class TutorProfileController {
                 .param(accountId).query(PublicVideo.class).list();
         if (videos.isEmpty()) throw new ApiException(HttpStatus.NOT_FOUND, "TUTOR_NOT_FOUND", "Không tìm thấy gia sư"); // P12: not public yet
         boolean newcomer = jdbc.sql("""
-                SELECT coalesce(min(created_at) > now() - interval '30 days', false) FROM approval_history WHERE account_id = ? AND action = 'APPROVE'""")
+                SELECT coalesce(min(created_at) > app_now() - interval '30 days', false) FROM approval_history WHERE account_id = ? AND action = 'APPROVE'""")
                 .param(accountId).query(Boolean.class).single();
         List<Credential> credentials = store.evidence(accountId).stream().filter(e -> "APPROVED".equals(e.status()))
                 .map(e -> new Credential(e.kind(), e.title(), e.subjectCodes().stream()

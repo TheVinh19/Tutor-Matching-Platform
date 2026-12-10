@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { Bell, Menu, X } from "lucide-react";
 import { AccountMenu } from "@/components/layout/account-menu";
+import { DemoClockBar } from "@/components/layout/demo-clock-bar";
 import { activeHref } from "@/components/layout/active-href";
 import { Logo } from "@/components/layout/logo";
 import { NAV, NOTIFICATIONS_HREF, ROLE_LABEL } from "@/components/layout/nav-config";
@@ -58,6 +59,7 @@ export function WorkspaceShell({ email, role, children }: Pick<Session, "email" 
             <AccountMenu email={email} role={role} />
           </div>
         </header>
+        <DemoClockBar />
         {open && (
           <div id="workspace-nav-mobile" className="border-b bg-white lg:hidden">
             <SideNav role={role} label="Điều hướng chính (di động)" onNavigate={() => setOpen(false)} />

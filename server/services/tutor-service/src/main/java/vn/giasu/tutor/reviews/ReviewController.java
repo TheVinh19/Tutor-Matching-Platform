@@ -24,6 +24,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
 import vn.giasu.tutor.BookingClient;
 import vn.giasu.tutor.BookingClient.PlanEligibility;
@@ -73,7 +74,7 @@ class ReviewController {
         if (!REVIEWABLE.contains(plan.status()) || plan.closedAt() == null) {
             throw new ApiException(HttpStatus.CONFLICT, "REVIEW_NOT_ALLOWED", "Kỳ học chưa hoàn tất nghĩa vụ");
         }
-        if (Instant.now().isAfter(plan.closedAt().plus(REVIEW_WINDOW))) {
+        if (AppTime.instant().isAfter(plan.closedAt().plus(REVIEW_WINDOW))) {
             throw new ApiException(HttpStatus.CONFLICT, "REVIEW_WINDOW_CLOSED", "Đã quá 14 ngày kể từ khi kỳ học đóng");
         }
         UUID id = UUID.randomUUID();
@@ -106,7 +107,7 @@ class ReviewController {
     FullReview reply(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody TextRequest r) {
         FullReview review = ownReview(jwt, id);
         if (review.reply() != null) throw new ApiException(HttpStatus.CONFLICT, "REPLY_EXISTS", "Đã phản hồi nhận xét này");
-        jdbc.sql("UPDATE reviews SET reply = ?, replied_at = now() WHERE id = ? AND reply IS NULL").params(r.content().strip(), id).update();
+        jdbc.sql("UPDATE reviews SET reply = ?, replied_at = app_now() WHERE id = ? AND reply IS NULL").params(r.content().strip(), id).update();
         return full(id);
     }
 
@@ -115,7 +116,7 @@ class ReviewController {
     @Transactional
     FullReview report(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody ReasonRequest r) {
         ownReview(jwt, id);
-        jdbc.sql("UPDATE reviews SET report_reason = ?, reported_at = now() WHERE id = ?").params(r.reason().strip(), id).update();
+        jdbc.sql("UPDATE reviews SET report_reason = ?, reported_at = app_now() WHERE id = ?").params(r.reason().strip(), id).update();
         return full(id);
     }
 

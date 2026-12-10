@@ -23,3 +23,7 @@ management:
   endpoint:
     health:
       show-details: never
+# Demo clock endpoints (profile demo only), see common-core DemoClockAutoConfiguration.
+demo:
+  clock:
+    base: /api/v1/bookings

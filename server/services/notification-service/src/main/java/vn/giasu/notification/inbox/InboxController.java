@@ -58,7 +58,7 @@ class InboxController {
     @PatchMapping("/api/v1/notifications/{id}/read")
     Notice markRead(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
         UUID me = UUID.fromString(jwt.getSubject());
-        int updated = jdbc.sql("UPDATE notifications SET read_at = coalesce(read_at, now()) WHERE id = ? AND recipient_id = ?").params(id, me).update();
+        int updated = jdbc.sql("UPDATE notifications SET read_at = coalesce(read_at, app_now()) WHERE id = ? AND recipient_id = ?").params(id, me).update();
         if (updated == 0) throw new ApiException(HttpStatus.NOT_FOUND, "NOTIFICATION_NOT_FOUND", "Không tìm thấy thông báo");
         return jdbc.sql(SELECT + " WHERE id = ?").param(id).query(Notice.class).single();
     }

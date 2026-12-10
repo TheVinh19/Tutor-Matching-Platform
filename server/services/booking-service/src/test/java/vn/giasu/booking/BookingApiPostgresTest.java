@@ -5,6 +5,7 @@ import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -21,6 +22,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import java.time.DayOfWeek;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
@@ -256,9 +258,13 @@ class BookingApiPostgresTest {
         }
         call(get("/api/v1/bookings/plans/" + plan), learner, "LEARNER", null).andExpect(jsonPath("$.plan.status").value("CONFIRMED"));
 
-        // Last one is accepted by the 24h auto-confirm job.
+        // Last one is accepted by the 24h auto-confirm job, stamped with its deadline (not the run time) so late runs keep the times.
+        jdbc.sql("UPDATE sessions SET confirm_deadline = now() + interval '3 hours' WHERE id = ?").param(sessions.get(3)).update();
+        assertTrue(!jobs.nextDue().orElseThrow().isAfter(Instant.now().plus(Duration.ofHours(3))), "demo clock stops at the deadline");
         jdbc.sql("UPDATE sessions SET confirm_deadline = now() - interval '1 minute' WHERE id = ?").param(sessions.get(3)).update();
         assertEquals(1, jobs.autoConfirm());
+        assertEquals(1, jdbc.sql("SELECT count(*) FROM sessions WHERE id = ? AND confirmed_at = confirm_deadline")
+                .param(sessions.get(3)).query(Long.class).single());
         call(get("/api/v1/bookings/plans/" + plan), learner, "LEARNER", null)
                 .andExpect(jsonPath("$.plan.status").value("HOAN_TAT_NGHIA_VU"))
                 .andExpect(jsonPath("$.sessions[3].autoConfirmed").value(true));

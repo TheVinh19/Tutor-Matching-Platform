@@ -11,9 +11,9 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -30,6 +30,7 @@ import vn.giasu.booking.Notifier;
 import vn.giasu.booking.Schedule;
 import vn.giasu.booking.plans.Plans.Plan;
 import vn.giasu.booking.plans.Plans.Session;
+import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
 
 /**
@@ -62,7 +63,7 @@ class SlotChangeController {
 
     /** Pending request of a plan, shown on the plan detail; an expired one the job has not swept yet is hidden. */
     static SlotChange pending(JdbcClient jdbc, UUID planId) {
-        return jdbc.sql(SELECT + " WHERE plan_id = ? AND status = 'PENDING' AND expires_at > now()").param(planId)
+        return jdbc.sql(SELECT + " WHERE plan_id = ? AND status = 'PENDING' AND expires_at > app_now()").param(planId)
                 .query(SlotChange.class).optional().orElse(null);
     }
 
@@ -90,7 +91,7 @@ class SlotChangeController {
         LocalDate lastDate = moves.get(moves.size() - 1)[1].atZoneSameInstant(Schedule.ZONE).toLocalDate();
         PlanController.checkInsideAvailability(jdbc, plan.tutorId(), plan.mode(), List.of(target), r.effectiveFrom(), lastDate);
 
-        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        OffsetDateTime now = AppTime.now();
         OffsetDateTime expires = now.plus(Schedule.SLOT_CHANGE_WINDOW);
         for (OffsetDateTime[] m : moves) {
             OffsetDateTime earliest = m[0].isBefore(m[1]) ? m[0] : m[1];
@@ -129,15 +130,16 @@ class SlotChangeController {
                 OffsetDateTime end = start.plus(Schedule.SESSION_LENGTH);
                 jdbc.sql("""
                         UPDATE sessions SET start_at = ?, end_at = ?, block_until = ?, reminded_60_at = NULL, reminded_30_at = NULL,
-                            updated_at = now() WHERE id = ?""")
+                            updated_at = app_now() WHERE id = ?""")
                         .params(start, end, end.plus(Schedule.GAP), affected.get(i).id()).update();
             }
-        } catch (DataIntegrityViolationException e) {
+        } catch (DataIntegrityViolationException | ConcurrencyFailureException e) {
+            // Concurrent inserts into the EXCLUDE constraint can also end in a deadlock; either way this request lost.
             throw new ApiException(HttpStatus.CONFLICT, "SCHEDULE_CONFLICT", "Ca mới trùng lịch hoặc không đủ 60 phút với buổi khác");
         }
         LocalDate lastDate = moves.get(moves.size() - 1)[1].atZoneSameInstant(Schedule.ZONE).toLocalDate();
-        jdbc.sql("UPDATE plans SET end_date = greatest(end_date, ?), updated_at = now() WHERE id = ?").params(lastDate, plan.id()).update();
-        jdbc.sql("UPDATE slot_changes SET status = 'ACCEPTED', decided_at = now() WHERE id = ?").param(id).update();
+        jdbc.sql("UPDATE plans SET end_date = greatest(end_date, ?), updated_at = app_now() WHERE id = ?").params(lastDate, plan.id()).update();
+        jdbc.sql("UPDATE slot_changes SET status = 'ACCEPTED', decided_at = app_now() WHERE id = ?").param(id).update();
         notifier.send(c.requestedBy(), "SLOT_CHANGE_ACCEPTED", "Đã đồng ý đổi giờ học", affected.size() + " buổi đã chuyển sang giờ mới.", "PLAN", plan.id());
         return get(id);
     }
@@ -150,7 +152,7 @@ class SlotChangeController {
         Plan plan = plans.getForUpdate(c.planId());
         requireOtherParty(plan, c, Plans.caller(jwt));
         requireOpen(c);
-        jdbc.sql("UPDATE slot_changes SET status = 'DECLINED', decline_reason = ?, decided_at = now() WHERE id = ?").params(r.reason().strip(), id).update();
+        jdbc.sql("UPDATE slot_changes SET status = 'DECLINED', decline_reason = ?, decided_at = app_now() WHERE id = ?").params(r.reason().strip(), id).update();
         notifier.send(c.requestedBy(), "SLOT_CHANGE_DECLINED", "Đề nghị đổi giờ học bị từ chối", r.reason().strip(), "PLAN", plan.id());
         return get(id);
     }
@@ -163,7 +165,7 @@ class SlotChangeController {
         plans.getForUpdate(c.planId());
         Plans.require(c.requestedBy().equals(Plans.caller(jwt)), "NOT_REQUESTER", "Chỉ người đề nghị được hủy");
         requireOpen(c);
-        jdbc.sql("UPDATE slot_changes SET status = 'CANCELLED', decided_at = now() WHERE id = ?").param(id).update();
+        jdbc.sql("UPDATE slot_changes SET status = 'CANCELLED', decided_at = app_now() WHERE id = ?").param(id).update();
         return get(id);
     }
 
@@ -182,7 +184,7 @@ class SlotChangeController {
         if (affected.isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "NO_SESSIONS", "Không có buổi nào của ca này từ ngày áp dụng");
         }
-        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        OffsetDateTime now = AppTime.now();
         return affected.stream().map(s -> {
             LocalDate date = s.startAt().atZoneSameInstant(Schedule.ZONE).toLocalDate().with(DayOfWeek.of(toDay));
             OffsetDateTime start = date.atTime(toTime).atZone(Schedule.ZONE).toOffsetDateTime();
@@ -204,7 +206,7 @@ class SlotChangeController {
     }
 
     private static void requireOpen(SlotChange c) {
-        Plans.requireStatus("PENDING".equals(c.status()) && c.expiresAt().isAfter(OffsetDateTime.now(ZoneOffset.UTC)),
+        Plans.requireStatus("PENDING".equals(c.status()) && c.expiresAt().isAfter(AppTime.now()),
                 "Đề nghị đã được trả lời hoặc hết hạn");
     }
 
