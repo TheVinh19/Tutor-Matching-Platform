@@ -1,2 +1,3 @@
 vn.giasu.common.security.JwtSecurityAutoConfiguration
 vn.giasu.common.time.DemoClockAutoConfiguration
+vn.giasu.common.events.EventsAutoConfiguration

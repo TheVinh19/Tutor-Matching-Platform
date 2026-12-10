@@ -15,6 +15,11 @@ spring:
       hibernate.jdbc.time_zone: UTC
   flyway:
     enabled: true
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: payment-service
+      auto-offset-reset: earliest
 management:
   endpoints:
     web:
@@ -23,3 +28,17 @@ management:
   endpoint:
     health:
       show-details: never
+payment:
+  booking-url: ${BOOKING_SERVICE_URL:http://localhost:8083}
+  # Mock escrow partner (spec 2026-12-10): API on its own key, webhooks signed with the secret. Keys only in .env.
+  partner:
+    url: ${PARTNER_URL:http://localhost:9000}
+    api-key: ${PARTNER_API_KEY:}
+    webhook-secret: ${PARTNER_WEBHOOK_SECRET:}
+  # Where the partner posts webhooks (this service as the partner reaches it) and where the learner returns after paying.
+  webhook-url: ${PAYMENT_WEBHOOK_URL:http://localhost:8084/api/v1/payments/webhooks/partner}
+  web-url: ${WEB_URL:http://localhost:3000}
+# Demo clock endpoints (profile demo only), see common-core DemoClockAutoConfiguration.
+demo:
+  clock:
+    base: /api/v1/payments

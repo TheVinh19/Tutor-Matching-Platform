@@ -205,3 +205,18 @@ export type AiUsageSummary = { from: string; to: string; total: AiUsage; byDay: 
 /** Demo clock (profile demo): business time = real time + shiftSeconds; nextDue = the next deadline a jump stops at. */
 export type DemoClock = { now: string; shiftSeconds: number; nextDue: string | null };
 export type DemoJump = { now: string; shiftSeconds: number; steps: number };
+
+/** Payment of a study period (escrow, spec 2026-12-10): amount fixed per session at the P15 price of the tutor's rank. */
+export type ChargeItem = { sessionId: string; startAt: string; rank: number; mode: "ONLINE" | "OFFLINE"; unitPrice: number; amount: number };
+export type PaymentQuote = {
+  planId: string; tutorId: string; planVersion: string; rank: number; mode: "ONLINE" | "OFFLINE"; unitPrice: number; amount: number;
+  holdExpiresAt: string; items: ChargeItem[];
+};
+export type ChargeStatus = "PENDING" | "EXPIRED" | "FAILED" | "PAID_AWAITING_HOLD" | "HOLD_UNKNOWN" | "HELD" | "REFUNDING" | "REFUNDED";
+export type RefundReason = "LATE" | "MISMATCH" | "HOLD_FAILED" | "PLAN_EXPIRED" | "DUPLICATE";
+/** payUrl only while the request can still be paid. */
+export type Charge = {
+  id: string; planId: string; planVersion: string; kind: "PLAN" | "RENEWAL" | "TOP_UP"; amount: number; provider: string; payUrl: string | null;
+  expiresAt: string; status: ChargeStatus; providerRef: string | null; paidAmount: number | null; paidAt: string | null;
+  refundReason: RefundReason | null; planConfirmedAt: string | null; createdAt: string; items: ChargeItem[];
+};

@@ -15,6 +15,7 @@ import { RequestWizard } from "@/features/booking/request-wizard";
 import { SessionCard } from "@/features/booking/session-card";
 import { useCatalog } from "@/features/tutors/catalog";
 import { Gradebook } from "@/features/assessment/gradebook";
+import { PayCard } from "@/features/payments/plan-payment";
 import type { Me, PlanContact, PlanDetail, PublicTutor, Session, WeekWindow } from "@/types/api";
 
 type Role = "LEARNER" | "TUTOR";
@@ -80,7 +81,11 @@ export function PlanView({ id, role }: { id: string; role: Role }) {
               {plan.status === "PROPOSED" && plan.holdExpiresAt && (
                 <p className="font-medium text-primary">Giữ lịch đến {fmtDateTime(plan.holdExpiresAt)}</p>
               )}
-              {plan.paymentStatus === "PAYMENT_PENDING_MOCK" && <p className="text-muted-foreground">Thanh toán: mô phỏng, tích hợp ở mục 4.</p>}
+              {plan.paymentStatus === "PAID_HELD" && <p><span className="font-medium">Thanh toán:</span> đã nhận, tiền do đối tác giữ</p>}
+              {plan.paymentStatus === "PAYMENT_PENDING_MOCK" && <p className="text-muted-foreground">Thanh toán: dữ liệu mẫu, không qua cổng.</p>}
+              {role === "LEARNER" && plan.status !== "REQUESTED" && (
+                <Link href={`/learner/plans/${plan.id}/payment`} className="text-primary hover:underline">Trạng thái thanh toán</Link>
+              )}
               {plan.rejectReason && <p><span className="font-medium">Lý do từ chối:</span> {plan.rejectReason}</p>}
               {plan.renewedFrom && (
                 <p><span className="font-medium">Gia hạn từ:</span> <Link className="text-primary hover:underline" href={`${base}/plans/${plan.renewedFrom}`}>kỳ trước</Link>
@@ -92,12 +97,7 @@ export function PlanView({ id, role }: { id: string; role: Role }) {
 
           <ErrorBox error={action.error} />
           {role === "LEARNER" && plan.status === "PROPOSED" && (
-            <Card className="border-primary/40">
-              <CardContent className="grid gap-3 pt-6 text-sm">
-                <p>Kiểm tra {sessions.length} buổi bên cạnh. Xác nhận để chốt toàn bộ lịch.</p>
-                <Button disabled={action.pending} onClick={() => post("confirm")}>Xác nhận kế hoạch</Button>
-              </CardContent>
-            </Card>
+            <PayCard planId={plan.id} />
           )}
           {role === "LEARNER" && (plan.status === "REQUESTED" || plan.status === "PROPOSED") && (
             <Button variant="outline" disabled={action.pending} onClick={() => post("cancel")}>Hủy yêu cầu</Button>

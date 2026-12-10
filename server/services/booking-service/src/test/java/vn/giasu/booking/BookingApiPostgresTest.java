@@ -50,11 +50,14 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import vn.giasu.booking.holds.HoldJobs;
+import vn.giasu.booking.plans.PlanPayments;
+import vn.giasu.common.events.ProcessedEvents;
 import vn.giasu.common.security.JwtIssuer;
 
 /** Availability, plan/session lifecycle and double-booking protection on real PostgreSQL. Skipped without Docker. */
 @Testcontainers(disabledWithoutDocker = true)
-@SpringBootTest(classes = BookingApplication.class, properties = {"JWT_SECRET=test-secret-test-secret-test-secret-123", "booking.jobs.delay=3600000"})
+@SpringBootTest(classes = BookingApplication.class, properties = {"JWT_SECRET=test-secret-test-secret-test-secret-123", "booking.jobs.delay=3600000",
+        "events.relay.enabled=false", "spring.kafka.listener.auto-startup=false"})
 class BookingApiPostgresTest {
     @Container @ServiceConnection
     static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
@@ -63,6 +66,8 @@ class BookingApiPostgresTest {
     @Autowired JwtIssuer issuer;
     @Autowired JdbcClient jdbc;
     @Autowired HoldJobs jobs;
+    @Autowired PlanPayments payments;
+    @Autowired ProcessedEvents processed;
     @MockitoBean TutorClient tutors;
     @MockitoBean Notifier notifier;
     @MockitoBean IdentityClient identity;
@@ -99,6 +104,28 @@ class BookingApiPostgresTest {
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.plan.status").value("REQUESTED"))
                 .andReturn().getResponse().getContentAsString();
         return UUID.fromString(JsonPath.read(body, "$.plan.id"));
+    }
+
+    /** payment-service's PaymentSucceeded for the plan's current proposal and held sessions; returns the event as delivered. */
+    String pay(UUID plan) {
+        String version = jdbc.sql("SELECT proposed_at FROM plans WHERE id = ?").param(plan).query(java.time.OffsetDateTime.class).single()
+                .toInstant().toString();
+        List<String> held = jdbc.sql("SELECT id::text FROM sessions WHERE plan_id = ? AND status = 'HELD'").param(plan).query(String.class).list();
+        String event = """
+                {"eventId":"%s","type":"PaymentSucceeded","payload":{"chargeId":"%s","planId":"%s","planVersion":"%s","kind":"PLAN",
+                "amount":800000,"sessionIds":[%s]}}""".formatted(UUID.randomUUID(), UUID.randomUUID(), plan, version,
+                held.stream().map(id -> "\"" + id + "\"").collect(java.util.stream.Collectors.joining(",")));
+        return pay(event);
+    }
+
+    String pay(String event) {
+        payments.handle(processed.parse(event));
+        return event;
+    }
+
+    long outboxCount(UUID plan, String type) {
+        return jdbc.sql("SELECT count(*) FROM outbox WHERE event_key = ? AND body LIKE ?").params(plan.toString(), "%\"type\":\"" + type + "\"%")
+                .query(Long.class).single();
     }
 
     ResultActions propose(UUID tutor, UUID plan, String startTime) throws Exception {
@@ -215,12 +242,16 @@ class BookingApiPostgresTest {
         // KN01: phones stay hidden until the plan is confirmed.
         String contactUrl = "/api/v1/bookings/plans/" + plan + "/contact";
         call(get(contactUrl), learner, "LEARNER", null).andExpect(status().isConflict());
-        call(post("/api/v1/bookings/plans/" + plan + "/confirm"), UUID.randomUUID(), "LEARNER", null)
-                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("NOT_PLAN_OWNER"));
-        call(post("/api/v1/bookings/plans/" + plan + "/confirm"), tutor, "TUTOR", null).andExpect(status().isForbidden());
-        call(post("/api/v1/bookings/plans/" + plan + "/confirm"), learner, "LEARNER", null).andExpect(status().isOk())
+        // Confirmed by the payment, not a button: the old endpoint is gone.
+        call(post("/api/v1/bookings/plans/" + plan + "/confirm"), learner, "LEARNER", null).andExpect(status().isNotFound());
+        call(get("/api/v1/bookings/internal/plans/" + plan + "/payment-quote"), UUID.randomUUID(), "SERVICE", null)
+                .andExpect(jsonPath("$.rank").value(1)).andExpect(jsonPath("$.sessions", hasSize(4)));
+        String paid = pay(plan);
+        pay(paid); // redelivered event: applied once
+        assertEquals(1L, outboxCount(plan, "PlanConfirmed"));
+        call(get("/api/v1/bookings/plans/" + plan), learner, "LEARNER", null)
                 .andExpect(jsonPath("$.plan.status").value("CONFIRMED"))
-                .andExpect(jsonPath("$.plan.paymentStatus").value("PAYMENT_PENDING_MOCK"))
+                .andExpect(jsonPath("$.plan.paymentStatus").value("PAID_HELD"))
                 .andExpect(jsonPath("$.sessions[*].status", everyItem(is("SCHEDULED"))))
                 .andExpect(jsonPath("$.sessions[0].meetLink").value("https://meet.google.com/abc"));
         when(identity.phone(learner)).thenReturn("0901000004");
@@ -340,7 +371,7 @@ class BookingApiPostgresTest {
                 .andExpect(status().isCreated());
         UUID plan = requestPlan(learner, tutor);
         propose(tutor, plan, "08:00").andExpect(status().isOk());
-        call(post("/api/v1/bookings/plans/" + plan + "/confirm"), learner, "LEARNER", null).andExpect(status().isOk());
+        pay(plan);
         List<UUID> sessions = jdbc.sql("SELECT id FROM sessions WHERE plan_id = ? ORDER BY start_at").param(plan).query(UUID.class).list();
         UUID first = sessions.get(0);
         UUID second = sessions.get(1);
@@ -401,8 +432,10 @@ class BookingApiPostgresTest {
         propose(tutor, plan, "08:00").andExpect(status().isOk());
         jdbc.sql("UPDATE plans SET hold_expires_at = now() - interval '1 minute' WHERE id = ?").param(plan).update();
 
-        call(post("/api/v1/bookings/plans/" + plan + "/confirm"), learner, "LEARNER", null)
-                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("HOLD_EXPIRED"));
+        // Paid, but the hold ran out while the partner was confirming: booking refuses, payment refunds.
+        pay(plan);
+        assertEquals(1L, outboxCount(plan, "PlanConfirmFailed"));
+        assertEquals(0L, outboxCount(plan, "PlanConfirmed"));
         UUID other = requestPlan(UUID.randomUUID(), tutor);
         propose(tutor, other, "08:00").andExpect(status().isOk()); // propose frees expired holds first
         call(get("/api/v1/bookings/plans/" + plan), learner, "LEARNER", null)
@@ -416,7 +449,7 @@ class BookingApiPostgresTest {
         openMondayMorning(tutor);
         UUID plan = requestPlan(learner, tutor);
         propose(tutor, plan, "08:00").andExpect(status().isOk());
-        call(post("/api/v1/bookings/plans/" + plan + "/confirm"), learner, "LEARNER", null).andExpect(status().isOk());
+        pay(plan);
         UUID session = jdbc.sql("SELECT id FROM sessions WHERE plan_id = ? ORDER BY start_at LIMIT 1").param(plan).query(UUID.class).single();
 
         call(put("/api/v1/bookings/sessions/" + session + "/meet-link"), tutor, "TUTOR", "{\"meetLink\":\"http://insecure\"}").andExpect(status().isBadRequest());
@@ -445,7 +478,7 @@ class BookingApiPostgresTest {
         openMondayMorning(tutor);
         UUID plan = requestPlan(learner, tutor);
         propose(tutor, plan, "08:00").andExpect(status().isOk());
-        call(post("/api/v1/bookings/plans/" + plan + "/confirm"), learner, "LEARNER", null).andExpect(status().isOk());
+        pay(plan);
         return jdbc.sql("SELECT id FROM sessions WHERE plan_id = ? ORDER BY start_at").param(plan).query(UUID.class).list();
     }
 
@@ -687,7 +720,9 @@ class BookingApiPostgresTest {
 
         call(post("/api/v1/bookings/plans/" + next + "/propose"), tutor, "TUTOR", "{\"slots\":[{\"dayOfWeek\":1,\"startTime\":\"08:00\"}]}")
                 .andExpect(jsonPath("$.sessions", hasSize(2)));
-        call(post("/api/v1/bookings/plans/" + next + "/confirm"), learner, "LEARNER", null)
+        pay(next);
+        call(get("/api/v1/bookings/plans/" + next), learner, "LEARNER", null)
+                .andExpect(jsonPath("$.plan.status").value("CONFIRMED"))
                 .andExpect(jsonPath("$.plan.renewalQualifiedAt").value(org.hamcrest.Matchers.nullValue())); // old period still running
 
         for (int i = 0; i < 4; i++) teachAndConfirm(s.get(i), 5 - i, tutor, learner);

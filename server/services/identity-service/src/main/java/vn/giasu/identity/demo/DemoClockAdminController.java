@@ -44,11 +44,14 @@ class DemoClockAdminController {
 
     DemoClockAdminController(InternalClients clients, DataSource dataSource,
                              @Value("${BOOKING_SERVICE_URL:http://localhost:8083}") String booking,
+                             @Value("${PAYMENT_SERVICE_URL:http://localhost:8084}") String payment,
                              @Value("${TUTOR_SERVICE_URL:http://localhost:8082}") String tutor,
                              @Value("${ASSESSMENT_SERVICE_URL:http://localhost:8086}") String assessment,
                              @Value("${NOTIFICATION_SERVICE_URL:http://localhost:8085}") String notification,
                              @Value("${CARE_SERVICE_URL:http://localhost:8087}") String care) {
         services.put("booking", clients.create(booking + "/api/v1/bookings"));
+        // Payment right after booking; it also moves the mock partner's clock and resets its data.
+        services.put("payment", clients.create(payment + "/api/v1/payments"));
         services.put("tutor", clients.create(tutor + "/api/v1/tutors"));
         services.put("assessment", clients.create(assessment + "/api/v1/assessments"));
         services.put("notification", clients.create(notification + "/api/v1/notifications"));

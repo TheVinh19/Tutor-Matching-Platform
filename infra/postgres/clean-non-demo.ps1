@@ -20,7 +20,10 @@ function Reset($service, $db, $extra) {
 Reset identity-service account_db ""
 Reset tutor-service tutor_db $clock
 Reset booking-service learning_db $clock
+Reset payment-service payment_db $clock
 Reset notification-service notification_db $clock
 Reset assessment-service assessment_db $clock
 Reset care-service care_db $clock
 Run ai_db "DELETE FROM chat_turns;"
+# Mock escrow partner: its charges and orders go with the platform's, its clock back to real time.
+Run partner_db "DELETE FROM commands; DELETE FROM charges; UPDATE demo_clock SET shift_ms = 0;"

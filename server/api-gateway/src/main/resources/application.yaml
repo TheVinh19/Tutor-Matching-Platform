@@ -70,6 +70,11 @@ spring:
               uri: ${BOOKING_SERVICE_URL:http://localhost:8083}
               predicates:
                 - Path=/api/v1/bookings/**
+            # Partner webhooks go straight to payment-service on the compose network; /webhooks/** also works through here.
+            - id: payment-api
+              uri: ${PAYMENT_SERVICE_URL:http://localhost:8084}
+              predicates:
+                - Path=/api/v1/payments/**
             - id: notification-api
               uri: ${NOTIFICATION_SERVICE_URL:http://localhost:8085}
               predicates:

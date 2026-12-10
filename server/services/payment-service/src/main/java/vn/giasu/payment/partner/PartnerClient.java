@@ -1,0 +1,108 @@
+package vn.giasu.payment.partner;
+
+import java.nio.charset.StandardCharsets;
+import java.security.InvalidKeyException;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.OffsetDateTime;
+import java.util.HexFormat;
+import java.util.Map;
+import java.util.UUID;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+import vn.giasu.common.web.ApiException;
+
+/**
+ * PARTNER_MOCK: the mock licensed escrow partner (mock/payment-provider) as payment provider and escrow holder.
+ * Every call carries the API key; every webhook it sends is HMAC-SHA256 signed with the shared secret.
+ */
+@Component
+public class PartnerClient {
+    private static final Logger log = LoggerFactory.getLogger(PartnerClient.class);
+
+    /** What the partner knows about a charge. providerRef is null while nothing is reported; paidAt is the signed payment time. */
+    public record PaymentReport(UUID chargeId, String providerRef, String status, Long paidAmount, OffsetDateTime paidAt) {}
+    record ChargeCreated(String payUrl) {}
+    record CommandResult(UUID commandId, String result) {}
+
+    private final RestClient http;
+    private final byte[] secret;
+    private final String webhookUrl;
+
+    PartnerClient(@Value("${payment.partner.url}") String url, @Value("${payment.partner.api-key}") String apiKey,
+                  @Value("${payment.partner.webhook-secret}") String secret, @Value("${payment.webhook-url}") String webhookUrl) {
+        this.http = RestClient.builder().baseUrl(url).defaultHeader("X-Api-Key", apiKey).build();
+        this.secret = secret.getBytes(StandardCharsets.UTF_8);
+        this.webhookUrl = webhookUrl;
+    }
+
+    /** Same chargeId again returns the same page: safe to retry. */
+    public String createCharge(UUID chargeId, long amount, OffsetDateTime expiresAt, String returnUrl) {
+        try {
+            return http.post().uri("/api/charges").body(Map.of("chargeId", chargeId, "amount", amount, "expiresAt", expiresAt,
+                    "returnUrl", returnUrl, "webhookUrl", webhookUrl)).retrieve().body(ChargeCreated.class).payUrl();
+        } catch (RestClientException e) {
+            throw unavailable(e);
+        }
+    }
+
+    public PaymentReport query(UUID chargeId) {
+        try {
+            return http.get().uri("/api/charges/{id}", chargeId).retrieve().body(PaymentReport.class);
+        } catch (RestClientException e) {
+            throw unavailable(e);
+        }
+    }
+
+    /** HOLD or REFUND_CHARGE. The partner only accepts it here; the result comes by webhook or lookup. Same commandId = same order. */
+    public void command(UUID commandId, String kind, UUID chargeId, long amount) {
+        http.post().uri("/api/commands").body(Map.of("commandId", commandId, "kind", kind, "chargeId", chargeId, "amount", amount,
+                "webhookUrl", webhookUrl)).retrieve().toBodilessEntity();
+    }
+
+    /** OK, REJECTED, or NOT_FOUND when the partner never received the command. */
+    public String lookup(UUID commandId) {
+        return http.get().uri("/api/commands/{id}", commandId).retrieve().body(CommandResult.class).result();
+    }
+
+    public boolean verify(String body, String signature) {
+        if (secret.length == 0 || signature == null) return false;
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(secret, "HmacSHA256"));
+            byte[] expected = HexFormat.of().formatHex(mac.doFinal(body.getBytes(StandardCharsets.UTF_8))).getBytes(StandardCharsets.UTF_8);
+            return MessageDigest.isEqual(expected, signature.getBytes(StandardCharsets.UTF_8));
+        } catch (NoSuchAlgorithmException | InvalidKeyException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Demo clock: the partner stamps paidAt on the platform's time line. */
+    public void setShift(long millis) {
+        try {
+            http.put().uri("/api/demo/clock").body(Map.of("shiftMillis", millis)).retrieve().toBodilessEntity();
+        } catch (RestClientException e) {
+            log.warn("Partner demo clock not updated: {}", e.getMessage());
+        }
+    }
+
+    public void reset() {
+        try {
+            http.post().uri("/api/demo/reset").retrieve().toBodilessEntity();
+        } catch (RestClientException e) {
+            log.warn("Partner demo data not reset: {}", e.getMessage());
+        }
+    }
+
+    private static ApiException unavailable(RestClientException e) {
+        log.warn("Partner call failed: {}", e.getMessage());
+        return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "PARTNER_UNAVAILABLE", "Cổng thanh toán tạm thời không phản hồi, thử lại sau");
+    }
+}

@@ -1,0 +1,99 @@
+package vn.partner.mock;
+
+import jakarta.servlet.http.HttpServletRequest;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.OffsetDateTime;
+import java.util.Map;
+import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
+
+/** API for the platform. Every call carries X-Api-Key; nothing here is reachable from the learner's browser without it. */
+@RestController
+@RequestMapping("/api")
+class ApiController {
+    record CreateCharge(UUID chargeId, long amount, OffsetDateTime expiresAt, String returnUrl, String webhookUrl) {}
+    record ChargeCreated(String payUrl) {}
+    record ChargeStatus(UUID chargeId, String status, String providerRef, Long paidAmount, String paidAt) {}
+    record Command(UUID commandId, String kind, UUID chargeId, long amount, String webhookUrl) {}
+    record CommandResult(UUID commandId, String result) {}
+    record Clock(long shiftMillis) {}
+
+    private final Partner partner;
+    private final byte[] apiKey;
+    private final String publicUrl;
+
+    ApiController(Partner partner, @Value("${partner.api-key}") String apiKey, @Value("${partner.public-url}") String publicUrl) {
+        this.partner = partner;
+        this.apiKey = apiKey.getBytes(StandardCharsets.UTF_8);
+        this.publicUrl = publicUrl;
+    }
+
+    @ModelAttribute
+    void requireKey(HttpServletRequest request) {
+        String key = request.getHeader("X-Api-Key");
+        if (apiKey.length == 0 || key == null || !MessageDigest.isEqual(apiKey, key.getBytes(StandardCharsets.UTF_8))) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid API key");
+        }
+    }
+
+    @PostMapping("/charges")
+    ChargeCreated create(@RequestBody CreateCharge r) {
+        if (r.amount() <= 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "amount must be > 0");
+        partner.createCharge(r.chargeId(), r.amount(), r.expiresAt(), r.returnUrl(), r.webhookUrl());
+        return new ChargeCreated(publicUrl + "/pay/" + r.chargeId());
+    }
+
+    @GetMapping("/charges/{id}")
+    ChargeStatus charge(@PathVariable UUID id) {
+        Partner.Charge c = partner.charge(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown charge"));
+        // A held-back webhook means the partner has not reported yet: the lookup must not leak it either.
+        String status = c.webhookHeld() ? "PENDING" : c.status();
+        return new ChargeStatus(c.chargeId(), status, c.webhookHeld() ? null : c.providerRef(), c.webhookHeld() ? null : c.paidAmount(),
+                c.webhookHeld() || c.paidAt() == null ? null : c.paidAt().toInstant().toString());
+    }
+
+    /** Accepted, not answered: the result comes by webhook, or by lookup when the webhook does not arrive. */
+    @PostMapping("/commands")
+    CommandResult command(@RequestBody Command r) {
+        partner.command(r.commandId(), r.kind(), r.chargeId(), r.amount(), r.webhookUrl());
+        return new CommandResult(r.commandId(), "ACCEPTED");
+    }
+
+    @GetMapping("/commands/{id}")
+    CommandResult lookup(@PathVariable UUID id) {
+        return new CommandResult(id, partner.result(id).orElse("NOT_FOUND"));
+    }
+
+    @GetMapping("/demo/clock")
+    Clock clock() { return new Clock(partner.shiftMillis()); }
+
+    @PutMapping("/demo/clock")
+    Clock setClock(@RequestBody Clock c) {
+        partner.setShift(c.shiftMillis());
+        return clock();
+    }
+
+    @PostMapping("/demo/reset")
+    Clock reset() {
+        partner.reset();
+        return clock();
+    }
+
+    @ExceptionHandler(IllegalArgumentException.class)
+    ResponseEntity<Map<String, String>> badRequest(IllegalArgumentException e) {
+        return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
+    }
+}

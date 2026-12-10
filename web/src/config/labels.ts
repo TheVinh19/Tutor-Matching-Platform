@@ -1,4 +1,4 @@
-import type { EvidenceKind,
+import type { ChargeStatus, EvidenceKind, RefundReason,
   AiCallStatus, AiFeature, AiProvider, CaseInfo, CaseOutcome, Channel, ExamKind, ExpEntry, Mode, PlanStatus, ProfileStatus, QuestionStatus, RankFlag, ReviewStatus, SessionStatus, Strike,
   StrikeProposal, TicketCategory, TicketStatus,
 } from "@/types/api";
@@ -17,6 +17,19 @@ export const PLAN_STATUS: Record<PlanStatus, [string, Tone]> = {
   KET_THUC_CO_HOAN_MOT_PHAN: ["Kết thúc, hoàn một phần", "outline"], HET_KY_CON_NGHIA_VU: ["Hết kỳ, còn nghĩa vụ", "destructive"],
   REJECTED: ["Gia sư từ chối", "destructive"],
   CANCELLED: ["Đã hủy", "outline"], EXPIRED: ["Hết hạn giữ lịch", "outline"],
+};
+/** What the learner sees on the payment status page (spec 2026-12-10, mục 7). */
+export const CHARGE_STATUS: Record<ChargeStatus, [string, Tone]> = {
+  PENDING: ["Chờ thanh toán", "warning"], EXPIRED: ["Yêu cầu đã hết hạn", "outline"], FAILED: ["Thanh toán không thành công", "destructive"],
+  PAID_AWAITING_HOLD: ["Đã nhận tiền · Đang xác nhận lịch học", "info"], HOLD_UNKNOWN: ["Đã nhận tiền · Đang tra soát", "warning"],
+  HELD: ["Đã nhận tiền · Đang xác nhận lịch học", "info"], REFUNDING: ["Đang hoàn tiền", "warning"], REFUNDED: ["Đã hoàn tiền", "outline"],
+};
+export const REFUND_REASON: Record<RefundReason, string> = {
+  LATE: "Thanh toán sau khi yêu cầu đã hết hạn.",
+  MISMATCH: "Số tiền nhận được không khớp số tiền cần trả.",
+  HOLD_FAILED: "Đối tác không giữ được tiền.",
+  PLAN_EXPIRED: "Kế hoạch đã hết hạn giữ lịch hoặc không còn hiệu lực, không chốt được lịch.",
+  DUPLICATE: "Kế hoạch đã được chốt bằng một giao dịch khác.",
 };
 export const SESSION_STATUS: Record<SessionStatus, [string, Tone]> = {
   HELD: ["Đang giữ chỗ", "warning"], SCHEDULED: ["Đã chốt", "info"], IN_PROGRESS: ["Đang học", "info"],
