@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -240,7 +241,8 @@ class PlanController {
                 jdbc.sql("INSERT INTO sessions (id, plan_id, tutor_id, learner_id, start_at, end_at, block_until, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'HELD')")
                         .params(UUID.randomUUID(), id, plan.tutorId(), plan.learnerId(), s[0], s[1], s[1].plus(Schedule.GAP)).update();
             }
-        } catch (DataIntegrityViolationException e) {
+        } catch (DataIntegrityViolationException | ConcurrencyFailureException e) {
+            // Concurrent inserts into the EXCLUDE constraint can also end in a deadlock; either way this request lost.
             // Lost a race with another proposal between the check above and the insert; the EXCLUDE constraint decided.
             throw new ApiException(HttpStatus.CONFLICT, "SCHEDULE_CONFLICT", "Lịch vừa được người khác giữ, vui lòng chọn lại");
         }

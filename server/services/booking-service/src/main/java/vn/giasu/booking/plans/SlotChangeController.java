@@ -13,6 +13,7 @@ import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -132,7 +133,8 @@ class SlotChangeController {
                             updated_at = app_now() WHERE id = ?""")
                         .params(start, end, end.plus(Schedule.GAP), affected.get(i).id()).update();
             }
-        } catch (DataIntegrityViolationException e) {
+        } catch (DataIntegrityViolationException | ConcurrencyFailureException e) {
+            // Concurrent inserts into the EXCLUDE constraint can also end in a deadlock; either way this request lost.
             throw new ApiException(HttpStatus.CONFLICT, "SCHEDULE_CONFLICT", "Ca mới trùng lịch hoặc không đủ 60 phút với buổi khác");
         }
         LocalDate lastDate = moves.get(moves.size() - 1)[1].atZoneSameInstant(Schedule.ZONE).toLocalDate();

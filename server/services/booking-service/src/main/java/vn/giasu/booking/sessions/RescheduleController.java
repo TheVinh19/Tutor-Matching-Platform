@@ -15,6 +15,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
@@ -99,7 +100,8 @@ class RescheduleController {
                         cancel_reason = NULL, cancelled_by = NULL, cancelled_at = NULL, cancel_deadline = NULL,
                         reminded_60_at = NULL, reminded_30_at = NULL, updated_at = app_now() WHERE id = ?""")
                     .params(start, end, end.plus(Schedule.GAP), id).update();
-        } catch (DataIntegrityViolationException e) {
+        } catch (DataIntegrityViolationException | ConcurrencyFailureException e) {
+            // Concurrent inserts into the EXCLUDE constraint can also end in a deadlock; either way this request lost.
             // Lost a race with another booking after the check above; the EXCLUDE constraints decided.
             throw new ApiException(HttpStatus.CONFLICT, "SCHEDULE_CONFLICT", "Ca vừa được đặt, hãy chọn ca khác");
         }
