@@ -140,6 +140,9 @@ export function PaymentStatus({ planId }: { planId: string }) {
               {confirmed && <p>Đã chốt lịch học lúc {fmtDateTime(charge.planConfirmedAt)}. Tiền do đối tác giữ, giải ngân theo từng buổi.</p>}
               {charge.status === "EXPIRED" && <p>Yêu cầu thanh toán đã hết hạn và không còn dùng được. Tạo yêu cầu mới nếu kế hoạch còn giữ lịch.</p>}
               {charge.status === "FAILED" && <p>Cổng báo thanh toán không thành công. Có thể thử lại nếu kế hoạch còn giữ lịch.</p>}
+              {charge.status === "REFUND_FAILED" && (
+                <p className="font-medium">Đối tác chưa hoàn được {fmtMoney(charge.paidAmount)}. Bộ phận vận hành đang đối soát và sẽ liên hệ.</p>
+              )}
               {(charge.status === "REFUNDING" || charge.status === "REFUNDED") && (
                 <>
                   <p className="font-medium">{charge.status === "REFUNDING" ? "Đang hoàn" : "Đã hoàn"} {fmtMoney(charge.paidAmount)} theo giao dịch gốc.</p>

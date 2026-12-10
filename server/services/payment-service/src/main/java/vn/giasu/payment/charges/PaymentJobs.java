@@ -122,6 +122,8 @@ public class PaymentJobs implements DemoJob {
                 SELECT min(t) FROM (
                     SELECT expires_at AS t FROM charges WHERE status = 'PENDING'
                     UNION ALL SELECT hold_sent_at + interval '10 minutes' FROM charges WHERE status = 'PAID_AWAITING_HOLD' AND hold_sent_at IS NOT NULL
+                    UNION ALL SELECT updated_at + interval '1 minute' FROM charges
+                        WHERE status = 'HOLD_UNKNOWN' OR (status = 'REFUNDING' AND refund_sent_at IS NOT NULL)
                 ) due WHERE t > app_now()""").query(OffsetDateTime.class).optional().map(OffsetDateTime::toInstant);
     }
 

@@ -212,7 +212,7 @@ export type PaymentQuote = {
   planId: string; tutorId: string; planVersion: string; rank: number; mode: "ONLINE" | "OFFLINE"; unitPrice: number; amount: number;
   holdExpiresAt: string; items: ChargeItem[];
 };
-export type ChargeStatus = "PENDING" | "EXPIRED" | "FAILED" | "PAID_AWAITING_HOLD" | "HOLD_UNKNOWN" | "HELD" | "REFUNDING" | "REFUNDED";
+export type ChargeStatus = "PENDING" | "EXPIRED" | "FAILED" | "PAID_AWAITING_HOLD" | "HOLD_UNKNOWN" | "HELD" | "REFUNDING" | "REFUNDED" | "REFUND_FAILED";
 export type RefundReason = "LATE" | "MISMATCH" | "HOLD_FAILED" | "PLAN_EXPIRED" | "DUPLICATE";
 /** payUrl only while the request can still be paid. */
 export type Charge = {

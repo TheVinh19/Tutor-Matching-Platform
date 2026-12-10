@@ -23,6 +23,7 @@ export const CHARGE_STATUS: Record<ChargeStatus, [string, Tone]> = {
   PENDING: ["Chờ thanh toán", "warning"], EXPIRED: ["Yêu cầu đã hết hạn", "outline"], FAILED: ["Thanh toán không thành công", "destructive"],
   PAID_AWAITING_HOLD: ["Đã nhận tiền · Đang xác nhận lịch học", "info"], HOLD_UNKNOWN: ["Đã nhận tiền · Đang tra soát", "warning"],
   HELD: ["Đã nhận tiền · Đang xác nhận lịch học", "info"], REFUNDING: ["Đang hoàn tiền", "warning"], REFUNDED: ["Đã hoàn tiền", "outline"],
+  REFUND_FAILED: ["Hoàn tiền chưa thành công · Đang đối soát", "destructive"],
 };
 export const REFUND_REASON: Record<RefundReason, string> = {
   LATE: "Thanh toán sau khi yêu cầu đã hết hạn.",

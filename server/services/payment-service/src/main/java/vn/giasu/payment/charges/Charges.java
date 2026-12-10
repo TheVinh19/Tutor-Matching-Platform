@@ -105,6 +105,9 @@ public class Charges {
     }
 
     private Charge open(UUID learnerId, Quote q) {
+        // Same row locks as onPayment: a report landing between the checks below would otherwise let a paid request look absent.
+        jdbc.sql("SELECT id FROM charges WHERE plan_id = ? AND plan_version = ? FOR UPDATE").params(q.planId(), q.planVersion())
+                .query(UUID.class).list();
         boolean paid = jdbc.sql("""
                 SELECT count(*) FROM charges WHERE plan_id = ? AND plan_version = ? AND status IN ('PAID_AWAITING_HOLD', 'HOLD_UNKNOWN', 'HELD')""")
                 .params(q.planId(), q.planVersion()).query(Long.class).single() > 0;
@@ -202,7 +205,10 @@ public class Charges {
             event.put("amount", c.paidAmount());
             event.put("sessionIds", items(c.id()).stream().map(Item::sessionId).toList());
             outbox.add(TOPIC, c.planId().toString(), "PaymentSucceeded", event);
-        } else if (commandId.equals(c.refundCommandId()) && "REFUNDING".equals(c.status()) && "OK".equals(result)) {
+        } else if (commandId.equals(c.refundCommandId()) && "REFUNDING".equals(c.status()) && !"OK".equals(result)) {
+            // Partner refused the refund: stop the lookups and leave it to the admin's reconciliation, not a silent retry.
+            jdbc.sql("UPDATE charges SET status = 'REFUND_FAILED', updated_at = app_now() WHERE id = ?").param(c.id()).update();
+        } else if (commandId.equals(c.refundCommandId()) && "REFUNDING".equals(c.status())) {
             jdbc.sql("UPDATE charges SET status = 'REFUNDED', updated_at = app_now() WHERE id = ?").param(c.id()).update();
             outbox.add(TOPIC, c.planId().toString(), "PaymentRefunded",
                     Map.of("chargeId", c.id(), "planId", c.planId(), "amount", c.paidAmount(), "reason", c.refundReason()));

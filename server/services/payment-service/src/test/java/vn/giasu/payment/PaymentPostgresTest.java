@@ -63,6 +63,7 @@ class PaymentPostgresTest {
     @Autowired Charges charges;
     @Autowired PaymentJobs jobs;
     @Autowired ProcessedEvents processed;
+    @Autowired org.springframework.transaction.support.TransactionTemplate tx;
     @MockitoBean BookingClient booking;
     @MockitoSpyBean PartnerClient partner;
     MockMvc mvc;
@@ -201,6 +202,52 @@ class PaymentPostgresTest {
         jobs.runDue();
         assertEquals("REFUNDING", state(charge));
         assertEquals("HOLD_FAILED", jdbc.sql("SELECT refund_reason FROM charges WHERE id = ?").param(charge).query(String.class).single());
+    }
+
+    /** A payment report committing while the learner clicks again must not leave that request looking unpaid (no second QR). */
+    @Test
+    void clickDuringAPaymentReportWaitsForIt() throws Exception {
+        UUID charge = start();
+        java.util.concurrent.CountDownLatch locked = new java.util.concurrent.CountDownLatch(1);
+        Thread report = new Thread(() -> tx.executeWithoutResult(s -> {
+            jdbc.sql("UPDATE charges SET status = 'PAID_AWAITING_HOLD', hold_command_id = ?, paid_amount = amount, paid_at = app_now(), hold_sent_at = app_now() WHERE id = ?").params(UUID.randomUUID(), charge).update();
+            locked.countDown();
+            try { Thread.sleep(700); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        }));
+        report.start();
+        locked.await();
+        call(post("/api/v1/payments/plans/" + plan + "/charges"), learner, "LEARNER")
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ALREADY_PAID"));
+        report.join();
+        assertEquals(1L, jdbc.sql("SELECT count(*) FROM charges WHERE plan_id = ?").param(plan).query(Long.class).single());
+    }
+
+    @Test
+    void refusedRefundStopsForReconciliation() throws Exception {
+        UUID charge = start();
+        paid(charge, 1150000, OffsetDateTime.now(ZoneOffset.UTC));
+        jobs.runDue();
+        UUID refund = command(charge, "refund_command_id");
+        charges.onCommand(refund, "REJECTED", "{}");
+        assertEquals("REFUND_FAILED", state(charge));
+        jdbc.sql("UPDATE charges SET updated_at = app_now() - interval '2 minutes' WHERE id = ?").param(charge).update();
+        jobs.runDue();
+        verify(partner, times(0)).lookup(refund); // no endless lookups of a settled answer
+    }
+
+    /** The demo clock stops at the one-minute lookup instead of jumping past it. */
+    @Test
+    void lookupMinuteIsADemoClockStop() throws Exception {
+        UUID charge = start();
+        paid(charge, 1200000, OffsetDateTime.now(ZoneOffset.UTC));
+        jobs.runDue();
+        // Other tests' charges must not be due first.
+        jdbc.sql("UPDATE charges SET status = 'EXPIRED' WHERE status IN ('PENDING', 'PAID_AWAITING_HOLD', 'HOLD_UNKNOWN') AND id <> ?").param(charge).update();
+        jdbc.sql("UPDATE charges SET status = 'REFUNDED' WHERE status = 'REFUNDING'").update();
+        jdbc.sql("UPDATE charges SET status = 'HOLD_UNKNOWN', updated_at = app_now() WHERE id = ?").param(charge).update();
+        OffsetDateTime lookup = jdbc.sql("SELECT updated_at + interval '1 minute' FROM charges WHERE id = ?").param(charge)
+                .query(OffsetDateTime.class).single();
+        assertEquals(lookup.toInstant(), jobs.nextDue().orElseThrow());
     }
 
     @Test
