@@ -1,4 +1,4 @@
-import type { ChargeStatus, EvidenceKind, RefundReason,
+import type { ChargeStatus, EvidenceKind, Refund, RefundReason, WaitingReceipt,
   AiCallStatus, AiFeature, AiProvider, CaseInfo, CaseOutcome, Channel, ExamKind, ExpEntry, Mode, PlanStatus, ProfileStatus, QuestionStatus, RankFlag, ReviewStatus, SessionStatus, Strike,
   StrikeProposal, TicketCategory, TicketStatus,
 } from "@/types/api";
@@ -21,16 +21,22 @@ export const PLAN_STATUS: Record<PlanStatus, [string, Tone]> = {
 /** What the learner sees on the payment status page (spec 2026-12-10, mục 7). */
 export const CHARGE_STATUS: Record<ChargeStatus, [string, Tone]> = {
   PENDING: ["Chờ thanh toán", "warning"], EXPIRED: ["Yêu cầu đã hết hạn", "outline"], FAILED: ["Thanh toán không thành công", "destructive"],
-  PAID_AWAITING_HOLD: ["Đã nhận tiền · Đang xác nhận lịch học", "info"], HOLD_UNKNOWN: ["Đã nhận tiền · Đang tra soát", "warning"],
-  HELD: ["Đã nhận tiền · Đang xác nhận lịch học", "info"], REFUNDING: ["Đang hoàn tiền", "warning"], REFUNDED: ["Đã hoàn tiền", "outline"],
-  REFUND_FAILED: ["Hoàn tiền chưa thành công · Đang đối soát", "destructive"],
+  PAID: ["Đã nhận tiền · Đang xác nhận lịch học", "info"], VOID: ["Không chốt được lịch", "destructive"],
 };
+export const REFUND_STATUS: Record<Refund["status"], [string, Tone]> = {
+  REFUNDING: ["Đang hoàn", "warning"], REFUNDED: ["Đã hoàn", "success"], REVIEW: ["Chưa hoàn được", "destructive"],
+};
+export const REVIEW_REASON: Record<WaitingReceipt["reviewReason"], [string, Tone]> = {
+  NO_INVOICE: ["Không rõ hóa đơn", "warning"], REFUND_FAILED: ["Hoàn thất bại", "destructive"],
+};
+export const PROVIDER_LABEL: Record<string, string> = { PARTNER_MOCK: "Đối tác giả lập" };
 export const REFUND_REASON: Record<RefundReason, string> = {
   LATE: "Thanh toán sau khi yêu cầu đã hết hạn.",
   MISMATCH: "Số tiền nhận được không khớp số tiền cần trả.",
   HOLD_FAILED: "Đối tác không giữ được tiền.",
   PLAN_EXPIRED: "Kế hoạch đã hết hạn giữ lịch hoặc không còn hiệu lực, không chốt được lịch.",
-  DUPLICATE: "Kế hoạch đã được chốt bằng một giao dịch khác.",
+  DUPLICATE: "Kỳ học đã được thanh toán bằng một giao dịch khác.",
+  MANUAL: "Quản trị viên đã kiểm tra và hoàn lại.",
 };
 export const SESSION_STATUS: Record<SessionStatus, [string, Tone]> = {
   HELD: ["Đang giữ chỗ", "warning"], SCHEDULED: ["Đã chốt", "info"], IN_PROGRESS: ["Đang học", "info"],

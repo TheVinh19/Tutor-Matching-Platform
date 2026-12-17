@@ -10,7 +10,7 @@ Xem [cây thư mục](docs/repository-layout.md), [kiến trúc](docs/architectu
 - `server/services/`: identity (8081), tutor (8082), booking (8083), payment (8084), notification (8085), assessment (8086), care (8087), ai (8089).
 - `server/libs/`: vị trí thư viện chung, chưa là Maven module.
 - `web/`: Next.js, React, TypeScript; ba khu vực Người thuê, Gia sư, Admin.
-- `mock/`: vị trí nhà cung cấp thanh toán giả lập, chưa có server chạy.
+- `mock/payment-provider/`: đối tác thanh toán giả lập (cổng 9000), ứng dụng Spring Boot riêng.
 - `infra/`: Compose, PostgreSQL, Kafka, Redis, Mailpit, Nginx; vị trí giám sát/storage.
 - `docs/`: kiến trúc, domain/route map, API, database, ADR, quy ước, mock contract.
 - `Tai lieu/`: 5 DOCX gốc được giữ nguyên.
@@ -109,7 +109,7 @@ Backend: test route Gateway, test JWT/phân quyền cho 5 service và test API i
 
 ## Phạm vi và dữ liệu
 
-Module có README trong package/features/libs/mock/monitoring là vị trí thiết kế. Chưa có ERD chi tiết, OpenAPI/Swagger UI, thư viện form/UI, Postman/Playwright, outbox, giám sát hoặc triển khai VPS. Chỉ thêm khi triển khai chức năng tương ứng.
+Module có README trong package/features/libs/mock/monitoring là vị trí thiết kế. Chưa có OpenAPI/Swagger UI, Playwright, giám sát hoặc triển khai VPS. Chỉ thêm khi triển khai chức năng tương ứng.
 
 Thanh toán/hoàn/chi của đồ án chỉ mô phỏng. Không giữ tiền thật; không có LMS/đăng ký khóa học, SSO, cổng tuyển dụng, lọc giá hoặc thuật toán xếp hạng gia sư. Khảo thí, trợ lý AI và chăm sóc khách hàng (vai trò CSKH) đã chốt phạm vi mức 2 theo P16–P18 nhưng chưa triển khai. Không commit .env, bí mật hoặc bằng chứng riêng. Chỉ public asset nằm ở web/public.
 

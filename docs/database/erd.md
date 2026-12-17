@@ -3,6 +3,7 @@
 Sinh từ migration Flyway (`server/services/*/src/main/resources/db/migration`). Mỗi service một database riêng trên cùng instance PostgreSQL.
 
 - Nét liền: khóa ngoại thật trong cùng database.
+- Không vẽ bảng kỹ thuật `outbox`, `processed_events`, `demo_clock`, và hai bảng cũ `webhook_events`, `charges_legacy` của payment (chỉ để đối chiếu).
 - Nét đứt: liên kết logic bằng ID, không có khóa ngoại (khác database hoặc cố ý không ràng buộc).
 
 Bản ảnh: [erd.png](../diagrams/erd.png), [erd.svg](../diagrams/erd.svg).
@@ -159,6 +160,75 @@ erDiagram
         timestamptz read_at
     }
 
+    %% ===== payment_db (payment-service) =====
+    rank_prices {
+        int rank PK "1-3"
+        varchar(16) mode PK "ONLINE | OFFLINE"
+        bigint per_hour
+        bigint per_session
+    }
+    charges {
+        uuid id PK
+        varchar(16) code UK "LUMI + 10 ký tự"
+        uuid plan_id
+        varchar(40) plan_version
+        uuid learner_id
+        uuid tutor_id
+        varchar(16) kind "PLAN | RENEWAL | TOP_UP"
+        bigint amount "VND"
+        int fee_percent "chốt lúc tạo"
+        varchar(16) provider
+        text pay_url
+        timestamptz expires_at
+        varchar(24) status "PENDING | EXPIRED | FAILED | PAID | VOID"
+        timestamptz plan_confirmed_at
+    }
+    charge_items {
+        uuid charge_id PK, FK
+        uuid session_id PK
+        timestamptz start_at
+        int rank
+        varchar(16) mode
+        bigint unit_price
+        bigint amount
+    }
+    receipts {
+        uuid id PK
+        varchar(16) provider UK "UK cùng provider_txn"
+        varchar(64) provider_txn UK
+        uuid charge_id FK "nullable"
+        bigint amount
+        timestamptz paid_at
+        varchar(16) status "ALLOCATED | REFUNDING | REFUNDED | REVIEW"
+        varchar(16) review_reason "NO_INVOICE | REFUND_FAILED"
+    }
+    refunds {
+        uuid id PK "mã lệnh gửi đối tác"
+        uuid receipt_id FK
+        bigint amount
+        varchar(16) reason
+        varchar(16) status "PENDING | SENT | DONE | FAILED"
+        uuid requested_by "admin, nullable"
+    }
+    session_funds {
+        uuid receipt_id PK, FK
+        uuid session_id PK
+        uuid charge_id FK
+        bigint amount
+        varchar(16) status "HELD | REFUNDING | REFUNDED"
+    }
+    ledger_entries {
+        bigint id PK "chỉ thêm, không sửa"
+        timestamptz at
+        varchar(16) from_state
+        varchar(16) to_state
+        bigint amount
+        uuid receipt_id FK
+        uuid session_id
+        uuid refund_id FK
+        uuid actor_id
+    }
+
     %% Khóa ngoại thật
     tutor_profiles ||--o{ tutor_subjects : "dạy"
     subjects ||--o{ tutor_subjects : ""
@@ -170,7 +240,18 @@ erDiagram
     plans ||--o{ sessions : "sinh buổi"
     sessions ||--o{ session_offer_windows : "khung đổi lịch"
 
+    charges ||--o{ charge_items : "tiền từng buổi"
+    charges ||--o{ receipts : "giao dịch nhận"
+    receipts ||--o{ refunds : "lệnh hoàn"
+    receipts ||--o{ session_funds : "tiền giữ"
+    charges ||--o{ session_funds : ""
+    receipts ||--o{ ledger_entries : "sổ cái"
+    refunds ||--o{ ledger_entries : ""
+
     %% Liên kết logic (không FK)
+    plans ||..o{ charges : "plan_id"
+    sessions ||..o{ charge_items : "session_id"
+    sessions ||..o{ session_funds : "session_id"
     accounts ||..o| tutor_profiles : "account_id"
     accounts ||..o{ plans : "learner_id"
     tutor_profiles ||..o{ plans : "tutor_id"

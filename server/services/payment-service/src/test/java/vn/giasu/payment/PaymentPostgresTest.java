@@ -1,9 +1,10 @@
 package vn.giasu.payment;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
@@ -23,8 +24,10 @@ import java.time.ZoneOffset;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -44,11 +47,12 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import vn.giasu.common.events.ProcessedEvents;
 import vn.giasu.common.security.JwtIssuer;
-import vn.giasu.payment.charges.Charges;
 import vn.giasu.payment.charges.PaymentJobs;
+import vn.giasu.payment.charges.Receipts;
 import vn.giasu.payment.partner.PartnerClient;
+import vn.giasu.payment.refunds.Refunds;
 
-/** Charge per session, idempotent request, the partner's reports, hold, refund reasons and booking's answer. Skipped without Docker. */
+/** Invoice per session, each transaction decided once, money held per session, refunds, admin list and booking's answer. Skipped without Docker. */
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(classes = PaymentApplication.class, properties = {"JWT_SECRET=test-secret-test-secret-test-secret-123",
         "payment.jobs.delay=3600000", "payment.partner.webhook-secret=hook-secret", "events.relay.enabled=false",
@@ -60,11 +64,13 @@ class PaymentPostgresTest {
     @Autowired WebApplicationContext context;
     @Autowired JwtIssuer issuer;
     @Autowired JdbcClient jdbc;
-    @Autowired Charges charges;
+    @Autowired Receipts receipts;
+    @Autowired Refunds refunds;
     @Autowired PaymentJobs jobs;
     @Autowired ProcessedEvents processed;
     @Autowired org.springframework.transaction.support.TransactionTemplate tx;
     @MockitoBean BookingClient booking;
+    @MockitoBean Notifier notifier;
     @MockitoSpyBean PartnerClient partner;
     MockMvc mvc;
 
@@ -82,7 +88,7 @@ class PaymentPostgresTest {
                 OffsetDateTime.now(ZoneOffset.UTC).plusHours(20), "ONLINE", 2, null,
                 sessions.stream().map(s -> new BookingClient.QuoteSession(s, first.plusDays(sessions.indexOf(s) * 7L))).toList()));
         doReturn("http://partner/pay/x").when(partner).createCharge(any(), anyLong(), any(), any());
-        doNothing().when(partner).command(any(), any(), any(), anyLong());
+        doNothing().when(partner).refund(any(), any(), any(), anyLong());
     }
 
     ResultActions call(MockHttpServletRequestBuilder req, UUID id, String role) throws Exception {
@@ -97,12 +103,52 @@ class PaymentPostgresTest {
 
     String state(UUID charge) { return jdbc.sql("SELECT status FROM charges WHERE id = ?").param(charge).query(String.class).single(); }
 
-    void paid(UUID charge, long amount, OffsetDateTime paidAt) {
-        charges.onPayment(new PartnerClient.PaymentReport(charge, "PAY" + charge.toString().substring(0, 8), "PAID", amount, paidAt), "{}");
+    void paid(UUID charge, String txn, long amount, OffsetDateTime paidAt) {
+        receipts.onPartnerReport(new PartnerClient.PaymentReport(charge, txn, "PAID", amount, paidAt), "{}");
     }
 
-    UUID command(UUID charge, String column) {
-        return jdbc.sql("SELECT " + column + " FROM charges WHERE id = ?").param(charge).query(UUID.class).single();
+    /** Pays now; returns the transaction code. */
+    String paid(UUID charge, long amount) {
+        String txn = "PAY" + UUID.randomUUID();
+        paid(charge, txn, amount, OffsetDateTime.now(ZoneOffset.UTC));
+        return txn;
+    }
+
+    String receipt(String txn) { return jdbc.sql("SELECT status FROM receipts WHERE provider_txn = ?").param(txn).query(String.class).single(); }
+
+    UUID refundOf(String txn) {
+        return jdbc.sql("SELECT f.id FROM refunds f JOIN receipts r ON r.id = f.receipt_id WHERE r.provider_txn = ? ORDER BY f.created_at DESC, f.id LIMIT 1")
+                .param(txn).query(UUID.class).single();
+    }
+
+    String refund(String txn, String column) {
+        return jdbc.sql("SELECT " + column + " FROM refunds WHERE id = ?").param(refundOf(txn)).query(String.class).single();
+    }
+
+    long held(UUID charge) {
+        return jdbc.sql("SELECT coalesce(sum(amount), 0) FROM session_funds WHERE charge_id = ? AND status = 'HELD'").param(charge).query(Long.class).single();
+    }
+
+    void booking(UUID charge, String type, String reason) {
+        receipts.onBookingEvent(processed.parse("""
+                {"eventId":"%s","type":"%s","payload":{"planId":"%s","chargeId":"%s","reason":"%s"}}""".formatted(UUID.randomUUID(), type, plan, charge, reason)));
+    }
+
+    long balance(String state) {
+        return jdbc.sql("SELECT coalesce(sum(CASE WHEN to_state = :s THEN amount ELSE -amount END), 0) FROM ledger_entries WHERE :s IN (from_state, to_state)")
+                .param("s", state).query(Long.class).single();
+    }
+
+    long sum(String sql) { return jdbc.sql(sql).query(Long.class).single(); }
+
+    /** After every test: received = held + being refunded + refunded + waiting for an admin, in the ledger and in the records. */
+    @AfterEach
+    void everyDongIsAccountedFor() {
+        assertEquals(sum("SELECT coalesce(sum(amount), 0) FROM receipts"), balance("HELD") + balance("REFUNDING") + balance("REFUNDED") + balance("REVIEW"));
+        assertEquals(sum("SELECT coalesce(sum(amount), 0) FROM session_funds WHERE status = 'HELD'"), balance("HELD"));
+        assertEquals(sum("SELECT coalesce(sum(amount), 0) FROM refunds WHERE status IN ('PENDING', 'SENT')"), balance("REFUNDING"));
+        assertEquals(sum("SELECT coalesce(sum(amount), 0) FROM refunds WHERE status = 'DONE'"), balance("REFUNDED"));
+        assertEquals(sum("SELECT coalesce(sum(amount), 0) FROM receipts WHERE status = 'REVIEW'"), balance("REVIEW"));
     }
 
     long outbox(String type, UUID charge) {
@@ -132,38 +178,36 @@ class PaymentPostgresTest {
     }
 
     @Test
-    void paidInTimeIsHeldThenReportedToBooking() throws Exception {
+    void paidInTimeIsHeldPerSessionAndReportedToBooking() throws Exception {
         UUID charge = start();
         OffsetDateTime expires = jdbc.sql("SELECT expires_at FROM charges WHERE id = ?").param(charge).query(OffsetDateTime.class).single();
         // Paid one minute before the deadline, report arrives after it (and after the request expired): still in time.
         jdbc.sql("UPDATE charges SET status = 'EXPIRED' WHERE id = ?").param(charge).update();
-        paid(charge, 1200000, expires.minusMinutes(1));
-        paid(charge, 1200000, expires.minusMinutes(1)); // same providerRef again: ignored
-        assertEquals("PAID_AWAITING_HOLD", state(charge));
+        String txn = "PAY" + charge;
+        paid(charge, txn, 1200000, expires.minusMinutes(1));
+        paid(charge, txn, 1200000, expires.minusMinutes(1)); // same transaction again: ignored
+        assertEquals("PAID", state(charge));
+        assertEquals("ALLOCATED", receipt(txn));
+        assertEquals(1200000L, held(charge));
+        assertEquals(4L, jdbc.sql("SELECT count(*) FROM session_funds WHERE charge_id = ? AND amount = 300000").param(charge).query(Long.class).single());
+        assertEquals(1L, outbox("PaymentSucceeded", charge));
+        verify(notifier, times(1)).send(eq(learner), eq("PAYMENT_RECEIVED"), eq("Đã nhận 1.200.000đ"), contains("LUMI"), eq(plan));
         call(post("/api/v1/payments/plans/" + plan + "/charges"), learner, "LEARNER").andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("ALREADY_PAID"));
 
-        jobs.runDue();
-        UUID hold = command(charge, "hold_command_id");
-        verify(partner).command(hold, "HOLD", charge, 1200000L);
-        charges.onCommand(hold, "OK", "{}");
-        charges.onCommand(hold, "OK", "{}");
-        assertEquals("HELD", state(charge));
-        assertEquals(1L, outbox("PaymentSucceeded", charge));
-
-        charges.onBookingEvent(processed.parse("""
-                {"eventId":"%s","type":"PlanConfirmed","payload":{"planId":"%s","chargeId":"%s"}}""".formatted(UUID.randomUUID(), plan, charge)));
+        booking(charge, "PlanConfirmed", "");
         call(get("/api/v1/payments/plans/" + plan + "/charge"), learner, "LEARNER")
-                .andExpect(jsonPath("$.status").value("HELD")).andExpect(jsonPath("$.payUrl").doesNotExist())
-                .andExpect(jsonPath("$.planConfirmedAt").exists());
+                .andExpect(jsonPath("$.status").value("PAID")).andExpect(jsonPath("$.payUrl").doesNotExist())
+                .andExpect(jsonPath("$.heldAmount").value(1200000)).andExpect(jsonPath("$.providerTxn").value(txn))
+                .andExpect(jsonPath("$.refunds.length()").value(0)).andExpect(jsonPath("$.planConfirmedAt").exists());
+        call(get("/api/v1/payments/plans/" + plan + "/charge"), UUID.randomUUID(), "LEARNER").andExpect(status().isForbidden());
     }
 
     /** Booking never answered (event lost or skipped): the same event goes out again, until the answer arrives. */
     @Test
     void unansweredPaymentIsReportedToBookingAgain() throws Exception {
         UUID charge = start();
-        paid(charge, 1200000, OffsetDateTime.now(ZoneOffset.UTC));
-        charges.onCommand(command(charge, "hold_command_id"), "OK", "{}");
+        paid(charge, 1200000);
         String unsent = "SELECT count(*) FROM outbox WHERE sent_at IS NULL AND event_key = ? AND body LIKE '%PaymentSucceeded%'";
         jdbc.sql("UPDATE outbox SET sent_at = now() - interval '9 minutes' WHERE event_key = ?").param(plan.toString()).update();
         jobs.runDue();
@@ -173,57 +217,172 @@ class PaymentPostgresTest {
         assertEquals(1L, jdbc.sql(unsent).param(plan.toString()).query(Long.class).single());
         assertEquals(1L, outbox("PaymentSucceeded", charge)); // the same event, not a second one
 
-        charges.onBookingEvent(processed.parse("""
-                {"eventId":"%s","type":"PlanConfirmed","payload":{"planId":"%s","chargeId":"%s"}}""".formatted(UUID.randomUUID(), plan, charge)));
+        booking(charge, "PlanConfirmed", "");
         jdbc.sql("UPDATE outbox SET sent_at = now() - interval '11 minutes' WHERE event_key = ?").param(plan.toString()).update();
         jobs.runDue();
         assertEquals(0L, jdbc.sql(unsent).param(plan.toString()).query(Long.class).single());
     }
 
     @Test
-    void lateWrongAmountAndExpiredPlanAreRefundedOnce() throws Exception {
-        UUID late = start();
-        OffsetDateTime expires = jdbc.sql("SELECT expires_at FROM charges WHERE id = ?").param(late).query(OffsetDateTime.class).single();
-        paid(late, 1200000, expires.plusSeconds(30));
-        assertEquals("REFUNDING", state(late));
-        assertEquals("LATE", jdbc.sql("SELECT refund_reason FROM charges WHERE id = ?").param(late).query(String.class).single());
+    void latePaymentIsRefundedOnce() throws Exception {
+        UUID charge = start();
+        OffsetDateTime expires = jdbc.sql("SELECT expires_at FROM charges WHERE id = ?").param(charge).query(OffsetDateTime.class).single();
+        String txn = "PAY" + charge;
+        paid(charge, txn, 1200000, expires.plusSeconds(30));
+        assertEquals("REFUNDING", receipt(txn));
+        assertEquals("LATE", refund(txn, "reason"));
+        assertEquals(0L, held(charge));
+        assertEquals(0L, outbox("PaymentSucceeded", charge));
         jobs.runDue();
-        UUID refund = command(late, "refund_command_id");
-        verify(partner).command(refund, "REFUND_CHARGE", late, 1200000L);
-        charges.onCommand(refund, "OK", "{}");
-        assertEquals("REFUNDED", state(late));
-        assertEquals(1L, outbox("PaymentRefunded", late));
-
-        UUID under = start();
-        paid(under, 1150000, OffsetDateTime.now(ZoneOffset.UTC));
-        assertEquals("MISMATCH", jdbc.sql("SELECT refund_reason FROM charges WHERE id = ?").param(under).query(String.class).single());
-        jobs.runDue();
-        verify(partner).command(command(under, "refund_command_id"), "REFUND_CHARGE", under, 1150000L); // what was received
-
-        UUID held = start();
-        paid(held, 1200000, OffsetDateTime.now(ZoneOffset.UTC));
-        charges.onCommand(command(held, "hold_command_id"), "OK", "{}");
-        String failed = """
-                {"eventId":"%s","type":"PlanConfirmFailed","payload":{"planId":"%s","chargeId":"%s","reason":"HOLD_EXPIRED"}}"""
-                .formatted(UUID.randomUUID(), plan, held);
-        charges.onBookingEvent(processed.parse(failed));
-        charges.onBookingEvent(processed.parse(failed));
-        assertEquals("PLAN_EXPIRED", jdbc.sql("SELECT refund_reason FROM charges WHERE id = ?").param(held).query(String.class).single());
+        UUID order = refundOf(txn);
+        verify(partner).refund(order, "PARTNER_MOCK", txn, 1200000L);
+        call(get("/api/v1/payments/plans/" + plan + "/charge"), learner, "LEARNER")
+                .andExpect(jsonPath("$.refunds[0].status").value("REFUNDING")).andExpect(jsonPath("$.refunds[0].reason").value("LATE"));
+        verify(notifier, times(0)).send(any(), eq("PAYMENT_REFUNDED"), any(), any(), any());
+        refunds.answered(order, "OK");
+        refunds.answered(order, "OK");
+        refunds.answered(order, "REJECTED"); // the first final answer stands
+        assertEquals("REFUNDED", receipt(txn));
+        assertEquals(1L, outbox("PaymentRefunded", charge));
+        verify(notifier, times(1)).send(eq(learner), eq("PAYMENT_REFUNDED"), eq("Đã hoàn 1.200.000đ"), any(), eq(plan));
     }
 
     @Test
-    void unansweredHoldIsLookedUpAndRejectedHoldRefunded() throws Exception {
+    void wrongAmountIsRefundedAndNeverAddedUp() throws Exception {
         UUID charge = start();
-        paid(charge, 1200000, OffsetDateTime.now(ZoneOffset.UTC));
+        String under = paid(charge, 1150000);
+        assertEquals("MISMATCH", refund(under, "reason"));
+        assertEquals("1150000", refund(under, "amount::text")); // what was received
+        assertEquals("FAILED", state(charge)); // the partner's page takes one payment
+        UUID next = start();
+        paid(next, 50000);
+        assertEquals(0L, held(next));
+        String exact = paid(start(), 1200000);
+        assertEquals("ALLOCATED", receipt(exact));
+    }
+
+    @Test
+    void secondTransactionIsRefundedEvenAfterTheScheduleIsConfirmed() throws Exception {
+        UUID charge = start();
+        paid(charge, 1200000);
+        booking(charge, "PlanConfirmed", "");
+        String again = paid(charge, 1200000);
+        assertEquals("DUPLICATE", refund(again, "reason"));
+        assertEquals("PAID", state(charge));
+        assertEquals(1200000L, held(charge));
+        assertEquals(1L, outbox("PaymentSucceeded", charge));
+    }
+
+    @Test
+    void twoTransactionsAtTheSameMomentPayOnce() throws Exception {
+        UUID charge = start();
+        CompletableFuture<String> a = CompletableFuture.supplyAsync(() -> paid(charge, 1200000));
+        CompletableFuture<String> b = CompletableFuture.supplyAsync(() -> paid(charge, 1200000));
+        assertEquals(List.of("ALLOCATED", "REFUNDING"), List.of(receipt(a.get()), receipt(b.get())).stream().sorted().toList());
+        assertEquals(1200000L, held(charge));
+        assertEquals(1L, outbox("PaymentSucceeded", charge));
+    }
+
+    @Test
+    void refusedScheduleSendsEveryHeldSessionBack() throws Exception {
+        UUID charge = start();
+        String txn = paid(charge, 1200000);
+        String failed = """
+                {"eventId":"%s","type":"PlanConfirmFailed","payload":{"planId":"%s","chargeId":"%s","reason":"HOLD_EXPIRED"}}"""
+                .formatted(UUID.randomUUID(), plan, charge);
+        receipts.onBookingEvent(processed.parse(failed));
+        receipts.onBookingEvent(processed.parse(failed));
+        assertEquals("VOID", state(charge));
+        assertEquals("PLAN_EXPIRED", refund(txn, "reason"));
+        assertEquals(0L, held(charge));
+        refunds.answered(refundOf(txn), "OK");
+        assertEquals(4L, jdbc.sql("SELECT count(*) FROM session_funds WHERE charge_id = ? AND status = 'REFUNDED'").param(charge).query(Long.class).single());
+        start(); // the proposal can be paid again if booking still holds it
+    }
+
+    /** Booking confirmed with this very payment; a later refusal must not send the money of a running schedule back. */
+    @Test
+    void confirmedScheduleKeepsItsMoney() throws Exception {
+        UUID charge = start();
+        paid(charge, 1200000);
+        booking(charge, "PlanConfirmed", "");
+        booking(charge, "PlanConfirmFailed", "ALREADY_CONFIRMED");
+        assertEquals("PAID", state(charge));
+        assertEquals(1200000L, held(charge));
+    }
+
+    @Test
+    void renewalPeriodIsPaidAndHeldTheSameWay() throws Exception {
+        BookingClient.Quote q = booking.quote(plan);
+        when(booking.quote(plan)).thenReturn(new BookingClient.Quote(plan, learner, q.tutorId(), q.status(), q.version(), q.holdExpiresAt(), q.mode(),
+                q.rank(), UUID.randomUUID(), q.sessions()));
+        UUID charge = start();
+        paid(charge, 1200000);
+        assertEquals(1200000L, held(charge));
+        assertEquals(1L, jdbc.sql("SELECT count(*) FROM outbox WHERE event_key = ? AND body LIKE '%\"kind\":\"RENEWAL\"%'").param(plan.toString())
+                .query(Long.class).single());
+    }
+
+    @Test
+    void unansweredRefundIsLookedUpAndLostOrderSentAgain() throws Exception {
+        UUID charge = start();
+        String txn = paid(charge, 1150000);
+        UUID order = refundOf(txn);
         jobs.runDue();
-        jdbc.sql("UPDATE charges SET hold_sent_at = app_now() - interval '11 minutes' WHERE id = ?").param(charge).update();
+        assertEquals("SENT", refund(txn, "status"));
+        doReturn("NOT_FOUND").when(partner).lookup(order);
+        jdbc.sql("UPDATE refunds SET updated_at = app_now() - interval '2 minutes' WHERE id = ?").param(order).update();
         jobs.runDue();
-        assertEquals("HOLD_UNKNOWN", state(charge));
-        doReturn("REJECTED").when(partner).lookup(command(charge, "hold_command_id"));
-        jdbc.sql("UPDATE charges SET updated_at = app_now() - interval '2 minutes' WHERE id = ?").param(charge).update();
+        assertEquals("PENDING", refund(txn, "status"));
         jobs.runDue();
-        assertEquals("REFUNDING", state(charge));
-        assertEquals("HOLD_FAILED", jdbc.sql("SELECT refund_reason FROM charges WHERE id = ?").param(charge).query(String.class).single());
+        verify(partner, times(2)).refund(order, "PARTNER_MOCK", txn, 1150000L); // same id: the partner refunds once
+        doReturn("OK").when(partner).lookup(order);
+        jdbc.sql("UPDATE refunds SET updated_at = app_now() - interval '2 minutes' WHERE id = ?").param(order).update();
+        jobs.runDue();
+        assertEquals("REFUNDED", receipt(txn));
+    }
+
+    @Test
+    void adminSendsUnmatchedAndRefusedMoneyBackByHand() throws Exception {
+        UUID admin = UUID.randomUUID();
+        String stray = "PAY" + UUID.randomUUID();
+        receipts.record(new Receipts.Incoming("PARTNER_MOCK", stray, null, 70000, OffsetDateTime.now(ZoneOffset.UTC), "chuyen tien", "{}"));
+        receipts.record(new Receipts.Incoming("PARTNER_MOCK", stray, null, 70000, OffsetDateTime.now(ZoneOffset.UTC), "chuyen tien", "{}"));
+        String refused = paid(start(), 1150000);
+        UUID first = refundOf(refused);
+        refunds.answered(first, "REJECTED");
+        assertEquals("REVIEW", receipt(refused));
+
+        String waiting = "/api/v1/payments/admin/receipts/waiting";
+        call(get(waiting), learner, "LEARNER").andExpect(status().isForbidden());
+        call(get(waiting), UUID.randomUUID(), "SUPPORT").andExpect(status().isForbidden());
+        call(get(waiting), admin, "ADMIN").andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.providerTxn == '" + stray + "')].reviewReason").value("NO_INVOICE"))
+                .andExpect(jsonPath("$[?(@.providerTxn == '" + refused + "')].reviewReason").value("REFUND_FAILED"))
+                .andExpect(jsonPath("$[?(@.providerTxn == '" + refused + "')].refundReason").value("MISMATCH"));
+
+        for (String txn : List.of(stray, refused)) {
+            UUID id = jdbc.sql("SELECT id FROM receipts WHERE provider_txn = ?").param(txn).query(UUID.class).single();
+            String url = "/api/v1/payments/admin/receipts/" + id + "/refund";
+            call(post(url).contentType(MediaType.APPLICATION_JSON).content("{\"note\":\" \"}"), admin, "ADMIN").andExpect(status().isBadRequest());
+            call(post(url).contentType(MediaType.APPLICATION_JSON).content("{\"note\":\"Đã gọi ngân hàng\"}"), learner, "LEARNER").andExpect(status().isForbidden());
+            call(post(url).contentType(MediaType.APPLICATION_JSON).content("{\"note\":\"Đã gọi ngân hàng\"}"), admin, "ADMIN").andExpect(status().isOk());
+            call(post(url).contentType(MediaType.APPLICATION_JSON).content("{\"note\":\"Đã gọi ngân hàng\"}"), admin, "ADMIN")
+                    .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("RECEIPT_NOT_WAITING"));
+            assertEquals(admin.toString(), refund(txn, "requested_by::text"));
+            assertEquals("Đã gọi ngân hàng", refund(txn, "note"));
+            refunds.answered(refundOf(txn), "OK");
+            assertEquals("REFUNDED", receipt(txn));
+        }
+        assertEquals(2L, jdbc.sql("SELECT count(*) FROM refunds f JOIN receipts r ON r.id = f.receipt_id WHERE r.provider_txn = ?").param(refused)
+                .query(Long.class).single()); // a refused order is followed by a new one, with a new id
+    }
+
+    @Test
+    void ledgerCannotBeRewritten() throws Exception {
+        paid(start(), 1200000);
+        assertThrows(org.springframework.dao.DataAccessException.class, () -> jdbc.sql("UPDATE ledger_entries SET amount = 1").update());
+        assertThrows(org.springframework.dao.DataAccessException.class, () -> jdbc.sql("DELETE FROM ledger_entries").update());
     }
 
     /** A payment report committing while the learner clicks again must not leave that request looking unpaid (no second QR). */
@@ -232,7 +391,7 @@ class PaymentPostgresTest {
         UUID charge = start();
         java.util.concurrent.CountDownLatch locked = new java.util.concurrent.CountDownLatch(1);
         Thread report = new Thread(() -> tx.executeWithoutResult(s -> {
-            jdbc.sql("UPDATE charges SET status = 'PAID_AWAITING_HOLD', hold_command_id = ?, paid_amount = amount, paid_at = app_now(), hold_sent_at = app_now() WHERE id = ?").params(UUID.randomUUID(), charge).update();
+            paid(charge, 1200000);
             locked.countDown();
             try { Thread.sleep(700); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
         }));
@@ -245,29 +404,27 @@ class PaymentPostgresTest {
     }
 
     @Test
-    void refusedRefundStopsForReconciliation() throws Exception {
-        UUID charge = start();
-        paid(charge, 1150000, OffsetDateTime.now(ZoneOffset.UTC));
+    void refusedRefundIsNotLookedUpForever() throws Exception {
+        String txn = paid(start(), 1150000);
         jobs.runDue();
-        UUID refund = command(charge, "refund_command_id");
-        charges.onCommand(refund, "REJECTED", "{}");
-        assertEquals("REFUND_FAILED", state(charge));
-        jdbc.sql("UPDATE charges SET updated_at = app_now() - interval '2 minutes' WHERE id = ?").param(charge).update();
+        UUID order = refundOf(txn);
+        refunds.answered(order, "REJECTED");
+        jdbc.sql("UPDATE refunds SET updated_at = app_now() - interval '2 minutes' WHERE id = ?").param(order).update();
         jobs.runDue();
-        verify(partner, times(0)).lookup(refund); // no endless lookups of a settled answer
+        verify(partner, times(0)).lookup(order); // no endless lookups of a settled answer
     }
 
     /** The demo clock stops at the one-minute lookup instead of jumping past it. */
     @Test
     void lookupMinuteIsADemoClockStop() throws Exception {
+        // Other tests' open requests and orders must not be due first.
+        jdbc.sql("UPDATE charges SET status = 'EXPIRED' WHERE status = 'PENDING'").update();
+        jdbc.sql("SELECT id FROM refunds WHERE status IN ('PENDING', 'SENT')").query(UUID.class).list().forEach(id -> refunds.answered(id, "OK"));
         UUID charge = start();
-        paid(charge, 1200000, OffsetDateTime.now(ZoneOffset.UTC));
+        String txn = paid(charge, 1150000);
+        jdbc.sql("UPDATE charges SET status = 'EXPIRED' WHERE id = ?").param(charge).update();
         jobs.runDue();
-        // Other tests' charges must not be due first.
-        jdbc.sql("UPDATE charges SET status = 'EXPIRED' WHERE status IN ('PENDING', 'PAID_AWAITING_HOLD', 'HOLD_UNKNOWN') AND id <> ?").param(charge).update();
-        jdbc.sql("UPDATE charges SET status = 'REFUNDED' WHERE status = 'REFUNDING'").update();
-        jdbc.sql("UPDATE charges SET status = 'HOLD_UNKNOWN', updated_at = app_now() WHERE id = ?").param(charge).update();
-        OffsetDateTime lookup = jdbc.sql("SELECT updated_at + interval '1 minute' FROM charges WHERE id = ?").param(charge)
+        OffsetDateTime lookup = jdbc.sql("SELECT updated_at + interval '1 minute' FROM refunds WHERE id = ?").param(refundOf(txn))
                 .query(OffsetDateTime.class).single();
         assertEquals(lookup.toInstant(), jobs.nextDue().orElseThrow());
     }
@@ -286,7 +443,6 @@ class PaymentPostgresTest {
         String signature = HexFormat.of().formatHex(mac.doFinal(body.getBytes(StandardCharsets.UTF_8)));
         mvc.perform(post("/api/v1/payments/webhooks/partner").contentType(MediaType.APPLICATION_JSON).content(body)
                 .header("X-Partner-Signature", signature)).andExpect(status().isOk());
-        assertEquals("PAID_AWAITING_HOLD", state(charge));
-        assertNotNull(command(charge, "hold_command_id"));
+        assertEquals("PAID", state(charge));
     }
 }

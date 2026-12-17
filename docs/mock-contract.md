@@ -45,7 +45,7 @@ Mất phản hồi thì tra cứu, hoặc gửi lại **cùng** `commandId`. Ch�
 
 | Nút | Kết quả phía nền tảng |
 |---|---|
-| Trả thiếu 50.000đ | Hoàn đúng số đã nhận, lý do `MISMATCH`; hóa đơn còn hạn vẫn trả lại được |
+| Trả thiếu 50.000đ | Hoàn đúng số đã nhận, lý do `MISMATCH`; người học tạo yêu cầu mới |
 | Thiếu số dư | Giao dịch không thành công, không báo gì cho nền tảng; trả lại được ngay |
 | Trả, gửi xác nhận muộn | Chưa báo ngay; bấm "Gửi xác nhận" sau khi tua đồng hồ quá hạn: trả trong hạn vẫn được chốt, trả sau hạn thì hoàn `LATE` |
 | Thanh toán thất bại | `FAILED`, người học tạo yêu cầu mới nếu kế hoạch còn giữ lịch |

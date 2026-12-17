@@ -1,6 +1,6 @@
 # Đặc tả API
 
-Mọi API đi qua gateway `:8080` (hoặc Nginx `:8088`), prefix `/api/v1/<khu>`. Gateway chuyển nguyên đường dẫn tới service; mỗi service tự kiểm tra JWT, vai trò và quyền với dữ liệu cụ thể. `/api/v1/*/internal/**` bị gateway chặn, chỉ dùng giữa các service (role `SERVICE`). Payment chưa mở API nghiệp vụ (mục 4).
+Mọi API đi qua gateway `:8080` (hoặc Nginx `:8088`), prefix `/api/v1/<khu>`. Gateway chuyển nguyên đường dẫn tới service; mỗi service tự kiểm tra JWT, vai trò và quyền với dữ liệu cụ thể. `/api/v1/*/internal/**` bị gateway chặn, chỉ dùng giữa các service (role `SERVICE`).
 
 ## Quy ước chung
 
@@ -94,7 +94,6 @@ Duyệt hồ sơ `POST /api/v1/tutors/admin/profiles/{id}/approve` nhận thêm 
 | POST | `/api/v1/bookings/slot-changes/{id}/decline` | bên còn lại | `{reason}`, giữ lịch cũ |
 | POST | `/api/v1/bookings/slot-changes/{id}/cancel` | người đề nghị | khi còn chờ |
 | POST | `/api/v1/bookings/plans/{id}/propose` | TUTOR của kế hoạch | Kế hoạch có lưới: `slots` phải là đúng các buổi trong `preferredSlots` (giao diện gửi nguyên các buổi học sinh chọn) (`WRONG_SLOT_COUNT`, `NOT_PREFERRED_SLOT`), ngày lấy theo học sinh, buổi còn dưới 12 giờ bị bỏ. Kế hoạch cũ: `{startDate,endDate?,slots:[{dayOfWeek,startTime}],meetLink?}`; mặc định 4 tuần, ca 120 phút, cách ca ≥60 phút, trong lịch rảnh; buổi đầu >12 giờ. Sinh buổi HELD, giữ tới min(24h, buổi đầu − 12h). Trùng → `409 SCHEDULE_CONFLICT` (`details` = buổi xung đột) |
-| POST | `/api/v1/bookings/plans/{id}/confirm` | LEARNER chủ đơn | PROPOSED → CONFIRMED, `paymentStatus=PAYMENT_PENDING_MOCK` (mục 4 thay bằng thanh toán). Hết hạn giữ → `409 HOLD_EXPIRED` |
 | GET | `/api/v1/bookings/plans/{id}/contact` | 2 bên hoặc ADMIN | `{learnerPhone,tutorPhone}`, chỉ khi CONFIRMED/HOAN_TAT_NGHIA_VU/KET_THUC_CO_HOAN_MOT_PHAN/HET_KY_CON_NGHIA_VU, nếu không `409 INVALID_STATUS` (KN01: không có chat) |
 | POST | `/api/v1/bookings/plans/{id}/reject` | TUTOR | `{reason}`, chỉ REQUESTED |
 | POST | `/api/v1/bookings/plans/{id}/cancel` | LEARNER chủ đơn | REQUESTED/PROPOSED, giải phóng lịch giữ |
@@ -139,6 +138,22 @@ Tạo kế hoạch (cả gia hạn) trả `409 LEARNER_RESTRICTED` khi người 
 Job mỗi 60 giây: kế hoạch PROPOSED quá hạn giữ → EXPIRED (buổi HELD → RELEASED); buổi chờ xác nhận quá 24h và có `startedAt` → CONFIRMED (`autoConfirmed`); LEARNER_ABSENT_PENDING quá hạn → LEARNER_ABSENT; CANCEL_REPORTED quá `cancelDeadline` → CANCELLED; đề nghị đổi giờ quá hạn → EXPIRED; nhắc buổi học trước 60 và 30 phút; nhắc gia hạn khi kỳ CONFIRMED còn ≤ 14 ngày.
 
 Đóng kỳ (sau mỗi thay đổi trạng thái buổi): mọi buổi CONFIRMED/LEARNER_ABSENT/CANCELLED → HOAN_TAT_NGHIA_VU, hoặc KET_THUC_CO_HOAN_MOT_PHAN nếu có buổi CANCELLED do gia sư báo; còn buổi DISPUTED/TUTOR_ABSENT_REPORTED khi các buổi khác đã xong → HET_KY_CON_NGHIA_VU (chưa mở nhận xét). Nhận xét mở cho hai trạng thái đóng đầu, 14 ngày từ `closedAt`. Chống trùng lịch cuối cùng bằng 2 EXCLUDE constraint PostgreSQL (gia sư: gồm 60 phút đệm; Người thuê: không chồng giờ).
+
+## Payment
+
+Lumi giữ tiền học; đối tác chỉ thu và hoàn tiền (spec `docs/superpowers/specs/2026-12-10-payment-escrow-demo-clock-design.md`, hợp đồng với đối tác ở `docs/mock-contract.md`). Không có API xác nhận kế hoạch: booking chốt lịch khi nhận sự kiện `PaymentSucceeded`.
+
+| Method | Path | Quyền | Ghi chú |
+|---|---|---|---|
+| GET | `/api/v1/payments/plans/{planId}/quote` | LEARNER chủ đơn | Số tiền theo Hạng × hình thức, chi tiết từng buổi, hạn giữ lịch. Kế hoạch không ở PROPOSED → `409 PLAN_NOT_PROPOSED`; hết hạn giữ → `409 HOLD_EXPIRED` |
+| POST | `/api/v1/payments/plans/{planId}/charges` | LEARNER chủ đơn | Tạo hóa đơn hạn 10 phút và trả `payUrl`. Gọi lại khi hóa đơn còn hạn → trả đúng hóa đơn đó. Đã trả tiền, đang chốt lịch → `409 ALREADY_PAID` |
+| GET | `/api/v1/payments/plans/{planId}/charge` | LEARNER chủ đơn/ADMIN | Hóa đơn cần quan tâm nhất của kế hoạch: `code`, `status` (`PENDING\|EXPIRED\|FAILED\|PAID\|VOID`), `amount`, `paidAmount`, `heldAmount`, `planConfirmedAt`, `items[]`, `refunds[]` (mọi khoản hoàn của kế hoạch). Chưa có → `404 NO_CHARGE`; của người khác → `403 NOT_CHARGE_OWNER` |
+| POST | `/api/v1/payments/charges/{id}/check` | LEARNER chủ đơn | "Kiểm tra trạng thái": hỏi đối tác về hóa đơn và các lệnh hoàn đang chờ, trả hóa đơn mới nhất |
+| POST | `/api/v1/payments/webhooks/partner` | chữ ký HMAC `X-Partner-Signature` | Kết quả thanh toán và hoàn tiền từ đối tác giả lập. Sai chữ ký → `401 INVALID_SIGNATURE`. Webhook lặp → 200, không ghi thêm |
+| GET | `/api/v1/payments/admin/receipts/waiting` | ADMIN | Giao dịch chờ xử lý: `reviewReason` = `NO_INVOICE` (không khớp hóa đơn) hoặc `REFUND_FAILED` (đối tác từ chối hoàn) |
+| POST | `/api/v1/payments/admin/receipts/{id}/refund` | ADMIN | `{note}` → ra lệnh hoàn toàn bộ giao dịch. Không tồn tại → `404 RECEIPT_NOT_FOUND`; đã có người xử lý → `409 RECEIPT_NOT_WAITING` |
+
+Tiền đến muộn, sai số tiền, trả trùng hoặc kế hoạch không chốt được đều tự hoàn. Cho service khác: `GET /api/v1/bookings/internal/plans/{id}/payment-quote` (role SERVICE) trả kế hoạch, phiên bản và các buổi đang giữ cho payment.
 
 ## Assessment
 
@@ -221,3 +236,11 @@ Trợ lý mức 2 (P17), mô hình Google Gemini; tìm trong bộ quy định c�
 | POST | `/api/v1/notifications/internal` | SERVICE | booking, assessment, care gửi sau khi commit; chưa có outbox (có thể mất nếu notification-service tắt) |
 
 Springdoc OpenAPI và Postman collection bổ sung ở Task 5. Xem [domain map](../architecture/domain-map.md) và [hợp đồng mock dự kiến](../mock-contract.md).
+
+## Postman
+
+`docs/api/postman/muc3.postman_collection.json`: duyệt gia sư → tìm kiếm → đặt lịch → thanh toán → kiểm tra lịch và thông báo, gồm các ca 400/401/403/409. Cần stack local chạy profile `demo` và Mailpit. Mỗi lần chạy tự đăng ký một gia sư và một học viên mới.
+
+```powershell
+postman collection run docs/api/postman/muc3.postman_collection.json
+```

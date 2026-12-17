@@ -122,6 +122,7 @@ services:
       JWT_SECRET: ${JWT_SECRET:?Required}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
       BOOKING_SERVICE_URL: http://booking-service:8083
+      NOTIFICATION_SERVICE_URL: http://notification-service:8085
       KAFKA_BOOTSTRAP_SERVERS: kafka:19092
       PARTNER_URL: http://payment-provider:9000
       PARTNER_API_KEY: ${PARTNER_API_KEY:?Required}
@@ -138,7 +139,7 @@ services:
       kafka:
         condition: service_started
 
-  # Mock licensed escrow partner (spec 2026-12-10): own app, own database, own keys. Its payment page is opened by the learner.
+  # Mock payment partner (docs/mock-contract.md): own app, own database, own keys. It takes payments and sends refunds; Lumi holds the money.
   payment-provider:
     profiles: [app]
     build: ../mock/payment-provider

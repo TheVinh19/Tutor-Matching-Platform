@@ -88,7 +88,7 @@ Xét từ trên xuống, dừng ở dòng đầu tiên khớp. Khóa dòng hóa 
 | Không tìm ra hóa đơn (thiếu mã, sai mã, dữ liệu đã đặt lại) | `REVIEW`, chờ admin | — | Admin hoàn tay: `MANUAL` |
 | Hóa đơn đã có giao dịch khác thanh toán, kể cả khi lịch đã chốt | `REFUNDING` | Giữ nguyên | `DUPLICATE` |
 | Trả sau hạn | `REFUNDING` | Giữ nguyên | `LATE` |
-| Số tiền khác hóa đơn | `REFUNDING` | Giữ nguyên; còn hạn thì vẫn trả lại đúng số được | `MISMATCH` |
+| Số tiền khác hóa đơn | `REFUNDING` | SePay: giữ nguyên, còn hạn thì vẫn trả lại đúng số được. `PARTNER_MOCK`: `FAILED`, vì trang đối tác chỉ nhận một lần trả; người học tạo yêu cầu mới | `MISMATCH` |
 | Còn lại | `ALLOCATED` | `PAID` | — |
 
 Không cộng dồn nhiều lần chuyển cho một hóa đơn.

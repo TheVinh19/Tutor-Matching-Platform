@@ -20,7 +20,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-/** API key, idempotent commands, hold modes and the held-back webhook. Skipped without Docker. */
+/** API key, idempotent refunds, refund modes and the held-back webhook. Skipped without Docker. */
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(properties = {"partner.api-key=test-key", "partner.webhook-secret=test-secret"})
 class PartnerPostgresTest {
@@ -54,13 +54,41 @@ class PartnerPostgresTest {
         mvc.perform(get("/api/charges/" + id).header("X-Api-Key", "test-key"))
                 .andExpect(jsonPath("$.status").value("PAID")).andExpect(jsonPath("$.paidAmount").value(750000));
 
-        UUID hold = UUID.randomUUID();
-        assertEquals("REJECTED", partner.command(hold, "HOLD", id, 750_000, "http://127.0.0.1:1/hook"));
-        assertEquals("REJECTED", partner.command(hold, "HOLD", id, 750_000, "http://127.0.0.1:1/hook"));
+        String txn = partner.charge(id).orElseThrow().providerRef();
+        String hook = "http://127.0.0.1:1/hook";
+        UUID refused = UUID.randomUUID();
+        assertEquals("REJECTED", partner.refund(refused, "PARTNER_MOCK", txn, 750_000, hook));
+        assertEquals("REJECTED", partner.refund(refused, "PARTNER_MOCK", txn, 750_000, hook)); // same order, same answer
         UUID refund = UUID.randomUUID();
-        assertEquals("OK", partner.command(refund, "REFUND_CHARGE", id, 750_000, "http://127.0.0.1:1/hook"));
+        assertEquals("OK", partner.refund(refund, "PARTNER_MOCK", txn, 750_000, hook)); // a new order goes through
         mvc.perform(get("/api/commands/" + refund).header("X-Api-Key", "test-key")).andExpect(jsonPath("$.result").value("OK"));
         mvc.perform(get("/api/commands/" + UUID.randomUUID()).header("X-Api-Key", "test-key")).andExpect(jsonPath("$.result").value("NOT_FOUND"));
+    }
+
+    /** A transaction of another provider is refunded too; holds no longer exist. */
+    @Test
+    void refundsByOriginalTransactionOnly() throws Exception {
+        String order = """
+                {"commandId":"%s","kind":"%s","provider":"SEPAY_SANDBOX","providerTxn":"92704","amount":%d,"webhookUrl":"http://127.0.0.1:1/hook"}""";
+        UUID id = UUID.randomUUID();
+        mvc.perform(post("/api/commands").header("X-Api-Key", "test-key").contentType(MediaType.APPLICATION_JSON).content(order.formatted(id, "REFUND", 200000)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.result").value("ACCEPTED"));
+        assertEquals("OK", partner.result(id).orElseThrow());
+        for (String bad : java.util.List.of(order.formatted(UUID.randomUUID(), "HOLD", 200000), order.formatted(UUID.randomUUID(), "REFUND", 0))) {
+            mvc.perform(post("/api/commands").header("X-Api-Key", "test-key").contentType(MediaType.APPLICATION_JSON).content(bad))
+                    .andExpect(status().isBadRequest());
+        }
+    }
+
+    @Test
+    void noBalanceChangesNothing() throws Exception {
+        UUID id = UUID.randomUUID();
+        partner.createCharge(id, 800_000, java.time.OffsetDateTime.now().plusMinutes(10), "http://app/back", "http://127.0.0.1:1/hook");
+        mvc.perform(post("/pay/" + id).param("action", "poor")).andExpect(status().isSeeOther())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("Location", "/pay/" + id + "?error=balance"));
+        assertEquals("PENDING", partner.charge(id).orElseThrow().status());
+        mvc.perform(get("/pay/" + id).param("error", "balance")).andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().string(org.hamcrest.Matchers.containsString("Số dư không đủ")));
     }
 
     @Test

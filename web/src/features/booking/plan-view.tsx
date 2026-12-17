@@ -81,7 +81,7 @@ export function PlanView({ id, role }: { id: string; role: Role }) {
               {plan.status === "PROPOSED" && plan.holdExpiresAt && (
                 <p className="font-medium text-primary">Giữ lịch đến {fmtDateTime(plan.holdExpiresAt)}</p>
               )}
-              {plan.paymentStatus === "PAID_HELD" && <p><span className="font-medium">Thanh toán:</span> đã nhận, tiền do đối tác giữ</p>}
+              {plan.paymentStatus === "PAID_HELD" && <p><span className="font-medium">Thanh toán:</span> đã nhận, Lumi đang giữ tiền</p>}
               {plan.paymentStatus === "PAYMENT_PENDING_MOCK" && <p className="text-muted-foreground">Thanh toán: dữ liệu mẫu, không qua cổng.</p>}
               {role === "LEARNER" && plan.status !== "REQUESTED" && (
                 <Link href={`/learner/plans/${plan.id}/payment`} className="text-primary hover:underline">Trạng thái thanh toán</Link>

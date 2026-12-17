@@ -17,8 +17,8 @@ import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.util.HtmlUtils;
 
 /**
- * The partner's payment page. Besides a normal payment it has the buttons for the error cases a real gateway cannot produce on
- * demand: underpay, failure, a payment reported late, a resent webhook, and how the next hold order is answered.
+ * The partner's payment page. Besides a normal payment it has a demo area for the error cases a real gateway cannot produce on
+ * demand: underpay, no balance, failure, a payment reported late, a resent webhook, and how the next refund is answered.
  */
 @RestController
 class PayPage {
@@ -31,26 +31,30 @@ class PayPage {
     PayPage(Partner partner) { this.partner = partner; }
 
     @GetMapping(value = "/pay/{id}", produces = MediaType.TEXT_HTML_VALUE)
-    String page(@PathVariable UUID id) {
+    String page(@PathVariable UUID id, @RequestParam(required = false) String error) {
         Partner.Charge c = partner.charge(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không có giao dịch"));
         StringBuilder body = new StringBuilder();
         body.append("<h1>Cổng thanh toán đối tác (giả lập)</h1>")
-                .append("<p class=muted>Đối tác giữ tiền được cấp phép. Không dùng tiền thật.</p>")
+                .append("<p class=muted>Chuyển vào tài khoản Lumi. Không dùng tiền thật.</p>")
                 .append("<dl><dt>Số tiền</dt><dd class=big>").append(money(c.amount())).append("</dd>")
                 .append("<dt>Hạn thanh toán</dt><dd>").append(TIME.format(c.expiresAt().atZoneSameInstant(VN))).append("</dd>")
                 .append("<dt>Giờ đối tác</dt><dd>").append(TIME.format(partner.now().atZoneSameInstant(VN))).append("</dd>")
                 .append("<dt>Trạng thái</dt><dd>").append(status(c)).append("</dd></dl>");
         String action = "/pay/" + id;
+        if (error != null) body.append("<p class=error>Số dư không đủ, giao dịch không thực hiện được. Không có tiền nào bị trừ.</p>");
         if ("PENDING".equals(c.status())) {
             body.append("<form method=post action='").append(action).append("'>")
-                    .append("<fieldset><legend>Khi nền tảng ra lệnh giữ tiền</legend>")
-                    .append("<label><input type=radio name=holdMode value=OK checked> Giữ tiền thành công</label>")
-                    .append("<label><input type=radio name=holdMode value=REJECT> Từ chối giữ tiền</label>")
-                    .append("<label><input type=radio name=holdMode value=LATE> Giữ tiền thành công, gửi xác nhận muộn</label></fieldset>")
                     .append("<button name=action value=pay class=primary>Trả đúng ").append(money(c.amount())).append("</button>")
+                    .append("<details").append(error != null ? " open" : "").append("><summary>Khu vực demo: tạo ca lỗi</summary>")
                     .append("<button name=action value=underpay>Trả thiếu (").append(money(Math.max(1, c.amount() - UNDERPAY))).append(")</button>")
+                    .append("<button name=action value=poor>Thiếu số dư</button>")
                     .append("<button name=action value=late>Trả, gửi xác nhận muộn</button>")
-                    .append("<button name=action value=fail>Thanh toán thất bại</button></form>");
+                    .append("<button name=action value=fail>Thanh toán thất bại</button>")
+                    .append("<fieldset><legend>Nếu sau đó nền tảng ra lệnh hoàn tiền</legend>")
+                    .append("<label><input type=radio name=refundMode value=OK checked> Hoàn thành công</label>")
+                    .append("<label><input type=radio name=refundMode value=REJECT> Từ chối hoàn lần đầu</label>")
+                    .append("<label><input type=radio name=refundMode value=LATE> Hoàn xong nhưng không báo</label></fieldset>")
+                    .append("</details></form>");
         } else {
             body.append("<form method=post action='").append(action).append("'>");
             if (c.webhookHeld()) body.append("<button name=action value=send class=primary>Gửi xác nhận cho nền tảng</button>");
@@ -63,14 +67,16 @@ class PayPage {
     }
 
     @PostMapping("/pay/{id}")
-    ResponseEntity<Void> act(@PathVariable UUID id, @RequestParam String action, @RequestParam(defaultValue = "OK") String holdMode) {
+    ResponseEntity<Void> act(@PathVariable UUID id, @RequestParam String action, @RequestParam(defaultValue = "OK") String refundMode) {
         Partner.Charge c = partner.charge(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không có giao dịch"));
-        String mode = switch (holdMode) { case "REJECT", "LATE" -> holdMode; default -> "OK"; };
+        String mode = switch (refundMode) { case "REJECT", "LATE" -> refundMode; default -> "OK"; };
         boolean back = true;
         switch (action) {
             case "pay" -> partner.pay(id, c.amount(), true, mode);
             case "underpay" -> partner.pay(id, Math.max(1, c.amount() - UNDERPAY), true, mode);
             case "late" -> { partner.pay(id, c.amount(), false, mode); back = false; }
+            // The bank refuses before any money moves: nothing is recorded or reported, and the learner can try again.
+            case "poor" -> { return ResponseEntity.status(HttpStatus.SEE_OTHER).header("Location", "/pay/" + id + "?error=balance").build(); }
             case "fail" -> partner.fail(id);
             case "send" -> { if (!"PENDING".equals(c.status())) partner.sendPaymentWebhook(id); back = false; }
             default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown action");
@@ -95,5 +101,7 @@ class PayPage {
             dl{display:grid;grid-template-columns:140px 1fr;gap:8px;margin:0 0 20px}dt{color:#6b7280}dd{margin:0}.big{font-size:22px;font-weight:700}
             fieldset{border:1px solid #e5e0d5;border-radius:10px;margin:0 0 16px;display:grid;gap:6px}button{display:block;width:100%;margin:8px 0;
             padding:11px;border-radius:10px;border:1px solid #d6d0c4;background:#fff;font-size:15px;cursor:pointer}button.primary{background:#0f766e;
-            color:#fff;border-color:#0f766e}a{color:#0f766e}""";
+            color:#fff;border-color:#0f766e}a{color:#0f766e}.error{background:#fdecea;color:#8a1c12;padding:10px 12px;
+            border-radius:10px}details{margin-top:16px;border-top:1px solid #e5e0d5;padding-top:12px}summary{cursor:pointer;color:#6b7280}
+            details fieldset{margin:12px 0 0}""";
 }

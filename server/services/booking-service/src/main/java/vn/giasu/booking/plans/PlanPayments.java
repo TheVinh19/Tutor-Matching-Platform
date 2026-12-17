@@ -15,9 +15,9 @@ import vn.giasu.common.events.ProcessedEvents;
 import vn.giasu.common.time.AppTime;
 
 /**
- * A plan is confirmed when payment-service reports the money held by the partner (PaymentSucceeded on payment.events), not by
- * a button (spec 2026-12-10, mục 4.1 step 9). Booking still checks its own hold: a proposal that expired or changed while the
- * partner was confirming is refused, and payment refunds what it received (PlanConfirmFailed).
+ * A plan is confirmed when payment-service reports the money received and held (PaymentSucceeded on payment.events), not by
+ * a button (spec 2026-12-10, mục 4.1 step 9). Booking still checks its own hold: a proposal that expired or changed
+ * meanwhile is refused, and payment refunds what it received (PlanConfirmFailed).
  */
 @Service
 public class PlanPayments {
@@ -67,7 +67,7 @@ public class PlanPayments {
                 .param(plan.id()).update();
         outbox.add(TOPIC, plan.id().toString(), "PlanConfirmed", Map.of("planId", plan.id(), "chargeId", p.chargeId()));
         notifier.send(plan.tutorId(), "PLAN_CONFIRMED", "Học sinh đã xác nhận kế hoạch", "Đã nhận tiền, lịch học đã được chốt.", "PLAN", plan.id());
-        notifier.send(plan.learnerId(), "PLAN_CONFIRMED", "Đã chốt lịch học", "Tiền học do đối tác giữ, giải ngân theo từng buổi.", "PLAN", plan.id());
+        notifier.send(plan.learnerId(), "PLAN_CONFIRMED", "Đã chốt lịch học", "Lumi giữ tiền học và trả gia sư theo từng buổi.", "PLAN", plan.id());
         if (plan.renewedFrom() != null) plans.qualifyRenewal(plan.renewedFrom());
     }
 

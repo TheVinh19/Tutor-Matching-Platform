@@ -4,19 +4,13 @@ import { useEffect, useState } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Empty, ErrorBox, StatusBadge, useAction } from "@/components/common";
-import { CHARGE_STATUS, MODE_LABEL, REFUND_REASON } from "@/config/labels";
+import { CHARGE_STATUS, MODE_LABEL, REFUND_REASON, REFUND_STATUS } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { api, ApiError, fmtDateTime, fmtMoney } from "@/lib/api";
 import { appNow } from "@/lib/app-time";
-import type { Charge, ChargeStatus, PaymentQuote, RefundReason } from "@/types/api";
+import type { Charge, PaymentQuote, Refund } from "@/types/api";
 
-/** Statuses that still change on their own: the status page polls while one of them is shown. */
-const MOVING: ChargeStatus[] = ["PENDING", "PAID_AWAITING_HOLD", "HOLD_UNKNOWN", "REFUNDING"];
-
-/** Refunds caused by the payment itself: the plan may still hold its schedule, so the learner can pay again. */
-const RETRY_AFTER_REFUND: RefundReason[] = ["LATE", "MISMATCH", "HOLD_FAILED"];
-
-/** Opens (or reopens) the payment request of the proposal and goes to the partner's payment page. */
+/** Opens (or reopens) the payment request of the proposal and goes to the payment page. */
 async function payNow(planId: string) {
   const charge = await api<Charge>(`/v1/payments/plans/${planId}/charges`, { method: "POST" });
   if (charge.payUrl) window.location.href = charge.payUrl;
@@ -35,7 +29,7 @@ export function PayCard({ planId }: { planId: string }) {
           <div className="grid gap-1">
             <p>{quote.items.length} buổi × {fmtMoney(quote.unitPrice)}/buổi 120 phút <span className="text-muted-foreground">(Hạng {quote.rank}, {MODE_LABEL[quote.mode]})</span></p>
             <p className="text-lg font-semibold">Tổng: {fmtMoney(quote.amount)}</p>
-            <p className="text-muted-foreground">Tiền do đối tác được cấp phép giữ, giải ngân cho gia sư theo từng buổi đã học. Lịch được chốt khi đối tác xác nhận đã giữ tiền.</p>
+            <p className="text-muted-foreground">Lumi giữ tiền và trả cho gia sư theo từng buổi đã học. Lịch được chốt ngay sau khi nhận đủ tiền.</p>
           </div>
         )}
         <Button disabled={action.pending || !quote} onClick={() => action.run(() => payNow(planId))}>
@@ -67,7 +61,9 @@ export function PaymentStatus({ planId }: { planId: string }) {
   const { data: charge, error, reload } = useLoad<Charge>(`/v1/payments/plans/${planId}/charge`);
   const action = useAction();
   const left = useCountdown(charge?.status === "PENDING" ? charge.expiresAt : null);
-  const waiting = !!charge && (MOVING.includes(charge.status) || (charge.status === "HELD" && !charge.planConfirmedAt));
+  const refunding = !!charge?.refunds.some((r) => r.status === "REFUNDING");
+  // Still changes on its own: poll.
+  const waiting = !!charge && (charge.status === "PENDING" || (charge.status === "PAID" && !charge.planConfirmedAt) || refunding);
 
   useEffect(() => {
     if (!waiting) return;
@@ -83,7 +79,7 @@ export function PaymentStatus({ planId }: { planId: string }) {
   if (!charge) return <p className="text-muted-foreground">Đang tải…</p>;
 
   const check = () => action.run(async () => { await api(`/v1/payments/charges/${charge.id}/check`, { method: "POST" }); await reload(); });
-  const confirmed = charge.status === "HELD" && charge.planConfirmedAt;
+  const confirmed = charge.status === "PAID" && charge.planConfirmedAt;
   const [label, tone] = confirmed ? ["Đã chốt lịch học", "success" as const] : CHARGE_STATUS[charge.status];
   const paid = charge.paidAmount !== null;
 
@@ -95,6 +91,7 @@ export function PaymentStatus({ planId }: { planId: string }) {
           <h1 className="text-2xl font-semibold">Thanh toán kỳ học</h1>
           <StatusBadge value={[label, tone]} />
         </div>
+        <p className="mt-1 text-sm text-muted-foreground">Hóa đơn <span className="font-mono">{charge.code}</span></p>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[1fr_400px]">
@@ -135,41 +132,54 @@ export function PaymentStatus({ planId }: { planId: string }) {
                   <p className="text-muted-foreground">Đã trả trên cổng nhưng trang chưa cập nhật? Bấm "Kiểm tra trạng thái".</p>
                 </>
               )}
-              {(charge.status === "PAID_AWAITING_HOLD" || (charge.status === "HELD" && !confirmed)) && <p>Đã nhận tiền. Đang xác nhận lịch học với gia sư.</p>}
-              {charge.status === "HOLD_UNKNOWN" && <p>Đã nhận tiền. Đối tác chưa xác nhận giữ tiền, hệ thống đang tra soát; tiền không mất.</p>}
-              {confirmed && <p>Đã chốt lịch học lúc {fmtDateTime(charge.planConfirmedAt)}. Tiền do đối tác giữ, giải ngân theo từng buổi.</p>}
+              {charge.status === "PAID" && !confirmed && <p>Đã nhận tiền. Đang xác nhận lịch học với gia sư.</p>}
+              {confirmed && <p>Đã chốt lịch học lúc {fmtDateTime(charge.planConfirmedAt)}. Lumi đang giữ {fmtMoney(charge.heldAmount)}, trả cho gia sư theo từng buổi đã học.</p>}
               {charge.status === "EXPIRED" && <p>Yêu cầu thanh toán đã hết hạn và không còn dùng được. Tạo yêu cầu mới nếu kế hoạch còn giữ lịch.</p>}
               {charge.status === "FAILED" && <p>Cổng báo thanh toán không thành công. Có thể thử lại nếu kế hoạch còn giữ lịch.</p>}
-              {charge.status === "REFUND_FAILED" && (
-                <p className="font-medium">Đối tác chưa hoàn được {fmtMoney(charge.paidAmount)}. Bộ phận vận hành đang đối soát và sẽ liên hệ.</p>
-              )}
-              {(charge.status === "REFUNDING" || charge.status === "REFUNDED") && (
-                <>
-                  <p className="font-medium">{charge.status === "REFUNDING" ? "Đang hoàn" : "Đã hoàn"} {fmtMoney(charge.paidAmount)} theo giao dịch gốc.</p>
-                  {charge.refundReason && <p className="text-muted-foreground">{REFUND_REASON[charge.refundReason]}</p>}
-                </>
-              )}
+              {charge.status === "VOID" && <p>Đã nhận tiền nhưng không chốt được lịch học. Toàn bộ số tiền được hoàn lại, xem mục Hoàn tiền.</p>}
               {paid && (
                 <dl className="mt-2 grid grid-cols-[120px_1fr] gap-1 text-muted-foreground">
                   <dt>Đã thu</dt><dd className="text-foreground">{fmtMoney(charge.paidAmount)}</dd>
                   <dt>Lúc trả</dt><dd className="text-foreground">{fmtDateTime(charge.paidAt)}</dd>
-                  <dt>Mã giao dịch</dt><dd className="font-mono text-foreground">{charge.providerRef}</dd>
+                  <dt>Mã giao dịch</dt><dd className="font-mono text-foreground">{charge.providerTxn}</dd>
                 </dl>
               )}
             </CardContent>
           </Card>
 
+          <Refunds items={charge.refunds} />
           <ErrorBox error={action.error} />
           {charge.payUrl && <a href={charge.payUrl} className={buttonVariants()}>Mở trang thanh toán</a>}
-          {(charge.status === "EXPIRED" || charge.status === "FAILED" || RETRY_AFTER_REFUND.includes(charge.refundReason!)) && (
+          {(charge.status === "EXPIRED" || charge.status === "FAILED") && (
             <Button disabled={action.pending} onClick={() => action.run(() => payNow(planId))}>Tạo yêu cầu thanh toán mới</Button>
           )}
-          {["PENDING", "EXPIRED", "PAID_AWAITING_HOLD", "HOLD_UNKNOWN", "REFUNDING"].includes(charge.status) && (
+          {(charge.status === "PENDING" || charge.status === "EXPIRED" || refunding) && (
             <Button variant="outline" disabled={action.pending} onClick={check}>{action.pending ? "Đang kiểm tra…" : "Kiểm tra trạng thái"}</Button>
           )}
           {confirmed && <Link href={`/learner/plans/${planId}`} className={buttonVariants()}>Xem lịch học</Link>}
         </div>
       </div>
     </div>
+  );
+}
+
+/** Every payment of this plan that did not pay for the schedule: what came in, why it goes back, and whether it has. */
+function Refunds({ items }: { items: Refund[] }) {
+  if (items.length === 0) return null;
+  return (
+    <Card>
+      <CardHeader><CardTitle>Hoàn tiền</CardTitle></CardHeader>
+      <CardContent>
+        <ul className="grid gap-3 text-sm">
+          {items.map((r) => (
+            <li key={r.providerTxn} className="grid gap-1 border-t pt-3 first:border-t-0 first:pt-0">
+              <span className="flex items-center justify-between gap-2 font-medium">{fmtMoney(r.amount)} <StatusBadge value={REFUND_STATUS[r.status]} /></span>
+              <span className="text-muted-foreground">{REFUND_REASON[r.reason]}{r.status === "REVIEW" && " Quản trị viên đang xử lý, tiền không mất."}</span>
+              <span className="text-xs text-muted-foreground">Trả lúc {fmtDateTime(r.paidAt)} · Mã giao dịch <span className="font-mono">{r.providerTxn}</span></span>
+            </li>
+          ))}
+        </ul>
+      </CardContent>
+    </Card>
   );
 }
