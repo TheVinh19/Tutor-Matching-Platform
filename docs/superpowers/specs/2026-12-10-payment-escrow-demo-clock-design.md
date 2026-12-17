@@ -236,10 +236,12 @@ Migration chuyển mỗi `charges` cũ theo bảng dưới và tự dừng nếu
 |---|---|---|
 | `PlanConfirmed` | `planId`, `chargeId` | Ghi `plan_confirmed_at` |
 | `PlanConfirmFailed` | `planId`, `chargeId`, `reason` | Hóa đơn `VOID`, hoàn toàn bộ |
-| `SessionOutcome` **[Đợt 2]** | `sessionId`, `planId`, `version`, `outcome`, `at`, `serviceDate`, `caseId` | Chuyển trạng thái tiền của buổi |
-| `PenaltyDue`, `PenaltyWaived` **[Đợt 2]** | `sessionId`, mã lần hủy hoặc vắng, số tiền, hạn | Mở hoặc đóng hóa đơn `PENALTY` |
+| `SessionOutcome` **[Đợt 2]** | `subjectId` = `sessionId`, `planId`, `learnerId`, `tutorId`, `version`, `outcome`, `at`, `serviceDate`, `caseId` | Chuyển trạng thái tiền của buổi |
+| `PenaltyOutcome` **[Đợt 2]** | Như trên, `subjectId` = mã lần hủy hoặc vắng, thêm `deadline` | `DUE`: cho tạo hóa đơn `PENALTY` tới hạn; `CLOSED`: không thu nữa; `LOCKED`: khóa; `KEEP`: giữ cho gia sư; `REFUND`: hoàn cho người học |
 
 - `SessionOutcome` dùng một loại sự kiện cho mọi kết quả của buổi. `outcome`: `ACCEPTED`, `ABSENCE_CONFIRMED`, `FORFEITED` → `ELIGIBLE`; `LOCKED` → `LOCKED`; `REOPENED` → `HELD`; `REFUND` → `REFUNDING`. `at` là thời điểm nghiệp vụ, không phải lúc job chạy.
+- payment báo lại `PenaltyPaid` (`penaltyId`, `sessionId`, `paidAt`, `chargeId`) trên `payment.events` khi tiền phạt trả đúng hạn, xét theo giờ trả. Booking mở khóa buổi, kể cả buổi đã ghi mất vì webhook đến muộn.
+- payment đọc lại các kết quả còn thiếu qua `POST /api/v1/bookings/internal/money-outcomes` trước khi chốt kỳ và trước khi chi.
 - `version` tăng dần theo từng buổi. payment lưu version cuối và bỏ qua sự kiện có version nhỏ hơn hoặc bằng, nên sự kiện cũ đến muộn không ghi đè kết quả mới. Đảo kết luận là một version mới.
 - Consumer lưu `event_id` đã xử lý trong cùng transaction với thay đổi, nhận lặp thì bỏ qua. Lỗi tạm thời được thử lại với khoảng cách tăng dần tới khi thành công; chỉ sự kiện hỏng hoặc bị luật nghiệp vụ từ chối mới ghi lỗi và bỏ qua (`EventRetry`).
 

@@ -28,7 +28,7 @@ class InternalServicesController {
     /** Per learner who has studied: inputs of the 4 care tiers (P18). Windows are the last 30 days. */
     record CareSignal(UUID learnerId, long cancels30d, long absences30d, long disputes30d, long openCases, boolean restricted,
                       boolean endingWithoutRenewal, boolean lastTwoAbsent) {}
-    record TicketCaseRequest(@NotNull UUID sessionId, @NotBlank @Size(max = 2000) String reason) {}
+    record TicketCaseRequest(@NotNull UUID ticketId, @NotNull UUID authorId, @NotNull UUID sessionId, @NotBlank @Size(max = 2000) String reason) {}
     record CaseRef(UUID caseId) {}
     record QuoteSession(UUID id, OffsetDateTime startAt) {}
     /** What payment-service prices: the held sessions of one proposal version, the tutor's rank when it was sent (P15). */
@@ -72,10 +72,10 @@ class InternalServicesController {
                     SELECT DISTINCT learner_id FROM plans
                     WHERE status IN ('CONFIRMED', 'HOAN_TAT_NGHIA_VU', 'KET_THUC_CO_HOAN_MOT_PHAN', 'HET_KY_CON_NGHIA_VU'))
                 SELECT l.learner_id,
-                    (SELECT count(*) FROM sessions s WHERE s.learner_id = l.learner_id AND s.cancelled_by = l.learner_id
-                        AND s.cancelled_at > app_now() - interval '30 days') AS cancels30d,
-                    (SELECT count(*) FROM sessions s WHERE s.learner_id = l.learner_id
-                        AND s.status IN ('LEARNER_ABSENT', 'LEARNER_ABSENT_PENDING') AND s.start_at > app_now() - interval '30 days') AS absences30d,
+                    (SELECT count(*) FROM session_incidents i WHERE i.learner_id = l.learner_id AND i.kind IN ('LEARNER_EARLY', 'LEARNER_LATE', 'LEARNER_REPEAT')
+                        AND i.created_at > app_now() - interval '30 days') AS cancels30d,
+                    (SELECT count(*) FROM session_incidents i WHERE i.learner_id = l.learner_id AND i.kind = 'LEARNER_ABSENT'
+                        AND i.result IS DISTINCT FROM 'WITHDRAWN' AND i.created_at > app_now() - interval '30 days') AS absences30d,
                     (SELECT count(*) FROM cases c WHERE c.learner_id = l.learner_id AND c.kind = 'DISPUTE'
                         AND c.created_at > app_now() - interval '30 days') AS disputes30d,
                     (SELECT count(*) FROM cases c WHERE c.learner_id = l.learner_id AND c.status <> 'DECIDED') AS open_cases,
@@ -84,20 +84,29 @@ class InternalServicesController {
                     EXISTS (SELECT 1 FROM plans p WHERE p.learner_id = l.learner_id AND p.status = 'CONFIRMED' AND p.end_date <= :limit
                         AND NOT EXISTS (SELECT 1 FROM plans r WHERE r.renewed_from = p.id
                             AND r.status IN ('REQUESTED', 'PROPOSED', 'CONFIRMED'))) AS ending_without_renewal,
-                    coalesce((SELECT bool_and(x.status = 'LEARNER_ABSENT') AND count(*) = 2 FROM (
-                        SELECT status FROM sessions s WHERE s.learner_id = l.learner_id AND s.start_at < app_now()
+                    coalesce((SELECT bool_and(x.absent) AND count(*) = 2 FROM (
+                        SELECT s.start_at AS t, s.status = 'LEARNER_ABSENT' AS absent FROM sessions s WHERE s.learner_id = l.learner_id AND s.start_at < app_now()
                             AND s.status IN ('CONFIRMED', 'LEARNER_ABSENT', 'FAILED_TUTOR', 'COMPLETED_PENDING_CONFIRM', 'DISPUTED')
-                        ORDER BY s.start_at DESC LIMIT 2) x), false) AS last_two_absent
+                            AND NOT EXISTS (SELECT 1 FROM session_incidents i WHERE i.session_id = s.id AND i.slot_start = s.start_at
+                                AND i.kind = 'LEARNER_ABSENT' AND i.result IS DISTINCT FROM 'WITHDRAWN')
+                        UNION ALL
+                        SELECT i.slot_start, i.penalty <> 'NONE' OR i.result = 'FORFEITED' FROM session_incidents i
+                        WHERE i.learner_id = l.learner_id AND i.kind = 'LEARNER_ABSENT' AND i.result IS DISTINCT FROM 'WITHDRAWN'
+                        ORDER BY t DESC LIMIT 2) x), false) AS last_two_absent
                 FROM learners l""")
                 .param("limit", Schedule.today().plusDays(Schedule.RENEWAL_REMINDER_DAYS))
                 .query(CareSignal.class).list();
     }
 
-    /** P18: a support ticket that is really a complaint about a session becomes (or joins) that session's case (P14). */
+    /** P18: a support ticket that is really a complaint about a session becomes that session's case (P14). The author must be in the session. */
     @PostMapping("/api/v1/bookings/internal/cases/from-ticket")
     @Transactional
     CaseRef caseFromTicket(@Valid @RequestBody TicketCaseRequest r) {
-        cases.open(plans.session(r.sessionId(), true), "DISPUTE", r.reason().strip());
-        return new CaseRef(jdbc.sql("SELECT id FROM cases WHERE session_id = ?").param(r.sessionId()).query(UUID.class).single());
+        Plans.Session s = plans.session(r.sessionId(), true);
+        Plans.require(r.authorId().equals(s.learnerId()) || r.authorId().equals(s.tutorId()), "NOT_SESSION_PARTY", "Người gửi phiếu không thuộc buổi học này");
+        Plans.requireStatus(!"HELD".equals(s.status()) && !"RELEASED".equals(s.status()), "Buổi chưa được thanh toán nên không có gì để khiếu nại");
+        CaseRef ref = new CaseRef(cases.fromTicket(r.ticketId(), r.authorId(), s, r.reason().strip()));
+        plans.closeIfDone(s.planId());
+        return ref;
     }
 }

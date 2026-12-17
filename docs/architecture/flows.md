@@ -55,7 +55,10 @@ flowchart TD
 flowchart TD
     A([Buổi SCHEDULED]) --> B{Trước giờ học}
     B -->|gia sư đổi link Meet<br/>PUT /sessions/id/meet-link| A
-    B -->|một bên báo bận/hủy<br/>POST /sessions/id/cancel| CR([CANCEL_REPORTED<br/>sang luồng đổi lịch])
+    B -->|một bên báo bận/hủy<br/>POST /sessions/id/cancel| CR([Sang luồng hủy và xếp bù])
+    B -->|đến giờ học, học viên không đến<br/>POST /sessions/id/learner-absent| AB[LEARNER_ABSENT_PENDING<br/>24h để phản đối]
+    AB -->|đồng ý hoặc im lặng| CR
+    AB -->|phản đối| G
     B -->|đến giờ học| C[Gia sư báo đã dạy<br/>POST /sessions/id/complete]
     C --> D[COMPLETED_PENDING_CONFIRM<br/>hạn xác nhận 24h<br/>báo học sinh]
     D --> E{Học sinh trong 24h}
@@ -68,11 +71,32 @@ flowchart TD
     I -->|chưa| A
 ```
 
-## 4. Đổi lịch buổi đã báo bận/hủy
+## 4. Hủy buổi, đóng phạt và xếp bù
+
+Mỗi lần hủy hoặc vắng là một dòng `session_incidents`; tiền phạt, các hạn và mốc nhắc gắn với dòng đó. Vụ việc đang mở thì mọi hạn dừng lại.
 
 ```mermaid
 flowchart TD
-    A([Buổi CANCEL_REPORTED]) --> B{Ai xếp lại?}
+    A([Buổi SCHEDULED]) --> B{Ai hủy, lúc nào?}
+    B -->|học viên, từ 12 giờ,<br/>tối đa 2 lần mỗi buổi| M[MAKEUP_PENDING<br/>tiền vẫn giữ]
+    B -->|học viên, dưới 12 giờ<br/>hoặc từ lần thứ 3| L[LOCKED<br/>phạt 50%, hạn 7 ngày]
+    V([Vắng đã xác nhận]) --> L
+    B -->|gia sư| C[CANCEL_REPORTED<br/>24 giờ để dời lịch]
+    L -->|đóng phạt đúng hạn<br/>sự kiện PenaltyPaid| M
+    L -->|bỏ buổi hoặc quá hạn| F([FORFEITED<br/>gia sư được trả như buổi vắng])
+    M -->|xếp được lịch mới| S([SCHEDULED giờ mới])
+    M -->|bỏ buổi, hoặc hết hạn mà<br/>chưa từng gửi lịch| F
+    M -->|hết hạn, gia sư không trả lời lịch đã gửi| R([CANCELLED<br/>hoàn tiền buổi và tiền phạt])
+    M -->|hết hạn, chưa rõ lỗi| K[Vụ việc MAKEUP<br/>admin kết luận]
+    C -->|dời được| S
+    C -->|hết hạn| R
+```
+
+Xếp lại lịch cho buổi CANCEL_REPORTED hoặc MAKEUP_PENDING:
+
+```mermaid
+flowchart TD
+    A([Buổi chờ lịch mới]) --> B{Ai xếp lại?}
     B -->|Học sinh tự chọn| C[Xem ca trống của gia sư<br/>GET /sessions/id/reschedule/free]
     C --> D[Chọn 1 ca<br/>POST /sessions/id/reschedule]
     B -->|Học sinh gửi khung có thể học| E[Gửi offer: khoảng ngày + khung giờ theo tuần<br/>POST /sessions/id/reschedule/offer<br/>báo gia sư]
@@ -130,12 +154,26 @@ stateDiagram-v2
     [*] --> HELD: plan PROPOSED
     HELD --> SCHEDULED: plan CONFIRMED
     HELD --> RELEASED: plan hủy / hết hạn
-    SCHEDULED --> CANCEL_REPORTED: báo bận/hủy
+    SCHEDULED --> CANCEL_REPORTED: gia sư hủy
     CANCEL_REPORTED --> SCHEDULED: đổi lịch thành công
-    SCHEDULED --> COMPLETED_PENDING_CONFIRM: gia sư báo đã dạy
+    CANCEL_REPORTED --> CANCELLED: hết hạn, hoàn tiền
+    SCHEDULED --> MAKEUP_PENDING: học viên hủy sớm
+    SCHEDULED --> LOCKED: học viên hủy sát giờ
+    LEARNER_ABSENT_PENDING --> LOCKED: vắng đã xác nhận
+    LOCKED --> MAKEUP_PENDING: đóng phạt
+    LOCKED --> FORFEITED: bỏ buổi / quá hạn
+    MAKEUP_PENDING --> SCHEDULED: xếp được lịch bù
+    MAKEUP_PENDING --> FORFEITED: hết hạn, lỗi học viên
+    MAKEUP_PENDING --> CANCELLED: hết hạn, lỗi gia sư
+    MAKEUP_PENDING --> DISPUTED: hết hạn, chưa rõ lỗi
+    SCHEDULED --> IN_PROGRESS: gia sư bắt đầu
+    IN_PROGRESS --> LEARNER_ABSENT_PENDING: gia sư báo vắng
+    IN_PROGRESS --> COMPLETED_PENDING_CONFIRM: gia sư báo đã dạy
     COMPLETED_PENDING_CONFIRM --> CONFIRMED: học sinh xác nhận / tự động sau 24h
     COMPLETED_PENDING_CONFIRM --> DISPUTED: học sinh phản đối
     RELEASED --> [*]
     CONFIRMED --> [*]
-    DISPUTED --> [*]
+    FORFEITED --> [*]
+    CANCELLED --> [*]
+    DISPUTED --> [*]: theo kết luận vụ việc
 ```

@@ -26,6 +26,8 @@ import org.springframework.web.bind.annotation.RestController;
 import vn.giasu.booking.Notifier;
 import vn.giasu.booking.Schedule;
 import vn.giasu.booking.cases.Cases;
+import vn.giasu.booking.makeup.Incidents;
+import vn.giasu.booking.money.MoneyOutcomes;
 import vn.giasu.booking.plans.Plans;
 import vn.giasu.booking.plans.Plans.Session;
 import vn.giasu.common.time.AppTime;
@@ -34,13 +36,18 @@ import vn.giasu.common.web.ApiException;
 /**
  * Session lifecycle: SCHEDULED -> (tutor start) IN_PROGRESS -> (tutor end) COMPLETED_PENDING_CONFIRM -> (learner, 24h) CONFIRMED | DISPUTED.
  * Absence: the tutor reports LEARNER_ABSENT_PENDING (learner may object in 24h, else LEARNER_ABSENT); the learner reports TUTOR_ABSENT_REPORTED.
- * Either party may report busy/cancel: CANCEL_REPORTED keeps the slot until the session is moved to a new time
- * (back to SCHEDULED, see RescheduleController) or the report expires (CANCELLED, see HoldJobs).
+ * Calling it off keeps the slot until the session is moved to a new time (back to SCHEDULED, see RescheduleController). The tutor's
+ * report (CANCEL_REPORTED) runs out after 24h and is refunded; the learner's leads to MAKEUP_PENDING or LOCKED, see Incidents.
  */
 @RestController
 class SessionController {
     enum Party { LEARNER, TUTOR }
     record ReasonRequest(@NotBlank @Size(max = 1000) String reason) {}
+    /** expectedKind: what the page told the learner before they confirmed. */
+    record CancelRequest(@NotBlank @Size(max = 1000) String reason,
+                         @Pattern(regexp = "LEARNER_EARLY|LEARNER_LATE|LEARNER_REPEAT") String expectedKind) {}
+    /** The session's last cancellation or absence, and what calling it off now would mean for the learner. */
+    record Obligation(Incidents.Incident incident, Long penaltyAmount, Incidents.CancelPreview cancel) {}
     record CompleteRequest(Party earlyEndBy, @Size(max = 1000) String earlyEndNote) {}
     record MeetLinkRequest(@NotBlank @Size(max = 500) @Pattern(regexp = "https://\\S+", message = "phải là link https") String meetLink) {}
 
@@ -48,8 +55,12 @@ class SessionController {
     private final Plans plans;
     private final Notifier notifier;
     private final Cases cases;
+    private final Incidents incidents;
+    private final MoneyOutcomes money;
 
-    SessionController(JdbcClient jdbc, Plans plans, Notifier notifier, Cases cases) {
+    SessionController(JdbcClient jdbc, Plans plans, Notifier notifier, Cases cases, Incidents incidents, MoneyOutcomes money) {
+        this.incidents = incidents;
+        this.money = money;
         this.jdbc = jdbc;
         this.plans = plans;
         this.notifier = notifier;
@@ -79,6 +90,13 @@ class SessionController {
         return session;
     }
 
+    @GetMapping("/api/v1/bookings/sessions/{id}/obligation")
+    Obligation obligation(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+        Session s = detail(jwt, id);
+        boolean mayCancel = "SCHEDULED".equals(s.status()) && s.learnerId().equals(Plans.caller(jwt)) && AppTime.now().isBefore(s.startAt());
+        return new Obligation(incidents.latest(id).orElse(null), Incidents.penaltyOf(s), mayCancel ? incidents.preview(s) : null);
+    }
+
     /** ON06: changing one session's link updates only that session and tells the learner. */
     @PutMapping("/api/v1/bookings/sessions/{id}/meet-link")
     @PreAuthorize("hasRole('TUTOR')")
@@ -94,21 +112,16 @@ class SessionController {
     @PostMapping("/api/v1/bookings/sessions/{id}/cancel")
     @PreAuthorize("hasAnyRole('LEARNER', 'TUTOR')")
     @Transactional
-    Session reportCancel(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody ReasonRequest r) {
+    Session reportCancel(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody CancelRequest r) {
         Session s = plans.session(id, true);
         UUID me = Plans.caller(jwt);
         Plans.require(me.equals(s.learnerId()) || me.equals(s.tutorId()), "NOT_SESSION_PARTY", "Không phải người tham gia buổi này");
         Plans.requireStatus("SCHEDULED".equals(s.status()), "Chỉ báo bận/hủy được buổi đã chốt chưa diễn ra");
-        // The report expires after 24h or at the session start, whichever is first (P12); HoldJobs then cancels the session.
-        OffsetDateTime deadline = AppTime.now().plus(Schedule.CANCEL_REPORT_WINDOW);
-        if (s.startAt().isBefore(deadline)) deadline = s.startAt();
-        jdbc.sql("""
-                UPDATE sessions SET status = 'CANCEL_REPORTED', cancel_reason = ?, cancelled_by = ?, cancelled_at = app_now(),
-                    cancel_deadline = ?, updated_at = app_now() WHERE id = ?""")
-                .params(r.reason().strip(), me, deadline, id).update();
-        UUID other = me.equals(s.learnerId()) ? s.tutorId() : s.learnerId();
-        notifier.send(other, "SESSION_CANCEL_REPORTED", "Báo bận/hủy buổi học",
-                "Buổi " + local(s.startAt()) + ": " + r.reason().strip(), "SESSION", id);
+        if (me.equals(s.learnerId())) {
+            incidents.learnerCancels(s, r.reason().strip(), r.expectedKind());
+        } else {
+            incidents.tutorCancels(s, r.reason().strip());
+        }
         return plans.session(id, false);
     }
 
@@ -123,7 +136,9 @@ class SessionController {
         if (now.isBefore(s.startAt().minus(Schedule.START_EARLY))) {
             throw new ApiException(HttpStatus.CONFLICT, "SESSION_NOT_STARTED", "Chỉ bắt đầu được từ 15 phút trước giờ học");
         }
-        // No upper bound: starting after the planned end is still allowed, it is just recorded as late.
+        if (now.isAfter(s.endAt())) {
+            throw new ApiException(HttpStatus.CONFLICT, "SESSION_OVER", "Đã hết giờ của buổi này nên không bắt đầu được nữa");
+        }
         long late = Duration.between(s.startAt(), now).toMinutes();
         Integer lateMinutes = late > Schedule.LATE_GRACE.toMinutes() ? (int) late : null;
         jdbc.sql("UPDATE sessions SET status = 'IN_PROGRESS', started_at = app_now(), late_minutes = ?, updated_at = app_now() WHERE id = ?")
@@ -160,9 +175,10 @@ class SessionController {
     Session learnerAbsent(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody ReasonRequest r) {
         Session s = tutorSession(jwt, id);
         Plans.requireStatus("IN_PROGRESS".equals(s.status()), "Cần bấm bắt đầu buổi học trước");
-        requireWaited(s);
+        requireWaited(s.startedAt().isAfter(s.startAt()) ? s.startedAt() : s.startAt());
         jdbc.sql("UPDATE sessions SET status = 'LEARNER_ABSENT_PENDING', absent_note = ?, absent_deadline = ?, updated_at = app_now() WHERE id = ?")
                 .params(r.reason().strip(), AppTime.now().plus(Schedule.CONFIRM_WINDOW), id).update();
+        incidents.absenceReported(s, r.reason().strip());
         notifier.send(s.learnerId(), "SESSION_LEARNER_ABSENT", "Gia sư báo bạn vắng buổi học",
                 "Buổi " + local(s.startAt()) + ": " + r.reason().strip() + ". Bạn có 24 giờ để phản đối.", "SESSION", id);
         return plans.session(id, false);
@@ -176,28 +192,43 @@ class SessionController {
         Session s = plans.session(id, true);
         Plans.require(s.learnerId().equals(Plans.caller(jwt)), "NOT_PLAN_OWNER", "Chỉ tài khoản đứng tên đơn được báo");
         Plans.requireStatus("SCHEDULED".equals(s.status()), "Chỉ báo được buổi gia sư chưa bắt đầu");
-        requireWaited(s);
+        requireWaited(s.startAt());
         jdbc.sql("UPDATE sessions SET status = 'TUTOR_ABSENT_REPORTED', absent_note = ?, updated_at = app_now() WHERE id = ?")
                 .params(r.reason().strip(), id).update();
         notifier.send(s.tutorId(), "SESSION_TUTOR_ABSENT", "Học sinh báo bạn không dạy buổi học",
                 "Buổi " + local(s.startAt()) + ": " + r.reason().strip(), "SESSION", id);
-        cases.open(s, "TUTOR_ABSENT", r.reason().strip());
+        cases.open(s, "TUTOR_ABSENT", r.reason().strip(), s.learnerId());
         plans.closeIfDone(s.planId());
         return plans.session(id, false);
     }
 
-    /** Accepts a taught session, or accepts the tutor's absence report before the 24h run out. */
+    /** Accepts a taught session, or agrees to the tutor's absence report: then the penalty or the session is next. */
     @PostMapping("/api/v1/bookings/sessions/{id}/confirm")
     @PreAuthorize("hasRole('LEARNER')")
     @Transactional
     Session confirm(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
         Session s = learnerPending(jwt, id);
         if ("LEARNER_ABSENT_PENDING".equals(s.status())) {
-            jdbc.sql("UPDATE sessions SET status = 'LEARNER_ABSENT', updated_at = app_now() WHERE id = ?").param(id).update();
+            incidents.requireNoCase(id);
+            incidents.absenceStands(s, AppTime.now());
         } else {
             jdbc.sql("UPDATE sessions SET status = 'CONFIRMED', confirmed_at = app_now(), updated_at = app_now() WHERE id = ?").param(id).update();
+            money.session(id, AppTime.now());
         }
         plans.closeIfDone(s.planId());
+        return plans.session(id, false);
+    }
+
+    /** The learner gives the session up instead of paying the penalty or picking a makeup; nothing is refunded. */
+    @PostMapping("/api/v1/bookings/sessions/{id}/forfeit")
+    @PreAuthorize("hasRole('LEARNER')")
+    @Transactional
+    Session forfeit(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+        Session s = plans.session(id, true);
+        Plans.require(s.learnerId().equals(Plans.caller(jwt)), "NOT_PLAN_OWNER", "Chỉ tài khoản đứng tên đơn được bỏ buổi");
+        Plans.requireStatus("LOCKED".equals(s.status()) || "MAKEUP_PENDING".equals(s.status()), "Chỉ bỏ được buổi tạm khóa hoặc chờ xếp bù");
+        incidents.requireNoCase(id);
+        incidents.forfeit(s, "bạn đã chọn bỏ buổi.", AppTime.now());
         return plans.session(id, false);
     }
 
@@ -212,7 +243,7 @@ class SessionController {
         }
         jdbc.sql("UPDATE sessions SET status = 'DISPUTED', dispute_reason = ?, updated_at = app_now() WHERE id = ?").params(r.reason().strip(), id).update();
         notifier.send(s.tutorId(), "SESSION_DISPUTED", "Học sinh phản đối buổi học", r.reason().strip(), "SESSION", id);
-        cases.open(s, "DISPUTE", r.reason().strip());
+        cases.open(s, "DISPUTE", r.reason().strip(), s.learnerId());
         plans.closeIfDone(s.planId());
         return plans.session(id, false);
     }
@@ -232,10 +263,10 @@ class SessionController {
         return s;
     }
 
-    /** Absence reports open 15 minutes after the planned start (P11). */
-    private static void requireWaited(Session s) {
-        if (AppTime.now().isBefore(s.startAt().plus(Schedule.ABSENT_WAIT))) {
-            throw new ApiException(HttpStatus.CONFLICT, "TOO_EARLY_TO_REPORT_ABSENT", "Chỉ báo vắng sau 15 phút kể từ giờ học");
+    /** Absence reports open after 15 minutes of waiting (P11): from the planned start, or from when the tutor was there if later. */
+    private static void requireWaited(OffsetDateTime from) {
+        if (AppTime.now().isBefore(from.plus(Schedule.ABSENT_WAIT))) {
+            throw new ApiException(HttpStatus.CONFLICT, "TOO_EARLY_TO_REPORT_ABSENT", "Chỉ báo vắng sau khi đã đợi 15 phút");
         }
     }
 

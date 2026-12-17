@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
 import vn.giasu.booking.Notifier;
+import vn.giasu.booking.makeup.Incidents;
 import vn.giasu.common.events.Outbox;
 import vn.giasu.common.events.ProcessedEvents;
 import vn.giasu.common.time.AppTime;
@@ -31,8 +32,10 @@ public class PlanPayments {
     private final Outbox outbox;
     private final ProcessedEvents processed;
     private final JsonMapper json;
+    private final Incidents incidents;
 
-    PlanPayments(JdbcClient jdbc, Plans plans, Notifier notifier, Outbox outbox, ProcessedEvents processed, JsonMapper json) {
+    PlanPayments(JdbcClient jdbc, Plans plans, Notifier notifier, Outbox outbox, ProcessedEvents processed, JsonMapper json, Incidents incidents) {
+        this.incidents = incidents;
         this.jdbc = jdbc;
         this.plans = plans;
         this.notifier = notifier;
@@ -49,7 +52,11 @@ public class PlanPayments {
     public void handle(ProcessedEvents.Event e) {
         if (!processed.firstTime(e.eventId())) return;
         // PaymentRefunded changes nothing here: a refunded charge never confirmed the plan.
-        if ("PaymentSucceeded".equals(e.type())) paid(json.treeToValue(e.payload(), Paid.class));
+        switch (e.type()) {
+            case "PaymentSucceeded" -> paid(json.treeToValue(e.payload(), Paid.class));
+            case "PenaltyPaid" -> incidents.paid(json.treeToValue(e.payload(), Incidents.PenaltyPaid.class));
+            default -> { }
+        }
     }
 
     private void paid(Paid p) {
@@ -61,8 +68,8 @@ public class PlanPayments {
                     "Khoản thanh toán không dùng để chốt lịch được; tiền đã thu sẽ được hoàn theo giao dịch gốc.", "PLAN", plan.id());
             return;
         }
-        jdbc.sql("UPDATE sessions SET status = 'SCHEDULED', meet_link = ?, updated_at = app_now() WHERE plan_id = ? AND status = 'HELD'")
-                .params(plan.meetLink(), plan.id()).update();
+        jdbc.sql("UPDATE sessions SET status = 'SCHEDULED', meet_link = ?, price = ?, updated_at = app_now() WHERE plan_id = ? AND status = 'HELD'")
+                .params(plan.meetLink(), p.amount() / p.sessionIds().size(), plan.id()).update(); // every session of a period has the same price
         jdbc.sql("UPDATE plans SET status = 'CONFIRMED', payment_status = 'PAID_HELD', confirmed_at = app_now(), updated_at = app_now() WHERE id = ?")
                 .param(plan.id()).update();
         outbox.add(TOPIC, plan.id().toString(), "PlanConfirmed", Map.of("planId", plan.id(), "chargeId", p.chargeId()));

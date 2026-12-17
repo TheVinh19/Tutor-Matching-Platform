@@ -1,0 +1,582 @@
+package vn.giasu.booking;
+
+import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.nullValue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.jayway.jsonpath.JsonPath;
+import java.time.DayOfWeek;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.temporal.TemporalAdjusters;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import vn.giasu.booking.plans.PlanPayments;
+import vn.giasu.common.events.ProcessedEvents;
+import vn.giasu.common.security.JwtIssuer;
+import vn.giasu.common.time.AppTime;
+import vn.giasu.common.time.DemoJob;
+
+/** TASK 6.6.1 on the demo clock: cancellations, penalties, makeups, cases, and what payment-service is told about the money. */
+@Testcontainers(disabledWithoutDocker = true)
+@SpringBootTest(classes = BookingApplication.class, properties = {"JWT_SECRET=test-secret-test-secret-test-secret-123", "booking.jobs.delay=3600000",
+        "events.relay.enabled=false", "spring.kafka.listener.auto-startup=false"})
+@ActiveProfiles("demo")
+@DirtiesContext
+class MakeupPostgresTest {
+    @Container @ServiceConnection
+    static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
+
+    @Autowired WebApplicationContext context;
+    @Autowired JwtIssuer issuer;
+    @Autowired JdbcClient jdbc;
+    @Autowired DemoJob jobs;
+    @Autowired PlanPayments payments;
+    @Autowired ProcessedEvents processed;
+    @MockitoBean TutorClient tutors;
+    @MockitoBean Notifier notifier;
+    @MockitoBean IdentityClient identity;
+    MockMvc mvc;
+
+    final UUID tutor = UUID.randomUUID();
+    final UUID learner = UUID.randomUUID();
+    final UUID admin = UUID.randomUUID();
+    final LocalDate monday = LocalDate.now(Schedule.ZONE).with(TemporalAdjusters.next(DayOfWeek.MONDAY)).plusWeeks(1);
+
+    @BeforeEach
+    void setUp() {
+        mvc = MockMvcBuilders.webAppContextSetup(context)
+                .addFilters(context.getBean("springSecurityFilterChain", jakarta.servlet.Filter.class)).build();
+        when(tutors.requireApproved(any())).thenAnswer(inv -> new TutorClient.TutorProfile(inv.getArgument(0), "GS", "APPROVED", "FLEX", 1,
+                List.of(new TutorClient.SubjectLevel("TOAN", "THPT")), false));
+    }
+
+    @AfterEach
+    void realTime() throws Exception { clock(0); }
+
+    // ---- helpers
+
+    ResultActions call(MockHttpServletRequestBuilder req, UUID id, String role, String json) throws Exception {
+        req.header("Authorization", "Bearer " + issuer.issue(id, role, "x@t.vn", Duration.ofHours(1)).getTokenValue());
+        if (json != null) req.contentType(MediaType.APPLICATION_JSON).content(json);
+        return mvc.perform(req);
+    }
+
+    ResultActions learner(String path, UUID session, String json) throws Exception {
+        return call(post("/api/v1/bookings/sessions/" + session + path), learner, "LEARNER", json);
+    }
+
+    ResultActions tutor(String path, UUID session, String json) throws Exception {
+        return call(post("/api/v1/bookings/sessions/" + session + path), tutor, "TUTOR", json);
+    }
+
+    void clock(long shiftMillis) throws Exception {
+        call(put("/api/v1/bookings/internal/demo/clock"), admin, "SERVICE", "{\"shiftMillis\":" + shiftMillis + "}").andExpect(status().isOk());
+    }
+
+    void jumpStraightTo(Instant t) throws Exception {
+        clock(Duration.between(Instant.now(), t).toMillis() + 500);
+        jobs.runDue();
+    }
+
+    /** Like identity's demo clock: stops at every deadline on the way. */
+    void advanceTo(Instant t) throws Exception {
+        for (Optional<Instant> next = jobs.nextDue(); next.isPresent() && next.get().isBefore(t); next = jobs.nextDue()) jumpStraightTo(next.get());
+        jumpStraightTo(t);
+    }
+
+    Instant in(int days, int hours) { return AppTime.instant().plus(Duration.ofDays(days).plusHours(hours)); }
+
+    /** Four Monday 08:00 sessions at 200,000 each, paid; the tutor also has Tuesday 14-18 free. */
+    List<UUID> period() throws Exception { return period(monday, null); }
+
+    List<UUID> period(LocalDate start, UUID renewedFrom) throws Exception {
+        if (renewedFrom == null) {
+            for (String w : List.of("\"dayOfWeek\":1,\"startTime\":\"08:00\",\"endTime\":\"12:00\"", "\"dayOfWeek\":2,\"startTime\":\"14:00\",\"endTime\":\"18:00\"")) {
+                call(post("/api/v1/bookings/availability"), tutor, "TUTOR", "{" + w + ",\"mode\":\"FLEX\",\"effectiveFrom\":\"" + Schedule.today() + "\"}")
+                        .andExpect(status().isCreated());
+            }
+        }
+        MockHttpServletRequestBuilder request = renewedFrom == null ? post("/api/v1/bookings/plans") : post("/api/v1/bookings/plans/" + renewedFrom + "/renew");
+        String body = renewedFrom == null ? """
+                {"tutorId":"%s","subjectCode":"TOAN","levelCode":"THPT","mode":"ONLINE"}""".formatted(tutor) : """
+                {"sessionsPerWeek":1,"startDate":"%s","weeks":4,"preferredSlots":[{"dayOfWeek":1,"startTime":"08:00"}]}""".formatted(start);
+        UUID plan = UUID.fromString(JsonPath.read(call(request, learner, "LEARNER", body).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString(), "$.plan.id"));
+        call(post("/api/v1/bookings/plans/" + plan + "/propose"), tutor, "TUTOR", """
+                {"startDate":"%s","slots":[{"dayOfWeek":1,"startTime":"08:00"}]}""".formatted(start)).andExpect(status().isOk());
+        String version = jdbc.sql("SELECT proposed_at FROM plans WHERE id = ?").param(plan).query(OffsetDateTime.class).single().toInstant().toString();
+        List<UUID> ids = jdbc.sql("SELECT id FROM sessions WHERE plan_id = ? ORDER BY start_at").param(plan).query(UUID.class).list();
+        event("PaymentSucceeded", """
+                {"chargeId":"%s","planId":"%s","planVersion":"%s","kind":"PLAN","amount":%d,"sessionIds":[%s]}""".formatted(UUID.randomUUID(), plan,
+                version, 200_000L * ids.size(), ids.stream().map(i -> "\"" + i + "\"").collect(Collectors.joining(","))));
+        return ids;
+    }
+
+    void event(String type, String payload) {
+        payments.handle(processed.parse("{\"eventId\":\"" + UUID.randomUUID() + "\",\"type\":\"" + type + "\",\"payload\":" + payload + "}"));
+    }
+
+    void penaltyPaid(UUID session, Instant at) {
+        event("PenaltyPaid", "{\"penaltyId\":\"" + incident(session) + "\",\"sessionId\":\"" + session + "\",\"paidAt\":\"" + at + "\",\"chargeId\":\""
+                + UUID.randomUUID() + "\"}");
+    }
+
+    void startsIn(UUID session, String offset) {
+        jdbc.sql("""
+                UPDATE sessions SET start_at = app_now() + cast(:o AS interval), end_at = app_now() + cast(:o AS interval) + interval '2 hours',
+                    block_until = app_now() + cast(:o AS interval) + interval '3 hours' WHERE id = :id""").param("o", offset).param("id", session).update();
+    }
+
+    void teach(UUID session, boolean confirm) throws Exception {
+        jdbc.sql("""
+                UPDATE sessions SET status = 'IN_PROGRESS', start_at = app_now() - interval '3 hours', started_at = app_now() - interval '3 hours',
+                    end_at = app_now() - interval '1 hour', block_until = app_now() WHERE id = ?""").param(session).update();
+        tutor("/complete", session, null).andExpect(status().isOk());
+        if (confirm) learner("/confirm", session, null).andExpect(jsonPath("$.status").value("CONFIRMED"));
+        // Out of the way of the next one taught in the same test.
+        jdbc.sql("""
+                UPDATE sessions SET start_at = start_at - n * interval '1 day', end_at = end_at - n * interval '1 day', started_at = started_at - n * interval '1 day',
+                    block_until = block_until - n * interval '1 day' FROM (SELECT count(*) + 1 AS n FROM sessions WHERE tutor_id = ? AND start_at < app_now()) x
+                WHERE id = ?""").params(tutor, session).update();
+    }
+
+    /** The tutor waited for the learner, and says so. */
+    void absent(UUID session) throws Exception {
+        startsIn(session, "-20 minutes");
+        tutor("/start", session, null).andExpect(status().isOk());
+        jdbc.sql("UPDATE sessions SET started_at = start_at WHERE id = ?").param(session).update();
+        tutor("/learner-absent", session, "{\"reason\":\"Gọi 2 lần không nghe\"}").andExpect(jsonPath("$.status").value("LEARNER_ABSENT_PENDING"));
+    }
+
+    void cancelLate(UUID session) throws Exception {
+        startsIn(session, "5 hours");
+        learner("/cancel", session, "{\"reason\":\"Bận đột xuất\",\"expectedKind\":\"LEARNER_LATE\"}").andExpect(jsonPath("$.status").value("LOCKED"));
+    }
+
+    void offer(UUID session, LocalDate from, LocalDate to) throws Exception {
+        learner("/reschedule/offer", session, """
+                {"fromDate":"%s","toDate":"%s","windows":[{"dayOfWeek":3,"startTime":"18:00","endTime":"22:00"}]}""".formatted(from, to))
+                .andExpect(status().isOk());
+    }
+
+    ResultActions decide(UUID caseId, String outcome) throws Exception {
+        return call(post("/api/v1/bookings/admin/cases/" + caseId + "/decide"), admin, "ADMIN", "{\"outcome\":\"" + outcome + "\",\"reason\":\"Đã đối chiếu\"}")
+                .andExpect(status().isOk());
+    }
+
+    UUID caseOf(UUID session) {
+        return jdbc.sql("SELECT id FROM cases WHERE session_id = ? ORDER BY created_at DESC LIMIT 1").param(session).query(UUID.class).single();
+    }
+
+    UUID incident(UUID session) {
+        return jdbc.sql("SELECT id FROM session_incidents WHERE session_id = ? ORDER BY created_at DESC LIMIT 1").param(session).query(UUID.class).single();
+    }
+
+    Instant deadline(UUID session, String column) {
+        return jdbc.sql("SELECT " + column + " FROM session_incidents WHERE id = ?").param(incident(session)).query(OffsetDateTime.class).single().toInstant();
+    }
+
+    String state(UUID session) { return jdbc.sql("SELECT status FROM sessions WHERE id = ?").param(session).query(String.class).single(); }
+
+    String planState(UUID session) {
+        return jdbc.sql("SELECT p.status FROM plans p JOIN sessions s ON s.plan_id = p.id WHERE s.id = ?").param(session).query(String.class).single();
+    }
+
+    UUID planOf(UUID session) { return jdbc.sql("SELECT plan_id FROM sessions WHERE id = ?").param(session).query(UUID.class).single(); }
+
+    /** The history payment gets for a session or a penalty; every version has its event. */
+    List<String> money(UUID subject) {
+        List<String> outcomes = jdbc.sql("SELECT outcome FROM money_outcomes WHERE subject_id = ? ORDER BY version").param(subject).query(String.class).list();
+        assertEquals((long) outcomes.size(), jdbc.sql("SELECT count(*) FROM outbox WHERE body::jsonb -> 'payload' ->> 'subjectId' = ?")
+                .param(subject.toString()).query(Long.class).single());
+        return outcomes;
+    }
+
+    void told(UUID who, String type, UUID session, int times) {
+        verify(notifier, times(times)).send(eq(who), eq(type), any(), any(), eq("SESSION"), eq(session));
+    }
+
+    // ---- cancelling
+
+    @Test
+    void earlyCancelIsMadeUpWithinThePeriodAndTheThirdOneLocks() throws Exception {
+        UUID s = period().get(0);
+        String reason = "{\"reason\":\"Con ốm\",\"expectedKind\":\"LEARNER_EARLY\"}";
+        call(get("/api/v1/bookings/sessions/" + s + "/obligation"), learner, "LEARNER", null)
+                .andExpect(jsonPath("$.cancel.kind").value("LEARNER_EARLY")).andExpect(jsonPath("$.cancel.freeCancelsLeft").value(2))
+                .andExpect(jsonPath("$.penaltyAmount").value(100_000)).andExpect(jsonPath("$.incident").value(nullValue()));
+        learner("/cancel", s, reason).andExpect(jsonPath("$.status").value("MAKEUP_PENDING"));
+        told(learner, "MAKEUP_NEEDED", s, 1);
+        // The old slot stays taken; nothing happens after 24 hours any more.
+        advanceTo(in(2, 0));
+        assertEquals("MAKEUP_PENDING", state(s));
+        learner("/reschedule", s, "{\"startAt\":\"" + monday.plusDays(29) + "T15:00:00+07:00\"}")
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("AFTER_MAKEUP_LIMIT"));
+        learner("/reschedule", s, "{\"startAt\":\"" + monday.plusDays(1) + "T15:00:00+07:00\"}").andExpect(jsonPath("$.status").value("SCHEDULED"));
+        assertEquals(List.of(), money(s)); // held all along
+        learner("/cancel", s, reason).andExpect(jsonPath("$.status").value("MAKEUP_PENDING"));
+        learner("/reschedule", s, "{\"startAt\":\"" + monday.plusDays(8) + "T15:00:00+07:00\"}").andExpect(jsonPath("$.status").value("SCHEDULED"));
+        // Third time, days ahead: the page still says it is free, so the learner is asked again.
+        learner("/cancel", s, reason).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("CANCEL_KIND_CHANGED"));
+        assertEquals("SCHEDULED", state(s));
+        learner("/cancel", s, "{\"reason\":\"Lại bận\",\"expectedKind\":\"LEARNER_REPEAT\"}").andExpect(jsonPath("$.status").value("LOCKED"));
+        assertEquals(List.of("LOCKED"), money(s));
+        String signals = call(get("/api/v1/bookings/internal/care/signals"), admin, "SERVICE", null).andReturn().getResponse().getContentAsString();
+        assertEquals(List.of(3), JsonPath.read(signals, "$[?(@.learnerId == '" + learner + "')].cancels30d"));
+    }
+
+    @Test
+    void lateCancelNeedsThePenaltyBeforeAMakeup() throws Exception {
+        List<UUID> ids = period();
+        UUID s = ids.get(0);
+        UUID other = ids.get(1);
+        cancelLate(s);
+        startsIn(other, "9 hours");
+        learner("/cancel", other, "{\"reason\":\"Bận\"}").andExpect(jsonPath("$.status").value("LOCKED")); // two at once do not mix
+        learner("/reschedule", s, "{\"startAt\":\"" + monday.plusDays(1) + "T15:00:00+07:00\"}").andExpect(status().isConflict());
+        call(get("/api/v1/bookings/sessions/" + s + "/obligation"), learner, "LEARNER", null)
+                .andExpect(jsonPath("$.incident.penalty").value("DUE")).andExpect(jsonPath("$.incident.kind").value("LEARNER_LATE"));
+        assertEquals(List.of("DUE"), money(incident(s)));
+
+        penaltyPaid(s, AppTime.instant());
+        penaltyPaid(s, AppTime.instant()); // a second event about the same penalty changes nothing
+        assertEquals("MAKEUP_PENDING", state(s));
+        assertEquals("LOCKED", state(other));
+        assertEquals(List.of("LOCKED", "REOPENED"), money(s));
+        assertEquals(List.of("DUE", "KEEP"), money(incident(s)));
+        told(learner, "PENALTY_PAID", s, 1);
+        learner("/reschedule", s, "{\"startAt\":\"" + monday.plusDays(1) + "T15:00:00+07:00\"}").andExpect(jsonPath("$.status").value("SCHEDULED"));
+        assertEquals(0L, jdbc.sql("SELECT count(*) FROM incident_reminders WHERE incident_id = ? AND sent_at IS NULL").param(incident(s))
+                .query(Long.class).single());
+    }
+
+    @Test
+    void unpaidPenaltyLosesTheSessionAtTheDeadlineButMoneyPaidInTimeBringsItBack() throws Exception {
+        UUID s = period().get(0);
+        cancelLate(s);
+        Instant deadline = deadline(s, "penalty_deadline");
+        assertEquals(7, Duration.between(AppTime.instant(), deadline).plusMinutes(1).toDays());
+        advanceTo(deadline.plus(Duration.ofHours(30)));
+        assertEquals("FORFEITED", state(s));
+        told(learner, "PENALTY_REMINDER", s, 3); // three days, one day, three hours before
+        told(learner, "SESSION_FORFEITED", s, 1);
+        assertEquals(List.of("LOCKED", "FORFEITED"), money(s));
+        assertEquals(List.of("DUE", "CLOSED"), money(incident(s)));
+        assertEquals(deadline, jdbc.sql("SELECT at FROM money_outcomes WHERE subject_id = ? AND outcome = 'FORFEITED'").param(s)
+                .query(OffsetDateTime.class).single().toInstant()); // when it was due, not when the job ran
+
+        penaltyPaid(s, deadline.minus(Duration.ofMinutes(5))); // the bank's message came late
+        assertEquals("MAKEUP_PENDING", state(s));
+        assertEquals(List.of("LOCKED", "FORFEITED", "REOPENED"), money(s));
+        assertEquals(List.of("DUE", "CLOSED", "KEEP"), money(incident(s)));
+        assertFalse(deadline(s, "pick_deadline").isBefore(in(1, 0).minusSeconds(60)));
+    }
+
+    @Test
+    void learnerMayGiveTheSessionUp() throws Exception {
+        UUID s = period().get(0);
+        cancelLate(s);
+        tutor("/forfeit", s, null).andExpect(status().isForbidden());
+        learner("/forfeit", s, null).andExpect(jsonPath("$.status").value("FORFEITED"));
+        learner("/forfeit", s, null).andExpect(status().isConflict());
+        assertEquals(List.of("LOCKED", "FORFEITED"), money(s));
+        verify(notifier).send(eq(learner), eq("SESSION_FORFEITED"), any(), org.mockito.ArgumentMatchers.contains("200.000đ"), any(), eq(s));
+    }
+
+    @Test
+    void lastDaysOfThePeriodStillGiveSevenDaysToPickAndSevenToStudy() throws Exception {
+        List<UUID> ids = period();
+        UUID last = ids.get(3);
+        LocalDate end = monday.plusWeeks(4).minusDays(1);
+        jumpStraightTo(monday.plusWeeks(3).atTime(4, 0).atZone(Schedule.ZONE).toInstant()); // four hours before the last session
+        learner("/cancel", last, "{\"reason\":\"Ốm\"}").andExpect(jsonPath("$.status").value("LOCKED"));
+        // Locked on Monday, the period ends on Sunday: the choice runs to next Monday, the makeup a week longer.
+        assertEquals(deadline(last, "penalty_deadline"), deadline(last, "pick_deadline"));
+        assertEquals(end.plusDays(8), jdbc.sql("SELECT makeup_until FROM session_incidents WHERE id = ?").param(incident(last)).query(LocalDate.class).single());
+        penaltyPaid(last, AppTime.instant());
+        offer(last, end.plusDays(1), end.plusDays(8));
+        tutor("/reschedule", last, "{\"startAt\":\"" + end.plusDays(3) + "T18:00:00+07:00\"}").andExpect(jsonPath("$.status").value("SCHEDULED"));
+    }
+
+    // ---- no makeup by the deadline
+
+    @Test
+    void pickDeadlineIsSettledByWhoseFaultItWas() throws Exception {
+        List<UUID> ids = period();
+        LocalDate end = monday.plusWeeks(4).minusDays(1);
+        UUID neverOffered = ids.get(0);
+        UUID unanswered = ids.get(1);
+        UUID declined = ids.get(2);
+        learner("/cancel", neverOffered, "{\"reason\":\"Ốm\"}").andExpect(jsonPath("$.status").value("MAKEUP_PENDING"));
+        cancelLate(unanswered);
+        penaltyPaid(unanswered, AppTime.instant());
+        offer(unanswered, end.minusDays(6), end);
+        learner("/cancel", declined, "{\"reason\":\"Thi\"}").andExpect(jsonPath("$.status").value("MAKEUP_PENDING"));
+        offer(declined, end.minusDays(6), end);
+        tutor("/reschedule/decline", declined, "{\"reason\":\"Kín\"}").andExpect(status().isOk());
+
+        advanceTo(end.plusDays(1).atStartOfDay(Schedule.ZONE).toInstant());
+        assertEquals("FORFEITED", state(neverOffered));
+        assertEquals("CANCELLED", state(unanswered));
+        assertEquals("DISPUTED", state(declined));
+        assertEquals(List.of("FORFEITED"), money(neverOffered));
+        assertEquals(List.of("LOCKED", "REOPENED", "REFUND"), money(unanswered));
+        assertEquals(List.of("DUE", "KEEP", "REFUND"), money(incident(unanswered))); // the penalty too
+        assertEquals(List.of("LOCKED"), money(declined));
+        UUID c = caseOf(declined);
+        call(get("/api/v1/bookings/cases/" + c), admin, "ADMIN", null).andExpect(jsonPath("$.caseInfo.kind").value("MAKEUP"));
+        decide(c, "LEARNER_WRONG").andExpect(jsonPath("$.session.status").value("FORFEITED"));
+        assertEquals(0L, jdbc.sql("SELECT count(*) FROM learner_strikes WHERE learner_id = ?").param(learner).query(Long.class).single());
+        assertEquals(List.of("LOCKED", "FORFEITED"), money(declined));
+    }
+
+    @Test
+    void remindersGoOutOnceWhateverTheJump() throws Exception {
+        List<UUID> ids = period();
+        UUID s = ids.get(0);
+        learner("/cancel", s, "{\"reason\":\"Ốm\"}").andExpect(status().isOk());
+        Instant pick = deadline(s, "pick_deadline");
+        long weeks = Duration.between(AppTime.instant(), pick).toDays() / 7;
+        advanceTo(pick.minus(Duration.ofHours(1)));
+        jobs.runDue(); // again at the same time
+        told(learner, "MAKEUP_REMINDER", s, (int) weeks + 2); // every seven days, three days and one day before
+        clearInvocations(notifier);
+        learner("/forfeit", s, null).andExpect(status().isOk());
+        advanceTo(pick.plus(Duration.ofDays(2)));
+        told(learner, "MAKEUP_REMINDER", s, 0);
+
+        UUID second = ids.get(1);
+        clock(0);
+        startsIn(second, "2 days");
+        learner("/cancel", second, "{\"reason\":\"Ốm\"}").andExpect(status().isOk());
+        clearInvocations(notifier);
+        jumpStraightTo(deadline(second, "pick_deadline").minus(Duration.ofHours(1))); // one jump over all of them: one message
+        told(learner, "MAKEUP_REMINDER", second, 1);
+    }
+
+    // ---- absence
+
+    @Test
+    void absenceLeadsToTheChoiceAndAProposedStrike() throws Exception {
+        List<UUID> ids = period();
+        UUID s = ids.get(0);
+        absent(s);
+        Instant deadline = deadline(s, "penalty_deadline"); // seven days from the report, not from the confirmation
+        assertEquals(List.of("LOCKED"), money(s));
+        advanceTo(in(1, 1));
+        assertEquals("LOCKED", state(s));
+        assertEquals(deadline, deadline(s, "penalty_deadline"));
+        assertEquals("CONFIRMED", planState(s)); // nothing is settled or closed yet
+        call(get("/api/v1/bookings/admin/strike-proposals"), admin, "ADMIN", null).andExpect(jsonPath("$[*].learnerId", hasItem(learner.toString())));
+        penaltyPaid(s, AppTime.instant());
+        assertEquals("MAKEUP_PENDING", state(s));
+        assertEquals(1L, jdbc.sql("SELECT count(*) FROM strike_proposals WHERE learner_id = ? AND status = 'PENDING'").param(learner)
+                .query(Long.class).single()); // paying does not remove it
+
+        absent(ids.get(1));
+        learner("/confirm", ids.get(1), null).andExpect(jsonPath("$.status").value("LOCKED")); // agreed at once
+    }
+
+    @Test
+    void wrongObjectionGivesTheChoiceBackAndRightOneRefundsThePenalty() throws Exception {
+        UUID s = period().get(0);
+        absent(s);
+        learner("/dispute", s, "{\"reason\":\"Em có mặt\"}").andExpect(jsonPath("$.status").value("DISPUTED"));
+        advanceTo(in(9, 0)); // longer than the seven days: the clock stands still
+        assertEquals("DISPUTED", state(s));
+        decide(caseOf(s), "LEARNER_WRONG").andExpect(jsonPath("$.session.status").value("LOCKED"));
+        assertEquals(7, Duration.between(AppTime.instant(), deadline(s, "penalty_deadline")).plusMinutes(5).toDays());
+        assertEquals(List.of("LOCKED"), money(s));
+        call(get("/api/v1/bookings/internal/tutors/" + tutor + "/exp-sources"), admin, "SERVICE", null)
+                .andExpect(jsonPath("$.stats.taughtSessions").value(0)).andExpect(jsonPath("$.events.length()").value(0));
+        assertEquals(1L, jdbc.sql("SELECT count(*) FROM learner_strikes WHERE learner_id = ? AND kind = 'FALSE_COMPLAINT'").param(learner)
+                .query(Long.class).single());
+
+        penaltyPaid(s, AppTime.instant());
+        call(post("/api/v1/bookings/cases/" + caseOf(s) + "/appeal"), learner, "LEARNER", "{\"reason\":\"Có ghi hình\"}").andExpect(status().isOk());
+        assertEquals(List.of("LOCKED", "REOPENED", "LOCKED"), money(s));
+        assertEquals(List.of("DUE", "KEEP", "LOCKED"), money(incident(s)));
+        learner("/reschedule", s, "{\"startAt\":\"" + monday.plusDays(15) + "T15:00:00+07:00\"}")
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("CASE_OPEN"));
+        decide(caseOf(s), "TUTOR_FAULT").andExpect(jsonPath("$.session.status").value("FAILED_TUTOR"));
+        assertEquals(List.of("LOCKED", "REOPENED", "LOCKED", "REFUND"), money(s));
+        assertEquals(List.of("DUE", "KEEP", "LOCKED", "REFUND"), money(incident(s)));
+        assertEquals(0L, jdbc.sql("SELECT count(*) FROM strike_proposals WHERE learner_id = ? AND status = 'PENDING'").param(learner)
+                .query(Long.class).single());
+
+        // The tutor wins after the refund: no makeup without money, the admin settles the tutor's share by hand.
+        call(post("/api/v1/bookings/cases/" + caseOf(s) + "/appeal"), tutor, "TUTOR", "{\"reason\":\"Có log\"}").andExpect(status().isOk());
+        decide(caseOf(s), "LEARNER_WRONG").andExpect(jsonPath("$.session.status").value("FORFEITED"));
+        assertEquals(List.of("LOCKED", "REOPENED", "LOCKED", "REFUND", "LOCKED", "FORFEITED"), money(s));
+    }
+
+    // ---- cases, tickets, refunds
+
+    @Test
+    void ticketLocksTheMoneyAndReopensADecidedCase() throws Exception {
+        List<UUID> ids = period();
+        UUID s = ids.get(0);
+        teach(s, true);
+        assertEquals(List.of("ACCEPTED"), money(s));
+        String ticket = "{\"ticketId\":\"%s\",\"authorId\":\"%s\",\"sessionId\":\"" + s + "\",\"reason\":\"Dạy thiếu giờ\"}";
+        String first = ticket.formatted(UUID.randomUUID(), learner);
+        call(post("/api/v1/bookings/internal/cases/from-ticket"), admin, "SERVICE", ticket.formatted(UUID.randomUUID(), UUID.randomUUID()))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("NOT_SESSION_PARTY"));
+        call(post("/api/v1/bookings/internal/cases/from-ticket"), admin, "SERVICE", first).andExpect(status().isOk());
+        assertEquals("CONFIRMED", state(s)); // the status says nothing about the lock
+        assertEquals(List.of("ACCEPTED", "LOCKED"), money(s));
+        decide(caseOf(s), "LEARNER_WRONG").andExpect(jsonPath("$.session.status").value("CONFIRMED"));
+        call(post("/api/v1/bookings/internal/cases/from-ticket"), admin, "SERVICE", first).andExpect(status().isOk()); // the same ticket again
+        assertEquals(List.of("ACCEPTED", "LOCKED", "ACCEPTED"), money(s));
+        call(post("/api/v1/bookings/internal/cases/from-ticket"), admin, "SERVICE", ticket.formatted(UUID.randomUUID(), learner)).andExpect(status().isOk());
+        assertEquals(1L, jdbc.sql("SELECT count(*) FROM cases WHERE session_id = ?").param(s).query(Long.class).single());
+        assertEquals(List.of("ACCEPTED", "LOCKED", "ACCEPTED", "LOCKED"), money(s));
+        decide(caseOf(s), "NO_FAULT").andExpect(jsonPath("$.session.status").value("CANCELLED"));
+        assertEquals("REFUND", money(s).getLast());
+    }
+
+    @Test
+    void ticketHoldsAutoAcceptanceUntilTheDecision() throws Exception {
+        UUID s = period().get(0);
+        teach(s, false);
+        call(post("/api/v1/bookings/internal/cases/from-ticket"), admin, "SERVICE", "{\"ticketId\":\"" + UUID.randomUUID() + "\",\"authorId\":\"" + learner
+                + "\",\"sessionId\":\"" + s + "\",\"reason\":\"x\"}").andExpect(status().isOk());
+        advanceTo(in(2, 0));
+        assertEquals("COMPLETED_PENDING_CONFIRM", state(s));
+        decide(caseOf(s), "LEARNER_WRONG").andExpect(jsonPath("$.session.status").value("CONFIRMED"));
+        assertEquals(List.of("LOCKED", "ACCEPTED"), money(s));
+    }
+
+    @Test
+    void tutorCancelRefundsEvenThePenaltyOfThatSession() throws Exception {
+        UUID s = period().get(0);
+        cancelLate(s);
+        UUID penalty = incident(s);
+        penaltyPaid(s, AppTime.instant());
+        learner("/reschedule", s, "{\"startAt\":\"" + monday.plusDays(1) + "T15:00:00+07:00\"}").andExpect(status().isOk());
+        tutor("/cancel", s, "{\"reason\":\"Ốm\"}").andExpect(jsonPath("$.status").value("CANCEL_REPORTED"));
+        advanceTo(in(1, 1));
+        assertEquals("CANCELLED", state(s));
+        assertEquals("REFUND", money(s).getLast());
+        assertEquals(List.of("DUE", "KEEP", "REFUND"), money(penalty));
+    }
+
+    @Test
+    void adminCancelsAllListedSessionsOfATutorOrNone() throws Exception {
+        List<UUID> ids = period();
+        cancelLate(ids.get(0));
+        teach(ids.get(1), true);
+        String url = "/api/v1/bookings/admin/tutors/" + tutor + "/cancel-sessions";
+        String body = "{\"sessionIds\":[\"%s\",\"%s\",\"%s\"],\"reason\":\"Hồ sơ gia sư có rủi ro\"}";
+        call(post(url), tutor, "TUTOR", body.formatted(ids.get(0), ids.get(2), ids.get(3))).andExpect(status().isForbidden());
+        call(post(url), admin, "ADMIN", body.formatted(ids.get(0), ids.get(1), ids.get(2))).andExpect(status().isConflict());
+        assertEquals("LOCKED", state(ids.get(0))); // none of them
+        call(get("/api/v1/bookings/admin/tutors/" + tutor + "/sessions"), admin, "ADMIN", null).andExpect(jsonPath("$.length()").value(3));
+        call(post(url), admin, "ADMIN", body.formatted(ids.get(0), ids.get(2), ids.get(3))).andExpect(status().isOk());
+        for (int i : List.of(0, 2, 3)) assertEquals("REFUND", money(ids.get(i)).getLast());
+        assertEquals(List.of("DUE", "REFUND"), money(incident(ids.get(0)))); // never paid, no longer due
+        assertEquals("KET_THUC_CO_HOAN_MOT_PHAN", planState(ids.get(0)));
+    }
+
+    // ---- periods
+
+    @Test
+    void periodWaitsForTheMakeupAndCanBeRenewed() throws Exception {
+        List<UUID> ids = period();
+        for (int i = 0; i < 3; i++) teach(ids.get(i), true);
+        jumpStraightTo(monday.plusWeeks(3).atTime(4, 0).atZone(Schedule.ZONE).toInstant());
+        learner("/cancel", ids.get(3), "{\"reason\":\"Ốm\"}").andExpect(jsonPath("$.status").value("LOCKED"));
+        assertEquals("CONFIRMED", planState(ids.get(0)));
+        advanceTo(monday.plusWeeks(4).atTime(0, 1).atZone(Schedule.ZONE).toInstant()); // the day after the last one
+        assertEquals("HET_KY_CON_NGHIA_VU", planState(ids.get(0)));
+        period(monday.plusWeeks(5), planOf(ids.get(0)));
+        advanceTo(in(1, 0)); // the penalty runs out
+        assertEquals("FORFEITED", state(ids.get(3)));
+        assertEquals("HOAN_TAT_NGHIA_VU", planState(ids.get(0)));
+        assertEquals(1L, jdbc.sql("SELECT count(*) FROM plans WHERE renewed_from = ? AND renewal_qualified_at IS NOT NULL").param(planOf(ids.get(0)))
+                .query(Long.class).single());
+    }
+
+    @Test
+    void reversedDecisionReopensTheResultOfAClosedPeriod() throws Exception {
+        List<UUID> ids = period();
+        for (UUID s : ids) teach(s, true);
+        UUID plan = planOf(ids.get(0));
+        assertEquals("HOAN_TAT_NGHIA_VU", planState(ids.get(0)));
+        period(monday.plusWeeks(5), plan);
+        String qualified = "SELECT count(*) FROM plans WHERE renewed_from = ? AND renewal_qualified_at IS NOT NULL";
+        assertEquals(1L, jdbc.sql(qualified).param(plan).query(Long.class).single());
+        clearInvocations(notifier);
+        call(post("/api/v1/bookings/internal/cases/from-ticket"), admin, "SERVICE", "{\"ticketId\":\"" + UUID.randomUUID() + "\",\"authorId\":\"" + learner
+                + "\",\"sessionId\":\"" + ids.get(0) + "\",\"reason\":\"x\"}").andExpect(status().isOk());
+        assertEquals("HOAN_TAT_NGHIA_VU", planState(ids.get(0))); // until it is decided
+        decide(caseOf(ids.get(0)), "NO_FAULT");
+        assertEquals("KET_THUC_CO_HOAN_MOT_PHAN", planState(ids.get(0)));
+        assertEquals(0L, jdbc.sql(qualified).param(plan).query(Long.class).single());
+        verify(notifier, never()).send(any(), eq("PLAN_COMPLETED"), any(), any(), any(), any());
+        call(post("/api/v1/bookings/cases/" + caseOf(ids.get(0)) + "/appeal"), tutor, "TUTOR", "{\"reason\":\"Có log\"}").andExpect(status().isOk());
+        decide(caseOf(ids.get(0)), "LEARNER_WRONG");
+        assertEquals("HOAN_TAT_NGHIA_VU", planState(ids.get(0)));
+        assertEquals(1L, jdbc.sql(qualified).param(plan).query(Long.class).single());
+    }
+
+    // ---- what payment reads before it pays
+
+    @Test
+    void paymentReadsTheOutcomesItMissed() throws Exception {
+        List<UUID> ids = period();
+        teach(ids.get(0), true);
+        cancelLate(ids.get(1));
+        String url = "/api/v1/bookings/internal/money-outcomes";
+        String body = "{\"subjects\":[{\"id\":\"" + ids.get(0) + "\",\"version\":0},{\"id\":\"" + ids.get(1) + "\",\"version\":1},{\"id\":\"" + ids.get(2)
+                + "\",\"version\":0}]}";
+        call(post(url), learner, "LEARNER", body).andExpect(status().isForbidden());
+        call(post(url), admin, "SERVICE", body).andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].outcome").value("ACCEPTED"))
+                .andExpect(jsonPath("$[0].sessionId").value(ids.get(0).toString())).andExpect(jsonPath("$[0].serviceDate").isNotEmpty());
+        // A session settled before outcomes were kept is published by the same call.
+        jdbc.sql("DELETE FROM outbox WHERE body LIKE ?").param("%" + ids.get(0) + "%").update();
+        jdbc.sql("DELETE FROM money_outcomes WHERE subject_id = ?").param(ids.get(0)).update();
+        call(post(url), admin, "SERVICE", body).andExpect(jsonPath("$[0].outcome").value("ACCEPTED"));
+        assertEquals(jdbc.sql("SELECT confirmed_at FROM sessions WHERE id = ?").param(ids.get(0)).query(OffsetDateTime.class).single().toInstant(),
+                jdbc.sql("SELECT at FROM money_outcomes WHERE subject_id = ?").param(ids.get(0)).query(OffsetDateTime.class).single().toInstant());
+        assertTrue(money(ids.get(0)).contains("ACCEPTED"));
+    }
+}

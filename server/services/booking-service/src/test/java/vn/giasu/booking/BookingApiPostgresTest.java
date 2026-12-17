@@ -402,6 +402,8 @@ class BookingApiPostgresTest {
                 .andExpect(status().isForbidden());
         call(post("/api/v1/bookings/sessions/" + second + "/reschedule/offer"), learner, "LEARNER", offer.formatted(week2, monday.plusDays(100)))
                 .andExpect(status().isBadRequest());
+        call(post("/api/v1/bookings/sessions/" + second + "/reschedule/offer"), learner, "LEARNER", offer.formatted(week2, monday.plusDays(28)))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("AFTER_MAKEUP_LIMIT")); // the period ends on day 27
         call(post("/api/v1/bookings/sessions/" + second + "/reschedule/offer"), learner, "LEARNER", offer.formatted(week2, monday.plusDays(13)))
                 .andExpect(jsonPath("$.offerFrom").value(week2));
         verify(notifier).send(eq(tutor), eq("SESSION_RESCHEDULE_OFFER"), anyString(), anyString(), eq("SESSION"), eq(second));
@@ -459,7 +461,7 @@ class BookingApiPostgresTest {
                 .andExpect(jsonPath("$.meetLink").value("https://meet.google.com/new"));
         call(post("/api/v1/bookings/sessions/" + session + "/cancel"), UUID.randomUUID(), "LEARNER", "{\"reason\":\"Bận\"}").andExpect(status().isForbidden());
         call(post("/api/v1/bookings/sessions/" + session + "/cancel"), learner, "LEARNER", "{\"reason\":\"Con bị ốm\"}")
-                .andExpect(jsonPath("$.status").value("CANCEL_REPORTED")).andExpect(jsonPath("$.cancelledBy").value(learner.toString()));
+                .andExpect(jsonPath("$.status").value("MAKEUP_PENDING")).andExpect(jsonPath("$.cancelledBy").value(learner.toString()));
         verify(notifier).send(eq(tutor), eq("SESSION_CANCEL_REPORTED"), anyString(), anyString(), eq("SESSION"), eq(session));
 
         call(get("/api/v1/bookings/sessions/me"), learner, "LEARNER", null).andExpect(status().isOk());
@@ -521,10 +523,11 @@ class BookingApiPostgresTest {
         call(post(url + "/start"), tutor, "TUTOR", null).andExpect(jsonPath("$.status").value("IN_PROGRESS"))
                 .andExpect(jsonPath("$.startedAt").isNotEmpty()).andExpect(jsonPath("$.lateMinutes", org.hamcrest.Matchers.greaterThan(10)));
         call(post(url + "/start"), tutor, "TUTOR", null).andExpect(status().isConflict()); // once only
-        // Even after the planned end the tutor can still start; it is only recorded as late.
-        startsIn(s.get(2), "-1 day");
+        // Only within the session's own time.
+        startsIn(s.get(2), "-6 hours");
         call(post("/api/v1/bookings/sessions/" + s.get(2) + "/start"), tutor, "TUTOR", null)
-                .andExpect(jsonPath("$.status").value("IN_PROGRESS")).andExpect(jsonPath("$.lateMinutes", org.hamcrest.Matchers.greaterThan(1000)));
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SESSION_OVER"));
+        startsIn(s.get(2), "5 days");
 
         call(post(url + "/complete"), tutor, "TUTOR", null)
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("EARLY_END_NOTE_REQUIRED"));
@@ -562,12 +565,16 @@ class BookingApiPostgresTest {
         call(post(first + "/learner-absent"), tutor, "TUTOR", "{\"reason\":\"Gọi 2 lần\"}")
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("TOO_EARLY_TO_REPORT_ABSENT"));
         startsIn(s.get(0), "-20 minutes");
+        call(post(first + "/learner-absent"), tutor, "TUTOR", "{\"reason\":\"Gọi 2 lần\"}")
+                .andExpect(status().isConflict()); // the tutor only just pressed start
+        jdbc.sql("UPDATE sessions SET started_at = now() - interval '16 minutes' WHERE id = ?").param(s.get(0)).update();
         call(post(first + "/learner-absent"), tutor, "TUTOR", "{\"reason\":\"Gọi 2 lần không nghe\"}")
                 .andExpect(jsonPath("$.status").value("LEARNER_ABSENT_PENDING")).andExpect(jsonPath("$.absentDeadline").isNotEmpty());
         verify(notifier).send(eq(learner), eq("SESSION_LEARNER_ABSENT"), anyString(), anyString(), eq("SESSION"), eq(s.get(0)));
         jdbc.sql("UPDATE sessions SET absent_deadline = now() - interval '1 minute' WHERE id = ?").param(s.get(0)).update();
         jobs.confirmAbsences();
-        call(get(first), learner, "LEARNER", null).andExpect(jsonPath("$.status").value("LEARNER_ABSENT"));
+        call(get(first), learner, "LEARNER", null).andExpect(jsonPath("$.status").value("LOCKED"));
+        call(post(first + "/forfeit"), learner, "LEARNER", null).andExpect(jsonPath("$.status").value("FORFEITED"));
 
         // Tutor never pressed start: the learner reports it after 15 minutes.
         String second = "/api/v1/bookings/sessions/" + s.get(1);
@@ -578,11 +585,9 @@ class BookingApiPostgresTest {
 
         teachAndConfirm(s.get(2), 3, tutor, learner);
         assertEquals("CONFIRMED", planStatus(plan));
-        // Learner cancels the last one and nobody reschedules: cancelled, not the tutor's fault.
         call(post("/api/v1/bookings/sessions/" + s.get(3) + "/cancel"), learner, "LEARNER", "{\"reason\":\"Đi du lịch\"}")
-                .andExpect(jsonPath("$.cancelDeadline").isNotEmpty());
-        jdbc.sql("UPDATE sessions SET cancel_deadline = now() - interval '1 minute' WHERE id = ?").param(s.get(3)).update();
-        jobs.cancelExpiredReports();
+                .andExpect(jsonPath("$.status").value("MAKEUP_PENDING"));
+        call(post("/api/v1/bookings/sessions/" + s.get(3) + "/forfeit"), learner, "LEARNER", null).andExpect(jsonPath("$.status").value("FORFEITED"));
         assertEquals("HET_KY_CON_NGHIA_VU", planStatus(plan));
         call(get("/api/v1/bookings/plans/" + plan), learner, "LEARNER", null).andExpect(jsonPath("$.plan.closedAt").value(org.hamcrest.Matchers.nullValue()));
     }
@@ -938,7 +943,7 @@ class BookingApiPostgresTest {
         List<Integer> cancels = JsonPath.read(signals, "$[?(@.learnerId == '" + learner + "')].cancels30d");
         assertEquals(List.of(1), cancels);
 
-        String ticket = "{\"sessionId\":\"" + s.get(2) + "\",\"reason\":\"Phiếu hỗ trợ: gia sư dạy thiếu giờ\"}";
+        String ticket = "{\"ticketId\":\"" + UUID.randomUUID() + "\",\"authorId\":\"" + learner + "\",\"sessionId\":\"" + s.get(2) + "\",\"reason\":\"Phiếu hỗ trợ: gia sư dạy thiếu giờ\"}";
         String caseId = JsonPath.read(call(post("/api/v1/bookings/internal/cases/from-ticket"), service, "SERVICE", ticket)
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.caseId");
         call(post("/api/v1/bookings/internal/cases/from-ticket"), service, "SERVICE", ticket).andExpect(jsonPath("$.caseId").value(caseId));

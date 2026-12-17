@@ -138,7 +138,48 @@ erDiagram
         text dispute_reason
         date offer_from
         date offer_to
+        bigint price "giá đã trả, để hiện tiền phạt"
         timestamptz updated_at
+    }
+    session_incidents {
+        uuid id PK "mã nghĩa vụ phạt"
+        uuid session_id FK "một dòng chưa có result mỗi buổi"
+        uuid plan_id FK
+        uuid learner_id
+        uuid tutor_id
+        varchar(16) kind "LEARNER_EARLY | LEARNER_LATE | LEARNER_REPEAT | LEARNER_ABSENT | TUTOR_CANCEL"
+        text reason
+        timestamptz slot_start
+        varchar(16) penalty "NONE | DUE | PAID | FORFEITED | WAIVED"
+        timestamptz penalty_deadline
+        timestamptz pick_deadline
+        date makeup_until
+        timestamptz offered_at
+        timestamptz declined_at
+        timestamptz paused_at "đang có vụ việc"
+        varchar(16) result "RESCHEDULED | FORFEITED | CANCELLED | WITHDRAWN"
+        timestamptz closed_at
+    }
+    incident_reminders {
+        uuid incident_id PK, FK
+        varchar(8) kind PK "PENALTY | PICK"
+        timestamptz due_at PK
+        timestamptz sent_at
+    }
+    money_outcomes {
+        uuid subject_id PK "buổi hoặc session_incidents.id"
+        int version PK
+        varchar(8) subject "SESSION | PENALTY"
+        uuid session_id FK
+        varchar(24) outcome
+        timestamptz at "giờ nghiệp vụ"
+        date service_date
+        timestamptz deadline
+        uuid case_id
+    }
+    case_tickets {
+        uuid ticket_id PK
+        uuid case_id FK
     }
     session_offer_windows {
         uuid session_id PK, FK
@@ -240,6 +281,9 @@ erDiagram
     plans ||--o{ plan_preferred_slots : "ô lịch mong muốn"
     plans ||--o{ sessions : "sinh buổi"
     sessions ||--o{ session_offer_windows : "khung đổi lịch"
+    sessions ||--o{ session_incidents : "hủy, vắng"
+    session_incidents ||--o{ incident_reminders : "nhắc"
+    sessions ||--o{ money_outcomes : "kết quả tiền"
 
     charges ||--o{ charge_items : "tiền từng buổi"
     charges ||--o{ receipts : "giao dịch nhận"
