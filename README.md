@@ -82,6 +82,20 @@ Mặc định người học chỉ thấy đối tác giả lập (cổng 9000).
 
 SePay chạy giờ thật: không chọn được kênh này khi đồng hồ demo đi trước, và không tua được khi còn hóa đơn SePay đang chờ.
 
+## Demo một tháng học
+
+Script chạy qua API thật: `learner2` trả 1.600.000đ cho 8 buổi với `tutor1`, rồi đồng hồ demo đi hết 7 buổi đã nghiệm thu. Cần stack chạy với `SPRING_PROFILES_ACTIVE=demo` và Node.js trên máy. Script tua đồng hồ của cả hệ thống, nên bấm "Đặt lại demo" ở `/admin/demo` trước khi chạy; nút này xóa mọi dữ liệu ngoài dữ liệu mẫu.
+
+```powershell
+node --env-file=.env infra/demo/one-month.mjs
+```
+
+1. Ở `/admin/demo`, tua tới giờ buổi 8 (script in ra). `tutor1` bấm bắt đầu, tua thêm 2 giờ, `tutor1` kết thúc, `learner2` xác nhận.
+2. Bấm "Tới 23:59 ngày 8": `/admin/payouts` có đợt chi 8 buổi, gia sư 1.360.000đ, phí Lumi 240.000đ.
+3. Bấm "Tới 00:00 ngày 10": `tutor1` thấy "Đã nhận" ở `/tutor/income`; `/admin/finance` có tổng thu, đã chi và phí.
+
+Thêm `--all` để script tự làm cả ba bước và kiểm tra số tiền. Muốn xem lệnh chi bị từ chối, đổi tài khoản nhận tiền của `tutor1` thành số có đuôi `999` trước bước 3, rồi bấm "Chi lại" ở `/admin/payouts`.
+
 ## Chạy từ IDE hoặc terminal
 
 Cần Java 25 (LTS), Maven 3.9+, Node.js 24 LTS (repo cũng chấp nhận Node 25). Bật hạ tầng trước, mỗi app một PowerShell riêng:

@@ -330,7 +330,7 @@ Tua thời gian toàn hệ thống để hội đồng xem trong vài phút nh�
 | Trả xong rồi đóng tab | Trả trên trang đối tác, đóng tab trước khi được chuyển về → mở lại kế hoạch | Trang trạng thái hiện đúng số đã thu và "Xem lịch học" |
 | Trả muộn | `PARTNER_MOCK`: tạo charge → +15 phút → trả trên trang đối tác | Hoàn đúng số thực thu, lý do `LATE`, không chốt lịch; "Đang hoàn" rồi "Đã hoàn" |
 | Trả kịp, cổng báo muộn | `PARTNER_MOCK`: tạo charge lúc 10:00 (hạn 10:10) → +9 phút → bấm "Trả, gửi xác nhận muộn" → +2 phút | Webhook đến 10:11 nhưng `paidAt` 10:09 → trong hạn; giữ tiền và chốt lịch vì kế hoạch còn hạn giữ |
-| Dạy hết 1 tháng, tiền có về không | Seed sẵn kế hoạch 8 buổi trong tháng M, đã nghiệm thu 7; buổi cuối đặt muộn nhất ngày 28 tháng M → demo buổi cuối, nghiệm thu → tới 23:59 ngày 8 tháng M+1 → tới ngày 10 | Cả 8 buổi đủ 72 giờ tại mốc chốt; gia sư thấy `PAID_OUT` 1.360.000đ, admin thấy doanh thu 240.000đ |
+| Dạy hết 1 tháng, tiền có về không | Chạy `infra/demo/one-month.mjs`: kế hoạch 8 buổi trong tháng M, đã nghiệm thu 7 → demo buổi cuối, nghiệm thu → tới 23:59 ngày 8 tháng M+1 → tới ngày 10 | Cả 8 buổi đủ 72 giờ tại mốc chốt; gia sư thấy `PAID_OUT` 1.360.000đ, admin thấy doanh thu 240.000đ |
 | Vừa lỡ mốc chốt | Buổi dự kiến ngày 30 tháng M; gia sư báo kết thúc muộn lúc 08:00 ngày 5 tháng M+1, học sinh im lặng → tự nghiệm thu 08:00 ngày 6 → bấm thẳng "tới ngày 10" | Buổi đó chỉ đủ 72 giờ lúc 08:00 ngày 9, sau mốc chốt → không vào đợt này; gia sư nhận ít hơn đúng 170.000đ, dòng chờ đợt sau |
 | Tua từng mốc và nhảy thẳng cho cùng kết quả | Chạy cùng bộ dữ liệu hai lần (reset giữa hai lần): lần 1 tua từng mốc tới ngày 10, lần 2 bấm thẳng "tới ngày 10" | Danh sách buổi trong đợt, `eligible_at` và số tiền từng gia sư giống hệt nhau (cũng là test tự động) |
 | Tranh chấp giữa ngày 8 và ngày 10 | Bản chốt ngày 8 có 8 buổi → ngày 9 học sinh khiếu nại một buổi → tới ngày 10 | Gia sư nhận 1.190.000đ; 170.000đ "Đang chờ giải quyết"; bản chốt vẫn hiện đủ 8 buổi |
@@ -340,7 +340,7 @@ Tua thời gian toàn hệ thống để hội đồng xem trong vài phút nh�
 | Sai số tiền | Kế hoạch 800.000đ, trên trang đối tác trả 750.000đ | Hoàn 750.000đ theo giao dịch gốc, lý do `MISMATCH`, lịch không chốt |
 | Lỗi gia sư được hoàn | Mở vụ → +72 giờ không bằng chứng → admin kết luận | Buổi `REFUNDED`, học sinh thấy đã hoàn |
 
-Dữ liệu seed cho kịch bản "1 tháng" nằm trong profile `demo`, cùng chỗ với seed hiện có.
+Kịch bản "1 tháng" do `infra/demo/one-month.mjs` tạo qua API thật, không phải seed SQL: lịch học, sổ tiền và sao kê của đối tác nằm ở ba database, nên phải sinh từ cùng một luồng mới khớp khi đối soát. Cách chạy: `README.md`.
 
 ## 9. Thứ tự làm
 
