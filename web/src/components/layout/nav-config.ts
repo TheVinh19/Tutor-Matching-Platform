@@ -1,6 +1,6 @@
 import {
-  BadgeCheck, Bell, CalendarClock, CalendarDays, CircleQuestionMark, ClipboardList, FastForward, HeartHandshake, LayoutDashboard, LifeBuoy,
-  ListChecks, MessageSquareText, Scale, ScrollText, SlidersHorizontal, Ticket, Trophy, UserRound, UserSearch, Wallet, type LucideIcon,
+  BadgeCheck, Banknote, Bell, CalendarClock, CalendarDays, CircleQuestionMark, ClipboardList, FastForward, HeartHandshake, LayoutDashboard, LifeBuoy,
+  ListChecks, MessageSquareText, Percent, Scale, ScrollText, SlidersHorizontal, Ticket, Trophy, UserRound, UserSearch, Wallet, type LucideIcon,
 } from "lucide-react";
 import type { Role } from "@/lib/session";
 
@@ -26,6 +26,7 @@ export const NAV: Record<Role, NavGroup[]> = {
       { href: "/tutor/availability", label: "Lịch rảnh", icon: CalendarClock },
       { href: "/tutor/schedule", label: "Lịch dạy", icon: CalendarDays },
       { href: "/tutor/exams", label: "Khảo thí", icon: ClipboardList },
+      { href: "/tutor/income", label: "Thu nhập", icon: Banknote },
     ] },
     { title: "Phát triển", items: [
       { href: "/tutor/profile", label: "Hồ sơ", icon: UserRound },
@@ -46,10 +47,14 @@ export const NAV: Record<Role, NavGroup[]> = {
     ] },
     { title: "Vận hành", items: [
       { href: "/admin/cases", label: "Vụ việc", icon: Scale },
-      { href: "/admin/payments", label: "Giao dịch chờ xử lý", icon: Wallet },
       { href: "/admin/support", label: "CSKH", icon: HeartHandshake },
       { href: "/tutors", label: "Xem gia sư", icon: UserSearch },
       { href: "/admin/demo", label: "Đồng hồ demo", icon: FastForward },
+    ] },
+    { title: "Tài chính", items: [
+      { href: "/admin/payments", label: "Giao dịch chờ xử lý", icon: Wallet },
+      { href: "/admin/payouts", label: "Chi trả gia sư", icon: Banknote },
+      { href: "/admin/fee", label: "Phí hệ thống", icon: Percent },
     ] },
     { title: "Trợ lý AI", items: [
       { href: "/admin/ai-config", label: "Cấu hình AI", icon: SlidersHorizontal },

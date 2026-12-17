@@ -1,15 +1,15 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Empty, ErrorBox, StatusBadge, useAction } from "@/components/common";
-import { CHARGE_STATUS, MODE_LABEL, PROVIDER_LABEL, REFUND_REASON, REFUND_STATUS } from "@/config/labels";
+import { CHARGE_STATUS, FUND_KIND, FUND_STATUS, MODE_LABEL, PROVIDER_LABEL, REFUND_REASON, REFUND_STATUS } from "@/config/labels";
 import { useCatalog } from "@/features/tutors/catalog";
+import { useCountdown } from "@/hooks/use-countdown";
 import { useLoad } from "@/hooks/use-load";
 import { api, ApiError, fmtDateTime, fmtMoney } from "@/lib/api";
-import { appNow } from "@/lib/app-time";
-import type { Charge, PaymentQuote, PayProvider, PlanDetail, PublicTutor, Refund } from "@/types/api";
+import type { Charge, PaymentQuote, PayProvider, PlanDetail, PublicTutor, Refund, SessionFund } from "@/types/api";
 
 /** Opens (or reopens) the payment request of the proposal and goes to the partner's page, or to the QR on our own status page. */
 async function payNow(planId: string, provider: PayProvider) {
@@ -35,18 +35,7 @@ export function PayCard({ planId }: { planId: string }) {
             <p className="text-muted-foreground">Lumi giữ tiền và trả cho gia sư theo từng buổi đã học. Lịch được chốt ngay sau khi nhận đủ tiền.</p>
           </div>
         )}
-        {quote && quote.sepay !== "OFF" && (
-          <fieldset className="grid gap-2">
-            <legend className="mb-1 font-medium">Cách thanh toán</legend>
-            {(["SEPAY_SANDBOX", "PARTNER_MOCK"] as const).map((p) => (
-              <label key={p} className="flex items-center gap-2 has-disabled:text-muted-foreground">
-                <input type="radio" name="provider" checked={provider === p} disabled={p === "SEPAY_SANDBOX" && quote.sepay !== "READY"} onChange={() => setChosen(p)} />
-                {PROVIDER_LABEL[p]}
-              </label>
-            ))}
-            {quote.sepay === "CLOCK_AHEAD" && <p className="text-xs text-muted-foreground">Đồng hồ demo đang đi trước. SePay dùng giờ thật nên tạm không chọn được.</p>}
-          </fieldset>
-        )}
+        {quote && <ProviderPicker sepay={quote.sepay} value={provider} onChange={setChosen} />}
         {!error && (
           <Button disabled={action.pending || !quote} onClick={() => action.run(() => payNow(planId, provider))}>
             {action.pending ? "Đang tạo hóa đơn…" : "Xác nhận và thanh toán"}
@@ -57,17 +46,21 @@ export function PayCard({ planId }: { planId: string }) {
   );
 }
 
-/** Seconds left until iso on the business clock, ticking every second. */
-function useCountdown(iso: string | null) {
-  const [left, setLeft] = useState(0);
-  useEffect(() => {
-    if (!iso) return;
-    const tick = () => setLeft(Math.max(0, Math.floor((new Date(iso).getTime() - appNow()) / 1000)));
-    tick();
-    const timer = setInterval(tick, 1000);
-    return () => clearInterval(timer);
-  }, [iso]);
-  return left;
+/** How to pay: SePay only where it is set up and the demo clock runs on real time. */
+export function ProviderPicker({ sepay, value, onChange }: { sepay: PaymentQuote["sepay"]; value: PayProvider; onChange: (p: PayProvider) => void }) {
+  if (sepay === "OFF") return null;
+  return (
+    <fieldset className="grid gap-2">
+      <legend className="mb-1 font-medium">Cách thanh toán</legend>
+      {(["SEPAY_SANDBOX", "PARTNER_MOCK"] as const).map((p) => (
+        <label key={p} className="flex items-center gap-2 has-disabled:text-muted-foreground">
+          <input type="radio" name="provider" checked={value === p} disabled={p === "SEPAY_SANDBOX" && sepay !== "READY"} onChange={() => onChange(p)} />
+          {PROVIDER_LABEL[p]}
+        </label>
+      ))}
+      {sepay === "CLOCK_AHEAD" && <p className="text-xs text-muted-foreground">Đồng hồ demo đang đi trước. SePay dùng giờ thật nên tạm không chọn được.</p>}
+    </fieldset>
+  );
 }
 
 /**
@@ -77,6 +70,7 @@ function useCountdown(iso: string | null) {
 export function PaymentStatus({ planId }: { planId: string }) {
   const { data: charge, error, reload } = useLoad<Charge>(`/v1/payments/plans/${planId}/charge`);
   const { data: detail } = useLoad<PlanDetail>(`/v1/bookings/plans/${planId}`);
+  const { data: funds, reload: reloadFunds } = useLoad<SessionFund[]>(`/v1/payments/plans/${planId}/funds`);
   const { data: tutor } = useLoad<PublicTutor>(detail ? `/v1/tutors/${detail.plan.tutorId}` : null);
   const { subject, level } = useCatalog();
   const action = useAction();
@@ -87,9 +81,9 @@ export function PaymentStatus({ planId }: { planId: string }) {
 
   useEffect(() => {
     if (!waiting) return;
-    const timer = setInterval(() => void reload(), 3000);
+    const timer = setInterval(() => { void reload(); void reloadFunds(); }, 3000);
     return () => clearInterval(timer);
-  }, [waiting, reload]);
+  }, [waiting, reload, reloadFunds]);
 
   const back = <Link href={`/learner/plans/${planId}`} className="text-sm text-muted-foreground hover:text-primary">← Kế hoạch học</Link>;
   if (error instanceof ApiError && error.code === "NO_CHARGE") {
@@ -98,10 +92,13 @@ export function PaymentStatus({ planId }: { planId: string }) {
   if (error) return <ErrorBox error={error} />;
   if (!charge) return <p className="text-muted-foreground">Đang tải…</p>;
 
-  const check = () => action.run(async () => { await api(`/v1/payments/charges/${charge.id}/check`, { method: "POST" }); await reload(); });
+  const check = () => action.run(async () => { await api(`/v1/payments/charges/${charge.id}/check`, { method: "POST" }); await Promise.all([reload(), reloadFunds()]); });
   const confirmed = charge.status === "PAID" && charge.planConfirmedAt;
   const [label, tone] = confirmed ? ["Đã chốt lịch học", "success" as const] : CHARGE_STATUS[charge.status];
   const paid = charge.paidAmount !== null;
+  const showFunds = !!funds?.length;
+  // A session moved to another time keeps its invoice line; show when it really is.
+  const starts = new Map(detail?.sessions.map((s) => [s.id, s.startAt]));
 
   return (
     <div className="grid gap-6">
@@ -121,23 +118,49 @@ export function PaymentStatus({ planId }: { planId: string }) {
         <Card>
           <CardHeader><CardTitle>Số tiền theo buổi</CardTitle></CardHeader>
           <CardContent>
-            <table className="w-full text-sm">
-              <thead className="text-left text-muted-foreground">
-                <tr><th className="py-1.5 font-medium">Buổi</th><th className="py-1.5 font-medium">Bắt đầu</th><th className="py-1.5 text-right font-medium">Số tiền</th></tr>
-              </thead>
-              <tbody>
-                {charge.items.map((item, i) => (
-                  <tr key={item.sessionId} className="border-t">
-                    <td className="py-1.5">{i + 1}</td>
-                    <td className="py-1.5">{fmtDateTime(item.startAt)}</td>
-                    <td className="py-1.5 text-right">{fmtMoney(item.amount)}</td>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="text-left text-muted-foreground">
+                  <tr>
+                    <th className="py-1.5 font-medium">Buổi</th><th className="py-1.5 font-medium">Bắt đầu</th>
+                    <th className="py-1.5 pr-4 text-right font-medium">Số tiền</th>{showFunds && <th className="py-1.5 font-medium">Tiền đang ở đâu</th>}
                   </tr>
-                ))}
-              </tbody>
-              <tfoot>
-                <tr className="border-t font-semibold"><td className="py-1.5" colSpan={2}>Tổng</td><td className="py-1.5 text-right">{fmtMoney(charge.amount)}</td></tr>
-              </tfoot>
-            </table>
+                </thead>
+                <tbody>
+                  {charge.items.map((item, i) => {
+                    const own = funds?.filter((f) => f.sessionId === item.sessionId) ?? [];
+                    const fee = own.find((f) => f.kind === "SESSION");
+                    const extra = own.filter((f) => f.kind !== "SESSION");
+                    return (
+                      <Fragment key={item.sessionId}>
+                        <tr className="border-t">
+                          <td className="py-1.5">{i + 1}</td>
+                          <td className="py-1.5">{fmtDateTime(starts.get(item.sessionId) ?? item.startAt)}</td>
+                          <td className="py-1.5 pr-4 text-right tabular-nums">{fmtMoney(item.amount)}</td>
+                          {showFunds && <td className="py-1.5">{fee && <StatusBadge value={FUND_STATUS[fee.status]} />}</td>}
+                        </tr>
+                        {extra.map((f, k) => (
+                          <tr key={k} className="text-muted-foreground">
+                            <td />
+                            <td className="pb-1.5">{FUND_KIND[f.kind]}</td>
+                            <td className="pb-1.5 pr-4 text-right tabular-nums">{fmtMoney(f.amount)}</td>
+                            <td className="pb-1.5"><StatusBadge value={FUND_STATUS[f.status]} /></td>
+                          </tr>
+                        ))}
+                      </Fragment>
+                    );
+                  })}
+                </tbody>
+                <tfoot>
+                  <tr className="border-t font-semibold"><td className="py-1.5" colSpan={2}>Tổng học phí</td><td className="py-1.5 pr-4 text-right tabular-nums">{fmtMoney(charge.amount)}</td>{showFunds && <td />}</tr>
+                </tfoot>
+              </table>
+            </div>
+            {showFunds && (
+              <p className="mt-3 text-xs text-muted-foreground">
+                Lumi giữ tiền của bạn cho tới khi buổi học được xác nhận. "Đã trả gia sư" nghĩa là gia sư đã nhận được tiền; trước đó bạn vẫn được hoàn nếu buổi không diễn ra vì lỗi gia sư.
+              </p>
+            )}
             {charge.items[0] && (
               <p className="mt-3 text-xs text-muted-foreground">
                 Đơn giá {fmtMoney(charge.items[0].unitPrice)}/buổi 120 phút: Hạng {charge.items[0].rank}, {MODE_LABEL[charge.items[0].mode]} (bảng giá P15).
@@ -189,7 +212,7 @@ export function PaymentStatus({ planId }: { planId: string }) {
 }
 
 /** What to transfer. The image comes from SePay's QR service; the same values stand below it in case it does not load. */
-function TransferCard({ transfer, amount }: { transfer: NonNullable<Charge["transfer"]>; amount: number }) {
+export function TransferCard({ transfer, amount }: { transfer: NonNullable<Charge["transfer"]>; amount: number }) {
   return (
     <Card>
       <CardHeader><CardTitle>Quét QR để chuyển khoản</CardTitle></CardHeader>
@@ -209,8 +232,8 @@ function TransferCard({ transfer, amount }: { transfer: NonNullable<Charge["tran
   );
 }
 
-/** Every payment of this plan that did not pay for the schedule: what came in, why it goes back, and whether it has. */
-function Refunds({ items }: { items: Refund[] }) {
+/** Money that goes back, whole payments and single sessions: why, and whether it has arrived. */
+export function Refunds({ items }: { items: Refund[] }) {
   if (items.length === 0) return null;
   return (
     <Card>
@@ -218,7 +241,7 @@ function Refunds({ items }: { items: Refund[] }) {
       <CardContent>
         <ul className="grid gap-3 text-sm">
           {items.map((r) => (
-            <li key={r.providerTxn} className="grid gap-1 border-t pt-3 first:border-t-0 first:pt-0">
+            <li key={`${r.providerTxn}-${r.sessionId}-${r.kind}`} className="grid gap-1 border-t pt-3 first:border-t-0 first:pt-0">
               <span className="flex items-center justify-between gap-2 font-medium">{fmtMoney(r.amount)} <StatusBadge value={REFUND_STATUS[r.status]} /></span>
               <span className="text-muted-foreground">{REFUND_REASON[r.reason]}{r.status === "REVIEW" && " Quản trị viên đang xử lý, tiền không mất."}</span>
               <span className="text-xs text-muted-foreground">Trả lúc {fmtDateTime(r.paidAt)} · Mã giao dịch <span className="font-mono">{r.providerTxn}</span></span>

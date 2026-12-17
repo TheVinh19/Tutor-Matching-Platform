@@ -6,14 +6,17 @@ import { ErrorBox, NativeSelect, ReasonAction, StatusBadge, useAction } from "@/
 import { CASE_KIND, CASE_STATUS, CHANNEL_LABEL, OUTCOME_LABEL, PARTY_LABEL } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtDateTime } from "@/lib/api";
-import type { CaseDetail, CaseOutcome, Channel } from "@/types/api";
+import type { CaseDetail, CaseInfo, CaseOutcome, Channel } from "@/types/api";
 import { appNow } from "@/lib/app-time";
 
 /** Booking writes proposals as "TUTOR_FAULT: reason"; show the outcome label instead of the code. */
 const eventNote = (note: string) => note.replace(/^(TUTOR_FAULT|LEARNER_WRONG|NO_FAULT):/, (_, code: CaseOutcome) => `${OUTCOME_LABEL[code]}:`);
 
+/** In a makeup case the learner complained about nothing: the question is whose fault it is that no new time was found. */
+const outcomeLabel = (kind: CaseInfo["kind"], o: CaseOutcome) => (kind === "MAKEUP" && o === "LEARNER_WRONG" ? "Lỗi học viên (mất buổi)" : OUTCOME_LABEL[o]);
+
 type Viewer = "LEARNER" | "TUTOR" | "ADMIN" | "SUPPORT";
-const EVENT_LABEL = { OPENED: "Mở vụ việc", DECIDED: "Kết luận", APPEALED: "Kháng nghị", PROPOSED: "CSKH đề xuất" } as const;
+const EVENT_LABEL = { OPENED: "Mở vụ việc", DECIDED: "Kết luận", APPEALED: "Kháng nghị", PROPOSED: "CSKH đề xuất", TICKET: "CSKH gắn phiếu hỗ trợ" } as const;
 
 /**
  * One case (P07/P14): reason, evidence links from both sides, history. Parties add evidence and appeal; the admin decides.
@@ -27,6 +30,7 @@ export function CaseBox({ path, viewer, onChange }: { path: string; viewer: View
   const [outcome, setOutcome] = useState<CaseOutcome | null>(null);
   const [reason, setReason] = useState("");
   const act = useAction();
+  if (error?.status === 404) return <p className="text-sm text-muted-foreground">Buổi này chưa có vụ việc nào.</p>;
   if (error) return <ErrorBox error={error} />;
   if (!data) return <p className="text-sm text-muted-foreground">Đang tải vụ việc…</p>;
   const c = data.caseInfo;
@@ -48,9 +52,9 @@ export function CaseBox({ path, viewer, onChange }: { path: string; viewer: View
       </div>
       <p><span className="font-medium">Nội dung:</span> {c.reason}</p>
       {c.status === "OPEN" && <p className="text-muted-foreground">Hạn gia sư nộp bằng chứng: {fmtDateTime(c.evidenceDeadline)}{pastDeadline && " (đã quá hạn)"}</p>}
-      {c.outcome && <p><span className="font-medium">Kết luận:</span> {OUTCOME_LABEL[c.outcome]} · {c.decisionReason}</p>}
+      {c.outcome && <p><span className="font-medium">Kết luận:</span> {outcomeLabel(c.kind, c.outcome)} · {c.decisionReason}</p>}
       {!party && c.proposedOutcome && c.status !== "DECIDED" && (
-        <p className="rounded-md bg-muted px-2 py-1.5"><span className="font-medium">CSKH đề xuất:</span> {OUTCOME_LABEL[c.proposedOutcome]} · {c.proposalReason}{c.proposedAt && <span className="text-muted-foreground"> · {fmtDateTime(c.proposedAt)}</span>}</p>
+        <p className="rounded-md bg-muted px-2 py-1.5"><span className="font-medium">CSKH đề xuất:</span> {outcomeLabel(c.kind, c.proposedOutcome)} · {c.proposalReason}{c.proposedAt && <span className="text-muted-foreground"> · {fmtDateTime(c.proposedAt)}</span>}</p>
       )}
 
       <div className="grid gap-1">
@@ -87,7 +91,7 @@ export function CaseBox({ path, viewer, onChange }: { path: string; viewer: View
           <div className="flex flex-wrap gap-1.5" role="group" aria-label="Kết luận">
             {(Object.keys(OUTCOME_LABEL) as CaseOutcome[]).map((o) => (
               <Button key={o} type="button" size="sm" variant={o === chosen ? "default" : "outline"} aria-pressed={o === chosen} onClick={() => setOutcome(o)}>
-                {OUTCOME_LABEL[o]}
+                {outcomeLabel(c.kind, o)}
               </Button>
             ))}
           </div>
@@ -157,7 +161,7 @@ function SupportTools({ data, onDone }: { data: CaseDetail; onDone: () => Promis
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Đề xuất kết luận">
               {(Object.keys(OUTCOME_LABEL) as CaseOutcome[]).map((o) => (
                 <Button key={o} type="button" size="sm" variant={o === outcome ? "default" : "outline"} aria-pressed={o === outcome} onClick={() => setOutcome(o)}>
-                  {OUTCOME_LABEL[o]}
+                  {outcomeLabel(c.kind, o)}
                 </Button>
               ))}
             </div>

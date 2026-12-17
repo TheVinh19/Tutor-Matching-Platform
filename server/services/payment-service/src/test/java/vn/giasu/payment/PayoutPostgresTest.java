@@ -189,7 +189,7 @@ class PayoutPostgresTest {
         call(get("/api/v1/payments/tutor/income"), tutor, "TUTOR").andExpect(status().isOk())
                 .andExpect(jsonPath("$.totals.paid").value(680000)).andExpect(jsonPath("$.totals.held").value(0))
                 .andExpect(jsonPath("$.account.accountNo").value("•••• 6789")).andExpect(jsonPath("$.funds.length()").value(4))
-                .andExpect(jsonPath("$.funds[0].tutorAmount").value(170000)).andExpect(jsonPath("$.payouts[0].reference").value("CHI1"))
+                .andExpect(jsonPath("$.funds[0].tutorAmount").value(170000)).andExpect(jsonPath("$.funds[0].plannedAt").isNotEmpty()).andExpect(jsonPath("$.payouts[0].reference").value("CHI1"))
                 .andExpect(jsonPath("$.nextCutoff").value("2030-04-08T23:59:00+07:00"));
         call(get("/api/v1/payments/tutor/income"), UUID.randomUUID(), "TUTOR").andExpect(jsonPath("$.funds.length()").value(0));
         call(get("/api/v1/payments/admin/payout-batches"), admin, "ADMIN").andExpect(jsonPath("$[0].paid").value(680000))

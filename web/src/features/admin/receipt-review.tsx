@@ -17,7 +17,7 @@ export function ReceiptReview() {
       {data?.length === 0 && <Empty>Không có giao dịch nào chờ xử lý.</Empty>}
       <ul className="grid gap-4">
         {data?.map((r) => (
-          <li key={r.id}>
+          <li key={`${r.id}-${r.sessionId}`}>
             <Card>
               <CardContent className="grid gap-3 pt-6 text-sm">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -30,11 +30,12 @@ export function ReceiptReview() {
                   <dt>Lúc trả</dt><dd className="text-foreground">{fmtDateTime(r.paidAt)}</dd>
                   <dt>Hóa đơn</dt><dd className="font-mono text-foreground">{r.chargeCode ?? "—"}</dd>
                   <dt>Nội dung</dt><dd className="break-words text-foreground">{r.content || "—"}</dd>
+                  {r.sessionId && <><dt>Buổi học</dt><dd className="font-mono break-all text-foreground">{r.sessionId}</dd></>}
                   {r.refundReason && <><dt>Lý do hoàn</dt><dd className="text-foreground">{REFUND_REASON[r.refundReason]}</dd></>}
                 </dl>
                 <div>
                   <ReasonAction label={`Hoàn ${fmtMoney(r.amount)}`} placeholder="Đã kiểm tra thế nào, vì sao hoàn"
-                    onSubmit={async (note) => { await api(`/v1/payments/admin/receipts/${r.id}/refund`, { method: "POST", body: { note } }); await reload(); }} />
+                    onSubmit={async (note) => { await api(`/v1/payments/admin/receipts/${r.id}/refund`, { method: "POST", body: { note, sessionId: r.sessionId } }); await reload(); }} />
                 </div>
               </CardContent>
             </Card>

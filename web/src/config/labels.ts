@@ -1,4 +1,4 @@
-import type { ChargeStatus, EvidenceKind, Refund, RefundReason, WaitingReceipt,
+import type { ChargeStatus, EvidenceKind, FundKind, FundStatus, PayoutLineResult, PayoutStatus, RecoveryView, Refund, RefundReason, WaitingReceipt,
   AiCallStatus, AiFeature, AiProvider, CaseInfo, CaseOutcome, Channel, ExamKind, ExpEntry, Mode, PlanStatus, ProfileStatus, QuestionStatus, RankFlag, ReviewStatus, SessionStatus, Strike,
   StrikeProposal, TicketCategory, TicketStatus,
 } from "@/types/api";
@@ -37,6 +37,8 @@ export const REFUND_REASON: Record<RefundReason, string> = {
   PLAN_EXPIRED: "Kế hoạch đã hết hạn giữ lịch hoặc không còn hiệu lực, không chốt được lịch.",
   DUPLICATE: "Kỳ học đã được thanh toán bằng một giao dịch khác.",
   MANUAL: "Quản trị viên đã kiểm tra và hoàn lại.",
+  SESSION: "Buổi học không diễn ra và không do lỗi của bạn.",
+  PENALTY: "Không phải chịu phạt nữa, tiền phạt được trả lại.",
 };
 export const SESSION_STATUS: Record<SessionStatus, [string, Tone]> = {
   HELD: ["Đang giữ chỗ", "warning"], SCHEDULED: ["Đã chốt", "info"], IN_PROGRESS: ["Đang học", "info"],
@@ -45,6 +47,29 @@ export const SESSION_STATUS: Record<SessionStatus, [string, Tone]> = {
   LEARNER_ABSENT_PENDING: ["Gia sư báo học sinh vắng", "destructive"], LEARNER_ABSENT: ["Học sinh vắng", "outline"],
   TUTOR_ABSENT_REPORTED: ["Báo gia sư vắng", "destructive"], FAILED_TUTOR: ["Thất bại do gia sư", "destructive"],
   CANCELLED: ["Đã hủy", "outline"], RELEASED: ["Đã giải phóng", "outline"],
+  MAKEUP_PENDING: ["Chờ xếp bù", "warning"], LOCKED: ["Tạm khóa", "destructive"], FORFEITED: ["Đã mất buổi", "outline"],
+};
+/** Where a session's money is. The learner must be able to tell "đã trả" from "gia sư đã nhận". */
+export const FUND_STATUS: Record<FundStatus, [string, Tone]> = {
+  HELD: ["Lumi đang giữ", "info"], LOCKED: ["Tạm khóa", "destructive"], ELIGIBLE: ["Chờ trả gia sư", "warning"], PAYING: ["Đang trả gia sư", "warning"],
+  PAID_OUT: ["Đã trả gia sư", "success"], REFUNDING: ["Đang hoàn", "warning"], REFUNDED: ["Đã hoàn", "success"], REVIEW: ["Chưa hoàn được", "destructive"],
+};
+/** The same places as the tutor sees them. */
+export const INCOME_STATUS: Record<FundStatus, [string, Tone]> = {
+  ...FUND_STATUS,
+  HELD: ["Dự kiến", "info"], ELIGIBLE: ["Chờ kỳ chi", "warning"], PAYING: ["Đang chi", "warning"], PAID_OUT: ["Đã nhận", "success"],
+  REFUNDING: ["Hoàn học viên", "outline"], REFUNDED: ["Đã hoàn học viên", "outline"], REVIEW: ["Hoàn học viên", "outline"],
+};
+export const FUND_KIND: Record<FundKind, string> = { SESSION: "Học phí", TOP_UP: "Thu bù đổi lịch", PENALTY: "Tiền phạt" };
+export const PAYOUT_STATUS: Record<PayoutStatus, [string, Tone]> = {
+  PENDING: ["Chờ gửi lệnh", "warning"], SENT: ["Đang chi", "info"], DONE: ["Đã chi", "success"], FAILED: ["Chi lỗi", "destructive"],
+};
+export const PAYOUT_LINE: Record<PayoutLineResult, [string, Tone]> = {
+  PAYOUT: ["Đưa vào lệnh chi", "success"], FEE_ONLY: ["Toàn bộ là phí", "outline"], LOCKED: ["Có vụ việc, hoãn", "destructive"],
+  CHANGED: ["Đã đổi kết quả, hoãn", "warning"], NO_ACCOUNT: ["Thiếu tài khoản nhận", "warning"],
+};
+export const RECOVERY_STATUS: Record<RecoveryView["recovery"]["status"], [string, Tone]> = {
+  DUE: ["Chưa xử lý", "warning"], RECOVERED: ["Đã thu đủ", "success"], HARD_TO_RECOVER: ["Khó thu hồi", "destructive"], SETTLED: ["Đã trả gia sư", "success"],
 };
 export const RANK_LABEL = ["", "Hạng 1 · Cơ bản", "Hạng 2 · Kinh nghiệm", "Hạng 3 · Chuyên gia"];
 export const RANK_FLAG: Record<RankFlag, [string, Tone]> = {
@@ -59,7 +84,7 @@ export const fmtRate = (rate: number | null | undefined) => (rate == null ? "Ch�
 export const CASE_STATUS: Record<CaseInfo["status"], [string, Tone]> = {
   OPEN: ["Đang xử lý", "warning"], DECIDED: ["Đã kết luận", "outline"], APPEALED: ["Đang kháng nghị", "destructive"],
 };
-export const CASE_KIND: Record<CaseInfo["kind"], string> = { DISPUTE: "Phản đối buổi học", TUTOR_ABSENT: "Gia sư không dạy" };
+export const CASE_KIND: Record<CaseInfo["kind"], string> = { DISPUTE: "Phản đối buổi học", TUTOR_ABSENT: "Gia sư không dạy", MAKEUP: "Quá hạn chưa xếp bù" };
 export const OUTCOME_LABEL: Record<CaseOutcome, string> = {
   TUTOR_FAULT: "Lỗi gia sư", LEARNER_WRONG: "Người thuê khiếu nại sai", NO_FAULT: "Không lỗi bên nào",
 };

@@ -9,6 +9,7 @@ import { ErrorBox, ReasonAction, StatusBadge, useAction } from "@/components/com
 import { PARTY_LABEL, SESSION_STATUS, type Tone } from "@/config/labels";
 import { api, fmtClock, fmtDateTime } from "@/lib/api";
 import { RescheduleBox } from "@/features/booking/reschedule-box";
+import { CancelBox, ObligationBox } from "@/features/booking/session-obligation";
 import { CaseBox } from "@/features/disputes/case-box";
 import type { Session } from "@/types/api";
 import { appNow } from "@/lib/app-time";
@@ -31,7 +32,10 @@ export function SessionCard({ session: s, role, onChange }: { session: Session; 
     onChange();
   });
   const [showCase, setShowCase] = useState(false);
-  const hasCase = s.status === "DISPUTED" || s.status === "TUTOR_ABSENT_REPORTED" || s.status === "FAILED_TUTOR" || s.disputeReason !== null;
+  const hasCase = s.status === "DISPUTED" || s.status === "TUTOR_ABSENT_REPORTED" || s.status === "FAILED_TUTOR" || s.disputeReason !== null
+    // A makeup nobody arranged, or a late appeal, is decided as a case too.
+    || s.status === "FORFEITED" || s.status === "CANCELLED" || s.status === "LOCKED" || s.status === "MAKEUP_PENDING";
+  const [cancelling, setCancelling] = useState(false);
   const [endEarly, setEndEarly] = useState(false);
   const [earlyBy, setEarlyBy] = useState<"LEARNER" | "TUTOR">("LEARNER");
   const [earlyNote, setEarlyNote] = useState("");
@@ -43,12 +47,12 @@ export function SessionCard({ session: s, role, onChange }: { session: Session; 
   const waited = now >= startMs + 15 * MINUTE;
 
   return (
-    <li className={`grid gap-2 rounded-lg border border-l-4 bg-card p-3 ${BAR[SESSION_STATUS[s.status][1]]}`}>
+    <li className={`grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 rounded-lg border border-l-4 bg-card p-3 ${BAR[SESSION_STATUS[s.status][1]]}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-medium">{fmtDateTime(s.startAt)} · đến {fmtClock(s.endAt)}</span>
         <StatusBadge value={SESSION_STATUS[s.status]} />
       </div>
-      {s.meetLink && (
+      {s.meetLink && !["LOCKED", "MAKEUP_PENDING", "FORFEITED"].includes(s.status) && (
         <a href={s.meetLink} target="_blank" rel="noreferrer" className="flex w-fit items-center gap-1.5 text-sm text-primary hover:underline">
           <Video className="size-4" aria-hidden /> Vào lớp học
         </a>
@@ -63,11 +67,11 @@ export function SessionCard({ session: s, role, onChange }: { session: Session; 
       {s.earlyEndBy && <p className="text-sm text-muted-foreground">Kết thúc sớm ({PARTY_LABEL[s.earlyEndBy]} muốn nghỉ): {s.earlyEndNote}</p>}
       {s.absentNote && <p className="text-sm text-muted-foreground">Báo vắng: {s.absentNote}</p>}
       {s.status === "LEARNER_ABSENT_PENDING" && s.absentDeadline && (
-        <p className="text-sm text-muted-foreground">Hạn phản đối: {fmtDateTime(s.absentDeadline)} (quá hạn sẽ ghi học sinh vắng)</p>
+        <p className="text-sm text-muted-foreground">Hạn phản đối: {fmtDateTime(s.absentDeadline)} (quá hạn coi như đồng ý). Nếu vắng, buổi bị tạm khóa: đóng phạt 50% giá buổi để xếp lịch khác, hoặc bỏ buổi.</p>
       )}
       {s.cancelReason && <p className="text-sm text-muted-foreground">Lý do báo bận/hủy: {s.cancelReason}</p>}
       {s.status === "CANCEL_REPORTED" && s.cancelDeadline && (
-        <p className="text-sm text-muted-foreground">Cần xếp lịch mới trước {fmtDateTime(s.cancelDeadline)}, nếu không buổi sẽ bị hủy.</p>
+        <p className="text-sm text-muted-foreground">Cần xếp lịch mới trước {fmtDateTime(s.cancelDeadline)}, nếu không buổi sẽ bị hủy và hoàn tiền.</p>
       )}
       {s.disputeReason && <p className="text-sm text-muted-foreground">Lý do phản đối: {s.disputeReason}</p>}
       {s.status === "COMPLETED_PENDING_CONFIRM" && s.confirmDeadline && (
@@ -103,8 +107,11 @@ export function SessionCard({ session: s, role, onChange }: { session: Session; 
             <ReasonAction label="Phản đối" variant="destructive" placeholder="Vì sao bạn không đồng ý bị ghi vắng?" onSubmit={(reason) => post("dispute", { reason })} />
           </>
         )}
-        {s.status === "SCHEDULED" && now < startMs && (
-          <ReasonAction label="Báo bận / hủy buổi" variant="destructive" placeholder="Lý do (bên kia sẽ được thông báo ngay)"
+        {role === "LEARNER" && s.status === "SCHEDULED" && now < startMs && !cancelling && (
+          <Button size="sm" variant="destructive" onClick={() => setCancelling(true)}>Báo bận / hủy buổi</Button>
+        )}
+        {role === "TUTOR" && s.status === "SCHEDULED" && now < startMs && (
+          <ReasonAction label="Báo bận / hủy buổi" variant="destructive" placeholder="Lý do (học viên được báo ngay; sau 24 giờ không có lịch mới thì buổi bị hủy và hoàn tiền)"
             onSubmit={(reason) => post("cancel", { reason })} />
         )}
         {role === "TUTOR" && (s.status === "SCHEDULED" || s.status === "HELD") && !editLink && (
@@ -132,6 +139,11 @@ export function SessionCard({ session: s, role, onChange }: { session: Session; 
             <Button size="sm" type="button" variant="ghost" onClick={() => setEndEarly(false)}>Hủy</Button>
           </div>
         </form>
+      )}
+      {cancelling && s.status === "SCHEDULED" && <CancelBox session={s} onDone={onChange} onClose={() => setCancelling(false)} />}
+      {(s.status === "LOCKED" || s.status === "MAKEUP_PENDING") && <ObligationBox session={s} role={role} onChange={onChange} />}
+      {s.status === "FORFEITED" && (
+        <p className="text-sm text-muted-foreground">{role === "LEARNER" ? "Buổi đã mất, không hoàn tiền. Không đồng ý thì liên hệ hỗ trợ để được xem lại." : "Học viên không học bù buổi này. Bạn được trả như buổi học viên vắng."}</p>
       )}
       {s.status === "CANCEL_REPORTED" && <RescheduleBox session={s} role={role} onDone={onChange} />}
       {(hasCase || s.absentNote !== null && s.status !== "LEARNER_ABSENT_PENDING" && s.status !== "LEARNER_ABSENT") && (

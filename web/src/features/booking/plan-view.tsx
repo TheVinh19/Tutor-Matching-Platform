@@ -12,6 +12,7 @@ import { CLOSED_PLAN, DAY_LABEL, MODE_LABEL, PLAN_STATUS, STARTED_PLAN } from "@
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtDate, fmtDateTime, fmtTime } from "@/lib/api";
 import { RequestWizard } from "@/features/booking/request-wizard";
+import { WAITING } from "@/features/booking/schedule-view";
 import { SessionCard } from "@/features/booking/session-card";
 import { useCatalog } from "@/features/tutors/catalog";
 import { Gradebook } from "@/features/assessment/gradebook";
@@ -29,6 +30,8 @@ export function PlanView({ id, role }: { id: string; role: Role }) {
   if (error) return <ErrorBox error={error} />;
   if (!data) return <p className="text-muted-foreground">Đang tải…</p>;
   const { plan, sessions } = data;
+  const waiting = sessions.filter((s) => WAITING.includes(s.status));
+  const others = sessions.filter((s) => !WAITING.includes(s.status));
   const post = (path: string, body?: unknown) => action.run(async () => {
     await api(`/v1/bookings/plans/${id}/${path}`, { method: "POST", body });
     await reload();
@@ -46,11 +49,19 @@ export function PlanView({ id, role }: { id: string; role: Role }) {
 
       <div className="grid gap-6 lg:grid-cols-[1fr_440px]">
         <div className="grid content-start gap-6">
+          {waiting.length > 0 && (
+            <Card className="border-warning/50">
+              <CardHeader><CardTitle>Cần xử lý ({waiting.length})</CardTitle></CardHeader>
+              <CardContent>
+                <ul className="grid grid-cols-[minmax(0,1fr)] gap-2">{waiting.map((s) => <SessionCard key={s.id} session={s} role={role} onChange={reload} />)}</ul>
+              </CardContent>
+            </Card>
+          )}
           <Card>
-            <CardHeader><CardTitle>Các buổi học ({sessions.length})</CardTitle></CardHeader>
+            <CardHeader><CardTitle>{waiting.length ? "Các buổi còn lại" : "Các buổi học"} ({others.length})</CardTitle></CardHeader>
             <CardContent>
-              {sessions.length ? (
-                <ul className="grid gap-2">{sessions.map((s) => <SessionCard key={s.id} session={s} role={role} onChange={reload} />)}</ul>
+              {others.length ? (
+                <ul className="grid gap-2">{others.map((s) => <SessionCard key={s.id} session={s} role={role} onChange={reload} />)}</ul>
               ) : <Empty>{plan.status === "REQUESTED" ? "Gia sư chưa chốt lịch." : "Không có buổi nào."}</Empty>}
             </CardContent>
           </Card>
@@ -84,14 +95,14 @@ export function PlanView({ id, role }: { id: string; role: Role }) {
               {plan.paymentStatus === "PAID_HELD" && <p><span className="font-medium">Thanh toán:</span> đã nhận, Lumi đang giữ tiền</p>}
               {plan.paymentStatus === "PAYMENT_PENDING_MOCK" && <p className="text-muted-foreground">Thanh toán: dữ liệu mẫu, không qua cổng.</p>}
               {role === "LEARNER" && plan.status !== "REQUESTED" && (
-                <Link href={`/learner/plans/${plan.id}/payment`} className="text-primary hover:underline">Trạng thái thanh toán</Link>
+                <Link href={`/learner/plans/${plan.id}/payment`} className="text-primary hover:underline">Thanh toán và tiền từng buổi</Link>
               )}
               {plan.rejectReason && <p><span className="font-medium">Lý do từ chối:</span> {plan.rejectReason}</p>}
               {plan.renewedFrom && (
                 <p><span className="font-medium">Gia hạn từ:</span> <Link className="text-primary hover:underline" href={`${base}/plans/${plan.renewedFrom}`}>kỳ trước</Link>
                   {plan.renewalQualifiedAt && <span className="text-muted-foreground"> · gia hạn hợp lệ</span>}</p>
               )}
-              {plan.status === "HET_KY_CON_NGHIA_VU" && <p className="text-destructive">Còn buổi đang phản đối hoặc báo vắng chờ xử lý; kỳ chưa đóng.</p>}
+              {plan.status === "HET_KY_CON_NGHIA_VU" && <p className="text-destructive">Còn buổi tạm khóa, chờ xếp bù hoặc đang có vụ việc; kỳ chưa đóng.</p>}
             </CardContent>
           </Card>
 
@@ -105,7 +116,7 @@ export function PlanView({ id, role }: { id: string; role: Role }) {
           {(plan.status === "CONFIRMED" || plan.status === "HET_KY_CON_NGHIA_VU" || CLOSED_PLAN.includes(plan.status)) && <ContactCard planId={plan.id} role={role} />}
           {plan.status === "CONFIRMED" && <SlotChangeCard detail={data} role={role} onDone={reload} />}
           {role === "LEARNER" && CLOSED_PLAN.includes(plan.status) && <ReviewForm planId={plan.id} closedAt={plan.closedAt} />}
-          {role === "LEARNER" && (plan.status === "CONFIRMED" || CLOSED_PLAN.includes(plan.status)) && <RenewCard detail={data} />}
+          {role === "LEARNER" && (plan.status === "CONFIRMED" || plan.status === "HET_KY_CON_NGHIA_VU" || CLOSED_PLAN.includes(plan.status)) && <RenewCard detail={data} />}
           {role === "TUTOR" && plan.status === "REQUESTED" && (
             <>
               <ProposeForm detail={data} onDone={reload} />

@@ -39,7 +39,7 @@ function WeekNav({ week, prevDisabled, nextDisabled, onGo }: { week: string; pre
 }
 
 /**
- * One Monday-Sunday week of slots the caller may pick for a CANCEL_REPORTED session (the server drops past and blocked time).
+ * One Monday-Sunday week of slots the caller may pick for the session (the server drops past and blocked time).
  * Learner: the tutor's free time. Tutor: inside the learner's offer, limited to its date range.
  */
 function PickWeek({ session: s, minDate, maxDate, onDone }: { session: Session; minDate: string; maxDate?: string; onDone: () => void }) {
@@ -78,7 +78,7 @@ function PickWeek({ session: s, minDate, maxDate, onDone }: { session: Session; 
 }
 
 /** Learner picks one Monday-Sunday week and draws the hours they can attend in it, for the tutor to pick one slot from. */
-function OfferForm({ session: s, onDone }: { session: Session; onDone: () => void }) {
+function OfferForm({ session: s, maxDate, onDone }: { session: Session; maxDate?: string; onDone: () => void }) {
   const today = isoToday();
   const [week, setWeek] = useState(mondayOf(today));
   const [windows, setWindows] = useState<Block[]>([]);
@@ -90,11 +90,11 @@ function OfferForm({ session: s, onDone }: { session: Session; onDone: () => voi
       e.preventDefault();
       const fromDate = week < today ? today : week;
       void run(async () => {
-        await api(`/v1/bookings/sessions/${s.id}/reschedule/offer`, { method: "POST", body: { fromDate, toDate: addDays(week, 6), windows } });
+        await api(`/v1/bookings/sessions/${s.id}/reschedule/offer`, { method: "POST", body: { fromDate, toDate: maxDate && maxDate < addDays(week, 6) ? maxDate : addDays(week, 6), windows } });
         onDone();
       });
     }}>
-      <WeekNav week={week} prevDisabled={week <= mondayOf(today)} onGo={go} />
+      <WeekNav week={week} prevDisabled={week <= mondayOf(today)} nextDisabled={!!maxDate && addDays(week, 7) > maxDate} onGo={go} />
       <p className="text-sm">Nhấn giữ và kéo để tô giờ bạn học được trong tuần này (ít nhất 2 tiếng), bấm vào khoảng để xóa.</p>
       <TimeGrid label="Giờ bạn có thể học" blocks={windows} {...pastLimits(week)} draw={(w) => setWindows(addWindow(windows, w))}
         onBlockClick={(w) => setWindows(windows.filter((x) => x !== w))} blockHint="bấm để xóa" />
@@ -108,10 +108,10 @@ function OfferForm({ session: s, onDone }: { session: Session; onDone: () => voi
 }
 
 /**
- * Moves a CANCEL_REPORTED session. Learner: pick a free slot of the tutor, or send "can attend" windows.
+ * Moves a CANCEL_REPORTED or MAKEUP_PENDING session (maxDate: the last day a makeup may be on). Learner: pick a free slot of the tutor, or send "can attend" windows.
  * Tutor: pick one slot inside the learner's windows, or decline with a reason.
  */
-export function RescheduleBox({ session: s, role, onDone }: { session: Session; role: "LEARNER" | "TUTOR"; onDone: () => void }) {
+export function RescheduleBox({ session: s, role, maxDate, onDone }: { session: Session; role: "LEARNER" | "TUTOR"; maxDate?: string; onDone: () => void }) {
   const [tab, setTab] = useState<"pick" | "offer" | null>(null);
   const [sent, setSent] = useState(false);
   const { error, run } = useAction();
@@ -141,12 +141,12 @@ export function RescheduleBox({ session: s, role, onDone }: { session: Session; 
         <Button size="sm" variant={tab === "pick" ? "default" : "outline"} aria-pressed={tab === "pick"} onClick={() => { setTab(tab === "pick" ? null : "pick"); setSent(false); }}>
           Chọn ca trống của gia sư
         </Button>
-        <Button size="sm" variant={tab === "offer" ? "default" : "outline"} aria-pressed={tab === "offer"} onClick={() => { setTab(tab === "offer" ? null : "offer"); setSent(false); }}>
+        <Button size="sm" className="h-auto min-h-8 max-w-full shrink text-left whitespace-normal" variant={tab === "offer" ? "default" : "outline"} aria-pressed={tab === "offer"} onClick={() => { setTab(tab === "offer" ? null : "offer"); setSent(false); }}>
           {s.offerFrom ? "Gửi lại lịch có thể học" : "Không có ca phù hợp? Gửi lịch có thể học"}
         </Button>
       </div>
-      {tab === "pick" && <PickWeek session={s} minDate={today} onDone={onDone} />}
-      {tab === "offer" && <OfferForm session={s} onDone={() => { setTab(null); setSent(true); onDone(); }} />}
+      {tab === "pick" && <PickWeek session={s} minDate={today} maxDate={maxDate} onDone={onDone} />}
+      {tab === "offer" && <OfferForm session={s} maxDate={maxDate} onDone={() => { setTab(null); setSent(true); onDone(); }} />}
     </div>
   );
 }

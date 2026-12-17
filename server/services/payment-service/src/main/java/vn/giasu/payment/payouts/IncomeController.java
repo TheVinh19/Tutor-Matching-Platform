@@ -33,8 +33,8 @@ class IncomeController {
     record AccountView(String bankCode, String accountNo, String holder, OffsetDateTime updatedAt) {}
     /** The tutor's part by where it is. held: taught or not yet, still with Lumi. owed: to be given back after a refund. */
     record Totals(long held, long locked, long eligible, long paying, long paid, long owed) {}
-    record FundView(UUID sessionId, UUID planId, String kind, long amount, int feePercent, long tutorAmount, String status, LocalDate serviceDate,
-                    OffsetDateTime eligibleAt, UUID payoutId, UUID caseId, OffsetDateTime returnedAt) {}
+    record FundView(UUID sessionId, UUID planId, String kind, long amount, int feePercent, long tutorAmount, String status, OffsetDateTime plannedAt,
+                    LocalDate serviceDate, OffsetDateTime eligibleAt, UUID payoutId, UUID caseId, OffsetDateTime returnedAt) {}
     record PayoutView(UUID id, LocalDate month, long amount, String status, String reference, OffsetDateTime updatedAt) {}
     record IncomeView(AccountView account, Totals totals, OffsetDateTime nextCutoff, OffsetDateTime nextPayday, List<FundView> funds, List<PayoutView> payouts) {}
 
@@ -59,10 +59,11 @@ class IncomeController {
                 FROM (SELECT status, (amount * (100 - fee_percent) + 50) / 100 AS share FROM session_funds WHERE tutor_id = :tutor) f""")
                 .param("tutor", tutor).query(Totals.class).single();
         List<FundView> funds = jdbc.sql("""
-                SELECT f.session_id, c.plan_id, f.kind, f.amount, f.fee_percent, (f.amount * (100 - f.fee_percent) + 50) / 100 AS tutor_amount, f.status,
+                SELECT f.session_id, c.plan_id, f.kind, f.amount, f.fee_percent, (f.amount * (100 - f.fee_percent) + 50) / 100 AS tutor_amount, f.status, i.start_at AS planned_at,
                        coalesce(f.service_date, o.service_date) AS service_date, f.eligible_at, f.payout_id, o.case_id, f.returned_at
                 FROM session_funds f JOIN charges c ON c.id = f.charge_id LEFT JOIN outcomes o ON o.subject_id = f.subject_id
-                WHERE f.tutor_id = ? ORDER BY f.updated_at DESC, f.session_id LIMIT 500""").param(tutor).query(FundView.class).list();
+                LEFT JOIN charge_items i ON i.charge_id = f.charge_id AND i.session_id = f.session_id
+                WHERE f.tutor_id = ? ORDER BY coalesce(f.service_date, o.service_date, i.start_at::date) DESC, i.start_at DESC, f.session_id LIMIT 500""").param(tutor).query(FundView.class).list();
         List<PayoutView> payouts = jdbc.sql("""
                 SELECT p.id, b.month, p.amount, p.status, p.reference, p.updated_at FROM payouts p JOIN payout_batches b ON b.id = p.batch_id
                 WHERE p.tutor_id = ? ORDER BY p.created_at DESC, p.id LIMIT 60""").param(tutor).query(PayoutView.class).list();
