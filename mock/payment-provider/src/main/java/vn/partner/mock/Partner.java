@@ -125,8 +125,8 @@ public class Partner {
                 ? jdbc.sql("SELECT refund_mode FROM charges WHERE provider_ref = ?").param(providerTxn).query(String.class).optional().orElse("OK") : "OK";
         String result = "REJECT".equals(mode) ? "REJECTED" : "OK";
         jdbc.sql("""
-                INSERT INTO commands (command_id, kind, provider, provider_txn, amount, result, webhook_url) VALUES (?, 'REFUND', ?, ?, ?, ?, ?)
-                ON CONFLICT DO NOTHING""").params(commandId, provider, providerTxn, amount, result, webhookUrl).update();
+                INSERT INTO commands (command_id, kind, provider, provider_txn, amount, result, webhook_url, created_at) VALUES (?, 'REFUND', ?, ?, ?, ?, ?, ?)
+                ON CONFLICT DO NOTHING""").params(commandId, provider, providerTxn, amount, result, webhookUrl, now()).update();
         // Refused once only: the admin's new order for the same payment goes through.
         if ("REJECT".equals(mode)) jdbc.sql("UPDATE charges SET refund_mode = 'OK' WHERE provider_ref = ?").param(providerTxn).update();
         if (!"LATE".equals(mode)) post(webhookUrl, Map.of("type", "COMMAND", "commandId", commandId, "kind", "REFUND", "result", result));
@@ -155,10 +155,10 @@ public class Partner {
         String result = account.accountNo().endsWith("999") && !refusedBefore ? "REJECTED" : "OK";
         String reference = "OK".equals(result) ? "CHI" + ThreadLocalRandom.current().nextLong(1_000_000_000L, 9_999_999_999L) : null;
         jdbc.sql("""
-                INSERT INTO commands (command_id, kind, amount, result, webhook_url, reference, tutor_id, bank_code, account_no, holder, lines)
-                VALUES (?, 'PAYOUT', ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (command_id) DO NOTHING""")
+                INSERT INTO commands (command_id, kind, amount, result, webhook_url, reference, tutor_id, bank_code, account_no, holder, lines, created_at)
+                VALUES (?, 'PAYOUT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (command_id) DO NOTHING""")
                 .params(commandId, amount, result, webhookUrl, reference, tutorId, account.bankCode(), account.accountNo(), account.holder(),
-                        json.writeValueAsString(lines)).update();
+                        json.writeValueAsString(lines), now()).update();
         if (!account.accountNo().endsWith("888")) {
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("type", "COMMAND");
@@ -175,6 +175,25 @@ public class Partner {
 
     public Optional<Answer> answer(UUID commandId) {
         return jdbc.sql("SELECT result, reference FROM commands WHERE command_id = ?").param(commandId).query(Answer.class).optional();
+    }
+
+    /**
+     * CSV, oldest first: payments received here (also one whose webhook is held back), refunds and payouts carried out or refused.
+     * id: the payment's reference or the platform's order. order: the charge, the refunded transaction, or the payout's own reference.
+     */
+    public String statement(OffsetDateTime from, OffsetDateTime to) {
+        StringBuilder csv = new StringBuilder("type,id,order,amount,status,at\n");
+        jdbc.sql("""
+                SELECT * FROM (
+                    SELECT 'PAYMENT' AS type, provider_ref AS id, charge_id::text AS ref, paid_amount AS amount, status, paid_at AS at FROM charges WHERE status = 'PAID'
+                    UNION ALL SELECT kind, command_id::text, coalesce(provider_txn, reference, ''), amount, result, created_at FROM commands
+                        WHERE kind IN ('REFUND', 'PAYOUT')) s
+                WHERE at >= ? AND at < ? ORDER BY at, id""").params(from, to)
+                .query(rs -> {
+                    csv.append(String.join(",", rs.getString("type"), rs.getString("id"), rs.getString("ref"), rs.getString("amount"), rs.getString("status"),
+                            rs.getObject("at", OffsetDateTime.class).toInstant().toString())).append('\n');
+                });
+        return csv.toString();
     }
 
     private void post(String url, Object body) {

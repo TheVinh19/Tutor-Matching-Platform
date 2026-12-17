@@ -73,7 +73,7 @@ Tên `booking-service` bao gồm toàn bộ vòng đời đặt học và thực
 
 ### Payment service
 
-Module trong khung: `pricing`, `requests`, `callbacks`, `ledger`, `refunds`, `reconciliation`, `payouts`, `recoveries`.
+Package: `charges` (hóa đơn, giao dịch thu, webhook), `fees`, `partner`, `ledger`, `refunds`, `settlement`, `payouts`, `recoveries`, `reconciliation`, `finance`.
 
 - Sở hữu bảng giá Hạng × hình thức, cách tính tiền và phần trăm phí do admin cấu hình (mặc định 15%, chốt trên từng hóa đơn); lưu phiên bản giá để đối chiếu.
 - Sở hữu yêu cầu thanh toán, số tiền kỳ vọng cố định, mã giao dịch, hạn giao dịch và kết quả đối soát tiền nhận thực tế.
@@ -165,7 +165,7 @@ Mỗi service là chủ database riêng. Không giả định transaction chung 
 | Admin | `/admin/pricing`, `/admin/ranks` | Quản lý bảng giá và xét Hạng theo toàn bộ điều kiện. |
 | Admin | `/admin/periods`, `/admin/periods/[id]`, `/admin/sessions/[id]` | Tra cứu/hỗ trợ kỳ và buổi học trong phạm vi được phép. |
 | Admin | `/admin/cases`, `/admin/cases/[id]` | Tiếp nhận, xác minh, bằng chứng, thay gia sư, quyết định và kháng nghị. |
-| Admin | `/admin/payments`, `/admin/refunds`, `/admin/reconciliation`, `/admin/payouts` | Theo dõi tiền, hoàn/thu hồi, đối soát và chi mô phỏng. |
+| Admin | `/admin/finance`, `/admin/payments`, `/admin/payouts`, `/admin/fee` | Tổng hợp giao dịch và đối soát, giao dịch chờ xử lý, chi trả và thu hồi mô phỏng, phí hệ thống. |
 | Admin | `/admin/reviews`, `/admin/reports`, `/admin/audit` | Ẩn/khôi phục nhận xét vi phạm, chỉ số và nhật ký truy vết. |
 | Admin | `/admin/question-bank` | Ngân hàng câu hỏi: soạn, nhập CSV/Excel, duyệt câu AI sinh nháp. |
 | Người thuê | `/learner/tests`, `/learner/tests/[id]`, `/learner/support` | Làm bài được giao, bảng điểm/tiến bộ, phiếu hỗ trợ. |

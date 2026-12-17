@@ -19,6 +19,7 @@ Mọi lệnh gửi header `X-Api-Key` (`PARTNER_API_KEY` trong `.env`). Sai key 
 | `GET /api/charges/{id}` | | `status` (`PENDING`, `PAID`, `FAILED`), `providerRef`, `paidAmount`, `paidAt`. Dùng cho nút "Kiểm tra trạng thái" |
 | `POST /api/commands` | Xem bảng lệnh bên dưới | `ACCEPTED`; kết quả về bằng webhook. Cùng `commandId` chỉ thực hiện một lần, lần sau trả kết quả lần trước |
 | `GET /api/commands/{id}` | | `result`: `OK`, `REJECTED` hoặc `NOT_FOUND` (chưa nhận lệnh); `reference`: mã giao dịch của lệnh chi |
+| `GET /api/statement?from&to` | Hai mốc giờ ISO, gồm `from`, không gồm `to` | CSV `type,id,order,amount,status,at`, xem mục "Sao kê" |
 | `POST /api/accounts/verify` | `bankCode`, `accountNo`, `holder` | `result`: `VERIFIED` hoặc `REJECTED` |
 | `PUT /api/demo/clock`, `POST /api/demo/reset` | `shiftMillis` | Đồng hồ demo và đặt lại dữ liệu, do payment-service gọi |
 
@@ -32,6 +33,16 @@ Mọi lệnh gửi header `X-Api-Key` (`PARTNER_API_KEY` trong `.env`). Sai key 
 Không còn lệnh `HOLD`. Lệnh `REFUND_CHARGE` cũ được thay bằng `REFUND`; lệnh cũ đã có kết quả thì tra cứu hoặc gửi lại cùng `commandId` vẫn nhận đúng kết quả đó.
 
 Mất phản hồi thì tra cứu, hoặc gửi lại **cùng** `commandId`. Chỉ khi nhận `REJECTED` mới được tạo lệnh mới với `commandId` khác.
+
+### Sao kê
+
+Payment lấy sao kê mỗi ngày để đối soát. Mỗi dòng là một việc đối tác đã làm, theo giờ của đối tác (đồng hồ demo):
+
+| `type` | `id` | `order` | `status` |
+|---|---|---|---|
+| `PAYMENT` | `providerRef` | `chargeId` | `PAID`. Có cả giao dịch đang giữ lại webhook |
+| `REFUND` | `commandId` | `providerTxn` gốc | `OK`, `REJECTED` |
+| `PAYOUT` | `commandId` | `reference`, trống khi bị từ chối | `OK`, `REJECTED` |
 
 ## Đối tác giả lập: webhook
 
@@ -85,6 +96,8 @@ SePay gọi `POST /api/v1/payments/webhooks/sepay` mỗi khi tài khoản thử 
 Giao dịch không tìm được hóa đơn vẫn được ghi nhận và chuyển cho admin.
 
 Khi mất webhook, nút "Kiểm tra trạng thái" hỏi `GET https://userapi-sandbox.sepay.vn/v2/transactions?q={mã hóa đơn}&transfer_type=in` với token Test mode. API này đánh số giao dịch bằng UUID, khác `id` số nguyên trong webhook. Vì vậy payment coi hai báo cáo là một giao dịch khi trùng `reference_number`/`referenceCode`, số tiền và giây chuyển. Giao dịch không có mã ngân hàng thì không ghi nhận từ API; gửi lại webhook từ trang quản trị SePay hoặc bằng `sepay webhook replay`.
+
+Đối soát hằng ngày dùng cùng API với `transaction_date_from`, `transaction_date_to` (gồm cả hai đầu, `yyyy-MM-dd HH:mm:ss` giờ Việt Nam), `transaction_date_sort=asc`, `per_page=100` và `page`; nguồn: trang "Danh sách giao dịch" của SePay API v2, xem ngày 2026-12-18. Không có `SEPAY_API_TOKEN` thì ngày đó ghi `SKIPPED`.
 
 QR lấy từ `https://vietqr.app/img` của SePay, có sẵn số tài khoản, số tiền và mã hóa đơn. Dùng ngân hàng không bắt buộc tài khoản ảo, ví dụ ACB.
 

@@ -67,7 +67,7 @@ Mặc định người học chỉ thấy đối tác giả lập (cổng 9000).
    printf '%s' "$SECRET" | sepay webhook create --listen-only --bank-mode all --event-type in --auth-type hmac --secret -
    ```
 
-2. Điền `.env`: `SEPAY_WEBHOOK_SECRET` (chuỗi trên), `SEPAY_BANK=ACB`, `SEPAY_ACCOUNT_NUMBER` và `SEPAY_ACCOUNT_NAME` (xem bằng `sepay bank-account list`). `SEPAY_API_TOKEN` là token tạo ở API Access trong Test mode, chỉ cần khi muốn nút "Kiểm tra trạng thái" hỏi được SePay. Rồi chạy lại `up -d payment-service`.
+2. Điền `.env`: `SEPAY_WEBHOOK_SECRET` (chuỗi trên), `SEPAY_BANK=ACB`, `SEPAY_ACCOUNT_NUMBER` và `SEPAY_ACCOUNT_NAME` (xem bằng `sepay bank-account list`). `SEPAY_API_TOKEN` là token tạo ở API Access trong Test mode, cần cho nút "Kiểm tra trạng thái" và đối soát hằng ngày với SePay. Rồi chạy lại `up -d payment-service`.
 3. Mở một terminal nhận webhook, để chạy suốt lúc demo:
 
    ```bash

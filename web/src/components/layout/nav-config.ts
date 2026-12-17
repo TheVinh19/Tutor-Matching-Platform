@@ -1,6 +1,6 @@
 import {
   BadgeCheck, Banknote, Bell, CalendarClock, CalendarDays, CircleQuestionMark, ClipboardList, FastForward, HeartHandshake, LayoutDashboard, LifeBuoy,
-  ListChecks, MessageSquareText, Percent, Scale, ScrollText, SlidersHorizontal, Ticket, Trophy, UserRound, UserSearch, Wallet, type LucideIcon,
+  ListChecks, MessageSquareText, Percent, ReceiptText, Scale, ScrollText, SlidersHorizontal, Ticket, Trophy, UserRound, UserSearch, Wallet, type LucideIcon,
 } from "lucide-react";
 import type { Role } from "@/lib/session";
 
@@ -52,6 +52,7 @@ export const NAV: Record<Role, NavGroup[]> = {
       { href: "/admin/demo", label: "Đồng hồ demo", icon: FastForward },
     ] },
     { title: "Tài chính", items: [
+      { href: "/admin/finance", label: "Giao dịch", icon: ReceiptText },
       { href: "/admin/payments", label: "Giao dịch chờ xử lý", icon: Wallet },
       { href: "/admin/payouts", label: "Chi trả gia sư", icon: Banknote },
       { href: "/admin/fee", label: "Phí hệ thống", icon: Percent },
@@ -69,6 +70,7 @@ export const NAV: Record<Role, NavGroup[]> = {
     ] },
     { title: "Xử lý", items: [
       { href: "/support/cases", label: "Vụ việc", icon: Scale },
+      { href: "/support/payments", label: "Tra cứu thanh toán", icon: ReceiptText },
       { href: "/support/faqs", label: "FAQ", icon: CircleQuestionMark },
     ] },
   ],

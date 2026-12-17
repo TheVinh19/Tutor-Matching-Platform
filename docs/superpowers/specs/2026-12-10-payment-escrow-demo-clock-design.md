@@ -193,7 +193,11 @@ Số dư một trạng thái = tổng vào − tổng ra. `RECEIVABLE` và `LOSS
 
 - **Đợt 1**, đúng ở mọi thời điểm: tổng thực thu = đang giữ + đang hoàn + đã hoàn + chờ admin xử lý. Với mỗi hóa đơn `PAID`: tổng khoản giữ theo buổi = số thực thu = số tiền hóa đơn. Với mỗi giao dịch thu: tổng lệnh hoàn chưa thất bại ≤ số thực thu.
 - **Đợt 2**: tổng thu + đã thu hồi − đã hoàn − đã chi = tiền còn giữ (gồm khoản chờ chi, chờ hoàn) + phí Lumi đã ghi nhận + khoản chờ xử lý − khoản còn phải thu hồi − khoản khó thu hồi.
-- **Đợt 2**, hằng ngày: so từng giao dịch thu của SePay và của `PARTNER_MOCK`, từng lệnh hoàn và chi của đối tác với sổ theo mã. Thiếu ở một bên, hoặc lệch số tiền, thì tạo cảnh báo cho admin. Không tự sửa sổ.
+- **Đợt 2**, hằng ngày: so từng giao dịch thu của SePay và của `PARTNER_MOCK`, từng lệnh hoàn và chi của đối tác với sổ theo mã. Thiếu ở một bên, lệch số tiền hoặc lệch kết quả thì tạo cảnh báo cho admin. Không tự sửa sổ.
+  - Chạy sau 01:00 cho mọi ngày đã kết thúc mà chưa so, nên tua đồng hồ hoặc service nghỉ vài ngày vẫn cho cùng kết quả. Bên kia không trả lời thì ngày đó ghi `FAILED` và thử lại sau một phút.
+  - Báo cáo chỉ bị mất (webhook không tới) được ghi nhận bằng đúng đường xử lý webhook, không phải cảnh báo. Giao dịch SePay không có mã ngân hàng thì chỉ cảnh báo.
+  - Mỗi ngày so thêm số dư từng trạng thái trong sổ với các bản ghi, và hỏi lại booking kết quả của mọi buổi còn giữ tiền.
+  - Cảnh báo tự đóng khi lần so sau đã khớp, hoặc admin đóng kèm ghi chú.
 - Không so với số dư hiển thị trên SePay: lệnh hoàn và chi là giả lập nên không trừ số dư đó.
 
 ### 4.4 Đổi lịch có thu bù **[Đợt 2]**
@@ -217,6 +221,7 @@ Hóa đơn loại `TOP_UP` đúng số chênh dương, hạn 10 phút. Lịch c�
 | `payouts` | Lệnh chi theo gia sư: số tiền, tài khoản tại lúc chi, trạng thái như lệnh hoàn, mã giao dịch của đối tác |
 | `tutor_payout_accounts` | Tài khoản nhận tiền. Chỉ lưu tài khoản đối tác đã xác minh, che khi hiển thị |
 | `recoveries`, `recovery_entries` | Khoản xử lý riêng với gia sư và các bước admin đã ghi. `FROM_TUTOR`: thu lại sau chi. `TO_TUTOR`: Lumi nợ gia sư vì học viên đã được hoàn rồi gia sư mới thắng kháng nghị |
+| `reconciliations`, `reconciliation_issues` | Kết quả đối soát từng ngày theo nguồn, và các sai lệch kèm người đóng, ghi chú |
 | `outbox`, `processed_events` | Sự kiện chờ gửi Kafka, sự kiện đã xử lý |
 
 `partner_db` của đối tác giả lập: giao dịch trên trang trả tiền, lệnh đã nhận và kết quả. Hai database không đọc chéo.
@@ -267,7 +272,8 @@ Migration chuyển mỗi `charges` cũ theo bảng dưới và tự dừng nếu
 
 - **Admin, đợt 1:** danh sách giao dịch chờ xử lý (thiếu hoặc sai mã hóa đơn, hoàn thất bại), hoàn tay kèm ghi chú; hệ thống lưu người thao tác.
 - **Gia sư [Đợt 2]:** trang "Thu nhập": khai tài khoản nhận tiền, khoản chờ, đủ điều kiện, đợt chi kế tiếp, đã chi.
-- **Admin [Đợt 2]:** đối soát theo đợt, chi lại dòng thất bại, khoản khóa, khoản cần thu hồi, doanh thu phí, cảnh báo lệch, cấu hình phí.
+- **Admin [Đợt 2]:** `/admin/finance` (tổng theo kỳ, số dư lúc này, danh sách thanh toán, hoàn, chi có bộ lọc, đối soát), chi tiết từng hóa đơn với dòng thời gian, `/admin/payouts` (chi lại lệnh lỗi, khoản cần thu hồi), cấu hình phí.
+- **CSKH [Đợt 2]:** `/support/payments` tra cứu bằng đúng mã học viên đưa; không duyệt danh sách, không thấy phần gia sư và phí.
 - **"Xem cách tính" [Đợt 2]** cạnh mọi số tiền chi (gia sư và admin): bấm vào 1.190.000đ thấy 7 buổi × 170.000đ (ngày dạy, lúc nghiệm thu, mốc đủ 72 giờ) và buổi thứ tám đang khóa vì vụ việc nào, kèm liên kết tới vụ. Dùng chính màn này để giải thích giữ tiền, đối soát và tranh chấp khi bảo vệ.
 - **Trang đối tác giả lập** (`:9000`): màn trả tiền; các nút ca lỗi nằm trong khu vực demo riêng.
 

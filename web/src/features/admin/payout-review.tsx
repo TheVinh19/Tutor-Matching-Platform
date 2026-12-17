@@ -11,9 +11,9 @@ import { api, fmtDate, fmtDateTime, fmtMoney, fmtMonth } from "@/lib/api";
 import type { PayoutBatch, PayoutBatchDetail, RecoveryKind, RecoveryView } from "@/types/api";
 
 /** /admin/payouts: the monthly lists (closed on the 8th, paid on the 10th) and what has to come back afterwards (TASK 6.8). */
-export function PayoutReview() {
+export function PayoutReview({ batch }: { batch?: string }) {
   const { data, error, reload } = useLoad<PayoutBatch[]>("/v1/payments/admin/payout-batches");
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(batch ?? null);
   const current = selected ?? data?.[0]?.id ?? null;
   return (
     <>

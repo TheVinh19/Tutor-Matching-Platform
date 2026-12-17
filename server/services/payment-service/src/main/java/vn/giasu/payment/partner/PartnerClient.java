@@ -16,8 +16,10 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
 
 /**
@@ -35,10 +37,13 @@ public class PartnerClient {
     public record CommandResult(UUID commandId, String result, String reference) {}
     public record Account(String bankCode, String accountNo, String holder) {}
     record AccountCheck(String result) {}
+    /** One line of the partner's statement. order: the charge of a PAYMENT, the refunded transaction, or the payout's reference. */
+    public record Line(String type, String id, String order, long amount, String status, OffsetDateTime at) {}
 
     private final RestClient http;
     private final byte[] secret;
     private final String webhookUrl;
+    private volatile long partnerShift = Long.MIN_VALUE;
 
     PartnerClient(@Value("${payment.partner.url}") String url, @Value("${payment.partner.api-key}") String apiKey,
                   @Value("${payment.partner.webhook-secret}") String secret, @Value("${payment.webhook-url}") String webhookUrl) {
@@ -60,6 +65,8 @@ public class PartnerClient {
     public PaymentReport query(UUID chargeId) {
         try {
             return http.get().uri("/api/charges/{id}", chargeId).retrieve().body(PaymentReport.class);
+        } catch (HttpClientErrorException.NotFound e) {
+            return new PaymentReport(chargeId, null, "PENDING", null, null);
         } catch (RestClientException e) {
             throw unavailable(e);
         }
@@ -70,12 +77,14 @@ public class PartnerClient {
      * Same refundId = same order.
      */
     public void refund(UUID refundId, String provider, String providerTxn, long amount) {
+        followClock();
         http.post().uri("/api/commands").body(Map.of("commandId", refundId, "kind", "REFUND", "provider", provider, "providerTxn", providerTxn,
                 "amount", amount, "webhookUrl", webhookUrl)).retrieve().toBodilessEntity();
     }
 
     /** Pays one tutor for several sessions; amount is the sum of the lines. Accepted here, answered like a refund. */
     public void payout(UUID payoutId, UUID tutorId, Account account, long amount, List<?> lines) {
+        followClock();
         http.post().uri("/api/commands").body(Map.of("commandId", payoutId, "kind", "PAYOUT", "tutorId", tutorId, "account", account, "amount", amount,
                 "lines", lines, "webhookUrl", webhookUrl)).retrieve().toBodilessEntity();
     }
@@ -85,6 +94,17 @@ public class PartnerClient {
 
     public CommandResult answer(UUID commandId) {
         return http.get().uri("/api/commands/{id}", commandId).retrieve().body(CommandResult.class);
+    }
+
+    /** Everything the partner did from one moment up to another. */
+    public List<Line> statement(OffsetDateTime from, OffsetDateTime to) {
+        try {
+            String csv = http.get().uri("/api/statement?from={from}&to={to}", from.toInstant(), to.toInstant()).retrieve().body(String.class);
+            return csv.lines().skip(1).map(l -> l.split(",", -1))
+                    .map(c -> new Line(c[0], c[1], c[2], Long.parseLong(c[3]), c[4], OffsetDateTime.parse(c[5]))).toList();
+        } catch (RestClientException e) {
+            throw unavailable(e);
+        }
     }
 
     /** Whether the bank knows this account. */
@@ -112,12 +132,20 @@ public class PartnerClient {
     public void setShift(long millis) {
         try {
             http.put().uri("/api/demo/clock").body(Map.of("shiftMillis", millis)).retrieve().toBodilessEntity();
+            partnerShift = millis;
         } catch (RestClientException e) {
             log.warn("Partner demo clock not updated: {}", e.getMessage());
         }
     }
 
+    /** An order sent between two steps of a demo jump is dated like the platform dates it. */
+    private void followClock() {
+        long shift = AppTime.shift().toMillis();
+        if (shift != partnerShift) setShift(shift);
+    }
+
     public void reset() {
+        partnerShift = Long.MIN_VALUE;
         try {
             http.post().uri("/api/demo/reset").retrieve().toBodilessEntity();
         } catch (RestClientException e) {

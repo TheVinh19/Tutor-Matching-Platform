@@ -3,8 +3,6 @@ package vn.giasu.payment.charges;
 import java.time.DateTimeException;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -17,6 +15,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
+import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
 import vn.giasu.payment.partner.SepayClient;
 
@@ -25,8 +24,6 @@ import vn.giasu.payment.partner.SepayClient;
 public class SepayPayments {
     private static final Logger log = LoggerFactory.getLogger(SepayPayments.class);
     private static final Pattern CODE = Pattern.compile("LUMI[0-9A-F]{10}");
-    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss");
-    private static final ZoneId VN = ZoneId.of("Asia/Ho_Chi_Minh");
 
     record Report(Long id, String transactionDate, String accountNumber, String code, String content, String transferType, Long transferAmount,
                   String referenceCode) {}
@@ -71,10 +68,16 @@ public class SepayPayments {
     void recover(Charges.Charge c) {
         for (SepayClient.Listed t : sepay.find(c.code())) {
             if (!"in".equals(t.transferType()) || !sepay.isOurAccount(t.accountNumber()) || t.amountIn() <= 0
-                    || t.referenceNumber() == null || t.referenceNumber().isBlank() || !c.id().equals(invoice(t.transactionContent()))) continue;
-            receipts.record(new Receipts.Incoming(Charges.SEPAY_SANDBOX, t.id(), c.id(), t.amountIn(), time(t.transactionDate()),
-                    t.transactionContent(), t.referenceNumber(), json.writeValueAsString(t)));
+                    || !c.id().equals(invoice(t.transactionContent()))) continue;
+            record(t);
         }
+    }
+
+    /** A transaction found in SePay's list instead of its webhook. One without a bank reference is left alone, see recover. */
+    public void record(SepayClient.Listed t) {
+        if (t.referenceNumber() == null || t.referenceNumber().isBlank()) return;
+        receipts.record(new Receipts.Incoming(Charges.SEPAY_SANDBOX, t.id(), invoice(t.transactionContent()), t.amountIn(), time(t.transactionDate()),
+                t.transactionContent(), t.referenceNumber(), json.writeValueAsString(t)));
     }
 
     /** The invoice whose code is in the text; null when there is none or more than one, so that nobody's money is guessed. */
@@ -84,7 +87,7 @@ public class SepayPayments {
         return jdbc.sql("SELECT id FROM charges WHERE code = ?").param(codes.get(0)).query(UUID.class).optional().orElse(null);
     }
 
-    private static OffsetDateTime time(String text) { return LocalDateTime.parse(text, TIME).atZone(VN).toOffsetDateTime(); }
+    public static OffsetDateTime time(String text) { return LocalDateTime.parse(text, SepayClient.TIME).atZone(AppTime.VN).toOffsetDateTime(); }
 
     private static ApiException invalid() {
         return new ApiException(HttpStatus.BAD_REQUEST, "INVALID_WEBHOOK", "Nội dung webhook không hợp lệ");

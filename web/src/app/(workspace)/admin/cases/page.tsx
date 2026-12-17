@@ -1,10 +1,10 @@
 import { CaseReview } from "@/features/admin/case-review";
 import { StrikeProposals } from "@/features/admin/support-admin";
 
-export default function Page() {
+export default async function Page({ searchParams }: { searchParams: Promise<{ case?: string }> }) {
   return (
     <>
-      <CaseReview />
+      <CaseReview caseId={(await searchParams).case} />
       <StrikeProposals />
     </>
   );

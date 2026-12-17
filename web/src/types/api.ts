@@ -293,6 +293,61 @@ export type PayoutBatchDetail = {
     serviceDate: string | null; eligibleAt: string | null; result: PayoutLineResult; payoutId: string | null; caseId: string | null;
   }[];
 };
+// ---- Finance dashboard (TASK 6.9.1) ----
+export type TransactionType = "PAYMENT" | "REFUND" | "PAYOUT";
+export type ReceiptStatus = "ALLOCATED" | "REFUNDING" | "REFUNDED" | "REVIEW";
+export type OrderStatus = PayoutStatus;
+export type FinanceSummary = {
+  from: string; to: string;
+  period: { received: number; refunded: number; paidOut: number; fee: number; recovered: number };
+  now: {
+    held: number; locked: number; eligible: number; paying: number; refunding: number; review: number; receivable: number; loss: number;
+    waitingReceipts: number; failedPayouts: number; openIssues: number;
+  };
+};
+export type TransactionRow = {
+  type: TransactionType; id: string; at: string; /** The invoice, or the month of a payout. */ code: string | null; txn: string | null; amount: number; provider: string;
+  status: ReceiptStatus | OrderStatus; reason: string; chargeId: string | null; planId: string | null; learnerId: string | null; tutorId: string | null;
+  sessionId: string | null; batchId: string | null;
+};
+/** count and amount cover the whole filter. */
+export type TransactionPage = { items: TransactionRow[]; page: number; size: number; count: number; amount: number };
+export type InvoiceReceipt = { id: string; provider: string; providerTxn: string; amount: number; paidAt: string; status: ReceiptStatus; reviewReason: WaitingReceipt["reviewReason"] | null };
+export type LedgerState = FundStatus | "EXTERNAL" | "FEE" | "RECEIVABLE" | "LOSS";
+export type InvoiceDetail = {
+  charge: {
+    id: string; code: string; kind: ChargeKind; planId: string; learnerId: string; tutorId: string; amount: number; feePercent: number; provider: string;
+    status: ChargeStatus; createdAt: string; expiresAt: string; planConfirmedAt: string | null;
+  };
+  receipts: InvoiceReceipt[];
+  refunds: {
+    id: string; providerTxn: string; sessionId: string | null; amount: number; status: OrderStatus; reason: RefundReason; requestedBy: string | null; note: string;
+    createdAt: string; updatedAt: string;
+  }[];
+  sessions: {
+    sessionId: string; kind: FundKind; plannedAt: string | null; amount: number; tutorAmount: number; fee: number; status: FundStatus; serviceDate: string | null;
+    eligibleAt: string | null; returnedAt: string | null; caseId: string | null; payoutId: string | null; batchId: string | null; payoutReference: string | null;
+  }[];
+  timeline: { at: string; fromState: LedgerState; toState: LedgerState; amount: number; sessionId: string | null; reason: string; actorId: string | null }[];
+};
+/** What support may see of an invoice: no tutor share, fee or payout. */
+export type SupportInvoice = {
+  id: string; code: string; kind: ChargeKind; planId: string; learnerId: string; amount: number; provider: string; status: ChargeStatus; createdAt: string;
+  planConfirmedAt: string | null; receipts: InvoiceReceipt[];
+  refunds: { providerTxn: string; sessionId: string | null; amount: number; status: OrderStatus; reason: RefundReason; updatedAt: string }[];
+  sessions: { sessionId: string; kind: FundKind; plannedAt: string | null; amount: number; status: FundStatus }[];
+};
+export type ReconcileSource = "PARTNER" | "SEPAY" | "LEDGER";
+export type ReconcileStatus = "OK" | "MISMATCH" | "FAILED" | "SKIPPED";
+export type ReconcileKind = "MISSING_HERE" | "MISSING_THERE" | "AMOUNT" | "STATUS" | "BALANCE";
+export type ReconcileIssue = {
+  id: number; day: string; source: ReconcileSource; kind: ReconcileKind; ref: string; ours: number | null; theirs: number | null; detail: string;
+  foundAt: string; resolvedAt: string | null; resolvedBy: string | null; note: string;
+};
+export type ReconcileView = {
+  days: { day: string; source: ReconcileSource; status: ReconcileStatus; checked: number; ranAt: string }[]; issues: ReconcileIssue[];
+};
+
 export type RecoveryKind = "RECOVERED" | "HARD_TO_RECOVER" | "SETTLED";
 export type RecoveryView = {
   recovery: {

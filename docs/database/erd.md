@@ -352,6 +352,25 @@ erDiagram
         uuid payout_id FK
         uuid actor_id
     }
+    reconciliations {
+        date day PK
+        varchar(16) source PK "PARTNER | SEPAY | LEDGER"
+        varchar(16) status "OK | MISMATCH | FAILED | SKIPPED"
+        int checked
+        timestamptz ran_at
+    }
+    reconciliation_issues {
+        bigint id PK
+        date day
+        varchar(16) source
+        varchar(16) kind "MISSING_HERE | MISSING_THERE | AMOUNT | STATUS | BALANCE"
+        varchar(64) ref "mã giao dịch, mã lệnh hoặc trạng thái sổ"
+        bigint ours
+        bigint theirs
+        timestamptz resolved_at
+        uuid resolved_by "admin, nullable"
+        text note
+    }
 
     %% Khóa ngoại thật
     tutor_profiles ||--o{ tutor_subjects : "dạy"
@@ -383,6 +402,7 @@ erDiagram
     recoveries ||--o{ recovery_entries : "các bước"
 
     %% Liên kết logic (không FK)
+    reconciliations ||..o{ reconciliation_issues : "day, source"
     plans ||..o{ charges : "plan_id"
     sessions ||..o{ charge_items : "session_id"
     sessions ||..o{ session_funds : "session_id"

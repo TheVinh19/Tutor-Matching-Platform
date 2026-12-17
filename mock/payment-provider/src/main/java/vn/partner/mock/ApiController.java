@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -84,6 +85,10 @@ class ApiController {
     CommandResult lookup(@PathVariable UUID id) {
         return partner.answer(id).map(a -> new CommandResult(id, a.result(), a.reference())).orElse(new CommandResult(id, "NOT_FOUND", null));
     }
+
+    /** What the partner did between two moments, for the platform to compare with its own books. */
+    @GetMapping(value = "/statement", produces = "text/csv")
+    String statement(@RequestParam OffsetDateTime from, @RequestParam OffsetDateTime to) { return partner.statement(from, to); }
 
     @PostMapping("/accounts/verify")
     AccountCheck verify(@RequestBody Partner.Account account) { return new AccountCheck(partner.verify(account) ? "VERIFIED" : "REJECTED"); }

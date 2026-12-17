@@ -68,7 +68,7 @@ function Funds({ funds }: { funds: Income["funds"] }) {
           <summary className="cursor-pointer font-medium">Xem cách tính</summary>
           <p className="mt-2 text-muted-foreground">
             Bạn nhận = giá buổi × (100 − % phí) / 100, làm tròn đến đồng. Phần còn lại là phí Lumi. Tỷ lệ phí được chốt khi học viên trả tiền cả kỳ, đổi phí sau đó không ảnh hưởng.
-            Buổi dạy đã xác nhận, buổi học viên vắng và buổi học viên bỏ đều được trả. Tiền phạt của học viên cũng chia theo cùng tỷ lệ. Buổi hủy do bạn thì hoàn cho học viên.
+            Buổi dạy đã xác nhận, buổi học viên vắng và buổi học viên bỏ đều được trả. Tiền phạt học viên đóng thuộc về bạn toàn bộ, Lumi không thu phí. Buổi hủy do bạn thì hoàn cho học viên.
           </p>
         </details>
         {funds.length === 0 ? <Empty>Chưa có buổi nào được thanh toán qua Lumi.</Empty> : (

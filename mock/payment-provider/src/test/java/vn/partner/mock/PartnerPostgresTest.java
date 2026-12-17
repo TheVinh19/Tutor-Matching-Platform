@@ -109,6 +109,32 @@ class PartnerPostgresTest {
         mvc.perform(post("/api/accounts/verify").contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isUnauthorized());
     }
 
+    /** Payments on this page, refunds and payouts of a period; a payment whose webhook is held back is listed all the same. */
+    @Test
+    void statementListsWhatHappenedInThePeriod() throws Exception {
+        java.time.Instant from = java.time.Instant.now().minusSeconds(60), to = from.plusSeconds(3600);
+        UUID charge = UUID.randomUUID(), unpaid = UUID.randomUUID(), refund = UUID.randomUUID(), payout = UUID.randomUUID();
+        for (UUID id : java.util.List.of(charge, unpaid)) {
+            partner.createCharge(id, 800_000, java.time.OffsetDateTime.now().plusMinutes(10), "http://app/back", "http://127.0.0.1:1/hook");
+        }
+        partner.pay(charge, 800_000, false, "OK");
+        String txn = partner.charge(charge).orElseThrow().providerRef();
+        partner.refund(refund, "PARTNER_MOCK", txn, 800_000, "http://127.0.0.1:1/hook");
+        partner.payout(payout, UUID.randomUUID(), new Partner.Account("ACB", "12345678", "GIA SU"), 170000,
+                java.util.List.of(new Partner.Line(UUID.randomUUID(), 170000)), "http://127.0.0.1:1/hook");
+        String csv = mvc.perform(get("/api/statement").param("from", from.toString()).param("to", to.toString()).header("X-Api-Key", "test-key"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        java.util.List<String> lines = csv.lines().toList();
+        assertEquals("type,id,order,amount,status,at", lines.get(0));
+        for (String start : java.util.List.of("PAYMENT," + txn + "," + charge + ",800000,PAID,", "REFUND," + refund + "," + txn + ",800000,OK,", "PAYOUT," + payout + ",CHI")) {
+            assertEquals(1, lines.stream().filter(l -> l.startsWith(start) && l.endsWith("Z")).count(), start + "\n" + csv);
+        }
+        org.junit.jupiter.api.Assertions.assertFalse(csv.contains(unpaid.toString()));
+        mvc.perform(get("/api/statement").param("from", to.toString()).param("to", to.plusSeconds(1).toString()).header("X-Api-Key", "test-key"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().string("type,id,order,amount,status,at\n"));
+        mvc.perform(get("/api/statement").param("from", from.toString()).param("to", to.toString())).andExpect(status().isUnauthorized());
+    }
+
     @Test
     void noBalanceChangesNothing() throws Exception {
         UUID id = UUID.randomUUID();

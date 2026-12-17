@@ -4,6 +4,9 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.time.Duration;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import javax.crypto.Mac;
@@ -26,6 +29,9 @@ import vn.giasu.common.web.ApiException;
 public class SepayClient {
     private static final Logger log = LoggerFactory.getLogger(SepayClient.class);
     private static final long MAX_SKEW_SECONDS = 300;
+    private static final int PAGE = 100;
+    /** How SePay writes a time, always Vietnamese. */
+    public static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss");
 
     /** What the learner transfers. content is the invoice code and must stay unchanged. */
     public record Transfer(String bank, String accountNumber, String accountName, String content, String qrUrl) {}
@@ -81,9 +87,28 @@ public class SepayClient {
 
     /** Incoming transfers that mention the invoice code; none when no API token is set. */
     public List<Listed> find(String code) {
-        if (token.isBlank()) return List.of();
+        return token.isBlank() ? List.of() : list("/transactions?q={code}&transfer_type=in&per_page=" + PAGE, code);
+    }
+
+    /** Whether transactions can be listed: needs the API token, not only the webhook secret. */
+    public boolean canList() { return !token.isBlank() && !accountNumber.isBlank(); }
+
+    /** Every transfer into our account between two moments, both included. Times are SePay's own, Vietnamese. */
+    public List<Listed> between(LocalDateTime from, LocalDateTime to) {
+        List<Listed> all = new ArrayList<>();
+        List<Listed> page;
+        int number = 1;
+        do {
+            page = list("/transactions?transaction_date_from={from}&transaction_date_to={to}&transfer_type=in&transaction_date_sort=asc&per_page=" + PAGE
+                    + "&page={page}", TIME.format(from), TIME.format(to), number++);
+            all.addAll(page);
+        } while (page.size() == PAGE);
+        return all.stream().filter(t -> "in".equals(t.transferType()) && isOurAccount(t.accountNumber()) && t.amountIn() > 0).toList();
+    }
+
+    private List<Listed> list(String uri, Object... values) {
         try {
-            return http.get().uri("/transactions?q={code}&transfer_type=in&per_page=100", code).retrieve().body(Page.class).data();
+            return http.get().uri(uri, values).retrieve().body(Page.class).data();
         } catch (RestClientException e) {
             log.warn("SePay lookup failed: {}", e.getMessage());
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "PARTNER_UNAVAILABLE", "SePay tạm thời không phản hồi, thử lại sau");
