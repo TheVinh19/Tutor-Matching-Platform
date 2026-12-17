@@ -346,8 +346,8 @@ class PaymentPostgresTest {
     void adminSendsUnmatchedAndRefusedMoneyBackByHand() throws Exception {
         UUID admin = UUID.randomUUID();
         String stray = "PAY" + UUID.randomUUID();
-        receipts.record(new Receipts.Incoming("PARTNER_MOCK", stray, null, 70000, OffsetDateTime.now(ZoneOffset.UTC), "chuyen tien", "{}"));
-        receipts.record(new Receipts.Incoming("PARTNER_MOCK", stray, null, 70000, OffsetDateTime.now(ZoneOffset.UTC), "chuyen tien", "{}"));
+        receipts.record(new Receipts.Incoming("PARTNER_MOCK", stray, null, 70000, OffsetDateTime.now(ZoneOffset.UTC), "chuyen tien", "", "{}"));
+        receipts.record(new Receipts.Incoming("PARTNER_MOCK", stray, null, 70000, OffsetDateTime.now(ZoneOffset.UTC), "chuyen tien", "", "{}"));
         String refused = paid(start(), 1150000);
         UUID first = refundOf(refused);
         refunds.answered(first, "REJECTED");
@@ -444,5 +444,15 @@ class PaymentPostgresTest {
         mvc.perform(post("/api/v1/payments/webhooks/partner").contentType(MediaType.APPLICATION_JSON).content(body)
                 .header("X-Partner-Signature", signature)).andExpect(status().isOk());
         assertEquals("PAID", state(charge));
+    }
+
+    /** Without its settings SePay cannot be chosen, and nothing is accepted in its name. */
+    @Test
+    void sepayIsOffWithoutSettings() throws Exception {
+        call(get("/api/v1/payments/plans/" + plan + "/quote"), learner, "LEARNER").andExpect(jsonPath("$.sepay").value("OFF"));
+        call(post("/api/v1/payments/plans/" + plan + "/charges").contentType(MediaType.APPLICATION_JSON).content("{\"provider\":\"SEPAY_SANDBOX\"}"), learner, "LEARNER")
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SEPAY_UNAVAILABLE"));
+        mvc.perform(post("/api/v1/payments/webhooks/sepay").contentType(MediaType.APPLICATION_JSON).content("{}")
+                .header("X-SePay-Signature", "sha256=00").header("X-SePay-Timestamp", String.valueOf(System.currentTimeMillis() / 1000))).andExpect(status().isUnauthorized());
     }
 }

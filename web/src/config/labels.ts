@@ -29,7 +29,7 @@ export const REFUND_STATUS: Record<Refund["status"], [string, Tone]> = {
 export const REVIEW_REASON: Record<WaitingReceipt["reviewReason"], [string, Tone]> = {
   NO_INVOICE: ["Không rõ hóa đơn", "warning"], REFUND_FAILED: ["Hoàn thất bại", "destructive"],
 };
-export const PROVIDER_LABEL: Record<string, string> = { PARTNER_MOCK: "Đối tác giả lập" };
+export const PROVIDER_LABEL: Record<string, string> = { SEPAY_SANDBOX: "Chuyển khoản QR (SePay Sandbox)", PARTNER_MOCK: "Đối tác giả lập" };
 export const REFUND_REASON: Record<RefundReason, string> = {
   LATE: "Thanh toán sau khi yêu cầu đã hết hạn.",
   MISMATCH: "Số tiền nhận được không khớp số tiền cần trả.",

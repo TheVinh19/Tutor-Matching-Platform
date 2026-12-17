@@ -16,6 +16,7 @@ import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
 import vn.giasu.payment.BookingClient;
 import vn.giasu.payment.partner.PartnerClient;
+import vn.giasu.payment.partner.SepayClient;
 
 /**
  * Invoices of a study period (spec 2026-12-10, mục 4.1): price per session, and one open request per proposal. What was paid on them
@@ -25,11 +26,14 @@ import vn.giasu.payment.partner.PartnerClient;
 public class Charges {
     static final Duration PAY_WINDOW = Duration.ofMinutes(10);
     static final String PARTNER_MOCK = "PARTNER_MOCK";
+    static final String SEPAY_SANDBOX = "SEPAY_SANDBOX";
 
     public record Item(UUID sessionId, OffsetDateTime startAt, int rank, String mode, long unitPrice, long amount) {}
-    /** renewedFrom: a renewal period (P09) is charged the same way, as kind RENEWAL. */
+    /** OFF: no settings. CLOCK_AHEAD: the demo clock has left real time, or is about to. */
+    public enum Sepay { READY, CLOCK_AHEAD, OFF }
+    /** renewedFrom: a renewal period (P09) is charged the same way, as kind RENEWAL. sepay: whether that channel can be chosen now. */
     public record Quote(UUID planId, UUID tutorId, String planVersion, int rank, String mode, long unitPrice, long amount, OffsetDateTime holdExpiresAt,
-                        UUID renewedFrom, List<Item> items) {}
+                        UUID renewedFrom, List<Item> items, Sepay sepay) {}
     /** code: names the invoice to people and in a bank transfer. */
     public record Charge(UUID id, String code, UUID planId, String planVersion, UUID learnerId, UUID tutorId, String kind, long amount, String provider,
                          String payUrl, OffsetDateTime expiresAt, String status, OffsetDateTime planConfirmedAt, OffsetDateTime createdAt) {}
@@ -42,14 +46,16 @@ public class Charges {
     private final TransactionTemplate tx;
     private final BookingClient booking;
     private final PartnerClient partner;
+    private final SepayClient sepay;
     private final String webUrl;
 
-    Charges(JdbcClient jdbc, TransactionTemplate tx, BookingClient booking, PartnerClient partner,
+    Charges(JdbcClient jdbc, TransactionTemplate tx, BookingClient booking, PartnerClient partner, SepayClient sepay,
             @Value("${payment.web-url}") String webUrl) {
         this.jdbc = jdbc;
         this.tx = tx;
         this.booking = booking;
         this.partner = partner;
+        this.sepay = sepay;
         this.webUrl = webUrl;
     }
 
@@ -67,22 +73,30 @@ public class Charges {
                 .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "NO_PRICE", "Chưa có bảng giá cho Hạng/hình thức này"));
         List<Item> items = q.sessions().stream().map(s -> new Item(s.id(), s.startAt(), q.rank(), q.mode(), unit, unit)).toList();
         long amount = items.stream().mapToLong(Item::amount).sum();
-        return new Quote(planId, q.tutorId(), q.version(), q.rank(), q.mode(), unit, amount, q.holdExpiresAt(), q.renewedFrom(), items);
+        return new Quote(planId, q.tutorId(), q.version(), q.rank(), q.mode(), unit, amount, q.holdExpiresAt(), q.renewedFrom(), items, sepayState());
+    }
+
+    /** Inside a transaction the clock row stays locked: a jump announced meanwhile waits and then sees the new invoice. */
+    private Sepay sepayState() {
+        if (!sepay.configured()) return Sepay.OFF;
+        boolean realTime = jdbc.sql("SELECT shift = interval '0' AND coalesce(sepay_blocked_until <= app_now(), true) FROM demo_clock FOR SHARE")
+                .query(Boolean.class).single();
+        return realTime ? Sepay.READY : Sepay.CLOCK_AHEAD;
     }
 
     /**
      * "Xác nhận và thanh toán": the open request of this proposal if there is one (same page, same deadline), otherwise a new one.
-     * Never a second request once the proposal is paid.
+     * Choosing the other channel closes the open request. Never a second request once the proposal is paid.
      */
-    public Charge start(UUID learnerId, UUID planId) {
+    public Charge start(UUID learnerId, UUID planId, String provider) {
         Quote q = quote(learnerId, planId);
         Charge c;
         try {
-            c = tx.execute(s -> open(learnerId, q));
+            c = tx.execute(s -> open(learnerId, q, provider));
         } catch (DuplicateKeyException e) {
             c = pending(planId, q.planVersion()).orElseThrow(() -> e); // concurrent double click: the other request won
         }
-        if (c.payUrl() == null) {
+        if (PARTNER_MOCK.equals(c.provider()) && c.payUrl() == null) {
             String url = partner.createCharge(c.id(), c.amount(), c.expiresAt(), webUrl + "/learner/plans/" + planId + "/payment");
             jdbc.sql("UPDATE charges SET pay_url = ? WHERE id = ?").params(url, c.id()).update();
             c = get(c.id());
@@ -90,7 +104,7 @@ public class Charges {
         return c;
     }
 
-    private Charge open(UUID learnerId, Quote q) {
+    private Charge open(UUID learnerId, Quote q, String provider) {
         // Same row locks as Receipts.record: a report landing between the checks below would otherwise let a paid request look absent.
         jdbc.sql("SELECT id FROM charges WHERE plan_id = ? AND plan_version = ? FOR UPDATE").params(q.planId(), q.planVersion())
                 .query(UUID.class).list();
@@ -101,7 +115,17 @@ public class Charges {
         jdbc.sql("UPDATE charges SET status = 'EXPIRED', updated_at = app_now() WHERE plan_id = ? AND plan_version = ? AND status = 'PENDING' AND expires_at <= app_now()")
                 .params(q.planId(), q.planVersion()).update();
         Optional<Charge> open = pending(q.planId(), q.planVersion());
-        if (open.isPresent()) return open.get();
+        if (open.isPresent() && open.get().provider().equals(provider)) return open.get();
+        if (SEPAY_SANDBOX.equals(provider)) {
+            switch (sepayState()) {
+                case OFF -> throw new ApiException(HttpStatus.CONFLICT, "SEPAY_UNAVAILABLE", "Chưa cấu hình SePay Sandbox, chọn đối tác giả lập");
+                case CLOCK_AHEAD -> throw new ApiException(HttpStatus.CONFLICT, "SEPAY_UNAVAILABLE",
+                        "Đồng hồ demo đang đi trước, SePay dùng giờ thật. Chọn đối tác giả lập");
+                case READY -> { }
+            }
+        }
+        // Closed as of now: a transfer already made still counts, one made later goes back.
+        open.ifPresent(o -> jdbc.sql("UPDATE charges SET status = 'EXPIRED', expires_at = app_now(), updated_at = app_now() WHERE id = ?").param(o.id()).update());
 
         UUID id = UUID.randomUUID();
         OffsetDateTime now = AppTime.now();
@@ -110,7 +134,7 @@ public class Charges {
                 INSERT INTO charges (id, code, plan_id, plan_version, learner_id, tutor_id, kind, amount, provider, expires_at, status)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING')""")
                 .params(id, code(id), q.planId(), q.planVersion(), learnerId, q.tutorId(), q.renewedFrom() == null ? "PLAN" : "RENEWAL", q.amount(),
-                        PARTNER_MOCK, expires).update();
+                        provider, expires).update();
         for (Item i : q.items()) {
             jdbc.sql("INSERT INTO charge_items (charge_id, session_id, start_at, rank, mode, unit_price, amount) VALUES (?, ?, ?, ?, ?, ?, ?)")
                     .params(id, i.sessionId(), i.startAt(), i.rank(), i.mode(), i.unitPrice(), i.amount()).update();
@@ -133,7 +157,7 @@ public class Charges {
     }
 
     public Optional<Charge> latest(UUID planId) {
-        return jdbc.sql(SELECT + " WHERE plan_id = ? ORDER BY created_at DESC, id LIMIT 1").param(planId).query(Charge.class).optional();
+        return jdbc.sql(SELECT + " WHERE plan_id = ? ORDER BY (status = 'PAID') DESC, created_at DESC, id LIMIT 1").param(planId).query(Charge.class).optional();
     }
 
     public List<Item> items(UUID chargeId) {

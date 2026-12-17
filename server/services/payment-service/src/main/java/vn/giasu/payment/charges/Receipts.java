@@ -27,8 +27,9 @@ import vn.giasu.payment.refunds.Refunds;
 public class Receipts {
     private static final Logger log = LoggerFactory.getLogger(Receipts.class);
 
-    /** chargeId is null when the transaction names no known invoice. payload: the provider's report as received. */
-    public record Incoming(String provider, String providerTxn, UUID chargeId, long amount, OffsetDateTime paidAt, String content, String payload) {}
+    /** chargeId is null when the transaction names no known invoice. reference: the bank's own, may be empty. payload: the report as received. */
+    public record Incoming(String provider, String providerTxn, UUID chargeId, long amount, OffsetDateTime paidAt, String content, String reference,
+                           String payload) {}
 
     private final JdbcClient jdbc;
     private final Charges charges;
@@ -55,7 +56,7 @@ public class Receipts {
             charges.fail(r.chargeId());
         } else if ("PAID".equals(r.status()) && r.providerRef() != null && r.paidAmount() != null) {
             record(new Incoming(Charges.PARTNER_MOCK, r.providerRef(), r.chargeId(), r.paidAmount(), r.paidAt() == null ? AppTime.now() : r.paidAt(),
-                    "", payload));
+                    "", "", payload));
         }
     }
 
@@ -64,13 +65,14 @@ public class Receipts {
     public void record(Incoming in) {
         Charges.Charge c = in.chargeId() == null ? null
                 : charges.forUpdate(in.chargeId()).filter(found -> found.provider().equals(in.provider())).orElse(null);
+        if (reportedUnderItsOtherId(in)) return;
         String refund = c == null ? null : refundReason(c, in);
         State state = c == null ? State.REVIEW : refund == null ? State.HELD : State.REFUNDING;
         UUID id = UUID.randomUUID();
         int added = jdbc.sql("""
-                INSERT INTO receipts (id, provider, provider_txn, charge_id, amount, paid_at, content, payload, status, review_reason)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (provider, provider_txn) DO NOTHING""")
-                .params(id, in.provider(), in.providerTxn(), c == null ? null : c.id(), in.amount(), in.paidAt(), in.content(), in.payload(),
+                INSERT INTO receipts (id, provider, provider_txn, charge_id, amount, paid_at, content, reference, payload, status, review_reason)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (provider, provider_txn) DO NOTHING""")
+                .params(id, in.provider(), in.providerTxn(), c == null ? null : c.id(), in.amount(), in.paidAt(), in.content(), in.reference(), in.payload(),
                         state == State.HELD ? "ALLOCATED" : state.name(), c == null ? "NO_INVOICE" : null)
                 .update();
         if (added == 0) return; // the same transaction reported again
@@ -86,6 +88,17 @@ public class Receipts {
                 ledger.move(State.EXTERNAL, state, in.amount(), id, null, null, "NO_INVOICE");
             }
         }
+    }
+
+    /**
+     * SePay's webhook calls a transfer by number, its API by UUID. The same bank reference, amount and second under the other kind of id
+     * is the same money; under the same kind of id it is another transfer.
+     */
+    private boolean reportedUnderItsOtherId(Incoming in) {
+        return !in.reference().isEmpty() && jdbc.sql("""
+                SELECT EXISTS (SELECT 1 FROM receipts WHERE provider = ? AND reference = ? AND amount = ? AND paid_at = ?
+                    AND (position('-' IN provider_txn) > 0) <> ?)""")
+                .params(in.provider(), in.reference(), in.amount(), in.paidAt(), in.providerTxn().contains("-")).query(Boolean.class).single();
     }
 
     /** The deadline is judged by when the learner paid, not by when the report arrived. Payments are never added up. */

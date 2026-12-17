@@ -127,6 +127,12 @@ services:
       PARTNER_URL: http://payment-provider:9000
       PARTNER_API_KEY: ${PARTNER_API_KEY:?Required}
       PARTNER_WEBHOOK_SECRET: ${PARTNER_WEBHOOK_SECRET:?Required}
+      # SePay Sandbox (README, mục SePay). Empty: learners only see the mock partner.
+      SEPAY_WEBHOOK_SECRET: ${SEPAY_WEBHOOK_SECRET:-}
+      SEPAY_BANK: ${SEPAY_BANK:-}
+      SEPAY_ACCOUNT_NUMBER: ${SEPAY_ACCOUNT_NUMBER:-}
+      SEPAY_ACCOUNT_NAME: ${SEPAY_ACCOUNT_NAME:-}
+      SEPAY_API_TOKEN: ${SEPAY_API_TOKEN:-}
       # The partner posts webhooks straight to this service on the compose network; the browser comes back to the web app.
       PAYMENT_WEBHOOK_URL: http://payment-service:8084/api/v1/payments/webhooks/partner
       WEB_URL: ${WEB_URL:-http://localhost:3000}

@@ -20,7 +20,7 @@ Làm theo hai đợt. **Đợt 1**: thu, giữ và hoàn tiền. **Đợt 2**: k
 |---|---|---|---|
 | payment-service | 8084 | `payment_db` | Hóa đơn, giao dịch thu, lệnh hoàn, sổ tiền |
 | mock/payment-provider (đối tác giả lập) | 9000 | `partner_db` | Trang trả tiền giả lập, thực hiện lệnh hoàn (đợt 1) và chi (đợt 2) |
-| SePay Sandbox | bên ngoài | — | Webhook cần URL HTTPS công khai: tunnel trỏ vào 8088 khi chạy local |
+| SePay Sandbox | bên ngoài | — | Chạy local: SePay CLI (`sepay webhook listen`) chuyển webhook về 8088, không cần tunnel. Triển khai thật cần URL HTTPS công khai |
 
 ## 2. Thiếu gì, thay bằng gì
 

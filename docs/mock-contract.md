@@ -57,7 +57,7 @@ Mất phản hồi thì tra cứu, hoặc gửi lại **cùng** `commandId`. Ch�
 
 Nguồn: tài liệu webhook tại `developer.sepay.vn`, xem ngày 2026-12-17.
 
-SePay gọi `POST /api/v1/payments/webhooks/sepay` mỗi khi tài khoản thử nghiệm có giao dịch.
+SePay gọi `POST /api/v1/payments/webhooks/sepay` mỗi khi tài khoản thử nghiệm có giao dịch. Khi chạy local, `sepay webhook listen` chuyển nguyên body và header về máy (xem `README.md`).
 
 - Header `X-SePay-Signature: sha256=<hex>` = HMAC-SHA256 của `{timestamp}.{raw body}`; `X-SePay-Timestamp` là giây Unix. Payment từ chối chữ ký sai hoặc timestamp lệch quá 5 phút so với giờ thật (401).
 - Trả HTTP 200 với `{"success": true}` trong 30 giây. Kết quả khác thì SePay gửi lại.
@@ -68,11 +68,15 @@ SePay gọi `POST /api/v1/payments/webhooks/sepay` mỗi khi tài khoản thử 
 | `transferType` | Chỉ xử lý `in`; `out` trả thành công và bỏ qua |
 | `accountNumber` | Phải đúng tài khoản nhận đã cấu hình; khác thì bỏ qua và ghi cảnh báo |
 | `transferAmount` | Số thực thu |
-| `code`, `content` | Tìm mã hóa đơn `LUMI…`; `code` có thể trống thì tìm trong `content` |
+| `code`, `content` | Tìm mã hóa đơn `LUMI` + 10 ký tự, không phân biệt hoa thường. Không có mã, hoặc có hai mã khác nhau, thì coi như không rõ hóa đơn |
 | `transactionDate` | Lúc người học trả, giờ Việt Nam |
-| `referenceCode` | Chỉ lưu để đối chiếu, có thể trống |
+| `referenceCode` | Mã của ngân hàng, có thể trống. Dùng để nhận ra cùng một giao dịch khi hỏi API |
 
 Giao dịch không tìm được hóa đơn vẫn được ghi nhận và chuyển cho admin.
+
+Khi mất webhook, nút "Kiểm tra trạng thái" hỏi `GET https://userapi-sandbox.sepay.vn/v2/transactions?q={mã hóa đơn}&transfer_type=in` với token Test mode. API này đánh số giao dịch bằng UUID, khác `id` số nguyên trong webhook. Vì vậy payment coi hai báo cáo là một giao dịch khi trùng `reference_number`/`referenceCode`, số tiền và giây chuyển. Giao dịch không có mã ngân hàng thì không ghi nhận từ API; gửi lại webhook từ trang quản trị SePay hoặc bằng `sepay webhook replay`.
+
+QR lấy từ `https://vietqr.app/img` của SePay, có sẵn số tài khoản, số tiền và mã hóa đơn. Dùng ngân hàng không bắt buộc tài khoản ảo, ví dụ ACB.
 
 Mailpit nhận SMTP ở môi trường dev nên không cần email mock riêng. Meet là link gia sư nhập/cập nhật, không cần mock Meet.
 

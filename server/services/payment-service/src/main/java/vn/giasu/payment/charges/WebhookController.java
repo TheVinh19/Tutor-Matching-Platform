@@ -11,20 +11,26 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import vn.giasu.common.web.ApiException;
 import vn.giasu.payment.partner.PartnerClient;
+import vn.giasu.payment.partner.SepayClient;
 import vn.giasu.payment.refunds.Refunds;
 
-/** Signed webhooks of the mock partner: payment results and refund results. A repeat is answered OK and ignored. */
+/** Signed webhooks of the mock partner (payment and refund results) and of SePay (transfers). A repeat is answered OK and ignored. */
 @RestController
 class WebhookController {
     private final Receipts receipts;
     private final Refunds refunds;
     private final PartnerClient partner;
+    private final SepayClient sepay;
+    private final SepayPayments sepayPayments;
     private final JsonMapper json;
 
-    WebhookController(Receipts receipts, Refunds refunds, PartnerClient partner, JsonMapper json) {
+    WebhookController(Receipts receipts, Refunds refunds, PartnerClient partner, SepayClient sepay, SepayPayments sepayPayments,
+                      JsonMapper json) {
         this.receipts = receipts;
         this.refunds = refunds;
         this.partner = partner;
+        this.sepay = sepay;
+        this.sepayPayments = sepayPayments;
         this.json = json;
     }
 
@@ -38,5 +44,14 @@ class WebhookController {
             default -> throw new ApiException(HttpStatus.BAD_REQUEST, "UNKNOWN_WEBHOOK", "Loại webhook không hỗ trợ");
         }
         return Map.of("ok", true);
+    }
+
+    /** SePay counts a delivery as done only on this exact answer. */
+    @PostMapping("/api/v1/payments/webhooks/sepay")
+    Map<String, Boolean> sepay(@RequestBody String body, @RequestHeader(name = "X-SePay-Signature", required = false) String signature,
+                               @RequestHeader(name = "X-SePay-Timestamp", required = false) String timestamp) {
+        if (!sepay.verify(body, signature, timestamp)) throw new ApiException(HttpStatus.UNAUTHORIZED, "INVALID_SIGNATURE", "Chữ ký webhook không hợp lệ");
+        sepayPayments.onWebhook(body);
+        return Map.of("success", true);
     }
 }

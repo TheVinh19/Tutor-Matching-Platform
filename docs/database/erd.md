@@ -177,8 +177,8 @@ erDiagram
         varchar(16) kind "PLAN | RENEWAL | TOP_UP"
         bigint amount "VND"
         int fee_percent "chốt lúc tạo"
-        varchar(16) provider
-        text pay_url
+        varchar(16) provider "PARTNER_MOCK | SEPAY_SANDBOX"
+        text pay_url "chỉ PARTNER_MOCK"
         timestamptz expires_at
         varchar(24) status "PENDING | EXPIRED | FAILED | PAID | VOID"
         timestamptz plan_confirmed_at
@@ -199,6 +199,7 @@ erDiagram
         uuid charge_id FK "nullable"
         bigint amount
         timestamptz paid_at
+        text reference "mã ngân hàng, SePay"
         varchar(16) status "ALLOCATED | REFUNDING | REFUNDED | REVIEW"
         varchar(16) review_reason "NO_INVOICE | REFUND_FAILED"
     }

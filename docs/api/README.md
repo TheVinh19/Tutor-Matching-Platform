@@ -145,15 +145,16 @@ Lumi giữ tiền học; đối tác chỉ thu và hoàn tiền (spec `docs/supe
 
 | Method | Path | Quyền | Ghi chú |
 |---|---|---|---|
-| GET | `/api/v1/payments/plans/{planId}/quote` | LEARNER chủ đơn | Số tiền theo Hạng × hình thức, chi tiết từng buổi, hạn giữ lịch. Kế hoạch không ở PROPOSED → `409 PLAN_NOT_PROPOSED`; hết hạn giữ → `409 HOLD_EXPIRED` |
-| POST | `/api/v1/payments/plans/{planId}/charges` | LEARNER chủ đơn | Tạo hóa đơn hạn 10 phút và trả `payUrl`. Gọi lại khi hóa đơn còn hạn → trả đúng hóa đơn đó. Đã trả tiền, đang chốt lịch → `409 ALREADY_PAID` |
+| GET | `/api/v1/payments/plans/{planId}/quote` | LEARNER chủ đơn | Số tiền theo Hạng × hình thức, chi tiết từng buổi, hạn giữ lịch. `sepay`: `READY` chọn được, `CLOCK_AHEAD` đồng hồ demo đang đi trước, `OFF` chưa cấu hình. Kế hoạch không ở PROPOSED → `409 PLAN_NOT_PROPOSED`; hết hạn giữ → `409 HOLD_EXPIRED` |
+| POST | `/api/v1/payments/plans/{planId}/charges` | LEARNER chủ đơn | `{provider?: PARTNER_MOCK\|SEPAY_SANDBOX}` (mặc định `PARTNER_MOCK`) → hóa đơn hạn 10 phút, kèm `payUrl` (đối tác) hoặc `transfer: {bank,accountNumber,accountName,content,qrUrl}` (SePay). Gọi lại cùng kênh khi còn hạn → trả đúng hóa đơn đó; đổi kênh → hóa đơn cũ hết hạn ngay. SePay không dùng được → `409 SEPAY_UNAVAILABLE`. Đã trả tiền, đang chốt lịch → `409 ALREADY_PAID` |
 | GET | `/api/v1/payments/plans/{planId}/charge` | LEARNER chủ đơn/ADMIN | Hóa đơn cần quan tâm nhất của kế hoạch: `code`, `status` (`PENDING\|EXPIRED\|FAILED\|PAID\|VOID`), `amount`, `paidAmount`, `heldAmount`, `planConfirmedAt`, `items[]`, `refunds[]` (mọi khoản hoàn của kế hoạch). Chưa có → `404 NO_CHARGE`; của người khác → `403 NOT_CHARGE_OWNER` |
-| POST | `/api/v1/payments/charges/{id}/check` | LEARNER chủ đơn | "Kiểm tra trạng thái": hỏi đối tác về hóa đơn và các lệnh hoàn đang chờ, trả hóa đơn mới nhất |
+| POST | `/api/v1/payments/charges/{id}/check` | LEARNER chủ đơn | "Kiểm tra trạng thái": hỏi đối tác hoặc SePay (khi có `SEPAY_API_TOKEN`) về hóa đơn, hỏi đối tác về các lệnh hoàn đang chờ, trả hóa đơn mới nhất |
 | POST | `/api/v1/payments/webhooks/partner` | chữ ký HMAC `X-Partner-Signature` | Kết quả thanh toán và hoàn tiền từ đối tác giả lập. Sai chữ ký → `401 INVALID_SIGNATURE`. Webhook lặp → 200, không ghi thêm |
+| POST | `/api/v1/payments/webhooks/sepay` | chữ ký HMAC `X-SePay-Signature`, `X-SePay-Timestamp` | Giao dịch vào tài khoản thử nghiệm → `{"success":true}`. Sai chữ ký hoặc lệch giờ quá 5 phút → `401 INVALID_SIGNATURE`; thiếu trường → `400 INVALID_WEBHOOK` |
 | GET | `/api/v1/payments/admin/receipts/waiting` | ADMIN | Giao dịch chờ xử lý: `reviewReason` = `NO_INVOICE` (không khớp hóa đơn) hoặc `REFUND_FAILED` (đối tác từ chối hoàn) |
 | POST | `/api/v1/payments/admin/receipts/{id}/refund` | ADMIN | `{note}` → ra lệnh hoàn toàn bộ giao dịch. Không tồn tại → `404 RECEIPT_NOT_FOUND`; đã có người xử lý → `409 RECEIPT_NOT_WAITING` |
 
-Tiền đến muộn, sai số tiền, trả trùng hoặc kế hoạch không chốt được đều tự hoàn. Cho service khác: `GET /api/v1/bookings/internal/plans/{id}/payment-quote` (role SERVICE) trả kế hoạch, phiên bản và các buổi đang giữ cho payment.
+Tiền đến muộn, sai số tiền, trả trùng hoặc kế hoạch không chốt được đều tự hoàn. Cho service khác: `GET /api/v1/bookings/internal/plans/{id}/payment-quote` (role SERVICE) trả kế hoạch, phiên bản và các buổi đang giữ cho payment. `POST /api/v1/payments/internal/demo/clock/prepare` (role SERVICE, profile `demo`): identity gọi trước khi tua; còn hóa đơn SePay đang chờ → `409 SEPAY_PENDING`.
 
 ## Assessment
 
