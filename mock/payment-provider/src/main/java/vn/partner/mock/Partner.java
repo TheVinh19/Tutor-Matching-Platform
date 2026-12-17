@@ -7,6 +7,8 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -23,7 +25,7 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import tools.jackson.databind.json.JsonMapper;
 
-/** The partner's books: charges paid on its page, refund orders, and the webhooks it sends back. It holds no money. */
+/** The partner's books: charges paid on its page, refund and payout orders, and the webhooks it sends back. It holds no money. */
 @Service
 public class Partner {
     private static final Logger log = LoggerFactory.getLogger(Partner.class);
@@ -32,6 +34,10 @@ public class Partner {
 
     public record Charge(UUID chargeId, long amount, OffsetDateTime expiresAt, String returnUrl, String webhookUrl, String status,
                          String providerRef, Long paidAmount, OffsetDateTime paidAt, String refundMode, boolean webhookHeld) {}
+
+    public record Account(String bankCode, String accountNo, String holder) {}
+    public record Line(UUID sessionId, long amount) {}
+    public record Answer(String result, String reference) {}
 
     private final JdbcClient jdbc;
     private final JsonMapper json;
@@ -96,7 +102,7 @@ public class Partner {
     public void sendPaymentWebhook(UUID chargeId) {
         Charge c = charge(chargeId).orElseThrow();
         jdbc.sql("UPDATE charges SET webhook_held = false WHERE charge_id = ?").param(chargeId).update();
-        Map<String, Object> body = new java.util.LinkedHashMap<>();
+        Map<String, Object> body = new LinkedHashMap<>();
         body.put("type", "PAYMENT");
         body.put("chargeId", c.chargeId());
         body.put("providerRef", c.providerRef());
@@ -127,8 +133,48 @@ public class Partner {
         return result;
     }
 
-    public Optional<String> result(UUID commandId) {
-        return jdbc.sql("SELECT result FROM commands WHERE command_id = ?").param(commandId).query(String.class).optional();
+    /** Pretends to look the account up at its bank: well formed, and not one of the demo numbers ending in 000. */
+    public boolean verify(Account a) {
+        return a.bankCode() != null && !a.bankCode().isBlank() && a.holder() != null && !a.holder().isBlank()
+                && a.accountNo() != null && a.accountNo().matches("\\d{6,19}") && !a.accountNo().endsWith("000");
+    }
+
+    /**
+     * Pays a tutor for several sessions at once. Same commandId again does nothing new. The account number picks the demo case, since
+     * nobody opens a page for a payout: ending in 999 the first order is refused, ending in 888 it is paid but no webhook comes.
+     */
+    public String payout(UUID commandId, UUID tutorId, Account account, long amount, List<Line> lines, String webhookUrl) {
+        Optional<String> done = result(commandId);
+        if (done.isPresent()) return done.get();
+        if (tutorId == null || account == null || !verify(account)) throw new IllegalArgumentException("tutorId and a valid account are required");
+        if (amount <= 0 || lines == null || lines.stream().mapToLong(Line::amount).sum() != amount) {
+            throw new IllegalArgumentException("amount must be > 0 and equal the sum of the lines");
+        }
+        boolean refusedBefore = jdbc.sql("SELECT count(*) FROM commands WHERE kind = 'PAYOUT' AND account_no = ? AND result = 'REJECTED'")
+                .param(account.accountNo()).query(Long.class).single() > 0;
+        String result = account.accountNo().endsWith("999") && !refusedBefore ? "REJECTED" : "OK";
+        String reference = "OK".equals(result) ? "CHI" + ThreadLocalRandom.current().nextLong(1_000_000_000L, 9_999_999_999L) : null;
+        jdbc.sql("""
+                INSERT INTO commands (command_id, kind, amount, result, webhook_url, reference, tutor_id, bank_code, account_no, holder, lines)
+                VALUES (?, 'PAYOUT', ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (command_id) DO NOTHING""")
+                .params(commandId, amount, result, webhookUrl, reference, tutorId, account.bankCode(), account.accountNo(), account.holder(),
+                        json.writeValueAsString(lines)).update();
+        if (!account.accountNo().endsWith("888")) {
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("type", "COMMAND");
+            body.put("commandId", commandId);
+            body.put("kind", "PAYOUT");
+            body.put("result", result);
+            body.put("reference", reference);
+            post(webhookUrl, body);
+        }
+        return result;
+    }
+
+    public Optional<String> result(UUID commandId) { return answer(commandId).map(Answer::result); }
+
+    public Optional<Answer> answer(UUID commandId) {
+        return jdbc.sql("SELECT result, reference FROM commands WHERE command_id = ?").param(commandId).query(Answer.class).optional();
     }
 
     private void post(String url, Object body) {

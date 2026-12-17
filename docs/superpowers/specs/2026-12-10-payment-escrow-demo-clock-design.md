@@ -125,7 +125,7 @@ Mỗi buổi đã trả có một dòng `session_funds` cho mỗi giao dịch th
 
 - Trong đợt 1, buổi đã học hoặc đã hủy vẫn `HELD`. Việc đầu tiên của đợt 2 là lấy kết quả các buổi đó từ booking.
 - Một buổi không bao giờ có lệnh hoàn và lệnh chi cùng chạy. Từ `PAYING` phải chờ kết quả lệnh chi rồi mới xét hoàn.
-- Buổi đã `PAID_OUT` mà phải hoàn thì dòng tiền giữ nguyên `PAID_OUT` và tạo thêm hai bản ghi: lệnh hoàn đủ tiền cho người học, và khoản cần thu hồi `recoveries` (`DUE` → `RECOVERED` hoặc `HARD_TO_RECOVER`) bằng phần gia sư đã nhận. Lumi trả lại phần phí của mình.
+- Buổi đã `PAID_OUT` mà phải hoàn thì dòng tiền giữ nguyên `PAID_OUT` và tạo thêm hai bản ghi: lệnh hoàn đủ tiền cho người học, và khoản cần thu hồi `recoveries` (`DUE` → `RECOVERED` hoặc `HARD_TO_RECOVER`, thu được từng phần) bằng phần gia sư đã nhận. Lumi trả lại phần phí của mình.
 
 Chia tiền: gia sư nhận = làm tròn đến đồng (giá buổi × (100 − `fee_percent`) / 100); phí Lumi = giá buổi − phần gia sư. Ví dụ 200.000đ, phí 15% → 170.000đ / 30.000đ.
 
@@ -171,6 +171,7 @@ Hai mốc thời gian của mỗi dòng tiền, không gộp **[Đợt 2]**:
 | Hoàn sau khi chi **[Đợt 2]** | `RECEIVABLE` (phần gia sư), `FEE` (phần Lumi) | `REFUNDING` |
 | Thu hồi được **[Đợt 2]** | `EXTERNAL` | `RECEIVABLE` |
 | Không thu hồi được **[Đợt 2]** | `LOSS` | `RECEIVABLE` |
+| Lumi trả gia sư ngoài đợt chi (`TO_TUTOR`) **[Đợt 2]** | `LOSS` | `PAID_OUT` |
 
 Số dư một trạng thái = tổng vào − tổng ra. `RECEIVABLE` và `LOSS` âm khi gia sư còn nợ hoặc khi Lumi chịu lỗ. Phí Lumi được ghi nhận lúc đối tác xác nhận đã chi, không ghi khi mới thu; gia sư nhận 0đ (phí 100%) thì ghi ngay lúc kết toán.
 
@@ -178,13 +179,14 @@ Số dư một trạng thái = tổng vào − tổng ra. `RECEIVABLE` và `LOSS
 
 1. 23:59 ngày 8 tháng M+1 (giờ Việt Nam, theo đồng hồ hệ thống) là mốc chốt `cutoff`. Job tạo `payout_batch` gồm các dòng `ELIGIBLE` có `service_date` thuộc tháng M hoặc trước đó và `eligible_at + 72 giờ ≤ cutoff`. Dòng chưa đủ sang đợt sau, không lùi ngày (P11).
    - Điều kiện luôn xét tại `cutoff`, không xét tại `app_now()`. Chạy bù thì dựng lại trạng thái tại mốc đó từ sổ tiền, nên vẫn cho ra cùng một đợt.
-   - Mỗi `cutoff` chỉ tạo một đợt (khóa duy nhất theo tháng).
+   - Mỗi `cutoff` chỉ tạo một đợt (khóa duy nhất theo tháng). Bỏ lỡ nhiều tháng thì chốt và chi lần lượt từ tháng cũ nhất.
+   - Trước khi chốt và trước khi chi, payment hỏi booking các kết quả còn thiếu. Booking không trả lời thì hoãn, thử lại sau một phút.
 2. Đợt chốt ngày 8 là **bản chốt cố định**: danh sách buổi và số tiền không sửa sau mốc, dùng để đối chiếu.
 3. Tranh chấp mở sau mốc chốt, trước khi chi (ví dụ ngày 9): dòng của buổi đó chuyển `LOCKED`, vẫn nằm trong bản chốt nhưng không được chi. Kết luận cho gia sư → `eligible_at` đặt lại lúc kết luận, vào đợt sau. Kết luận lỗi gia sư → hoàn buổi đó.
 4. Ngày 10, ngay trước khi chi: hỏi lại booking về trạng thái buổi và vụ việc còn mở; chỉ dòng không bị khóa mới vào lệnh chi. Mỗi gia sư một lệnh chi gộp nhiều buổi.
    - Ví dụ: bản chốt có 8 buổi; ngày 9 người học khiếu nại một buổi → ngày 10 gia sư nhận 1.190.000đ cho 7 buổi, 170.000đ hiện "Đang chờ giải quyết".
 5. Đối tác xác nhận → `PAID_OUT`; xác nhận thất bại → về `ELIGIBLE`, admin tạo lệnh mới với mã khác. Mất phản hồi thì tra cứu lệnh cũ trước.
-6. Gia sư chưa qua xác minh tài khoản → không chi, chuyển đợt sau; báo gia sư khai thông tin.
+6. Gia sư chưa có tài khoản đã xác minh → không chi, chuyển đợt sau; báo gia sư khai thông tin. Phần gia sư bằng 0đ (phí 100%) thì kết toán luôn, không gọi đối tác.
 7. Đã chi rồi mới có kết luận hoàn → tạo khoản cần thu hồi (P11), xem mục 4.2.
 
 #### Quy tắc đối soát
@@ -211,7 +213,10 @@ Hóa đơn loại `TOP_UP` đúng số chênh dương, hạn 10 phút. Lịch c�
 | `outcomes` | Kết quả mới nhất booking đã báo cho mỗi buổi hoặc khoản phạt, kèm `version` |
 | `fee_settings` | Lịch sử phần trăm phí; dòng cuối là mức đang áp dụng |
 | `ledger_entries` | Sổ chỉ thêm, xem mục 4.2 |
-| `payout_batches`, `payouts`, `recoveries`, `tutor_payout_accounts` **[Đợt 2]** | Đợt chốt, lệnh chi theo gia sư, khoản cần thu hồi, tài khoản nhận tiền (che khi hiển thị) |
+| `payout_batches`, `payout_lines` | Đợt chốt, mỗi tháng một đợt, và bản chốt: từng buổi với số tiền không đổi sau mốc. Ngày chi chỉ ghi thêm `result` và lệnh chi của từng dòng |
+| `payouts` | Lệnh chi theo gia sư: số tiền, tài khoản tại lúc chi, trạng thái như lệnh hoàn, mã giao dịch của đối tác |
+| `tutor_payout_accounts` | Tài khoản nhận tiền. Chỉ lưu tài khoản đối tác đã xác minh, che khi hiển thị |
+| `recoveries`, `recovery_entries` | Khoản xử lý riêng với gia sư và các bước admin đã ghi. `FROM_TUTOR`: thu lại sau chi. `TO_TUTOR`: Lumi nợ gia sư vì học viên đã được hoàn rồi gia sư mới thắng kháng nghị |
 | `outbox`, `processed_events` | Sự kiện chờ gửi Kafka, sự kiện đã xử lý |
 
 `partner_db` của đối tác giả lập: giao dịch trên trang trả tiền, lệnh đã nhận và kết quả. Hai database không đọc chéo.

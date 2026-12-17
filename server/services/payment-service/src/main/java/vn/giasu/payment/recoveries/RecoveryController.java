@@ -1,0 +1,83 @@
+package vn.giasu.payment.recoveries;
+
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RestController;
+import vn.giasu.common.web.ApiException;
+import vn.giasu.payment.ledger.Ledger;
+import vn.giasu.payment.ledger.Ledger.State;
+
+/**
+ * Money settled with a tutor outside the payouts (spec 2026-12-10, mục 4.2): to get back after a refund of a paid session, or to give
+ * after a won appeal. The money itself moves by hand; here an admin records it, and the ledger follows.
+ */
+@RestController
+@PreAuthorize("hasRole('ADMIN')")
+class RecoveryController {
+    /** RECOVERED: the tutor gave this much back. HARD_TO_RECOVER: given up, Lumi bears the rest. SETTLED: Lumi paid the tutor what it owed. */
+    enum Kind { RECOVERED, HARD_TO_RECOVER, SETTLED }
+    /** amount only for RECOVERED, which may come in parts; the other two always close the whole rest. */
+    record EntryRequest(@NotNull Kind kind, @Positive Long amount, @NotBlank @Size(max = 1000) String note) {}
+    record Recovery(UUID id, UUID receiptId, UUID sessionId, UUID planId, UUID tutorId, String direction, long amount, long recovered, String status,
+                    boolean appealWon, OffsetDateTime createdAt, OffsetDateTime updatedAt) {}
+    record Entry(UUID recoveryId, String kind, long amount, String note, UUID adminId, OffsetDateTime at) {}
+    record RecoveryView(Recovery recovery, List<Entry> entries) {}
+
+    private static final String SELECT = """
+            SELECT r.id, r.receipt_id, r.session_id, c.plan_id, r.tutor_id, r.direction, r.amount, r.recovered, r.status, r.appeal_won, r.created_at, r.updated_at
+            FROM recoveries r JOIN receipts p ON p.id = r.receipt_id JOIN charges c ON c.id = p.charge_id""";
+
+    private final JdbcClient jdbc;
+    private final Ledger ledger;
+
+    RecoveryController(JdbcClient jdbc, Ledger ledger) {
+        this.jdbc = jdbc;
+        this.ledger = ledger;
+    }
+
+    /** Open ones first. */
+    @GetMapping("/api/v1/payments/admin/recoveries")
+    List<RecoveryView> list() {
+        List<Entry> entries = jdbc.sql("SELECT recovery_id, kind, amount, note, admin_id, at FROM recovery_entries ORDER BY id").query(Entry.class).list();
+        return jdbc.sql(SELECT + " ORDER BY r.status <> 'DUE', r.created_at DESC, r.id").query(Recovery.class).list().stream()
+                .map(r -> new RecoveryView(r, entries.stream().filter(e -> e.recoveryId().equals(r.id())).toList())).toList();
+    }
+
+    @PostMapping("/api/v1/payments/admin/recoveries/{id}/entries")
+    @Transactional
+    List<RecoveryView> add(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody EntryRequest e) {
+        UUID admin = UUID.fromString(jwt.getSubject());
+        Recovery r = jdbc.sql(SELECT + " WHERE r.id = ? FOR UPDATE OF r").param(id).query(Recovery.class).optional()
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "RECOVERY_NOT_FOUND", "Không tìm thấy khoản thu hồi"));
+        if (!"DUE".equals(r.status())) throw new ApiException(HttpStatus.CONFLICT, "RECOVERY_CLOSED", "Khoản này đã xử lý xong");
+        if ("TO_TUTOR".equals(r.direction()) != (e.kind() == Kind.SETTLED)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "WRONG_KIND", "Cách xử lý không hợp với khoản này");
+        }
+        long rest = r.amount() - r.recovered();
+        long amount = e.kind() == Kind.RECOVERED && e.amount() != null ? e.amount() : rest;
+        if (amount > rest) throw new ApiException(HttpStatus.BAD_REQUEST, "TOO_MUCH", "Số tiền vượt quá phần còn phải thu");
+        State from = e.kind() == Kind.RECOVERED ? State.EXTERNAL : State.LOSS;
+        ledger.byAdmin(from, e.kind() == Kind.SETTLED ? State.PAID_OUT : State.RECEIVABLE, amount, r.receiptId(), r.sessionId(), null, admin, e.kind().name());
+        jdbc.sql("INSERT INTO recovery_entries (recovery_id, kind, amount, note, admin_id) VALUES (?, ?, ?, ?, ?)")
+                .params(id, e.kind().name(), amount, e.note().strip(), admin).update();
+        jdbc.sql("UPDATE recoveries SET recovered = recovered + ?, status = ?, updated_at = app_now() WHERE id = ?")
+                .params(e.kind() == Kind.RECOVERED ? amount : 0, amount < rest ? "DUE" : e.kind().name(), id).update();
+        return list();
+    }
+}

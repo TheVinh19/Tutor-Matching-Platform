@@ -212,10 +212,10 @@ erDiagram
         uuid id PK
         varchar(16) code UK "LUMI + 10 ký tự"
         uuid plan_id
-        varchar(40) plan_version
+        varchar(40) plan_version "PENALTY: mã khoản phạt"
         uuid learner_id
         uuid tutor_id
-        varchar(16) kind "PLAN | RENEWAL | TOP_UP"
+        varchar(16) kind "PLAN | RENEWAL | TOP_UP | PENALTY"
         bigint amount "VND"
         int fee_percent "chốt lúc tạo"
         varchar(16) provider "PARTNER_MOCK | SEPAY_SANDBOX"
@@ -247,6 +247,7 @@ erDiagram
     refunds {
         uuid id PK "mã lệnh gửi đối tác"
         uuid receipt_id FK
+        uuid session_id "trống: hoàn cả giao dịch"
         bigint amount
         varchar(16) reason
         varchar(16) status "PENDING | SENT | DONE | FAILED"
@@ -256,8 +257,88 @@ erDiagram
         uuid receipt_id PK, FK
         uuid session_id PK
         uuid charge_id FK
+        varchar(16) kind "SESSION | TOP_UP | PENALTY"
+        uuid subject_id "buổi hoặc khoản phạt"
+        uuid tutor_id
         bigint amount
-        varchar(16) status "HELD | REFUNDING | REFUNDED"
+        int fee_percent
+        varchar(16) status "HELD | LOCKED | ELIGIBLE | PAYING | PAID_OUT | REFUNDING | REFUNDED | REVIEW"
+        date service_date "tháng kết toán"
+        timestamptz eligible_at "mốc 72 giờ"
+        uuid payout_id FK "nullable"
+        timestamptz returned_at "hoàn sau khi chi"
+    }
+    outcomes {
+        uuid subject_id PK "buổi hoặc khoản phạt"
+        int version
+        varchar(16) subject "SESSION | PENALTY"
+        uuid session_id
+        varchar(24) outcome
+        timestamptz at
+        date service_date
+        timestamptz deadline
+        uuid case_id
+    }
+    fee_settings {
+        bigint id PK "dòng cuối đang áp dụng"
+        int percent
+        int old_percent
+        uuid changed_by
+        timestamptz changed_at
+    }
+    tutor_payout_accounts {
+        uuid tutor_id PK
+        varchar(16) bank_code
+        varchar(19) account_no
+        varchar(100) holder
+    }
+    payout_batches {
+        uuid id PK
+        date month UK
+        timestamptz cutoff "23h59 ngày 8"
+        timestamptz pay_at "00h00 ngày 10"
+        timestamptz paid_at
+    }
+    payouts {
+        uuid id PK "mã lệnh gửi đối tác"
+        uuid batch_id FK
+        uuid tutor_id
+        bigint amount
+        varchar(16) status "PENDING | SENT | DONE | FAILED"
+        varchar(64) reference
+        uuid requested_by "admin, nullable"
+    }
+    payout_lines {
+        uuid batch_id PK, FK
+        uuid receipt_id PK, FK
+        uuid session_id PK, FK
+        uuid tutor_id
+        bigint amount
+        int fee_percent
+        bigint tutor_amount
+        date service_date
+        timestamptz eligible_at
+        varchar(16) result "PAYOUT | FEE_ONLY | LOCKED | CHANGED | NO_ACCOUNT"
+        uuid payout_id FK
+    }
+    recoveries {
+        uuid id PK
+        uuid receipt_id FK
+        uuid session_id FK
+        uuid tutor_id
+        varchar(16) direction "FROM_TUTOR | TO_TUTOR"
+        bigint amount
+        bigint recovered
+        varchar(16) status "DUE | RECOVERED | HARD_TO_RECOVER | SETTLED"
+        boolean appeal_won
+    }
+    recovery_entries {
+        bigint id PK
+        uuid recovery_id FK
+        varchar(16) kind
+        bigint amount
+        text note
+        uuid admin_id
     }
     ledger_entries {
         bigint id PK "chỉ thêm, không sửa"
@@ -268,6 +349,7 @@ erDiagram
         uuid receipt_id FK
         uuid session_id
         uuid refund_id FK
+        uuid payout_id FK
         uuid actor_id
     }
 
@@ -292,11 +374,20 @@ erDiagram
     charges ||--o{ session_funds : ""
     receipts ||--o{ ledger_entries : "sổ cái"
     refunds ||--o{ ledger_entries : ""
+    payouts ||--o{ ledger_entries : ""
+    payout_batches ||--o{ payout_lines : "bản chốt"
+    payout_batches ||--o{ payouts : "lệnh chi"
+    payouts ||--o{ payout_lines : "gộp buổi"
+    session_funds ||--o{ payout_lines : ""
+    session_funds ||--o{ recoveries : "xử lý riêng"
+    recoveries ||--o{ recovery_entries : "các bước"
 
     %% Liên kết logic (không FK)
     plans ||..o{ charges : "plan_id"
     sessions ||..o{ charge_items : "session_id"
     sessions ||..o{ session_funds : "session_id"
+    money_outcomes ||..o| outcomes : "kết quả mới nhất"
+    tutor_profiles ||..o| tutor_payout_accounts : "tutor_id"
     accounts ||..o| tutor_profiles : "account_id"
     accounts ||..o{ plans : "learner_id"
     tutor_profiles ||..o{ plans : "tutor_id"

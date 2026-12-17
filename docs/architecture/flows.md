@@ -129,6 +129,29 @@ flowchart TD
     H -->|xong| Z([Đã hoàn, báo học sinh])
 ```
 
+Sau khi lịch đã chốt, kết quả từng buổi quyết định tiền của buổi đó. Chốt sổ 23:59 ngày 8, chi 00:00 ngày 10:
+
+```mermaid
+stateDiagram-v2
+    [*] --> HELD: học viên trả
+    HELD --> LOCKED: vụ việc, vắng,<br/>hủy sát giờ
+    LOCKED --> HELD: đóng phạt, xếp lịch bù
+    HELD --> ELIGIBLE: nghiệm thu
+    LOCKED --> ELIGIBLE: gia sư đúng, mất buổi
+    ELIGIBLE --> LOCKED: khiếu nại, kháng nghị
+    HELD --> REFUNDING: buổi hủy do gia sư
+    LOCKED --> REFUNDING: gia sư có lỗi, không ai có lỗi
+    ELIGIBLE --> REFUNDING: đảo kết luận
+    REFUNDING --> REFUNDED: đối tác xác nhận
+    REFUNDING --> REVIEW: đối tác từ chối, admin hoàn tay
+    REVIEW --> REFUNDING
+    ELIGIBLE --> PAYING: ngày 10, đủ 72 giờ,<br/>booking xác nhận không có vụ việc
+    PAYING --> ELIGIBLE: đối tác từ chối, admin chi lại
+    PAYING --> PAID_OUT: đối tác xác nhận
+    PAID_OUT --> [*]
+    note right of PAID_OUT: phải hoàn sau khi chi:<br/>hoàn đủ cho học viên,<br/>tạo khoản thu hồi với gia sư
+```
+
 ## 6. Trạng thái kế hoạch (plans.status)
 
 ```mermaid

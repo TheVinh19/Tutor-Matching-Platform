@@ -81,6 +81,35 @@ class PartnerPostgresTest {
     }
 
     @Test
+    void payoutsByTutorAndDemoAccountNumbers() throws Exception {
+        String hook = "http://127.0.0.1:1/hook";
+        String order = """
+                {"commandId":"%s","kind":"PAYOUT","tutorId":"%s","account":{"bankCode":"ACB","accountNo":"%s","holder":"GIA SU"},
+                 "amount":%d,"lines":[{"sessionId":"%s","amount":170000},{"sessionId":"%s","amount":100000}],"webhookUrl":"%s"}""";
+        UUID id = UUID.randomUUID();
+        UUID s = UUID.randomUUID();
+        mvc.perform(post("/api/commands").header("X-Api-Key", "test-key").contentType(MediaType.APPLICATION_JSON)
+                .content(order.formatted(id, UUID.randomUUID(), "12345678", 270000, s, s, hook))).andExpect(status().isOk());
+        mvc.perform(get("/api/commands/" + id).header("X-Api-Key", "test-key")).andExpect(jsonPath("$.result").value("OK"))
+                .andExpect(jsonPath("$.reference").value(org.hamcrest.Matchers.startsWith("CHI")));
+        mvc.perform(post("/api/commands").header("X-Api-Key", "test-key").contentType(MediaType.APPLICATION_JSON)
+                .content(order.formatted(UUID.randomUUID(), UUID.randomUUID(), "12345678", 270001, s, s, hook))).andExpect(status().isBadRequest());
+
+        Partner.Account refusedOnce = new Partner.Account("ACB", "12345999", "GIA SU");
+        java.util.List<Partner.Line> lines = java.util.List.of(new Partner.Line(s, 170000));
+        UUID first = UUID.randomUUID();
+        assertEquals("REJECTED", partner.payout(first, UUID.randomUUID(), refusedOnce, 170000, lines, hook));
+        assertEquals("REJECTED", partner.payout(first, UUID.randomUUID(), refusedOnce, 170000, lines, hook));
+        assertEquals("OK", partner.payout(UUID.randomUUID(), UUID.randomUUID(), refusedOnce, 170000, lines, hook));
+
+        for (String[] c : new String[][] {{"12345678", "VERIFIED"}, {"12345000", "REJECTED"}, {"12ab", "REJECTED"}}) {
+            mvc.perform(post("/api/accounts/verify").header("X-Api-Key", "test-key").contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"bankCode\":\"ACB\",\"accountNo\":\"" + c[0] + "\",\"holder\":\"GIA SU\"}")).andExpect(jsonPath("$.result").value(c[1]));
+        }
+        mvc.perform(post("/api/accounts/verify").contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
     void noBalanceChangesNothing() throws Exception {
         UUID id = UUID.randomUUID();
         partner.createCharge(id, 800_000, java.time.OffsetDateTime.now().plusMinutes(10), "http://app/back", "http://127.0.0.1:1/hook");

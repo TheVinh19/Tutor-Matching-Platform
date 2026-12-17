@@ -12,7 +12,7 @@ import org.springframework.web.client.RestClientException;
 import vn.giasu.common.security.InternalClients;
 
 /**
- * Tells the learner what happened to their money, after commit, also when the payment page is closed.
+ * Tells people what happened to their money, after commit, also when the payment page is closed.
  * shortcut: best effort like booking's Notifier, the payment page always shows the true state; move to outbox if a notice must arrive.
  */
 @Component
@@ -27,8 +27,11 @@ public class Notifier {
         this.client = clients.create(baseUrl);
     }
 
-    public void send(UUID recipientId, String type, String title, String body, UUID planId) {
-        Notice notice = new Notice(recipientId, type, title, body, "PLAN", planId);
+    public void send(UUID recipientId, String type, String title, String body, UUID planId) { send(recipientId, type, title, body, "PLAN", planId); }
+
+    /** refType tells the web which page the notice opens: PLAN, or INCOME for the tutor's own income page (no refId). */
+    public void send(UUID recipientId, String type, String title, String body, String refType, UUID refId) {
+        Notice notice = new Notice(recipientId, type, title, body, refType, refId);
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override public void afterCommit() { post(notice); }
         });

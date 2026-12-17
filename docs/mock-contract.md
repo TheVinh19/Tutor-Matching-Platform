@@ -4,7 +4,7 @@ Tài liệu này mô tả hai bên mà payment-service nói chuyện: đối tá
 
 ## Ranh giới
 
-- Lumi giữ tiền và ghi sổ trong payment-service. Đối tác giả lập **không giữ tiền**: nó có trang trả tiền dự phòng và thực hiện lệnh hoàn (đợt 1), lệnh chi (đợt 2).
+- Lumi giữ tiền và ghi sổ trong payment-service. Đối tác giả lập **không giữ tiền**: nó có trang trả tiền dự phòng và thực hiện lệnh hoàn, lệnh chi.
 - Đối tác giả lập là ứng dụng riêng, cổng 9000, database `partner_db`; không dùng chung code hay database với nền tảng.
 - Không tin số tiền do phía khách nhập: payment so số bên thu báo đã nhận với số tiền đã chốt theo buổi.
 - Bên thu không quyết định chốt lịch, EXP hay vụ việc. Booking chỉ nhận sự kiện `PaymentSucceeded` mà payment phát sau khi kiểm tra.
@@ -18,7 +18,8 @@ Mọi lệnh gửi header `X-Api-Key` (`PARTNER_API_KEY` trong `.env`). Sai key 
 | `POST /api/charges` | `chargeId`, `amount`, `expiresAt`, `returnUrl`, `webhookUrl` | `payUrl`. Cùng `chargeId` gửi lại không tạo giao dịch mới |
 | `GET /api/charges/{id}` | | `status` (`PENDING`, `PAID`, `FAILED`), `providerRef`, `paidAmount`, `paidAt`. Dùng cho nút "Kiểm tra trạng thái" |
 | `POST /api/commands` | Xem bảng lệnh bên dưới | `ACCEPTED`; kết quả về bằng webhook. Cùng `commandId` chỉ thực hiện một lần, lần sau trả kết quả lần trước |
-| `GET /api/commands/{id}` | | `OK`, `REJECTED` hoặc `NOT_FOUND` (chưa nhận lệnh) |
+| `GET /api/commands/{id}` | | `result`: `OK`, `REJECTED` hoặc `NOT_FOUND` (chưa nhận lệnh); `reference`: mã giao dịch của lệnh chi |
+| `POST /api/accounts/verify` | `bankCode`, `accountNo`, `holder` | `result`: `VERIFIED` hoặc `REJECTED` |
 | `PUT /api/demo/clock`, `POST /api/demo/reset` | `shiftMillis` | Đồng hồ demo và đặt lại dữ liệu, do payment-service gọi |
 
 ### Lệnh
@@ -26,7 +27,7 @@ Mọi lệnh gửi header `X-Api-Key` (`PARTNER_API_KEY` trong `.env`). Sai key 
 | `kind` | Payload | Ghi chú |
 |---|---|---|
 | `REFUND` | `commandId`, `provider`, `providerTxn`, `amount`, `webhookUrl` | Hoàn theo giao dịch gốc, nên không cần tài khoản người nhận. Giao dịch gốc có thể của SePay: đối tác không bắt buộc có giao dịch đó trong dữ liệu của mình. `amount` > 0 |
-| `PAYOUT` **[Đợt 2]** | `commandId`, `tutorId`, `account` (`bankCode`, `accountNo`, `holder`), `amount`, `lines` (`sessionId`, `amount`), `webhookUrl` | Chi cho gia sư từ tài khoản Lumi. Một lệnh gộp nhiều buổi của một gia sư; `amount` = tổng `lines`, lệch thì 400 |
+| `PAYOUT` | `commandId`, `tutorId`, `account` (`bankCode`, `accountNo`, `holder`), `amount`, `lines` (`sessionId`, `amount`), `webhookUrl` | Chi cho gia sư từ tài khoản Lumi. Một lệnh gộp nhiều buổi của một gia sư; `amount` = tổng `lines`, lệch thì 400 |
 
 Không còn lệnh `HOLD`. Lệnh `REFUND_CHARGE` cũ được thay bằng `REFUND`; lệnh cũ đã có kết quả thì tra cứu hoặc gửi lại cùng `commandId` vẫn nhận đúng kết quả đó.
 
@@ -37,7 +38,7 @@ Mất phản hồi thì tra cứu, hoặc gửi lại **cùng** `commandId`. Ch�
 `POST` tới `webhookUrl`, header `X-Partner-Signature` = HMAC-SHA256 (hex) của nguyên body với `PARTNER_WEBHOOK_SECRET`. Payment từ chối chữ ký sai (401).
 
 - Kết quả thanh toán: `{"type":"PAYMENT","chargeId","providerRef","status","paidAmount","paidAt"}`. `paidAt` là lúc người học trả, nằm trong phần được ký; payment xét hạn theo mốc này. Cùng `providerRef` gửi lại thì payment bỏ qua.
-- Kết quả lệnh: `{"type":"COMMAND","commandId","kind","result"}`, `result` là `OK` hoặc `REJECTED`. Cùng `commandId` gửi lại thì payment bỏ qua.
+- Kết quả lệnh: `{"type":"COMMAND","commandId","kind","result"}`, `result` là `OK` hoặc `REJECTED`. Lệnh chi có thêm `reference`. Cùng `commandId` gửi lại thì payment bỏ qua.
 
 ## Trang trả tiền và các ca lỗi
 
@@ -52,6 +53,15 @@ Mất phản hồi thì tra cứu, hoặc gửi lại **cùng** `commandId`. Ch�
 | Gửi lại webhook | Cùng `providerRef`, không ghi tiền hai lần |
 | Khi hoàn tiền: từ chối | Giao dịch vào danh sách chờ admin xử lý |
 | Khi hoàn tiền: xong nhưng báo muộn | Không gửi webhook; payment tra `GET /api/commands/{id}` sau 1 phút |
+
+Lệnh chi không có trang riêng, nên số tài khoản quyết định ca demo:
+
+| Số tài khoản kết thúc bằng | Kết quả |
+|---|---|
+| `000` | Không xác minh được, gia sư phải nhập tài khoản khác |
+| `999` | Lệnh chi đầu tiên bị từ chối, lệnh sau chạy được: dùng để demo admin chi lại |
+| `888` | Chi xong nhưng không gửi webhook: payment tra cứu sau 1 phút |
+| Khác | Chi thành công |
 
 ## SePay Sandbox
 

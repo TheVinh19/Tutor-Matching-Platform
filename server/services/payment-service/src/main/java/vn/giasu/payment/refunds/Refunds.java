@@ -44,6 +44,11 @@ public class Refunds {
             SELECT f.id, f.receipt_id, f.session_id, r.provider, r.provider_txn, f.amount, f.reason, f.status
             FROM refunds f JOIN receipts r ON r.id = f.receipt_id""";
 
+    /** s = session_funds: the partner refused this session's refund and nobody ordered a new one. */
+    private static final String STUCK = """
+            (s.status = 'REVIEW' OR s.returned_at IS NOT NULL AND (SELECT f.status FROM refunds f WHERE f.receipt_id = s.receipt_id
+                AND f.session_id = s.session_id ORDER BY f.created_at DESC, f.sent_at DESC LIMIT 1) = 'FAILED')""";
+
     private final JdbcClient jdbc;
     private final Ledger ledger;
     private final Outbox outbox;
@@ -91,7 +96,8 @@ public class Refunds {
             if (done) jdbc.sql("UPDATE session_funds SET status = 'REFUNDED', updated_at = app_now() WHERE receipt_id = ?").param(f.receiptId()).update();
         } else {
             ledger.moveFund(State.REFUNDING, to, f.amount(), f.receiptId(), f.sessionId(), f.id(), f.reason(), AppTime.now());
-            jdbc.sql("UPDATE session_funds SET status = ?, updated_at = app_now() WHERE receipt_id = ? AND session_id = ?")
+            // A session refunded after its payout stays PAID_OUT.
+            jdbc.sql("UPDATE session_funds SET status = ?, updated_at = app_now() WHERE receipt_id = ? AND session_id = ? AND status = 'REFUNDING'")
                     .params(to.name(), f.receiptId(), f.sessionId()).update();
         }
         if (!done) return;
@@ -106,19 +112,20 @@ public class Refunds {
     /** Admin sends waiting money back by hand: the whole transaction, or the part of one session. */
     @Transactional
     public void byHand(UUID receiptId, UUID sessionId, UUID admin, String note) {
-        String row = sessionId == null ? "receipts WHERE id = :receipt" : "session_funds WHERE receipt_id = :receipt AND session_id = :session";
-        Stuck r = jdbc.sql("SELECT amount, status FROM " + row + " FOR UPDATE").param("receipt", receiptId).param("session", sessionId)
+        String row = sessionId == null ? "SELECT amount, status FROM receipts WHERE id = :receipt"
+                : "SELECT amount, CASE WHEN " + STUCK + " THEN 'REVIEW' ELSE status END AS status FROM session_funds s WHERE receipt_id = :receipt AND session_id = :session";
+        Stuck r = jdbc.sql(row + " FOR UPDATE").param("receipt", receiptId).param("session", sessionId)
                 .query(Stuck.class).optional()
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "RECEIPT_NOT_FOUND", "Không tìm thấy giao dịch"));
         if (!"REVIEW".equals(r.status())) throw new ApiException(HttpStatus.CONFLICT, "RECEIPT_NOT_WAITING", "Giao dịch này đã được xử lý");
         if (sessionId == null) {
             jdbc.sql("UPDATE receipts SET status = 'REFUNDING', review_reason = NULL, updated_at = app_now() WHERE id = ?").param(receiptId).update();
         } else {
-            jdbc.sql("UPDATE session_funds SET status = 'REFUNDING', updated_at = app_now() WHERE receipt_id = ? AND session_id = ?")
+            jdbc.sql("UPDATE session_funds SET status = 'REFUNDING', updated_at = app_now() WHERE receipt_id = ? AND session_id = ? AND status = 'REVIEW'")
                     .params(receiptId, sessionId).update();
         }
         UUID refund = order(receiptId, sessionId, r.amount(), "MANUAL", admin, note);
-        ledger.byAdmin(State.REVIEW, State.REFUNDING, r.amount(), receiptId, sessionId, refund, admin);
+        ledger.byAdmin(State.REVIEW, State.REFUNDING, r.amount(), receiptId, sessionId, refund, admin, "MANUAL");
     }
 
     public List<Waiting> waiting() {
@@ -127,8 +134,8 @@ public class Refunds {
                        c.learner_id, (SELECT f.reason FROM refunds f WHERE f.receipt_id = w.id AND f.session_id IS NOT DISTINCT FROM w.session_id
                                       ORDER BY f.created_at DESC LIMIT 1) AS refund_reason
                 FROM (SELECT id, NULL::uuid AS session_id, amount, review_reason FROM receipts WHERE status = 'REVIEW'
-                      UNION ALL SELECT receipt_id, session_id, amount, 'REFUND_FAILED' FROM session_funds WHERE status = 'REVIEW') w
-                JOIN receipts r ON r.id = w.id LEFT JOIN charges c ON c.id = r.charge_id ORDER BY r.paid_at, r.id, w.session_id""")
+                      UNION ALL SELECT receipt_id, session_id, amount, 'REFUND_FAILED' FROM session_funds s WHERE %s) w
+                JOIN receipts r ON r.id = w.id LEFT JOIN charges c ON c.id = r.charge_id ORDER BY r.paid_at, r.id, w.session_id""".formatted(STUCK))
                 .query(Waiting.class).list();
     }
 

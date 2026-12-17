@@ -6,6 +6,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.OffsetDateTime;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import javax.crypto.Mac;
@@ -20,7 +21,7 @@ import org.springframework.web.client.RestClientException;
 import vn.giasu.common.web.ApiException;
 
 /**
- * The mock partner (mock/payment-provider): fallback payment page (PARTNER_MOCK), and the one who carries out refunds. Holds no money.
+ * The mock partner (mock/payment-provider): fallback payment page (PARTNER_MOCK), and the one who carries out refunds and payouts. Holds no money.
  * Every call carries the API key; every webhook it sends is HMAC-SHA256 signed with the shared secret.
  */
 @Component
@@ -30,7 +31,10 @@ public class PartnerClient {
     /** What the partner knows about a charge. providerRef is null while nothing is reported; paidAt is the signed payment time. */
     public record PaymentReport(UUID chargeId, String providerRef, String status, Long paidAmount, OffsetDateTime paidAt) {}
     record ChargeCreated(String payUrl) {}
-    record CommandResult(UUID commandId, String result) {}
+    /** reference: the partner's own code of a payout, empty for a refund. */
+    public record CommandResult(UUID commandId, String result, String reference) {}
+    public record Account(String bankCode, String accountNo, String holder) {}
+    record AccountCheck(String result) {}
 
     private final RestClient http;
     private final byte[] secret;
@@ -70,9 +74,26 @@ public class PartnerClient {
                 "amount", amount, "webhookUrl", webhookUrl)).retrieve().toBodilessEntity();
     }
 
+    /** Pays one tutor for several sessions; amount is the sum of the lines. Accepted here, answered like a refund. */
+    public void payout(UUID payoutId, UUID tutorId, Account account, long amount, List<?> lines) {
+        http.post().uri("/api/commands").body(Map.of("commandId", payoutId, "kind", "PAYOUT", "tutorId", tutorId, "account", account, "amount", amount,
+                "lines", lines, "webhookUrl", webhookUrl)).retrieve().toBodilessEntity();
+    }
+
     /** OK, REJECTED, or NOT_FOUND when the partner never received the command. */
-    public String lookup(UUID commandId) {
-        return http.get().uri("/api/commands/{id}", commandId).retrieve().body(CommandResult.class).result();
+    public String lookup(UUID commandId) { return answer(commandId).result(); }
+
+    public CommandResult answer(UUID commandId) {
+        return http.get().uri("/api/commands/{id}", commandId).retrieve().body(CommandResult.class);
+    }
+
+    /** Whether the bank knows this account. */
+    public boolean verifyAccount(Account account) {
+        try {
+            return "VERIFIED".equals(http.post().uri("/api/accounts/verify").body(account).retrieve().body(AccountCheck.class).result());
+        } catch (RestClientException e) {
+            throw unavailable(e);
+        }
     }
 
     public boolean verify(String body, String signature) {

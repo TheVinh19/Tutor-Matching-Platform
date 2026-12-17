@@ -12,6 +12,7 @@ import tools.jackson.databind.json.JsonMapper;
 import vn.giasu.common.web.ApiException;
 import vn.giasu.payment.partner.PartnerClient;
 import vn.giasu.payment.partner.SepayClient;
+import vn.giasu.payment.payouts.Payouts;
 import vn.giasu.payment.refunds.Refunds;
 
 /** Signed webhooks of the mock partner (payment and refund results) and of SePay (transfers). A repeat is answered OK and ignored. */
@@ -19,15 +20,17 @@ import vn.giasu.payment.refunds.Refunds;
 class WebhookController {
     private final Receipts receipts;
     private final Refunds refunds;
+    private final Payouts payouts;
     private final PartnerClient partner;
     private final SepayClient sepay;
     private final SepayPayments sepayPayments;
     private final JsonMapper json;
 
-    WebhookController(Receipts receipts, Refunds refunds, PartnerClient partner, SepayClient sepay, SepayPayments sepayPayments,
+    WebhookController(Receipts receipts, Refunds refunds, Payouts payouts, PartnerClient partner, SepayClient sepay, SepayPayments sepayPayments,
                       JsonMapper json) {
         this.receipts = receipts;
         this.refunds = refunds;
+        this.payouts = payouts;
         this.partner = partner;
         this.sepay = sepay;
         this.sepayPayments = sepayPayments;
@@ -40,7 +43,11 @@ class WebhookController {
         JsonNode node = json.readTree(body);
         switch (node.path("type").asString("")) {
             case "PAYMENT" -> receipts.onPartnerReport(json.treeToValue(node, PartnerClient.PaymentReport.class), body);
-            case "COMMAND" -> refunds.answered(UUID.fromString(node.get("commandId").asString()), node.get("result").asString());
+            case "COMMAND" -> {
+                UUID id = UUID.fromString(node.get("commandId").asString());
+                if ("PAYOUT".equals(node.path("kind").asString(""))) payouts.answered(id, node.get("result").asString(), node.path("reference").asString(null));
+                else refunds.answered(id, node.get("result").asString());
+            }
             default -> throw new ApiException(HttpStatus.BAD_REQUEST, "UNKNOWN_WEBHOOK", "Loại webhook không hỗ trợ");
         }
         return Map.of("ok", true);

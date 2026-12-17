@@ -6,6 +6,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import vn.giasu.common.time.AppTime;
 
 /**
  * The append-only money book (spec 2026-12-10, mục 4.2): every entry moves an amount from one state to another, so the balance of a
@@ -14,7 +15,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Component
 @Transactional(propagation = Propagation.MANDATORY)
 public class Ledger {
-    public enum State { EXTERNAL, HELD, LOCKED, ELIGIBLE, REFUNDING, REFUNDED, REVIEW }
+    /** RECEIVABLE: owed back by tutors. LOSS: borne by Lumi. Both are below zero, the rest is never. */
+    public enum State { EXTERNAL, HELD, LOCKED, ELIGIBLE, PAYING, PAID_OUT, FEE, REFUNDING, REFUNDED, REVIEW, RECEIVABLE, LOSS }
 
     private final JdbcClient jdbc;
 
@@ -22,21 +24,22 @@ public class Ledger {
 
     /** One entry for a whole transaction. refund may be null. */
     public void move(State from, State to, long amount, UUID receipt, UUID refund, String reason) {
-        jdbc.sql("INSERT INTO ledger_entries (from_state, to_state, amount, receipt_id, refund_id, reason) VALUES (?, ?, ?, ?, ?, ?)")
-                .params(from.name(), to.name(), amount, receipt, refund, reason).update();
+        add(AppTime.now(), from, to, amount, receipt, null, refund, null, null, reason);
     }
 
-    /** An admin sends waiting money back. session is null for a whole transaction. */
-    public void byAdmin(State from, State to, long amount, UUID receipt, UUID session, UUID refund, UUID admin) {
-        jdbc.sql("""
-                INSERT INTO ledger_entries (from_state, to_state, amount, receipt_id, session_id, refund_id, actor_id, reason)
-                VALUES (?, ?, ?, ?, ?, ?, ?, 'MANUAL')""").params(from.name(), to.name(), amount, receipt, session, refund, admin).update();
+    /** An admin sends waiting money back (refund), or records what became of a recovery. session is null for a whole transaction. */
+    public void byAdmin(State from, State to, long amount, UUID receipt, UUID session, UUID refund, UUID admin, String reason) {
+        add(AppTime.now(), from, to, amount, receipt, session, refund, null, admin, reason);
     }
 
     /** One entry for one session's money. at: when it happened in the business, which may be before now. */
     public void moveFund(State from, State to, long amount, UUID receipt, UUID session, UUID refund, String reason, OffsetDateTime at) {
-        jdbc.sql("INSERT INTO ledger_entries (at, from_state, to_state, amount, receipt_id, session_id, refund_id, reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-                .params(at, from.name(), to.name(), amount, receipt, session, refund, reason).update();
+        add(at, from, to, amount, receipt, session, refund, null, null, reason);
+    }
+
+    /** One session's part of a payout order. */
+    public void payout(State from, State to, long amount, UUID receipt, UUID session, UUID payout, String reason) {
+        add(AppTime.now(), from, to, amount, receipt, session, null, payout, null, reason);
     }
 
     /** One entry per session paid by this transaction. */
@@ -45,5 +48,14 @@ public class Ledger {
                 INSERT INTO ledger_entries (from_state, to_state, amount, receipt_id, session_id, reason)
                 SELECT ?, ?, amount, receipt_id, session_id, ? FROM session_funds WHERE receipt_id = ? ORDER BY session_id""")
                 .params(from.name(), to.name(), reason, receipt).update();
+    }
+
+    /** A part of 0đ (fee 0% or 100%) is no movement. */
+    private void add(OffsetDateTime at, State from, State to, long amount, UUID receipt, UUID session, UUID refund, UUID payout, UUID actor, String reason) {
+        if (amount == 0) return;
+        jdbc.sql("""
+                INSERT INTO ledger_entries (at, from_state, to_state, amount, receipt_id, session_id, refund_id, payout_id, actor_id, reason)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
+                .params(at, from.name(), to.name(), amount, receipt, session, refund, payout, actor, reason).update();
     }
 }

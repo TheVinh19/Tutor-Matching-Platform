@@ -75,7 +75,7 @@ Tên `booking-service` bao gồm toàn bộ vòng đời đặt học và thực
 
 Module trong khung: `pricing`, `requests`, `callbacks`, `ledger`, `refunds`, `reconciliation`, `payouts`, `recoveries`.
 
-- Sở hữu bảng giá Hạng × hình thức, cách tính tiền và tỷ lệ chia cố định 85/15 theo chính sách; lưu phiên bản giá để đối chiếu.
+- Sở hữu bảng giá Hạng × hình thức, cách tính tiền và phần trăm phí do admin cấu hình (mặc định 15%, chốt trên từng hóa đơn); lưu phiên bản giá để đối chiếu.
 - Sở hữu yêu cầu thanh toán, số tiền kỳ vọng cố định, mã giao dịch, hạn giao dịch và kết quả đối soát tiền nhận thực tế.
 - Sở hữu sổ tiền thu/hoàn/thu hồi/chi. Tách thu nhập thực dạy và bồi hoàn Người thuê nghỉ; không coi toàn bộ thu trước là thu nhập.
 - Dựa vào quyết định nghiệp vụ có căn cứ từ booking để ghi nhận khoản hưởng, khoản giữ tranh chấp hoặc hoàn. Không tự kết luận lỗi buổi học.

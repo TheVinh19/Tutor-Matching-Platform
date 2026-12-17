@@ -33,7 +33,8 @@ class ChargeController {
     /** charge: the invoice that matters now, empty before the first one. sepay: whether that channel can be chosen. */
     record PenaltyView(Penalties.Penalty penalty, Charges.Sepay sepay, ChargeView charge) {}
     /** Where the money of each session is. */
-    record FundView(UUID sessionId, String kind, long amount, String status, LocalDate serviceDate, OffsetDateTime eligibleAt, OffsetDateTime updatedAt) {}
+    record FundView(UUID sessionId, String kind, long amount, String status, LocalDate serviceDate, OffsetDateTime eligibleAt, OffsetDateTime returnedAt,
+                    OffsetDateTime updatedAt) {}
     record Paid(String providerTxn, Long amount, OffsetDateTime paidAt) {}
 
     private final JdbcClient jdbc;
@@ -87,7 +88,7 @@ class ChargeController {
     List<FundView> funds(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID planId) {
         charges.latest(planId, null).ifPresent(c -> owned(jwt, c));
         return jdbc.sql("""
-                SELECT f.session_id, f.kind, f.amount, f.status, f.service_date, f.eligible_at, f.updated_at
+                SELECT f.session_id, f.kind, f.amount, f.status, f.service_date, f.eligible_at, f.returned_at, f.updated_at
                 FROM session_funds f JOIN charges c ON c.id = f.charge_id WHERE c.plan_id = ? ORDER BY f.session_id, f.kind DESC, f.updated_at""")
                 .param(planId).query(FundView.class).list();
     }
@@ -129,7 +130,7 @@ class ChargeController {
                 SELECT provider_txn, amount, paid_at FROM receipts r WHERE charge_id = ?
                   AND EXISTS (SELECT 1 FROM session_funds f WHERE f.receipt_id = r.id)""").param(c.id()).query(Paid.class).optional()
                 .orElse(new Paid(null, null, null));
-        long held = jdbc.sql("SELECT coalesce(sum(amount), 0) FROM session_funds WHERE charge_id = ? AND status IN ('HELD', 'LOCKED', 'ELIGIBLE')").param(c.id())
+        long held = jdbc.sql("SELECT coalesce(sum(amount), 0) FROM session_funds WHERE charge_id = ? AND status IN ('HELD', 'LOCKED', 'ELIGIBLE', 'PAYING')").param(c.id())
                 .query(Long.class).single();
         return new ChargeView(c.id(), c.code(), c.planId(), c.planVersion(), c.kind(), c.amount(), c.provider(), payable ? c.payUrl() : null,
                 c.expiresAt(), c.status(), paid.providerTxn(), paid.amount(), paid.paidAt(), held, c.planConfirmedAt(), c.createdAt(),
