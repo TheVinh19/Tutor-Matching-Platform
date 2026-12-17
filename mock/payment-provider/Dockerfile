@@ -1,0 +1,10 @@
+FROM maven:3.9-eclipse-temurin-25 AS build
+WORKDIR /workspace
+COPY pom.xml .
+COPY src src
+RUN mvn -B package -DskipTests && cp target/*-SNAPSHOT.jar /app.jar
+FROM eclipse-temurin:25-jre
+WORKDIR /app
+COPY --from=build /app.jar app.jar
+USER 10001:10001
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=70", "-jar", "app.jar"]

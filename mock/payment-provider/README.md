@@ -1,5 +1,5 @@
 # payment-provider
 
-Vị trí dự kiến cho phần payment-provider. Chưa có code nghiệp vụ hoặc cấu hình tích hợp hoạt động. Các trách nhiệm chi tiết nằm trong bản đồ nghiệp vụ của dự án.
+Đối tác giữ tiền giả lập: trang trả tiền có các nút ca lỗi, lệnh giữ/hoàn, webhook ký HMAC. Ứng dụng Spring Boot riêng, cổng 9000, database `partner_db`; chạy trong compose (`profiles: [app]`).
 
-Xem [bản đồ toàn dự án](../../docs/architecture/domain-map.md).
+Hợp đồng API và webhook: [docs/mock-contract.md](../../docs/mock-contract.md). Build và test riêng: `mvn verify` trong thư mục này (cần Docker cho test).

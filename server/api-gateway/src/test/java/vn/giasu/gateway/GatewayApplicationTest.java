@@ -38,13 +38,13 @@ class GatewayApplicationTest {
             assertTrue(denied.statusCode() == 401 || denied.statusCode() == 403);
         }
     }
-    @Test void forwardsBusinessApiPostWithoutCsrfAndBlocksInternalAndPayments() throws Exception {
+    @Test void forwardsBusinessApiPostWithoutCsrfAndBlocksInternal() throws Exception {
         try (HttpClient client = HttpClient.newHttpClient()) {
             var login = client.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/identity/auth/login"))
                     .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString("{}")).build(), HttpResponse.BodyHandlers.ofString());
             assertEquals(200, login.statusCode());
             assertEquals("{\"accessToken\":\"t\"}", login.body());
-            for (String path : new String[] {"/api/v1/identity/internal/accounts", "/api/v1/payments/requests"}) {
+            for (String path : new String[] {"/api/v1/identity/internal/accounts", "/api/v1/payments/internal/demo/clock"}) {
                 var denied = client.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).build(), HttpResponse.BodyHandlers.ofString());
                 assertTrue(denied.statusCode() == 401 || denied.statusCode() == 403, path + " -> " + denied.statusCode());
             }

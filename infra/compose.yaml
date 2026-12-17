@@ -13,12 +13,14 @@ services:
       ASSESSMENT_DB_PASSWORD: ${ASSESSMENT_DB_PASSWORD:-local_assessment_change_me}
       CARE_DB_PASSWORD: ${CARE_DB_PASSWORD:-local_care_change_me}
       AI_DB_PASSWORD: ${AI_DB_PASSWORD:-local_ai_change_me}
+      PARTNER_DB_PASSWORD: ${PARTNER_DB_PASSWORD:-local_partner_change_me}
 
     ports: ["127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"]
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./postgres/init.sql:/docker-entrypoint-initdb.d/01-databases.sql:ro
       - ./postgres/init-p16-p18.sql:/docker-entrypoint-initdb.d/02-p16-p18.sql:ro
+      - ./postgres/init-partner.sql:/docker-entrypoint-initdb.d/03-partner.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 5s
@@ -62,6 +64,7 @@ services:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
       NOTIFICATION_SERVICE_URL: http://notification-service:8085
       BOOKING_SERVICE_URL: http://booking-service:8083
+      PAYMENT_SERVICE_URL: http://payment-service:8084
       TUTOR_SERVICE_URL: http://tutor-service:8082
       ASSESSMENT_SERVICE_URL: http://assessment-service:8086
       CARE_SERVICE_URL: http://care-service:8087
@@ -101,6 +104,7 @@ services:
       IDENTITY_SERVICE_URL: http://identity-service:8081
       TUTOR_SERVICE_URL: http://tutor-service:8082
       NOTIFICATION_SERVICE_URL: http://notification-service:8085
+      KAFKA_BOOTSTRAP_SERVERS: kafka:19092
       DB_URL: jdbc:postgresql://postgres:5432/learning_db
       DB_USERNAME: learning_app
       DB_PASSWORD: ${LEARNING_DB_PASSWORD:?Required}
@@ -116,9 +120,36 @@ services:
         MODULE: services/payment-service
     environment:
       JWT_SECRET: ${JWT_SECRET:?Required}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
+      BOOKING_SERVICE_URL: http://booking-service:8083
+      KAFKA_BOOTSTRAP_SERVERS: kafka:19092
+      PARTNER_URL: http://payment-provider:9000
+      PARTNER_API_KEY: ${PARTNER_API_KEY:?Required}
+      PARTNER_WEBHOOK_SECRET: ${PARTNER_WEBHOOK_SECRET:?Required}
+      # The partner posts webhooks straight to this service on the compose network; the browser comes back to the web app.
+      PAYMENT_WEBHOOK_URL: http://payment-service:8084/api/v1/payments/webhooks/partner
+      WEB_URL: ${WEB_URL:-http://localhost:3000}
       DB_URL: jdbc:postgresql://postgres:5432/payment_db
       DB_USERNAME: payment_app
       DB_PASSWORD: ${PAYMENT_DB_PASSWORD:?Required}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+
+  # Mock licensed escrow partner (spec 2026-12-10): own app, own database, own keys. Its payment page is opened by the learner.
+  payment-provider:
+    profiles: [app]
+    build: ../mock/payment-provider
+    ports: ["127.0.0.1:9000:9000"]
+    environment:
+      PARTNER_API_KEY: ${PARTNER_API_KEY:?Required}
+      PARTNER_WEBHOOK_SECRET: ${PARTNER_WEBHOOK_SECRET:?Required}
+      PARTNER_PUBLIC_URL: ${PARTNER_PUBLIC_URL:-http://localhost:9000}
+      DB_URL: jdbc:postgresql://postgres:5432/partner_db
+      DB_USERNAME: partner_app
+      DB_PASSWORD: ${PARTNER_DB_PASSWORD:-local_partner_change_me}
     depends_on:
       postgres:
         condition: service_healthy

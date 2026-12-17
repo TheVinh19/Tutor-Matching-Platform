@@ -4,6 +4,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -14,6 +15,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 import vn.giasu.booking.Schedule;
+import vn.giasu.booking.TutorClient;
 import vn.giasu.booking.cases.Cases;
 
 /**
@@ -28,12 +30,18 @@ class InternalServicesController {
                       boolean endingWithoutRenewal, boolean lastTwoAbsent) {}
     record TicketCaseRequest(@NotNull UUID sessionId, @NotBlank @Size(max = 2000) String reason) {}
     record CaseRef(UUID caseId) {}
+    record QuoteSession(UUID id, OffsetDateTime startAt) {}
+    /** What payment-service prices: the held sessions of one proposal version, the tutor's rank when it was sent (P15). */
+    record PaymentQuote(UUID planId, UUID learnerId, UUID tutorId, String status, String version, OffsetDateTime holdExpiresAt, String mode,
+                        Integer rank, UUID renewedFrom, List<QuoteSession> sessions) {}
 
     private final JdbcClient jdbc;
     private final Plans plans;
     private final Cases cases;
+    private final TutorClient tutors;
 
-    InternalServicesController(JdbcClient jdbc, Plans plans, Cases cases) {
+    InternalServicesController(JdbcClient jdbc, Plans plans, Cases cases, TutorClient tutors) {
+        this.tutors = tutors;
         this.jdbc = jdbc;
         this.plans = plans;
         this.cases = cases;
@@ -43,6 +51,17 @@ class InternalServicesController {
     PlanSummary summary(@PathVariable UUID id) {
         Plans.Plan p = plans.get(id);
         return new PlanSummary(p.id(), p.learnerId(), p.tutorId(), p.subjectCode(), p.levelCode(), p.status(), p.renewedFrom());
+    }
+
+    @GetMapping("/api/v1/bookings/internal/plans/{id}/payment-quote")
+    PaymentQuote paymentQuote(@PathVariable UUID id) {
+        Plans.Plan p = plans.get(id);
+        int rank = jdbc.sql("SELECT coalesce(tutor_rank, 0) FROM plans WHERE id = ?").param(id).query(Integer.class).single();
+        if (rank == 0 && "PROPOSED".equals(p.status())) rank = tutors.requireApproved(p.tutorId()).rank(); // proposed before ranks were kept
+        List<QuoteSession> sessions = jdbc.sql("SELECT id, start_at FROM sessions WHERE plan_id = ? AND status = 'HELD' ORDER BY start_at")
+                .param(id).query(QuoteSession.class).list();
+        return new PaymentQuote(p.id(), p.learnerId(), p.tutorId(), p.status(), PlanPayments.version(p), p.holdExpiresAt(), p.mode(),
+                rank == 0 ? null : rank, p.renewedFrom(), sessions);
     }
 
     // shortcut: one row per learner who ever had a confirmed period; page it when learners number in the tens of thousands.

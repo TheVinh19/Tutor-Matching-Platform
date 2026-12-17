@@ -34,7 +34,8 @@ import vn.giasu.common.time.AppTime;
 
 /** Demo clock (profile demo): one shift moves SQL app_now(), column defaults and Java AppTime together. Skipped without Docker. */
 @Testcontainers(disabledWithoutDocker = true)
-@SpringBootTest(classes = BookingApplication.class, properties = {"JWT_SECRET=test-secret-test-secret-test-secret-123", "booking.jobs.delay=3600000"})
+@SpringBootTest(classes = BookingApplication.class, properties = {"JWT_SECRET=test-secret-test-secret-test-secret-123", "booking.jobs.delay=3600000",
+        "events.relay.enabled=false", "spring.kafka.listener.auto-startup=false"})
 @ActiveProfiles("demo")
 @DirtiesContext
 class DemoClockPostgresTest {

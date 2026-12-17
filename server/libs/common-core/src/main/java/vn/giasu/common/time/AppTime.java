@@ -25,6 +25,9 @@ public final class AppTime {
 
     public static LocalDate today() { return LocalDate.now(clock(VN)); }
 
+    /** Demo shift now in force (zero outside the demo profile). */
+    public static Duration shift() { return shift.get(); }
+
     public static Clock clock(ZoneId zone) { return Clock.offset(Clock.system(zone), shift.get()); }
 
     static void use(Supplier<Duration> source) { shift = source; }

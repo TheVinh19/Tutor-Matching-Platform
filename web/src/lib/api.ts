@@ -34,3 +34,6 @@ export const fmtTime = (t: string) => t.slice(0, 5);
 const clock = new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit" });
 /** "10:00" from an ISO instant, in Vietnam time. */
 export const fmtClock = (iso: string) => clock.format(new Date(iso));
+const money = new Intl.NumberFormat("vi-VN");
+/** "1.200.000đ" */
+export const fmtMoney = (n?: number | null) => (n === null || n === undefined ? "—" : `${money.format(n)}đ`);

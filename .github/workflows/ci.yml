@@ -13,6 +13,7 @@ jobs:
           java-version: '25'
           cache: maven
       - run: mvn -B -f server/pom.xml verify
+      - run: mvn -B -f mock/payment-provider/pom.xml verify
   frontend:
     runs-on: ubuntu-latest
     defaults:
