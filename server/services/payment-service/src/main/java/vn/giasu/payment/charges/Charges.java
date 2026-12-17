@@ -15,6 +15,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
 import vn.giasu.payment.BookingClient;
+import vn.giasu.payment.fees.Fees;
 import vn.giasu.payment.partner.PartnerClient;
 import vn.giasu.payment.partner.SepayClient;
 
@@ -27,6 +28,7 @@ public class Charges {
     static final Duration PAY_WINDOW = Duration.ofMinutes(10);
     static final String PARTNER_MOCK = "PARTNER_MOCK";
     static final String SEPAY_SANDBOX = "SEPAY_SANDBOX";
+    static final String PENALTY = "PENALTY";
 
     public record Item(UUID sessionId, OffsetDateTime startAt, int rank, String mode, long unitPrice, long amount) {}
     /** OFF: no settings. CLOCK_AHEAD: the demo clock has left real time, or is about to. */
@@ -34,7 +36,7 @@ public class Charges {
     /** renewedFrom: a renewal period (P09) is charged the same way, as kind RENEWAL. sepay: whether that channel can be chosen now. */
     public record Quote(UUID planId, UUID tutorId, String planVersion, int rank, String mode, long unitPrice, long amount, OffsetDateTime holdExpiresAt,
                         UUID renewedFrom, List<Item> items, Sepay sepay) {}
-    /** code: names the invoice to people and in a bank transfer. */
+    /** code: names the invoice to people and in a bank transfer. planVersion: what is paid for, the proposal or, for a PENALTY, the penalty's id. */
     public record Charge(UUID id, String code, UUID planId, String planVersion, UUID learnerId, UUID tutorId, String kind, long amount, String provider,
                          String payUrl, OffsetDateTime expiresAt, String status, OffsetDateTime planConfirmedAt, OffsetDateTime createdAt) {}
 
@@ -47,15 +49,17 @@ public class Charges {
     private final BookingClient booking;
     private final PartnerClient partner;
     private final SepayClient sepay;
+    private final Fees fees;
     private final String webUrl;
 
-    Charges(JdbcClient jdbc, TransactionTemplate tx, BookingClient booking, PartnerClient partner, SepayClient sepay,
+    Charges(JdbcClient jdbc, TransactionTemplate tx, BookingClient booking, PartnerClient partner, SepayClient sepay, Fees fees,
             @Value("${payment.web-url}") String webUrl) {
         this.jdbc = jdbc;
         this.tx = tx;
         this.booking = booking;
         this.partner = partner;
         this.sepay = sepay;
+        this.fees = fees;
         this.webUrl = webUrl;
     }
 
@@ -77,7 +81,7 @@ public class Charges {
     }
 
     /** Inside a transaction the clock row stays locked: a jump announced meanwhile waits and then sees the new invoice. */
-    private Sepay sepayState() {
+    Sepay sepayState() {
         if (!sepay.configured()) return Sepay.OFF;
         boolean realTime = jdbc.sql("SELECT shift = interval '0' AND coalesce(sepay_blocked_until <= app_now(), true) FROM demo_clock FOR SHARE")
                 .query(Boolean.class).single();
@@ -90,28 +94,39 @@ public class Charges {
      */
     public Charge start(UUID learnerId, UUID planId, String provider) {
         Quote q = quote(learnerId, planId);
+        return start(learnerId, q.renewedFrom() == null ? "PLAN" : "RENEWAL", q, provider, "/learner/plans/" + planId + "/payment");
+    }
+
+    /** returnPath: the page of the web app the partner sends the learner back to. */
+    Charge start(UUID learnerId, String kind, Quote q, String provider, String returnPath) {
         Charge c;
         try {
-            c = tx.execute(s -> open(learnerId, q, provider));
+            c = tx.execute(s -> open(learnerId, kind, q, provider));
         } catch (DuplicateKeyException e) {
-            c = pending(planId, q.planVersion()).orElseThrow(() -> e); // concurrent double click: the other request won
+            c = pending(q.planId(), q.planVersion()).orElseThrow(() -> e); // concurrent double click: the other request won
         }
         if (PARTNER_MOCK.equals(c.provider()) && c.payUrl() == null) {
-            String url = partner.createCharge(c.id(), c.amount(), c.expiresAt(), webUrl + "/learner/plans/" + planId + "/payment");
+            String url = partner.createCharge(c.id(), c.amount(), c.expiresAt(), webUrl + returnPath);
             jdbc.sql("UPDATE charges SET pay_url = ? WHERE id = ?").params(url, c.id()).update();
             c = get(c.id());
         }
         return c;
     }
 
-    private Charge open(UUID learnerId, Quote q, String provider) {
+    private Charge open(UUID learnerId, String kind, Quote q, String provider) {
         // Same row locks as Receipts.record: a report landing between the checks below would otherwise let a paid request look absent.
         jdbc.sql("SELECT id FROM charges WHERE plan_id = ? AND plan_version = ? FOR UPDATE").params(q.planId(), q.planVersion())
                 .query(UUID.class).list();
         boolean paid = jdbc.sql("""
                 SELECT count(*) FROM charges WHERE plan_id = ? AND plan_version = ? AND status = 'PAID'""")
                 .params(q.planId(), q.planVersion()).query(Long.class).single() > 0;
-        if (paid) throw new ApiException(HttpStatus.CONFLICT, "ALREADY_PAID", "Kế hoạch này đã được thanh toán, đang xác nhận lịch học");
+        if (paid) {
+            throw new ApiException(HttpStatus.CONFLICT, "ALREADY_PAID", PENALTY.equals(kind) ? "Khoản phạt này đã được đóng"
+                    : "Kế hoạch này đã được thanh toán, đang xác nhận lịch học");
+        }
+        // Booking may have closed the penalty since the caller looked; locked, so that closing it now also closes the invoice made here.
+        if (PENALTY.equals(kind) && !jdbc.sql("SELECT outcome = 'DUE' AND deadline > app_now() FROM outcomes WHERE subject_id = ?::uuid FOR SHARE")
+                .param(q.planVersion()).query(Boolean.class).single()) throw Penalties.notDue();
         jdbc.sql("UPDATE charges SET status = 'EXPIRED', updated_at = app_now() WHERE plan_id = ? AND plan_version = ? AND status = 'PENDING' AND expires_at <= app_now()")
                 .params(q.planId(), q.planVersion()).update();
         Optional<Charge> open = pending(q.planId(), q.planVersion());
@@ -131,10 +146,10 @@ public class Charges {
         OffsetDateTime now = AppTime.now();
         OffsetDateTime expires = now.plus(PAY_WINDOW).isBefore(q.holdExpiresAt()) ? now.plus(PAY_WINDOW) : q.holdExpiresAt();
         jdbc.sql("""
-                INSERT INTO charges (id, code, plan_id, plan_version, learner_id, tutor_id, kind, amount, provider, expires_at, status)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING')""")
-                .params(id, code(id), q.planId(), q.planVersion(), learnerId, q.tutorId(), q.renewedFrom() == null ? "PLAN" : "RENEWAL", q.amount(),
-                        provider, expires).update();
+                INSERT INTO charges (id, code, plan_id, plan_version, learner_id, tutor_id, kind, amount, fee_percent, provider, expires_at, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING')""")
+                .params(id, code(id), q.planId(), q.planVersion(), learnerId, q.tutorId(), kind, q.amount(),
+                        PENALTY.equals(kind) ? 0 : fees.current(), provider, expires).update();
         for (Item i : q.items()) {
             jdbc.sql("INSERT INTO charge_items (charge_id, session_id, start_at, rank, mode, unit_price, amount) VALUES (?, ?, ?, ?, ?, ?, ?)")
                     .params(id, i.sessionId(), i.startAt(), i.rank(), i.mode(), i.unitPrice(), i.amount()).update();
@@ -156,8 +171,12 @@ public class Charges {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "CHARGE_NOT_FOUND", "Không tìm thấy giao dịch"));
     }
 
-    public Optional<Charge> latest(UUID planId) {
-        return jdbc.sql(SELECT + " WHERE plan_id = ? ORDER BY (status = 'PAID') DESC, created_at DESC, id LIMIT 1").param(planId).query(Charge.class).optional();
+    /** The invoice that matters now, of the period itself or of one of its penalties: the paid one, otherwise the latest. */
+    public Optional<Charge> latest(UUID planId, UUID penalty) {
+        return jdbc.sql(SELECT + """
+                 WHERE plan_id = :plan AND CASE WHEN :penalty::text IS NULL THEN kind IN ('PLAN', 'RENEWAL') ELSE plan_version = :penalty END
+                ORDER BY (status = 'PAID') DESC, created_at DESC, id LIMIT 1""")
+                .param("plan", planId).param("penalty", penalty == null ? null : penalty.toString()).query(Charge.class).optional();
     }
 
     public List<Item> items(UUID chargeId) {

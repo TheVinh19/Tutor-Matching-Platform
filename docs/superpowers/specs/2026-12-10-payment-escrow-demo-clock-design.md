@@ -115,7 +115,8 @@ Mỗi buổi đã trả có một dòng `session_funds` cho mỗi giao dịch th
 | Trạng thái | Ý nghĩa | Chuyển tới |
 |---|---|---|
 | `HELD` | Lumi đang giữ | `REFUNDING`; đợt 2 thêm `LOCKED`, `ELIGIBLE` |
-| `REFUNDING` | Đã quyết định hoàn, có lệnh hoàn | `REFUNDED` |
+| `REFUNDING` | Đã quyết định hoàn, có lệnh hoàn | `REFUNDED`, `REVIEW` |
+| `REVIEW` **[Đợt 2]** | Đối tác từ chối hoàn riêng buổi này, chờ admin | `REFUNDING`, hoặc theo kết quả mới của buổi |
 | `REFUNDED` | Đã hoàn | — |
 | `LOCKED` **[Đợt 2]** | Đang có vụ việc hoặc chờ người học chọn đóng phạt | `HELD`, `ELIGIBLE`, `REFUNDING` |
 | `ELIGIBLE` **[Đợt 2]** | Đủ điều kiện trả gia sư | `LOCKED`, `REFUNDING`, `PAYING` |
@@ -202,11 +203,13 @@ Hóa đơn loại `TOP_UP` đúng số chênh dương, hạn 10 phút. Lịch c�
 | Bảng | Nội dung chính |
 |---|---|
 | `rank_prices` | Hạng, hình thức, đ/giờ, đ/ca (seed P15) |
-| `charges` | Hóa đơn: mã `code`, plan, phiên bản kế hoạch, loại `PLAN` / `RENEWAL` / `TOP_UP`, số tiền, `fee_percent`, provider, hạn, trạng thái, `plan_confirmed_at` |
+| `charges` | Hóa đơn: mã `code`, plan, phiên bản kế hoạch (hóa đơn `PENALTY`: mã khoản phạt), loại `PLAN` / `RENEWAL` / `TOP_UP` / `PENALTY`, số tiền, `fee_percent`, provider, hạn, trạng thái, `plan_confirmed_at` |
 | `charge_items` | charge, session, Hạng, hình thức, đơn giá đ/ca, số tiền; tổng các dòng = số tiền hóa đơn |
 | `receipts` | Giao dịch thu: `(provider, provider_txn)` duy nhất, hóa đơn (trống nếu chưa rõ), số thực thu, lúc trả, nội dung, trạng thái, lý do chờ xử lý. Mỗi hóa đơn tối đa một giao dịch `ALLOCATED` |
-| `refunds` | Lệnh hoàn: giao dịch thu gốc, số tiền, lý do, trạng thái, admin tạo lệnh (trống nếu hệ thống tạo), ghi chú |
-| `session_funds` | Khoản giữ theo buổi: hóa đơn, session, giao dịch thu, số tiền, trạng thái. Đợt 2 thêm `service_date`, `eligible_at`, đợt chi |
+| `refunds` | Lệnh hoàn: giao dịch thu gốc, buổi (trống nếu hoàn cả giao dịch), số tiền, lý do, trạng thái, admin tạo lệnh (trống nếu hệ thống tạo), ghi chú |
+| `session_funds` | Khoản giữ theo buổi: hóa đơn, session, giao dịch thu, số tiền, trạng thái, loại `SESSION` / `TOP_UP` / `PENALTY`, `subject_id` (buổi hoặc khoản phạt quyết định dòng này), gia sư, `fee_percent`, `service_date`, `eligible_at` |
+| `outcomes` | Kết quả mới nhất booking đã báo cho mỗi buổi hoặc khoản phạt, kèm `version` |
+| `fee_settings` | Lịch sử phần trăm phí; dòng cuối là mức đang áp dụng |
 | `ledger_entries` | Sổ chỉ thêm, xem mục 4.2 |
 | `payout_batches`, `payouts`, `recoveries`, `tutor_payout_accounts` **[Đợt 2]** | Đợt chốt, lệnh chi theo gia sư, khoản cần thu hồi, tài khoản nhận tiền (che khi hiển thị) |
 | `outbox`, `processed_events` | Sự kiện chờ gửi Kafka, sự kiện đã xử lý |

@@ -134,22 +134,8 @@ class PaymentPostgresTest {
                 {"eventId":"%s","type":"%s","payload":{"planId":"%s","chargeId":"%s","reason":"%s"}}""".formatted(UUID.randomUUID(), type, plan, charge, reason)));
     }
 
-    long balance(String state) {
-        return jdbc.sql("SELECT coalesce(sum(CASE WHEN to_state = :s THEN amount ELSE -amount END), 0) FROM ledger_entries WHERE :s IN (from_state, to_state)")
-                .param("s", state).query(Long.class).single();
-    }
-
-    long sum(String sql) { return jdbc.sql(sql).query(Long.class).single(); }
-
-    /** After every test: received = held + being refunded + refunded + waiting for an admin, in the ledger and in the records. */
     @AfterEach
-    void everyDongIsAccountedFor() {
-        assertEquals(sum("SELECT coalesce(sum(amount), 0) FROM receipts"), balance("HELD") + balance("REFUNDING") + balance("REFUNDED") + balance("REVIEW"));
-        assertEquals(sum("SELECT coalesce(sum(amount), 0) FROM session_funds WHERE status = 'HELD'"), balance("HELD"));
-        assertEquals(sum("SELECT coalesce(sum(amount), 0) FROM refunds WHERE status IN ('PENDING', 'SENT')"), balance("REFUNDING"));
-        assertEquals(sum("SELECT coalesce(sum(amount), 0) FROM refunds WHERE status = 'DONE'"), balance("REFUNDED"));
-        assertEquals(sum("SELECT coalesce(sum(amount), 0) FROM receipts WHERE status = 'REVIEW'"), balance("REVIEW"));
-    }
+    void everyDongIsAccountedFor() { Books.check(jdbc); }
 
     long outbox(String type, UUID charge) {
         return jdbc.sql("SELECT count(*) FROM outbox WHERE body LIKE ? AND body LIKE ?")

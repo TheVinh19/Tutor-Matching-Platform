@@ -10,14 +10,17 @@ import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.json.JsonMapper;
 import vn.giasu.common.events.Outbox;
 import vn.giasu.common.events.ProcessedEvents;
 import vn.giasu.common.time.AppTime;
+import vn.giasu.payment.BookingClient;
 import vn.giasu.payment.Notifier;
 import vn.giasu.payment.ledger.Ledger;
 import vn.giasu.payment.ledger.Ledger.State;
 import vn.giasu.payment.partner.PartnerClient;
 import vn.giasu.payment.refunds.Refunds;
+import vn.giasu.payment.settlement.Settlement;
 
 /**
  * Money that came in (spec 2026-12-10, mục 4.1): each transaction is recorded once, with what was really received, and decided in the
@@ -34,15 +37,20 @@ public class Receipts {
     private final JdbcClient jdbc;
     private final Charges charges;
     private final Refunds refunds;
+    private final Settlement settlement;
+    private final JsonMapper json;
     private final Ledger ledger;
     private final Outbox outbox;
     private final ProcessedEvents processed;
     private final Notifier notifier;
 
-    Receipts(JdbcClient jdbc, Charges charges, Refunds refunds, Ledger ledger, Outbox outbox, ProcessedEvents processed, Notifier notifier) {
+    Receipts(JdbcClient jdbc, Charges charges, Refunds refunds, Settlement settlement, JsonMapper json, Ledger ledger, Outbox outbox,
+             ProcessedEvents processed, Notifier notifier) {
         this.jdbc = jdbc;
         this.charges = charges;
         this.refunds = refunds;
+        this.settlement = settlement;
+        this.json = json;
         this.ledger = ledger;
         this.outbox = outbox;
         this.processed = processed;
@@ -79,13 +87,13 @@ public class Receipts {
         switch (state) {
             case HELD -> hold(c, id, in.amount());
             case REFUNDING -> {
-                ledger.move(State.EXTERNAL, state, in.amount(), id, refunds.order(id, in.amount(), refund, null, ""), null, refund);
+                ledger.move(State.EXTERNAL, state, in.amount(), id, refunds.order(id, null, in.amount(), refund, null, ""), refund);
                 // The partner's page takes one payment only, so after a wrong amount the learner needs a new request.
                 if ("MISMATCH".equals(refund) && Charges.PARTNER_MOCK.equals(c.provider())) charges.fail(c.id());
             }
             default -> {
                 log.warn("Transaction {} {} of {} VND matches no invoice, waiting for an admin", in.provider(), in.providerTxn(), in.amount());
-                ledger.move(State.EXTERNAL, state, in.amount(), id, null, null, "NO_INVOICE");
+                ledger.move(State.EXTERNAL, state, in.amount(), id, null, "NO_INVOICE");
             }
         }
     }
@@ -102,8 +110,13 @@ public class Receipts {
     }
 
     /** The deadline is judged by when the learner paid, not by when the report arrived. Payments are never added up. */
-    private static String refundReason(Charges.Charge c, Incoming in) {
+    private String refundReason(Charges.Charge c, Incoming in) {
         if ("PAID".equals(c.status()) || "VOID".equals(c.status())) return "DUPLICATE";
+        if (Charges.PENALTY.equals(c.kind())) {
+            // Locked: two invoices of one penalty are decided one after the other, and booking's next outcome waits.
+            if ("REFUND".equals(settlement.outcome(penalty(c), true).orElseThrow().outcome())) return "PENALTY";
+            if (charges.latest(c.planId(), penalty(c)).filter(p -> "PAID".equals(p.status())).isPresent()) return "DUPLICATE";
+        }
         if (in.paidAt().isAfter(c.expiresAt())) return "LATE";
         return in.amount() != c.amount() ? "MISMATCH" : null;
     }
@@ -111,9 +124,16 @@ public class Receipts {
     private void hold(Charges.Charge c, UUID receipt, long amount) {
         jdbc.sql("UPDATE charges SET status = 'PAID', updated_at = app_now() WHERE id = ?").param(c.id()).update();
         jdbc.sql("""
-                INSERT INTO session_funds (receipt_id, session_id, charge_id, amount, status)
-                SELECT ?, session_id, charge_id, amount, 'HELD' FROM charge_items WHERE charge_id = ?""").params(receipt, c.id()).update();
+                INSERT INTO session_funds (receipt_id, session_id, charge_id, amount, status, kind, subject_id, tutor_id, fee_percent)
+                SELECT ?, i.session_id, i.charge_id, i.amount, 'HELD', CASE WHEN c.kind IN ('PLAN', 'RENEWAL') THEN 'SESSION' ELSE c.kind END,
+                       CASE c.kind WHEN 'PENALTY' THEN c.plan_version::uuid ELSE i.session_id END, c.tutor_id, c.fee_percent
+                FROM charge_items i JOIN charges c ON c.id = i.charge_id WHERE i.charge_id = ?""").params(receipt, c.id()).update();
         ledger.moveSessions(State.EXTERNAL, State.HELD, receipt, c.kind());
+        if (Charges.PENALTY.equals(c.kind())) {
+            settlement.penaltyPaid(penalty(c));
+            notifier.send(c.learnerId(), "PAYMENT_RECEIVED", "Đã nhận " + Refunds.money(amount), "Hóa đơn " + c.code() + ": đang mở khóa buổi học.", c.planId());
+            return;
+        }
         Map<String, Object> event = new LinkedHashMap<>();
         event.put("chargeId", c.id());
         event.put("planId", c.planId());
@@ -125,10 +145,13 @@ public class Receipts {
         notifier.send(c.learnerId(), "PAYMENT_RECEIVED", "Đã nhận " + Refunds.money(amount), "Hóa đơn " + c.code() + ": đang xác nhận lịch học.", c.planId());
     }
 
-    /** booking.events: PlanConfirmed stamps the invoice; PlanConfirmFailed sends back everything it held. Repeats are ignored. */
+    private static UUID penalty(Charges.Charge c) { return UUID.fromString(c.planVersion()); }
+
+    /** booking.events: PlanConfirmed stamps the invoice; PlanConfirmFailed sends back everything it held; outcomes move the money. Repeats are ignored. */
     @Transactional
     public void onBookingEvent(ProcessedEvents.Event e) {
         if (!processed.firstTime(e.eventId())) return;
+        if (List.of("SessionOutcome", "PenaltyOutcome").contains(e.type())) settlement.apply(json.treeToValue(e.payload(), BookingClient.Outcome.class));
         if (!List.of("PlanConfirmed", "PlanConfirmFailed").contains(e.type()) || e.payload().get("chargeId") == null) return;
         UUID chargeId = UUID.fromString(e.payload().get("chargeId").asString());
         if ("PlanConfirmed".equals(e.type())) {
@@ -149,6 +172,6 @@ public class Receipts {
         jdbc.sql("UPDATE receipts SET status = 'REFUNDING', updated_at = app_now() WHERE id = ?").param(receipt).update();
         jdbc.sql("UPDATE session_funds SET status = 'REFUNDING', updated_at = app_now() WHERE receipt_id = ?").param(receipt).update();
         ledger.moveSessions(State.HELD, State.REFUNDING, receipt, reason);
-        refunds.order(receipt, held, reason, null, "");
+        refunds.order(receipt, null, held, reason, null, "");
     }
 }

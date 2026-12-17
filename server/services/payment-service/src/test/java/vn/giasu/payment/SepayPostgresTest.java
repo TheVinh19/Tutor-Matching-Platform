@@ -39,6 +39,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -59,6 +60,7 @@ import vn.giasu.payment.partner.PartnerClient;
 /** SePay Sandbox as the second way to pay: signed webhook, invoice code in the content, lookup, and the demo clock. Skipped without Docker. */
 @Testcontainers(disabledWithoutDocker = true)
 @ActiveProfiles("demo")
+@DirtiesContext
 @SpringBootTest(classes = PaymentApplication.class, properties = {"JWT_SECRET=test-secret-test-secret-test-secret-123",
         "payment.jobs.delay=3600000", "events.relay.enabled=false", "spring.kafka.listener.auto-startup=false",
         "payment.sepay.webhook-secret=sepay-secret", "payment.sepay.bank=ACB", "payment.sepay.account-number=0000000001",

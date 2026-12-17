@@ -1,5 +1,6 @@
 package vn.giasu.payment.ledger;
 
+import java.time.OffsetDateTime;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -13,16 +14,29 @@ import org.springframework.transaction.annotation.Transactional;
 @Component
 @Transactional(propagation = Propagation.MANDATORY)
 public class Ledger {
-    public enum State { EXTERNAL, HELD, REFUNDING, REFUNDED, REVIEW }
+    public enum State { EXTERNAL, HELD, LOCKED, ELIGIBLE, REFUNDING, REFUNDED, REVIEW }
 
     private final JdbcClient jdbc;
 
     Ledger(JdbcClient jdbc) { this.jdbc = jdbc; }
 
-    /** One entry for a whole transaction. refund and actor may be null. */
-    public void move(State from, State to, long amount, UUID receipt, UUID refund, UUID actor, String reason) {
-        jdbc.sql("INSERT INTO ledger_entries (from_state, to_state, amount, receipt_id, refund_id, actor_id, reason) VALUES (?, ?, ?, ?, ?, ?, ?)")
-                .params(from.name(), to.name(), amount, receipt, refund, actor, reason).update();
+    /** One entry for a whole transaction. refund may be null. */
+    public void move(State from, State to, long amount, UUID receipt, UUID refund, String reason) {
+        jdbc.sql("INSERT INTO ledger_entries (from_state, to_state, amount, receipt_id, refund_id, reason) VALUES (?, ?, ?, ?, ?, ?)")
+                .params(from.name(), to.name(), amount, receipt, refund, reason).update();
+    }
+
+    /** An admin sends waiting money back. session is null for a whole transaction. */
+    public void byAdmin(State from, State to, long amount, UUID receipt, UUID session, UUID refund, UUID admin) {
+        jdbc.sql("""
+                INSERT INTO ledger_entries (from_state, to_state, amount, receipt_id, session_id, refund_id, actor_id, reason)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'MANUAL')""").params(from.name(), to.name(), amount, receipt, session, refund, admin).update();
+    }
+
+    /** One entry for one session's money. at: when it happened in the business, which may be before now. */
+    public void moveFund(State from, State to, long amount, UUID receipt, UUID session, UUID refund, String reason, OffsetDateTime at) {
+        jdbc.sql("INSERT INTO ledger_entries (at, from_state, to_state, amount, receipt_id, session_id, refund_id, reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+                .params(at, from.name(), to.name(), amount, receipt, session, refund, reason).update();
     }
 
     /** One entry per session paid by this transaction. */
