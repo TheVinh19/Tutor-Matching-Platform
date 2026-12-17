@@ -6,7 +6,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
@@ -45,10 +44,7 @@ public class PlanPayments {
     /** Version of a proposal: when it was sent. Payment charges one version; a later proposal of the plan is not paid by it. */
     static String version(Plans.Plan p) { return p.proposedAt() == null ? "" : p.proposedAt().toInstant().toString(); }
 
-    @KafkaListener(topics = "payment.events")
-    void onPaymentEvent(String body) { handle(processed.parse(body)); }
-
-    /** Applies one payment event once (a redelivery does nothing). Public so tests can feed events without Kafka. */
+    /** Applies one payment event once (a redelivery does nothing), all of it or nothing. Called by PaymentEvents. */
     @Transactional
     public void handle(ProcessedEvents.Event e) {
         if (!processed.firstTime(e.eventId())) return;

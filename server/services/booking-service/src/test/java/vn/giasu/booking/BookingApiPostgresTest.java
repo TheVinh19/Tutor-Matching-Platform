@@ -53,6 +53,7 @@ import vn.giasu.booking.holds.HoldJobs;
 import vn.giasu.booking.plans.PlanPayments;
 import vn.giasu.common.events.ProcessedEvents;
 import vn.giasu.common.security.JwtIssuer;
+import vn.giasu.common.time.DemoJob;
 
 /** Availability, plan/session lifecycle and double-booking protection on real PostgreSQL. Skipped without Docker. */
 @Testcontainers(disabledWithoutDocker = true)
@@ -66,6 +67,7 @@ class BookingApiPostgresTest {
     @Autowired JwtIssuer issuer;
     @Autowired JdbcClient jdbc;
     @Autowired HoldJobs jobs;
+    @Autowired DemoJob schedule;
     @Autowired PlanPayments payments;
     @Autowired ProcessedEvents processed;
     @MockitoBean TutorClient tutors;
@@ -291,7 +293,7 @@ class BookingApiPostgresTest {
 
         // Last one is accepted by the 24h auto-confirm job, stamped with its deadline (not the run time) so late runs keep the times.
         jdbc.sql("UPDATE sessions SET confirm_deadline = now() + interval '3 hours' WHERE id = ?").param(sessions.get(3)).update();
-        assertTrue(!jobs.nextDue().orElseThrow().isAfter(Instant.now().plus(Duration.ofHours(3))), "demo clock stops at the deadline");
+        assertTrue(!schedule.nextDue().orElseThrow().isAfter(Instant.now().plus(Duration.ofHours(3))), "demo clock stops at the deadline");
         jdbc.sql("UPDATE sessions SET confirm_deadline = now() - interval '1 minute' WHERE id = ?").param(sessions.get(3)).update();
         assertEquals(1, jobs.autoConfirm());
         assertEquals(1, jdbc.sql("SELECT count(*) FROM sessions WHERE id = ? AND confirmed_at = confirm_deadline")

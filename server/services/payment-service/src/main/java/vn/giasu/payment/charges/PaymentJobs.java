@@ -1,5 +1,6 @@
 package vn.giasu.payment.charges;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -10,6 +11,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClientException;
+import vn.giasu.common.events.Outbox;
 import vn.giasu.common.time.AppTime;
 import vn.giasu.common.time.DemoJob;
 import vn.giasu.payment.partner.PartnerClient;
@@ -17,19 +19,23 @@ import vn.giasu.payment.partner.PartnerClient;
 /**
  * Time-driven steps of a charge, every second and at each demo clock step: open requests expire after 10 minutes, hold and
  * refund orders go out after commit, an unanswered hold becomes HOLD_UNKNOWN after 10 minutes and is looked up every minute.
+ * A payment booking never answered is reported to it again.
  */
 @Component
 public class PaymentJobs implements DemoJob {
     private static final Logger log = LoggerFactory.getLogger(PaymentJobs.class);
+    private static final Duration ANSWER_WAIT = Duration.ofMinutes(10);
 
     private final JdbcClient jdbc;
     private final Charges charges;
     private final PartnerClient partner;
+    private final Outbox outbox;
 
-    PaymentJobs(JdbcClient jdbc, Charges charges, PartnerClient partner) {
+    PaymentJobs(JdbcClient jdbc, Charges charges, PartnerClient partner, Outbox outbox) {
         this.jdbc = jdbc;
         this.charges = charges;
         this.partner = partner;
+        this.outbox = outbox;
     }
 
     @Scheduled(fixedDelayString = "${payment.jobs.delay:1000}")
@@ -45,6 +51,16 @@ public class PaymentJobs implements DemoJob {
         for (Charges.Charge c : due("status = 'HOLD_UNKNOWN' AND updated_at <= app_now() - interval '1 minute'")) lookupHold(c);
         for (Charges.Charge c : due("status = 'REFUNDING' AND refund_sent_at IS NOT NULL AND updated_at <= app_now() - interval '1 minute'")) {
             lookupRefund(c);
+        }
+        resendUnanswered();
+    }
+
+    /** Money is held but booking has neither confirmed nor refused the schedule after 10 minutes: report the payment again. */
+    private void resendUnanswered() {
+        for (Charges.Charge c : due("status = 'HELD' AND plan_confirmed_at IS NULL")) {
+            if (outbox.resend(Charges.TOPIC, c.planId().toString(), "PaymentSucceeded", ANSWER_WAIT) > 0) {
+                log.warn("No answer from booking for paid charge {}, reporting the payment again", c.id());
+            }
         }
     }
 

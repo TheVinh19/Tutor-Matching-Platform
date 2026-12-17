@@ -1,28 +1,24 @@
 package vn.giasu.booking.holds;
 
-import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
-import java.util.Objects;
-import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import vn.giasu.booking.Notifier;
 import vn.giasu.booking.Schedule;
 import vn.giasu.booking.plans.Plans;
-import vn.giasu.common.time.DemoJob;
 
 /**
  * Time-based transitions: expired holds free their slots; taught sessions not confirmed or disputed in 24h are accepted (P04);
  * absence reports and cancel reports run out; slot change requests expire; reminders before sessions and before a period ends.
  * Each transition records its deadline, not the moment the job ran, so a late run (or the demo clock jumping ahead) keeps the times.
+ * HoldSchedule runs them from its own bean, so each call goes through the transaction proxy.
  */
 @Component
-public class HoldJobs implements DemoJob {
+public class HoldJobs {
     record Due(UUID id, UUID planId, UUID tutorId, UUID learnerId, OffsetDateTime startAt) {}
 
     private final JdbcClient jdbc;
@@ -33,34 +29,6 @@ public class HoldJobs implements DemoJob {
         this.jdbc = jdbc;
         this.plans = plans;
         this.notifier = notifier;
-    }
-
-    @Scheduled(fixedDelayString = "${booking.jobs.delay:60000}", initialDelayString = "${booking.jobs.delay:60000}")
-    void tick() {
-        releaseExpired();
-        autoConfirm();
-        confirmAbsences();
-        cancelExpiredReports();
-        expireSlotChanges();
-        remindSessions();
-        remindRenewals();
-    }
-
-    @Override
-    public void runDue() { tick(); }
-
-    /** The earliest deadline still ahead; the demo clock stops there so the transition happens at its own time. */
-    @Override
-    public Optional<Instant> nextDue() {
-        return jdbc.sql("""
-                SELECT min(t) FROM (
-                    SELECT min(hold_expires_at) AS t FROM plans WHERE status = 'PROPOSED' AND hold_expires_at > app_now()
-                    UNION ALL SELECT min(confirm_deadline) FROM sessions
-                        WHERE status = 'COMPLETED_PENDING_CONFIRM' AND started_at IS NOT NULL AND confirm_deadline > app_now()
-                    UNION ALL SELECT min(absent_deadline) FROM sessions WHERE status = 'LEARNER_ABSENT_PENDING' AND absent_deadline > app_now()
-                    UNION ALL SELECT min(cancel_deadline) FROM sessions WHERE status = 'CANCEL_REPORTED' AND cancel_deadline > app_now()
-                    UNION ALL SELECT min(expires_at) FROM slot_changes WHERE status = 'PENDING' AND expires_at > app_now()) d""")
-                .query(OffsetDateTime.class).list().stream().filter(Objects::nonNull).findFirst().map(OffsetDateTime::toInstant);
     }
 
     /** Own transaction so callers can free expired slots before taking new ones. */

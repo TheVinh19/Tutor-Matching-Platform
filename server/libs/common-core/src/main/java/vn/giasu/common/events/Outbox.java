@@ -1,5 +1,6 @@
 package vn.giasu.common.events;
 
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -29,6 +30,17 @@ public class Outbox {
         event.put("payload", payload);
         jdbc.sql("INSERT INTO outbox (id, topic, event_key, body) VALUES (?, ?, ?, ?)")
                 .params(id, topic, key, json.writeValueAsString(event)).update();
+    }
+
+    /**
+     * Sends an event again when its answer never came. Same event id, so a consumer that did apply it ignores the copy.
+     * Real time, like sent_at: how long to wait for Kafka does not depend on the demo clock.
+     */
+    public int resend(String topic, String key, String type, Duration sentBefore) {
+        return jdbc.sql("""
+                UPDATE outbox SET sent_at = NULL
+                WHERE topic = ? AND event_key = ? AND body::jsonb ->> 'type' = ? AND sent_at <= now() - ? * interval '1 second'""")
+                .params(topic, key, type, sentBefore.toSeconds()).update();
     }
 
     public long pending() {

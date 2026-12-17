@@ -158,6 +158,28 @@ class PaymentPostgresTest {
                 .andExpect(jsonPath("$.planConfirmedAt").exists());
     }
 
+    /** Booking never answered (event lost or skipped): the same event goes out again, until the answer arrives. */
+    @Test
+    void unansweredPaymentIsReportedToBookingAgain() throws Exception {
+        UUID charge = start();
+        paid(charge, 1200000, OffsetDateTime.now(ZoneOffset.UTC));
+        charges.onCommand(command(charge, "hold_command_id"), "OK", "{}");
+        String unsent = "SELECT count(*) FROM outbox WHERE sent_at IS NULL AND event_key = ? AND body LIKE '%PaymentSucceeded%'";
+        jdbc.sql("UPDATE outbox SET sent_at = now() - interval '9 minutes' WHERE event_key = ?").param(plan.toString()).update();
+        jobs.runDue();
+        assertEquals(0L, jdbc.sql(unsent).param(plan.toString()).query(Long.class).single()); // still time to answer
+        jdbc.sql("UPDATE outbox SET sent_at = now() - interval '11 minutes' WHERE event_key = ?").param(plan.toString()).update();
+        jobs.runDue();
+        assertEquals(1L, jdbc.sql(unsent).param(plan.toString()).query(Long.class).single());
+        assertEquals(1L, outbox("PaymentSucceeded", charge)); // the same event, not a second one
+
+        charges.onBookingEvent(processed.parse("""
+                {"eventId":"%s","type":"PlanConfirmed","payload":{"planId":"%s","chargeId":"%s"}}""".formatted(UUID.randomUUID(), plan, charge)));
+        jdbc.sql("UPDATE outbox SET sent_at = now() - interval '11 minutes' WHERE event_key = ?").param(plan.toString()).update();
+        jobs.runDue();
+        assertEquals(0L, jdbc.sql(unsent).param(plan.toString()).query(Long.class).single());
+    }
+
     @Test
     void lateWrongAmountAndExpiredPlanAreRefundedOnce() throws Exception {
         UUID late = start();
