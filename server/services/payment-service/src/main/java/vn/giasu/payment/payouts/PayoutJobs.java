@@ -64,7 +64,8 @@ public class PayoutJobs implements DemoJob {
         try {
             PartnerClient.CommandResult r = partner.answer(p.id());
             payouts.answered(p.id(), r.result(), r.reference());
-            payouts.stillOpen(p.id(), !"NOT_FOUND".equals(r.result()));
+            if ("NOT_FOUND".equals(r.result())) payouts.notReceived(p.id());
+            else payouts.stillOpen(p.id(), true);
         } catch (RestClientException e) {
             log.warn("Payout lookup of {} failed: {}", p.id(), e.getMessage());
         }

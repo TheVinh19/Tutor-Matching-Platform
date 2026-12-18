@@ -145,10 +145,9 @@ public class Incidents {
         lock(s, i, at, i.penaltyDeadline());
         // P18: the system only proposes the no-show, an admin decides; paying the penalty does not remove it.
         jdbc.sql("""
-                INSERT INTO strike_proposals (learner_id, kind, session_id, reason)
-                SELECT ?, 'NO_SHOW', ?, ? WHERE NOT EXISTS (
-                    SELECT 1 FROM strike_proposals WHERE session_id = ? AND kind = 'NO_SHOW' AND status = 'PENDING')""")
-                .params(s.learnerId(), s.id(), "Vắng buổi " + local(i.slotStart()) + ", gia sư báo: " + i.reason(), s.id()).update();
+                INSERT INTO strike_proposals (learner_id, kind, session_id, incident_id, reason)
+                SELECT ?, 'NO_SHOW', ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM strike_proposals WHERE incident_id = ?)""")
+                .params(s.learnerId(), s.id(), i.id(), "Vắng buổi " + local(i.slotStart()) + ", gia sư báo: " + i.reason(), i.id()).update();
     }
 
     private void lock(Session s, Incident i, OffsetDateTime at, OffsetDateTime deadline) {
@@ -268,9 +267,12 @@ public class Incidents {
             jdbc.sql("UPDATE session_incidents SET result = 'WITHDRAWN' WHERE id = ?").param(incidentId).update();
             jdbc.sql("""
                     UPDATE strike_proposals SET status = 'REJECTED', decision_note = 'Vụ việc kết luận không vắng', decided_at = app_now()
-                    WHERE session_id = ? AND kind = 'NO_SHOW' AND proposed_by IS NULL AND status = 'PENDING'""").param(sessionId).update();
-            jdbc.sql("UPDATE learner_strikes SET revoked_at = app_now() WHERE session_id = ? AND kind = 'NO_SHOW' AND revoked_at IS NULL")
-                    .param(sessionId).update();
+                    WHERE kind = 'NO_SHOW' AND proposed_by IS NULL AND status = 'PENDING' AND (incident_id = ? OR incident_id IS NULL AND session_id = ?)""")
+                    .params(incidentId, sessionId).update();
+            jdbc.sql("""
+                    UPDATE learner_strikes SET revoked_at = app_now()
+                    WHERE kind = 'NO_SHOW' AND revoked_at IS NULL AND (incident_id = ? OR incident_id IS NULL AND session_id = ?)""")
+                    .params(incidentId, sessionId).update();
             waive(sessionId, incidentId, at);
         }
         if (allPenalties) waive(sessionId, null, at);
@@ -307,12 +309,15 @@ public class Incidents {
         for (Reminder r : due) {
             Incident i = jdbc.sql(SELECT + " WHERE id = ?").param(r.incidentId()).query(Incident.class).single();
             Session s = plans.session(i.sessionId(), false);
+            // Not delivered: due again, so the next run tries once more.
+            Runnable again = () -> jdbc.sql("UPDATE incident_reminders SET sent_at = NULL WHERE incident_id = ? AND kind = ? AND due_at <= app_now()")
+                    .params(r.incidentId(), r.kind()).update();
             if ("PENALTY".equals(r.kind())) {
                 notifier.send(i.learnerId(), "PENALTY_REMINDER", "Sắp hết hạn đóng phạt", "Buổi " + local(i.slotStart()) + ": đóng "
-                        + vnd(penaltyOf(s), "tiền phạt") + " trước " + local(i.penaltyDeadline()) + ", quá hạn sẽ mất buổi.", "SESSION", i.sessionId());
+                        + vnd(penaltyOf(s), "tiền phạt") + " trước " + local(i.penaltyDeadline()) + ", quá hạn sẽ mất buổi.", "SESSION", i.sessionId(), again);
             } else {
                 notifier.send(i.learnerId(), "MAKEUP_REMINDER", "Chưa chọn lịch học bù", "Buổi " + local(i.slotStart()) + ": chọn lịch trước "
-                        + local(i.pickDeadline()) + ", quá hạn sẽ mất buổi.", "SESSION", i.sessionId());
+                        + local(i.pickDeadline()) + ", quá hạn sẽ mất buổi.", "SESSION", i.sessionId(), again);
             }
         }
         return due.size();

@@ -109,8 +109,9 @@ public class Reconciliation implements DemoJob {
     public synchronized void catchUp() {
         LocalDate last = AppTime.now().atZoneSameInstant(AppTime.VN).toLocalTime().isBefore(START) ? AppTime.today().minusDays(2) : AppTime.today().minusDays(1);
         if (last.equals(done)) return;
-        Optional<LocalDate> start = jdbc.sql("SELECT min(paid_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date FROM receipts").query(LocalDate.class).optional();
-        if (start.isEmpty()) return; // no money yet
+        // From the first invoice, not the first receipt: money always follows an invoice, and the first receipt may be the one that got lost.
+        Optional<LocalDate> start = jdbc.sql("SELECT min(created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date FROM charges").query(LocalDate.class).optional();
+        if (start.isEmpty()) return; // nobody could have paid yet
         boolean ok = true;
         for (Source s : Source.values()) {
             LocalDate first = jdbc.sql("SELECT coalesce(min(day) FILTER (WHERE status = 'FAILED'), max(day) + 1) FROM reconciliations WHERE source = ?").param(s.name())

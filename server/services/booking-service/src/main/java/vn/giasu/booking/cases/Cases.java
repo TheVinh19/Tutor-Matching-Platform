@@ -105,14 +105,19 @@ public class Cases {
      * Records a verified strike; the 3rd active one within 90 days blocks new plans for 30 days. Returns the restriction end, if any.
      */
     public OffsetDateTime strike(UUID learnerId, String kind, UUID caseId, UUID sessionId, String reason, UUID actorId) {
+        return strike(learnerId, kind, caseId, sessionId, null, reason, actorId);
+    }
+
+    /** incidentId: the absence report a no-show comes from, so that withdrawing it takes back this strike only. */
+    public OffsetDateTime strike(UUID learnerId, String kind, UUID caseId, UUID sessionId, UUID incidentId, String reason, UUID actorId) {
         OffsetDateTime now = AppTime.now();
         long active = jdbc.sql("SELECT count(*) FROM learner_strikes WHERE learner_id = ? AND revoked_at IS NULL AND created_at >= ?")
                 .params(learnerId, now.minus(STRIKE_WINDOW)).query(Long.class).single();
         OffsetDateTime until = active + 1 >= 3 ? now.plus(RESTRICTION) : null;
         jdbc.sql("""
-                INSERT INTO learner_strikes (learner_id, kind, case_id, session_id, reason, actor_id, restricted_until)
-                VALUES (?, ?, ?, ?, ?, ?, ?)""")
-                .params(learnerId, kind, caseId, sessionId, reason, actorId, until).update();
+                INSERT INTO learner_strikes (learner_id, kind, case_id, session_id, incident_id, reason, actor_id, restricted_until)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)""")
+                .params(learnerId, kind, caseId, sessionId, incidentId, reason, actorId, until).update();
         notifier.send(learnerId, "LEARNER_STRIKE", until == null ? "Cảnh báo vi phạm" : "Tạm khóa đặt đơn mới 30 ngày",
                 until == null ? "Lần " + (active + 1) + "/3 trong 90 ngày: " + reason : "Vi phạm lần thứ 3 trong 90 ngày. Các kỳ đã trả vẫn học bình thường.",
                 "LEARNER", learnerId);

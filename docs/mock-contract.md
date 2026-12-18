@@ -32,7 +32,7 @@ Mọi lệnh gửi header `X-Api-Key` (`PARTNER_API_KEY` trong `.env`). Sai key 
 
 Không còn lệnh `HOLD`. Lệnh `REFUND_CHARGE` cũ được thay bằng `REFUND`; lệnh cũ đã có kết quả thì tra cứu hoặc gửi lại cùng `commandId` vẫn nhận đúng kết quả đó.
 
-Mất phản hồi thì tra cứu, hoặc gửi lại **cùng** `commandId`. Chỉ khi nhận `REJECTED` mới được tạo lệnh mới với `commandId` khác.
+Mất phản hồi thì tra cứu, hoặc gửi lại **cùng** `commandId`. Chỉ khi nhận `REJECTED` mới được tạo lệnh mới với `commandId` khác. Lệnh chi mà tra cứu trả `NOT_FOUND` được gửi lại cùng `commandId` nhưng bỏ các buổi vừa bị khóa vì vụ việc trong lúc chờ; số tiền giảm theo.
 
 ### Sao kê
 

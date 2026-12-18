@@ -151,14 +151,17 @@ function RecoveryItem({ view: { recovery: r, entries }, onDone }: { view: Recove
         </ul>
       )}
       {r.status === "DUE" && (
-        <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); void add(r.direction === "FROM_TUTOR" ? "RECOVERED" : "SETTLED"); }}>
+        <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); void add(r.direction === "FROM_TUTOR" ? (r.appealWon ? "HARD_TO_RECOVER" : "RECOVERED") : "SETTLED"); }}>
           <Textarea aria-label="Ghi chú xử lý" required maxLength={1000} placeholder="Đã liên hệ và nhận hoặc chuyển tiền thế nào" value={note} onChange={(e) => setNote(e.target.value)} />
           <ErrorBox error={error} />
           <div className="flex flex-wrap items-center gap-2">
-            {r.direction === "FROM_TUTOR" && (
+            {/* After the tutor won the appeal nothing more is recovered: only closing it is left. */}
+            {r.direction === "FROM_TUTOR" && !r.appealWon && (
               <Input aria-label="Số tiền đã thu" type="number" min={1} max={rest} step={1} required className="w-40" value={amount} onChange={(e) => setAmount(e.target.value)} />
             )}
-            <Button size="sm" type="submit" disabled={pending || !note.trim()}>{r.direction === "FROM_TUTOR" ? "Ghi đã thu" : "Ghi đã trả"}</Button>
+            {!(r.direction === "FROM_TUTOR" && r.appealWon) && (
+              <Button size="sm" type="submit" disabled={pending || !note.trim()}>{r.direction === "FROM_TUTOR" ? "Ghi đã thu" : "Ghi đã trả"}</Button>
+            )}
             {r.direction === "FROM_TUTOR" && <Button size="sm" type="button" variant="outline" disabled={pending || !note.trim()} onClick={() => add("HARD_TO_RECOVER")}>Khó thu hồi, Lumi chịu</Button>}
           </div>
         </form>

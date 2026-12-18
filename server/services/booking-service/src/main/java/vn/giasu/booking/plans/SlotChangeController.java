@@ -228,7 +228,9 @@ class SlotChangeController {
         return moves.stream().map(m -> {
             PaymentClient.ModePrice p = prices.get(m.sessionId());
             if (p == null) throw new ApiException(HttpStatus.CONFLICT, "SESSION_NOT_PAID", "Có buổi chưa thanh toán qua Lumi nên không đổi được hình thức học");
-            return new Item(m.sessionId(), m.oldStart(), m.newStart(), p.price() - p.paid());
+            // Booking's own price: payment may not have refunded an earlier drop yet, and its held money would make this change look free.
+            Long price = jdbc.sql("SELECT price FROM sessions WHERE id = ?").param(m.sessionId()).query(Long.class).optional().orElse(null);
+            return new Item(m.sessionId(), m.oldStart(), m.newStart(), p.price() - (price == null ? p.paid() : price));
         }).toList();
     }
 

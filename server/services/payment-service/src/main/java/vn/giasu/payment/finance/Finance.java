@@ -10,6 +10,8 @@ import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
 
@@ -75,6 +77,8 @@ public class Finance {
                 FROM b""").query(Balance.class).single();
     }
 
+    /** One snapshot: the totals describe exactly the rows read with them. */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Page page(Filter f, int page, int size) {
         Map<String, Object> params = new HashMap<>();
         String where = where(f, params);
@@ -88,6 +92,7 @@ public class Finance {
     public static final int EXPORT_MAX = 50_000;
 
     /** Every row of the filter, with the same totals as the page. */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Page all(Filter f) {
         Page p = page(f, 0, EXPORT_MAX);
         if (p.count() > EXPORT_MAX) {

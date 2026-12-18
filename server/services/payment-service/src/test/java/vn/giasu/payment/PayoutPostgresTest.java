@@ -323,14 +323,21 @@ class PayoutPostgresTest {
         allAccepted();
         runAt("2030-03-10T00:00:00");
         UUID order = payout();
+        says(0, 2, "LOCKED", "2030-03-10T00:00:30", "2030-02-24"); // a case opens while the order is out
         doReturn(new PartnerClient.CommandResult(order, "NOT_FOUND", null)).when(partner).answer(order);
         runAt("2030-03-10T00:01:01");
         jobs.runDue();
-        verify(partner, times(2)).payout(eq(order), any(), any(), anyLong(), any());
+        // The partner never got it: sent again without the session that is now in a case.
+        verify(partner).payout(eq(order), any(), any(), eq(680000L), any());
+        verify(partner).payout(eq(order), any(), any(), eq(510000L), any());
+        assertEquals("LOCKED", fund(0));
+        assertEquals("LOCKED", text("SELECT result FROM payout_lines WHERE session_id = ?", sessions.get(0)));
         doReturn(new PartnerClient.CommandResult(order, "OK", "CHI9")).when(partner).answer(order);
         runAt("2030-03-10T00:03:00");
         assertEquals("DONE", text("SELECT status FROM payouts WHERE id = ?", order));
         assertEquals("CHI9", text("SELECT reference FROM payouts WHERE id = ?", order));
+        assertEquals(510000, count("SELECT amount FROM payouts WHERE id = ?", order));
+        assertEquals("LOCKED", fund(0));
     }
 
     /** A refund decided while the order is out: no refund until the partner answers, then a recovery, or a plain refund. */
@@ -408,6 +415,24 @@ class PayoutPostgresTest {
                 .andExpect(status().isOk());
         assertEquals(-170000, Books.balance(jdbc, "LOSS"));
         assertEquals(1, count("SELECT count(*) FROM refunds"));
+    }
+
+    /** Part given back, then the tutor wins: nothing more can be recorded as recovered, what was given back is owed to them. */
+    @Test
+    void nothingMoreIsRecoveredOnceTheTutorWins() throws Exception {
+        paidPlan(15);
+        account();
+        allAccepted();
+        runAt("2030-03-10T00:00:00");
+        payouts.answered(payout(), "OK", "CHI1");
+        says(0, 2, "REFUND", "2030-03-11T00:00:00", "2030-02-24");
+        String url = "/api/v1/payments/admin/recoveries/" + text("SELECT id::text FROM recoveries") + "/entries";
+        call(post(url).content("{\"kind\":\"RECOVERED\",\"amount\":50000,\"note\":\"x\"}"), admin, "ADMIN").andExpect(status().isOk());
+        says(0, 3, "ACCEPTED", "2030-03-12T00:00:00", "2030-02-24");
+        assertEquals(50000, count("SELECT amount FROM recoveries WHERE direction = 'TO_TUTOR'"));
+        call(post(url).content("{\"kind\":\"RECOVERED\",\"amount\":50000,\"note\":\"y\"}"), admin, "ADMIN")
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("APPEAL_WON"));
+        call(post(url).content("{\"kind\":\"HARD_TO_RECOVER\",\"note\":\"Không thu nữa\"}"), admin, "ADMIN").andExpect(status().isOk());
     }
 
     @Test

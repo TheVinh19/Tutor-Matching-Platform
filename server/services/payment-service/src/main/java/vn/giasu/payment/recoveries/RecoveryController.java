@@ -66,6 +66,10 @@ class RecoveryController {
         Recovery r = jdbc.sql(SELECT + " WHERE r.id = ? FOR UPDATE OF r").param(id).query(Recovery.class).optional()
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "RECOVERY_NOT_FOUND", "Không tìm thấy khoản thu hồi"));
         if (!"DUE".equals(r.status())) throw new ApiException(HttpStatus.CONFLICT, "RECOVERY_CLOSED", "Khoản này đã xử lý xong");
+        if (r.appealWon() && e.kind() == Kind.RECOVERED) {
+            // What the tutor gave back before was already owed back to them; more would be owed too, and nothing would record it.
+            throw new ApiException(HttpStatus.CONFLICT, "APPEAL_WON", "Gia sư đã thắng kháng nghị, không thu thêm. Ghi khó thu hồi để kết thúc");
+        }
         if ("TO_TUTOR".equals(r.direction()) != (e.kind() == Kind.SETTLED)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "WRONG_KIND", "Cách xử lý không hợp với khoản này");
         }

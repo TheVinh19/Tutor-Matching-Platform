@@ -8,6 +8,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -231,8 +234,10 @@ class MakeupPostgresTest {
         return outcomes;
     }
 
+    /** With or without a retry callback. */
     void told(UUID who, String type, UUID session, int times) {
-        verify(notifier, times(times)).send(eq(who), eq(type), any(), any(), eq("SESSION"), eq(session));
+        assertEquals(times, mockingDetails(notifier).getInvocations().stream().filter(i -> i.getMethod().getName().equals("send"))
+                .map(i -> i.getArguments()).filter(a -> who.equals(a[0]) && type.equals(a[1]) && "SESSION".equals(a[4]) && session.equals(a[5])).count());
     }
 
     // ---- cancelling
@@ -391,6 +396,20 @@ class MakeupPostgresTest {
         clearInvocations(notifier);
         jumpStraightTo(deadline(second, "pick_deadline").minus(Duration.ofHours(1))); // one jump over all of them: one message
         told(learner, "MAKEUP_REMINDER", second, 1);
+
+        // The notification service was down: the reminder is due again and goes out on the next run.
+        UUID third = ids.get(2);
+        startsIn(third, "2 days");
+        learner("/cancel", third, "{\"reason\":\"Ốm\"}").andExpect(status().isOk());
+        clearInvocations(notifier);
+        doAnswer(a -> { a.getArgument(6, Runnable.class).run(); return null; }).when(notifier).send(any(), any(), any(), any(), any(), any(), any());
+        jumpStraightTo(deadline(third, "pick_deadline").minus(Duration.ofHours(1)));
+        told(learner, "MAKEUP_REMINDER", third, 1);
+        doNothing().when(notifier).send(any(), any(), any(), any(), any(), any(), any());
+        jobs.runDue();
+        told(learner, "MAKEUP_REMINDER", third, 2);
+        jobs.runDue();
+        told(learner, "MAKEUP_REMINDER", third, 2);
     }
 
     // ---- absence
@@ -414,6 +433,24 @@ class MakeupPostgresTest {
 
         absent(ids.get(1));
         learner("/confirm", ids.get(1), null).andExpect(jsonPath("$.status").value("LOCKED")); // agreed at once
+    }
+
+    @Test
+    void aWrongSecondAbsenceTakesBackOnlyItsOwnStrike() throws Exception {
+        UUID s = period().get(0);
+        absent(s);
+        advanceTo(in(1, 1));
+        long first = jdbc.sql("SELECT id FROM strike_proposals WHERE learner_id = ? AND status = 'PENDING'").param(learner).query(Long.class).single();
+        call(post("/api/v1/bookings/admin/strike-proposals/" + first + "/approve"), admin, "ADMIN", null).andExpect(status().isOk());
+        penaltyPaid(s, AppTime.instant());
+        learner("/reschedule", s, "{\"startAt\":\"" + monday.plusDays(15) + "T15:00:00+07:00\"}").andExpect(status().isOk());
+
+        // The makeup is the same session: reported absent again, and this time the case finds the learner was there.
+        absent(s);
+        learner("/dispute", s, "{\"reason\":\"Em có mặt\"}").andExpect(jsonPath("$.status").value("DISPUTED"));
+        decide(caseOf(s), "TUTOR_FAULT");
+        assertEquals(1L, jdbc.sql("SELECT count(*) FROM learner_strikes WHERE learner_id = ? AND kind = 'NO_SHOW' AND revoked_at IS NULL")
+                .param(learner).query(Long.class).single());
     }
 
     @Test
@@ -637,8 +674,9 @@ class MakeupPostgresTest {
         assertEquals(3, count("SELECT count(*) FROM sessions WHERE plan_id = ? AND mode = 'ONLINE' AND price = 200000", plan));
         assertEquals(1, count("SELECT count(*) FROM outbox WHERE body LIKE '%\"PriceDropped\"%' AND body LIKE ?", "%" + back + "%"));
 
-        // Agreed but never paid: the old schedule stays, money that comes late goes back.
-        pricedAt(plan, "OFFLINE", 200_000, 250_000, moved);
+        // Agreed but never paid: the old schedule stays, money that comes late goes back. Payment has not refunded the drop yet and still
+        // holds 250.000đ per session: what was paid is booking's own price, or the second change would cost nothing.
+        pricedAt(plan, "OFFLINE", 250_000, 250_000, moved);
         String unpaid = JsonPath.read(call(post(url), learner, "LEARNER", changeTo("OFFLINE", 2, "14:00", 1, "08:00", 150_000L))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.id");
         call(post("/api/v1/bookings/slot-changes/" + unpaid + "/accept"), tutor, "TUTOR", null).andExpect(jsonPath("$.status").value("AWAITING_PAYMENT"));

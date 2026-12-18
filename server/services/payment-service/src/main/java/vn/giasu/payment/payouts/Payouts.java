@@ -202,6 +202,37 @@ public class Payouts {
         funds.forEach(f -> settlement.reapply(f.receiptId(), f.sessionId()));
     }
 
+    /**
+     * The partner never got the order. What booking decided while it was out applies first, then the same order (same id, so a late
+     * copy of the first request cannot pay twice) goes again for what is still the tutor's.
+     */
+    @Transactional
+    public void notReceived(UUID id) {
+        Payout p = jdbc.sql(SELECT + " WHERE p.id = ? FOR UPDATE OF p").param(id).query(Payout.class).optional().orElse(null);
+        if (p == null || !"SENT".equals(p.status())) return;
+        for (Settlement.Fund f : settlement.ofPayout(id)) {
+            jdbc.sql("UPDATE session_funds SET status = 'ELIGIBLE', payout_id = NULL, updated_at = app_now() WHERE receipt_id = ? AND session_id = ?")
+                    .params(f.receiptId(), f.sessionId()).update();
+            ledger.payout(State.PAYING, State.ELIGIBLE, f.amount(), f.receiptId(), f.sessionId(), id, "NOT_RECEIVED");
+            settlement.reapply(f.receiptId(), f.sessionId());
+        }
+        List<Line> lines = jdbc.sql("""
+                SELECT l.receipt_id, l.session_id, l.amount, l.tutor_amount, f.status, f.status = 'ELIGIBLE' AND f.eligible_at = l.eligible_at AS payable
+                FROM payout_lines l JOIN session_funds f ON f.receipt_id = l.receipt_id AND f.session_id = l.session_id
+                WHERE l.payout_id = ? ORDER BY l.receipt_id, l.session_id FOR UPDATE OF f""").param(id).query(Line.class).list();
+        lines.stream().filter(l -> !l.payable()).forEach(l -> result(p.batchId(), l, l.status() == State.LOCKED ? "LOCKED" : "CHANGED", null));
+        List<Line> due = lines.stream().filter(Line::payable).toList();
+        due.forEach(l -> {
+            jdbc.sql("UPDATE session_funds SET status = 'PAYING', payout_id = ?, updated_at = app_now() WHERE receipt_id = ? AND session_id = ?")
+                    .params(id, l.receiptId(), l.sessionId()).update();
+            ledger.payout(State.ELIGIBLE, State.PAYING, l.amount(), l.receiptId(), l.sessionId(), id, p.month().toString());
+        });
+        // Nothing left: the order stays as it was, failed and without lines, so it waits for no one.
+        if (due.isEmpty()) jdbc.sql("UPDATE payouts SET status = 'FAILED', updated_at = app_now() WHERE id = ?").param(id).update();
+        else jdbc.sql("UPDATE payouts SET amount = ?, status = 'PENDING', updated_at = app_now() WHERE id = ?")
+                .params(due.stream().mapToLong(Line::tutorAmount).sum(), id).update();
+    }
+
     /** Admin pays a refused order again: a new order with a new id, to the tutor's account of today, for what is still theirs. */
     public void retry(UUID id, UUID admin) {
         Payout failed = jdbc.sql(SELECT + " WHERE p.id = ?").param(id).query(Payout.class).optional()

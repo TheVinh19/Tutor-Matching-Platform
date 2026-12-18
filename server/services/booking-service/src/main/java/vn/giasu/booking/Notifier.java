@@ -28,21 +28,28 @@ public class Notifier {
     }
 
     public void send(UUID recipientId, String type, String title, String body, String refType, UUID refId) {
+        send(recipientId, type, title, body, refType, refId, () -> { });
+    }
+
+    /** undelivered: run when the notification service could not take it, outside any transaction, so the caller can try again later. */
+    public void send(UUID recipientId, String type, String title, String body, String refType, UUID refId, Runnable undelivered) {
         Notice notice = new Notice(recipientId, type, title, body, refType, refId);
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override public void afterCommit() { post(notice); }
+                @Override public void afterCommit() { if (!post(notice)) undelivered.run(); }
             });
-        } else {
-            post(notice);
+        } else if (!post(notice)) {
+            undelivered.run();
         }
     }
 
-    void post(Notice notice) {
+    boolean post(Notice notice) {
         try {
             client.post().uri("/api/v1/notifications/internal").body(notice).retrieve().toBodilessEntity();
+            return true;
         } catch (RestClientException e) {
             log.warn("Notification {} for {} not delivered: {}", notice.type(), notice.refId(), e.getMessage());
+            return false;
         }
     }
 }

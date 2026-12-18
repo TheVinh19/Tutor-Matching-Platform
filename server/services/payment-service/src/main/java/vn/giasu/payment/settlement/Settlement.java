@@ -138,11 +138,11 @@ public class Settlement {
                         "sessionId", p.sessionId(), "paidAt", p.paidAt().toInstant().toString(), "chargeId", p.chargeId())));
     }
 
-    /** A top-up booking has not answered for stays held: it belongs to the session only once the change is confirmed. */
+    /** A top-up booking has not answered for stays held: it belongs to the session only once the change is confirmed. Newest top-up first. */
     private List<Fund> funds(UUID subject) {
         return jdbc.sql(SELECT + """
                  WHERE subject_id = ? AND (kind <> 'TOP_UP' OR (SELECT c.plan_confirmed_at FROM charges c WHERE c.id = charge_id) IS NOT NULL)
-                ORDER BY kind = 'TOP_UP' DESC, receipt_id FOR UPDATE""").param(subject).query(Fund.class).list();
+                ORDER BY kind = 'TOP_UP' DESC, (SELECT r.paid_at FROM receipts r WHERE r.id = receipt_id) DESC, receipt_id FOR UPDATE""").param(subject).query(Fund.class).list();
     }
 
     /** The sessions have moved: from now on what is decided about them counts for the top-up too. */

@@ -215,6 +215,17 @@ class ReconciliationPostgresTest {
         Books.check(jdbc);
     }
 
+    /** The very first payment is the one that never reached Lumi: its day is still compared. */
+    @Test
+    void theFirstDayIsComparedEvenWithoutAnyReceipt() throws Exception {
+        at("2030-02-20T08:00:00");
+        UUID held = invoice();
+        listed("PAYMENT", "PAY1", held.toString(), 400000, "PAID", "2030-02-20T08:05:00");
+        doReturn(new PartnerClient.PaymentReport(held, null, "PENDING", null, null)).when(partner).query(held);
+        compareAt("2030-02-21T02:00:00");
+        assertEquals(List.of("2030-02-20 PARTNER MISSING_HERE PAY1 - 400000"), issues());
+    }
+
     /** The partner has a payment whose webhook and lookup never came through: taken in, not reported. */
     @Test
     void lostReportsAreTakenIn() throws Exception {

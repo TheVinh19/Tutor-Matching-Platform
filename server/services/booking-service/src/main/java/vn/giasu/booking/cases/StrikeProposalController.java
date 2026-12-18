@@ -68,7 +68,8 @@ class StrikeProposalController {
     Proposal approve(@AuthenticationPrincipal Jwt jwt, @PathVariable long id, @Valid @RequestBody(required = false) NoteRequest r) {
         Proposal p = pending(id);
         UUID admin = Plans.caller(jwt);
-        cases.strike(p.learnerId(), p.kind(), null, p.sessionId(), p.reason(), admin);
+        UUID incident = jdbc.sql("SELECT incident_id FROM strike_proposals WHERE id = ?").param(id).query(UUID.class).optional().orElse(null);
+        cases.strike(p.learnerId(), p.kind(), null, p.sessionId(), incident, p.reason(), admin);
         decide(id, "APPROVED", admin, r == null ? null : r.note());
         return get(id, false);
     }
