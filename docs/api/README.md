@@ -146,7 +146,7 @@ Job mỗi 60 giây: kế hoạch PROPOSED quá hạn giữ → EXPIRED (buổi H
 
 ## Payment
 
-Lumi giữ tiền học; đối tác chỉ thu và hoàn tiền (spec `docs/superpowers/specs/2026-12-10-payment-escrow-demo-clock-design.md`, hợp đồng với đối tác ở `docs/mock-contract.md`). Không có API xác nhận kế hoạch: booking chốt lịch khi nhận sự kiện `PaymentSucceeded`.
+Lumi giữ tiền học; đối tác chỉ thu và hoàn tiền (spec `docs/superpowers/specs/2026-12-10-payment-escrow-demo-clock-design.md`, hợp đồng với đối tác ở `docs/mock-contract.md`). Không có API xác nhận kế hoạch: booking chốt lịch khi nhận sự kiện `PaymentSucceeded` (`paidAt` là lúc học viên trả). Booking xét hạn giữ lịch theo `paidAt`, không theo lúc nhận sự kiện, và giữ lịch đã hết hạn thêm 2 phút trước khi nhả để sự kiện đến muộn vẫn chốt được.
 
 | Method | Path | Quyền | Ghi chú |
 |---|---|---|---|
@@ -158,7 +158,7 @@ Lumi giữ tiền học; đối tác chỉ thu và hoàn tiền (spec `docs/supe
 | POST | `/api/v1/payments/penalties/{id}/charges` | LEARNER chủ buổi | `{provider?}` → hóa đơn phạt 50% giá buổi, hạn 10 phút và không vượt hạn đóng phạt. Dùng lại hóa đơn còn hạn như kế hoạch. Không còn phải đóng → `409 PENALTY_NOT_DUE`, kể cả khi đã đóng rồi |
 | GET | `/api/v1/payments/slot-changes/{id}` | LEARNER của kế hoạch | Khoản đóng thêm của một lần đổi lịch sang hình thức đắt hơn: `change: {amount, mode, deadline, payable, sessions[]}`, `sepay`, `charge` (hóa đơn mới nhất). Luôn hỏi lại booking. Của người khác → `403 NOT_PLAN_OWNER` |
 | POST | `/api/v1/payments/slot-changes/{id}/charges` | LEARNER của kế hoạch | `{provider?}` → hóa đơn `TOP_UP`, hạn 10 phút và không vượt hạn đổi lịch, phí Lumi theo hóa đơn gốc của kỳ. Không còn phải đóng → `409 TOP_UP_NOT_DUE` |
-| POST | `/api/v1/payments/charges/{id}/check` | LEARNER chủ đơn | "Kiểm tra trạng thái": hỏi đối tác hoặc SePay (khi có `SEPAY_API_TOKEN`) về hóa đơn, hỏi đối tác về các lệnh hoàn đang chờ, trả hóa đơn mới nhất |
+| POST | `/api/v1/payments/charges/{id}/check` | LEARNER chủ đơn | "Kiểm tra trạng thái": hỏi đối tác hoặc SePay (khi có `SEPAY_API_TOKEN`) về hóa đơn; với SePay hỏi cả khi hóa đơn đã trả, khoản chuyển thêm vào cùng QR được ghi nhận rồi tự hoàn `DUPLICATE`; hỏi đối tác về các lệnh hoàn đang chờ, trả hóa đơn mới nhất |
 | POST | `/api/v1/payments/webhooks/partner` | chữ ký HMAC `X-Partner-Signature` | Kết quả thanh toán và hoàn tiền từ đối tác giả lập. Sai chữ ký → `401 INVALID_SIGNATURE`. Webhook lặp → 200, không ghi thêm |
 | POST | `/api/v1/payments/webhooks/sepay` | chữ ký HMAC `X-SePay-Signature`, `X-SePay-Timestamp` | Giao dịch vào tài khoản thử nghiệm → `{"success":true}`. Sai chữ ký hoặc lệch giờ quá 5 phút → `401 INVALID_SIGNATURE`; thiếu trường → `400 INVALID_WEBHOOK` |
 | GET | `/api/v1/payments/admin/receipts/waiting` | ADMIN | Giao dịch chờ xử lý: `reviewReason` = `NO_INVOICE` (không khớp hóa đơn) hoặc `REFUND_FAILED` (đối tác từ chối hoàn). Có `sessionId` khi chỉ phần tiền của một buổi đang chờ |

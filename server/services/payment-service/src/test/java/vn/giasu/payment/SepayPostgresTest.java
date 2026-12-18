@@ -351,6 +351,22 @@ class SepayPostgresTest {
         assertEquals(1L, jdbc.sql("SELECT count(*) FROM receipts WHERE charge_id = ?").param(charge).query(Long.class).single());
     }
 
+    /** Paid, then the same QR paid again and that webhook lost: asking SePay takes it in, and it goes back as a duplicate. */
+    @Test
+    void secondTransferToAPaidInvoiceIsFoundByAsking() throws Exception {
+        String code = invoice();
+        UUID charge = jdbc.sql("SELECT id FROM charges WHERE code = ?").param(code).query(UUID.class).single();
+        OffsetDateTime at = now();
+        long first = IDS.incrementAndGet();
+        webhook(body(first, code, 400000, at, "FT" + first));
+        assertEquals("PAID", state(code));
+        listed = "[" + item(code, 400000, at, "FT" + first) + "," + item(code, 400000, at.plusMinutes(1), "FT-second") + "]";
+        check(charge);
+        assertEquals(List.of("ALLOCATED", "REFUNDING DUPLICATE"), jdbc.sql("""
+                SELECT r.status || coalesce(' ' || f.reason, '') FROM receipts r LEFT JOIN refunds f ON f.receipt_id = r.id
+                WHERE r.charge_id = ? ORDER BY r.paid_at""").param(charge).query(String.class).list());
+    }
+
     @Test
     void askingSepayAfterTheWebhookAddsNothing() throws Exception {
         String code = invoice();

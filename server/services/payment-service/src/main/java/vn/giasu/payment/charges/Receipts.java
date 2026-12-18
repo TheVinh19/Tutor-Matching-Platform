@@ -85,7 +85,7 @@ public class Receipts {
                 .update();
         if (added == 0) return; // the same transaction reported again
         switch (state) {
-            case HELD -> hold(c, id, in.amount());
+            case HELD -> hold(c, id, in.amount(), in.paidAt());
             case REFUNDING -> {
                 ledger.move(State.EXTERNAL, state, in.amount(), id, refunds.order(id, null, in.amount(), refund, null, ""), refund);
                 // The partner's page takes one payment only, so after a wrong amount the learner needs a new request.
@@ -121,7 +121,7 @@ public class Receipts {
         return in.amount() != c.amount() ? "MISMATCH" : null;
     }
 
-    private void hold(Charges.Charge c, UUID receipt, long amount) {
+    private void hold(Charges.Charge c, UUID receipt, long amount, OffsetDateTime paidAt) {
         jdbc.sql("UPDATE charges SET status = 'PAID', updated_at = app_now() WHERE id = ?").param(c.id()).update();
         jdbc.sql("""
                 INSERT INTO session_funds (receipt_id, session_id, charge_id, amount, status, kind, subject_id, tutor_id, fee_percent)
@@ -141,6 +141,7 @@ public class Receipts {
         event.put(topUp ? "changeId" : "planVersion", c.planVersion());
         event.put("kind", c.kind());
         event.put("amount", amount);
+        event.put("paidAt", paidAt.toInstant().toString()); // booking judges its hold by this, not by when the event arrives
         event.put("sessionIds", charges.items(c.id()).stream().map(Charges.Item::sessionId).toList());
         outbox.add(Refunds.TOPIC, c.planId().toString(), topUp ? "TopUpPaid" : "PaymentSucceeded", event);
         notifier.send(c.learnerId(), "PAYMENT_RECEIVED", "Đã nhận " + Refunds.money(amount), "Hóa đơn " + c.code() + ": đang xác nhận lịch học.", c.planId());

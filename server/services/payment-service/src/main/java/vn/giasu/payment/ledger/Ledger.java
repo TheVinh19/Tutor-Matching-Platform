@@ -50,6 +50,24 @@ public class Ledger {
                 .params(from.name(), to.name(), reason, receipt).update();
     }
 
+    /**
+     * A step of a whole transaction's refund. Money already split into sessions moves session by session, so the ledger of each session
+     * adds up as well as the total; a transaction that never paid an invoice moves as one.
+     */
+    public void wholeRefund(State from, State to, long amount, UUID receipt, UUID refund, UUID actor, String reason) {
+        long split = jdbc.sql("SELECT coalesce(sum(amount), 0) FROM session_funds WHERE receipt_id = ? AND status = 'REFUNDING'").param(receipt)
+                .query(Long.class).single();
+        if (split != amount) {
+            add(AppTime.now(), from, to, amount, receipt, null, refund, null, actor, reason);
+            return;
+        }
+        jdbc.sql("""
+                INSERT INTO ledger_entries (at, from_state, to_state, amount, receipt_id, session_id, refund_id, actor_id, reason)
+                SELECT ?, ?, ?, amount, receipt_id, session_id, ?, ?, ? FROM session_funds
+                WHERE receipt_id = ? AND status = 'REFUNDING' AND amount > 0 ORDER BY session_id""")
+                .params(AppTime.now(), from.name(), to.name(), refund, actor, reason, receipt).update();
+    }
+
     /** A part of 0đ (fee 0% or 100%) is no movement. */
     private void add(OffsetDateTime at, State from, State to, long amount, UUID receipt, UUID session, UUID refund, UUID payout, UUID actor, String reason) {
         if (amount == 0) return;

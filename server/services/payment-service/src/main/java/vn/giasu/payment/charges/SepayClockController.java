@@ -23,6 +23,8 @@ class SepayClockController {
     @Transactional
     void prepare() {
         // Takes the row Charges.sepayState reads FOR SHARE: an invoice being created is either seen below or refused.
+        // shortcut: one minute covers the jump's few calls; if they ever take longer, a SePay invoice opened meanwhile is judged late and
+        // refunded. Tie the block to the jump's id when that happens.
         jdbc.sql("UPDATE demo_clock SET sepay_blocked_until = app_now() + interval '1 minute'").update();
         boolean open = jdbc.sql("SELECT EXISTS (SELECT 1 FROM charges WHERE provider = 'SEPAY_SANDBOX' AND status = 'PENDING' AND expires_at > app_now())")
                 .query(Boolean.class).single();

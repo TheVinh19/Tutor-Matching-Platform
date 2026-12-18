@@ -52,7 +52,7 @@ public class HoldJobs {
         return jdbc.sql("""
                 WITH expired AS (
                     UPDATE plans SET status = 'EXPIRED', closed_at = hold_expires_at, updated_at = app_now()
-                    WHERE status = 'PROPOSED' AND hold_expires_at <= app_now() RETURNING id)
+                    WHERE status = 'PROPOSED' AND hold_expires_at + interval '2 minutes' <= app_now() RETURNING id)
                 UPDATE sessions SET status = 'RELEASED', updated_at = app_now()
                 WHERE status = 'HELD' AND plan_id IN (SELECT id FROM expired)""").update();
     }

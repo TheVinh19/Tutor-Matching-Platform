@@ -109,14 +109,17 @@ class BookingApiPostgresTest {
     }
 
     /** payment-service's PaymentSucceeded for the plan's current proposal and held sessions; returns the event as delivered. */
-    String pay(UUID plan) {
+    String pay(UUID plan) { return pay(plan, null); }
+
+    /** paidAt: when the learner paid, as payment reports it; null leaves it out, like an event from before it was sent. */
+    String pay(UUID plan, java.time.Instant paidAt) {
         String version = jdbc.sql("SELECT proposed_at FROM plans WHERE id = ?").param(plan).query(java.time.OffsetDateTime.class).single()
                 .toInstant().toString();
         List<String> held = jdbc.sql("SELECT id::text FROM sessions WHERE plan_id = ? AND status = 'HELD'").param(plan).query(String.class).list();
         String event = """
                 {"eventId":"%s","type":"PaymentSucceeded","payload":{"chargeId":"%s","planId":"%s","planVersion":"%s","kind":"PLAN",
-                "amount":800000,"sessionIds":[%s]}}""".formatted(UUID.randomUUID(), UUID.randomUUID(), plan, version,
-                held.stream().map(id -> "\"" + id + "\"").collect(java.util.stream.Collectors.joining(",")));
+                "amount":800000,%s"sessionIds":[%s]}}""".formatted(UUID.randomUUID(), UUID.randomUUID(), plan, version,
+                paidAt == null ? "" : "\"paidAt\":\"" + paidAt + "\",", held.stream().map(id -> "\"" + id + "\"").collect(java.util.stream.Collectors.joining(",")));
         return pay(event);
     }
 
@@ -434,7 +437,7 @@ class BookingApiPostgresTest {
         openMondayMorning(tutor);
         UUID plan = requestPlan(learner, tutor);
         propose(tutor, plan, "08:00").andExpect(status().isOk());
-        jdbc.sql("UPDATE plans SET hold_expires_at = now() - interval '1 minute' WHERE id = ?").param(plan).update();
+        jdbc.sql("UPDATE plans SET hold_expires_at = now() - interval '3 minutes' WHERE id = ?").param(plan).update();
 
         // Paid, but the hold ran out while the partner was confirming: booking refuses, payment refunds.
         pay(plan);
@@ -444,6 +447,22 @@ class BookingApiPostgresTest {
         propose(tutor, other, "08:00").andExpect(status().isOk()); // propose frees expired holds first
         call(get("/api/v1/bookings/plans/" + plan), learner, "LEARNER", null)
                 .andExpect(jsonPath("$.plan.status").value("EXPIRED")).andExpect(jsonPath("$.sessions", hasSize(0)));
+    }
+
+    /** Paid ten seconds before the hold ran out, reported a minute after: the plan is still confirmed. */
+    @Test
+    void paidInTimeButReportedLateStillConfirms() throws Exception {
+        UUID tutor = UUID.randomUUID();
+        UUID learner = UUID.randomUUID();
+        openMondayMorning(tutor);
+        UUID plan = requestPlan(learner, tutor);
+        propose(tutor, plan, "08:00").andExpect(status().isOk());
+        java.time.Instant hold = java.time.Instant.now().minusSeconds(60);
+        jdbc.sql("UPDATE plans SET hold_expires_at = ? WHERE id = ?").params(java.sql.Timestamp.from(hold), plan).update();
+        jobs.releaseExpired(); // the hold job ran meanwhile
+        pay(plan, hold.minusSeconds(10));
+        assertEquals(1L, outboxCount(plan, "PlanConfirmed"));
+        assertEquals(0L, outboxCount(plan, "PlanConfirmFailed"));
     }
 
     @Test

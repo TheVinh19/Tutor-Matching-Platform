@@ -201,7 +201,8 @@ export function PaymentStatus({ planId }: { planId: string }) {
           {(charge.status === "EXPIRED" || charge.status === "FAILED") && (
             <PayCard planId={planId} />
           )}
-          {(charge.status === "PENDING" || charge.status === "EXPIRED" || refunding) && (
+          {/* SePay: the same QR can be paid twice, so a paid invoice can still be checked for a second transfer. */}
+          {(charge.status === "PENDING" || charge.status === "EXPIRED" || refunding || (paid && charge.provider === "SEPAY_SANDBOX")) && (
             <Button variant="outline" disabled={action.pending} onClick={check}>{action.pending ? "Đang kiểm tra…" : "Kiểm tra trạng thái"}</Button>
           )}
           {confirmed && <Link href={`/learner/plans/${planId}`} className={buttonVariants()}>Xem lịch học</Link>}

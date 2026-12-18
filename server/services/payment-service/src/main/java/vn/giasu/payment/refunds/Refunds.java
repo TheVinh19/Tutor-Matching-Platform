@@ -100,7 +100,7 @@ public class Refunds {
         State to = done ? State.REFUNDED : State.REVIEW;
         if (!done) log.warn("Partner refused refund {} of transaction {} {}", f.id(), f.provider(), f.providerTxn());
         if (f.sessionId() == null) {
-            ledger.move(State.REFUNDING, to, f.amount(), f.receiptId(), f.id(), f.reason());
+            ledger.wholeRefund(State.REFUNDING, to, f.amount(), f.receiptId(), f.id(), null, f.reason());
             jdbc.sql("UPDATE receipts SET status = ?, review_reason = ?, updated_at = app_now() WHERE id = ?")
                     .params(to.name(), done ? null : "REFUND_FAILED", f.receiptId()).update();
             if (done) jdbc.sql("UPDATE session_funds SET status = 'REFUNDED', updated_at = app_now() WHERE receipt_id = ?").param(f.receiptId()).update();
@@ -142,7 +142,8 @@ public class Refunds {
                     .params(receiptId, sessionId).update();
         }
         UUID refund = order(receiptId, sessionId, r.amount(), "MANUAL", admin, note, r.partial());
-        ledger.byAdmin(State.REVIEW, State.REFUNDING, r.amount(), receiptId, sessionId, refund, admin, "MANUAL");
+        if (sessionId == null) ledger.wholeRefund(State.REVIEW, State.REFUNDING, r.amount(), receiptId, refund, admin, "MANUAL");
+        else ledger.byAdmin(State.REVIEW, State.REFUNDING, r.amount(), receiptId, sessionId, refund, admin, "MANUAL");
     }
 
     public List<Waiting> waiting() {

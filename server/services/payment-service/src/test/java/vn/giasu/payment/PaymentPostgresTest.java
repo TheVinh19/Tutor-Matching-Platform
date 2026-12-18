@@ -283,6 +283,11 @@ class PaymentPostgresTest {
         assertEquals(0L, held(charge));
         refunds.answered(refundOf(txn), "OK");
         assertEquals(4L, jdbc.sql("SELECT count(*) FROM session_funds WHERE charge_id = ? AND status = 'REFUNDED'").param(charge).query(Long.class).single());
+        // The ledger of each session adds up to where its money is, not only the total.
+        assertEquals(List.of(), jdbc.sql("""
+                SELECT f.session_id::text FROM session_funds f WHERE f.charge_id = ? AND f.amount <> (SELECT coalesce(sum(CASE WHEN e.to_state = 'REFUNDED'
+                    THEN e.amount ELSE -e.amount END), 0) FROM ledger_entries e WHERE e.session_id = f.session_id AND 'REFUNDED' IN (e.from_state, e.to_state))""")
+                .param(charge).query(String.class).list());
         start(); // the proposal can be paid again if booking still holds it
     }
 

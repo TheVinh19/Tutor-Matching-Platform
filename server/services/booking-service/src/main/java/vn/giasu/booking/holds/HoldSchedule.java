@@ -54,7 +54,7 @@ class HoldSchedule implements DemoJob {
                         WHERE p.status = 'CONFIRMED' AND (p.end_date + 1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh' > app_now()
                           AND EXISTS (SELECT 1 FROM sessions s WHERE s.plan_id = p.id AND s.status IN ('MAKEUP_PENDING', 'LOCKED'))
                     UNION ALL
-                    SELECT min(hold_expires_at) AS t FROM plans WHERE status = 'PROPOSED' AND hold_expires_at > app_now()
+                    SELECT min(hold_expires_at + interval '2 minutes') AS t FROM plans WHERE status = 'PROPOSED' AND hold_expires_at + interval '2 minutes' > app_now()
                     UNION ALL SELECT min(confirm_deadline) FROM sessions
                         WHERE status = 'COMPLETED_PENDING_CONFIRM' AND started_at IS NOT NULL AND confirm_deadline > app_now()
                     UNION ALL SELECT min(absent_deadline) FROM sessions WHERE status = 'LEARNER_ABSENT_PENDING' AND absent_deadline > app_now()

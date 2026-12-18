@@ -139,10 +139,9 @@ class ChargeController {
     @PreAuthorize("hasRole('LEARNER')")
     ChargeView check(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
         Charges.Charge c = owned(jwt, charges.get(id));
-        if (List.of("PENDING", "EXPIRED").contains(c.status())) {
-            if (Charges.SEPAY_SANDBOX.equals(c.provider())) sepayPayments.recover(c);
-            else receipts.onPartnerReport(partner.query(id), "query");
-        }
+        // A QR can be paid again after the invoice is paid: SePay is always asked, each transfer it lists is recorded once.
+        if (Charges.SEPAY_SANDBOX.equals(c.provider())) sepayPayments.recover(c);
+        else if (List.of("PENDING", "EXPIRED").contains(c.status())) receipts.onPartnerReport(partner.query(id), "query");
         refunds.find("f.status = 'SENT' AND r.charge_id = ?", id).forEach(jobs::lookup);
         return view(charges.get(id));
     }

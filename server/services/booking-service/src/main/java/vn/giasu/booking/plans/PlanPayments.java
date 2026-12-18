@@ -1,5 +1,6 @@
 package vn.giasu.booking.plans;
 
+import java.time.OffsetDateTime;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -24,7 +25,8 @@ import vn.giasu.common.time.AppTime;
 public class PlanPayments {
     static final String TOPIC = "booking.events";
 
-    record Paid(UUID chargeId, UUID planId, String planVersion, String kind, Long amount, List<UUID> sessionIds) {}
+    /** paidAt: when the learner paid; missing in events sent before it was added. */
+    record Paid(UUID chargeId, UUID planId, String planVersion, String kind, Long amount, List<UUID> sessionIds, OffsetDateTime paidAt) {}
 
     private final JdbcClient jdbc;
     private final Plans plans;
@@ -84,7 +86,9 @@ public class PlanPayments {
 
     private String refusal(Plans.Plan plan, Paid p) {
         if (plan.confirmedAt() != null) return "ALREADY_CONFIRMED";
-        if (!"PROPOSED".equals(plan.status()) || !plan.holdExpiresAt().isAfter(AppTime.now())) return "HOLD_EXPIRED";
+        // Judged by when the learner paid, not when the report arrived: HoldJobs keeps an expired hold a little longer for that.
+        OffsetDateTime paidAt = p.paidAt() == null ? AppTime.now() : p.paidAt();
+        if (!"PROPOSED".equals(plan.status()) || !plan.holdExpiresAt().isAfter(paidAt)) return "HOLD_EXPIRED";
         if (!version(plan).equals(p.planVersion())) return "VERSION_CHANGED";
         Set<UUID> held = new HashSet<>(jdbc.sql("SELECT id FROM sessions WHERE plan_id = ? AND status = 'HELD'").param(plan.id()).query(UUID.class).list());
         return held.equals(new HashSet<>(p.sessionIds())) ? null : "SESSIONS_CHANGED";
