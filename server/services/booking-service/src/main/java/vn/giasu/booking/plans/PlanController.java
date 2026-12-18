@@ -194,6 +194,7 @@ class PlanController {
     @Transactional
     PlanDetail propose(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody ProposeRequest r) {
         holds.releaseExpired(); // expired holds of other plans must not block this proposal
+        holds.expireSlotChanges();
         Plan plan = plans.getForUpdate(id);
         Plans.require(plan.tutorId().equals(Plans.caller(jwt)), "NOT_PLAN_TUTOR", "Không phải gia sư của kế hoạch này");
         Plans.requireStatus("REQUESTED".equals(plan.status()), "Chỉ lập kế hoạch cho yêu cầu đang chờ");

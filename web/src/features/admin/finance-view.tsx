@@ -143,6 +143,13 @@ function Transactions({ type, query, summary }: { type: TransactionType; query: 
             <span><b>{data.count}</b> giao dịch · tổng <b>{fmtMoney(data.amount)}</b></span>
             {applied.map((k) => <span key={k} className="rounded-md bg-accent px-2 py-0.5 text-xs break-all">{FILTERS[k]}: {shown(k)}</span>)}
             {applied.length > 0 && <Link href={href({ ...keep(query, RANGE), type })} scroll={false} className="text-primary underline">Xóa bộ lọc</Link>}
+            {/* A plain link: the browser saves the file itself. shortcut: an error (over 50.000 rows) downloads as JSON, show it inline if admins hit it. */}
+            {data.count > 0 && (
+              <a href={`/bff/v1/payments/admin/transactions/export?${new URLSearchParams(filter)}`} download
+                 className={cn(buttonVariants({ variant: "outline", size: "sm" }), "ms-auto")}>
+                <ArrowDownToLine aria-hidden /> Xuất Excel
+              </a>
+            )}
           </p>
           {data.items.length === 0 ? <Empty>Không có giao dịch nào khớp. Thử nới khoảng ngày hoặc xóa bộ lọc.</Empty> : <Rows type={type} rows={data.items} />}
           {pages > 1 && (

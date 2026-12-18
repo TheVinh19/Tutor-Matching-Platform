@@ -51,10 +51,10 @@ public class PaymentJobs implements DemoJob {
 
     /** Money is held but booking has neither confirmed nor refused the schedule after 10 minutes: report the payment again. */
     private void resendUnanswered() {
-        List<Charges.Charge> unanswered = jdbc.sql(Charges.SELECT + " WHERE status = 'PAID' AND plan_confirmed_at IS NULL AND kind IN ('PLAN', 'RENEWAL') ORDER BY updated_at LIMIT 50")
+        List<Charges.Charge> unanswered = jdbc.sql(Charges.SELECT + " WHERE status = 'PAID' AND plan_confirmed_at IS NULL AND kind <> 'PENALTY' ORDER BY updated_at LIMIT 50")
                 .query(Charges.Charge.class).list();
         for (Charges.Charge c : unanswered) {
-            if (outbox.resend(Refunds.TOPIC, c.planId().toString(), "PaymentSucceeded", ANSWER_WAIT) > 0) {
+            if (outbox.resend(Refunds.TOPIC, c.planId().toString(), Charges.TOP_UP.equals(c.kind()) ? "TopUpPaid" : "PaymentSucceeded", ANSWER_WAIT) > 0) {
                 log.warn("No answer from booking for paid charge {}, reporting the payment again", c.id());
             }
         }

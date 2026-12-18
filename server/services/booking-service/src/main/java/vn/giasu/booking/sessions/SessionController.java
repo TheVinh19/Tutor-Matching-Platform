@@ -75,7 +75,7 @@ class SessionController {
         LocalDate start = from != null ? from : Schedule.today().minusDays(7);
         LocalDate end = to != null ? to : Schedule.today().plusDays(60);
         String column = "TUTOR".equals(jwt.getClaimAsString("role")) ? "tutor_id" : "learner_id";
-        return jdbc.sql(Plans.SESSION_SELECT + " WHERE " + column + " = :me AND status NOT IN ('HELD', 'RELEASED')"
+        return jdbc.sql(Plans.SESSION_SELECT + " WHERE " + column + " = :me AND status NOT IN ('HELD', 'RELEASED', 'CHANGE_HELD')"
                         + " AND start_at >= :from AND start_at < :to ORDER BY start_at")
                 .param("me", Plans.caller(jwt))
                 .param("from", start.atStartOfDay(Schedule.ZONE).toOffsetDateTime())

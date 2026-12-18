@@ -137,26 +137,32 @@ public class Receipts {
         Map<String, Object> event = new LinkedHashMap<>();
         event.put("chargeId", c.id());
         event.put("planId", c.planId());
-        event.put("planVersion", c.planVersion());
+        boolean topUp = Charges.TOP_UP.equals(c.kind());
+        event.put(topUp ? "changeId" : "planVersion", c.planVersion());
         event.put("kind", c.kind());
         event.put("amount", amount);
         event.put("sessionIds", charges.items(c.id()).stream().map(Charges.Item::sessionId).toList());
-        outbox.add(Refunds.TOPIC, c.planId().toString(), "PaymentSucceeded", event);
+        outbox.add(Refunds.TOPIC, c.planId().toString(), topUp ? "TopUpPaid" : "PaymentSucceeded", event);
         notifier.send(c.learnerId(), "PAYMENT_RECEIVED", "Đã nhận " + Refunds.money(amount), "Hóa đơn " + c.code() + ": đang xác nhận lịch học.", c.planId());
     }
 
     private static UUID penalty(Charges.Charge c) { return UUID.fromString(c.planVersion()); }
 
-    /** booking.events: PlanConfirmed stamps the invoice; PlanConfirmFailed sends back everything it held; outcomes move the money. Repeats are ignored. */
+    /**
+     * booking.events: PlanConfirmed stamps the invoice of a period or of a slot change; PlanConfirmFailed sends back everything it held;
+     * PriceDropped sends back the difference; outcomes move the money. Repeats are ignored.
+     */
     @Transactional
     public void onBookingEvent(ProcessedEvents.Event e) {
         if (!processed.firstTime(e.eventId())) return;
         if (List.of("SessionOutcome", "PenaltyOutcome").contains(e.type())) settlement.apply(json.treeToValue(e.payload(), BookingClient.Outcome.class));
+        if ("PriceDropped".equals(e.type())) settlement.priceDropped(json.treeToValue(e.payload(), Settlement.PriceDrop.class));
         if (!List.of("PlanConfirmed", "PlanConfirmFailed").contains(e.type()) || e.payload().get("chargeId") == null) return;
         UUID chargeId = UUID.fromString(e.payload().get("chargeId").asString());
         if ("PlanConfirmed".equals(e.type())) {
             jdbc.sql("UPDATE charges SET plan_confirmed_at = coalesce(plan_confirmed_at, app_now()), updated_at = app_now() WHERE id = ?")
                     .param(chargeId).update();
+            settlement.topUpConfirmed(chargeId);
             return;
         }
         Charges.Charge c = charges.forUpdate(chargeId).orElse(null);

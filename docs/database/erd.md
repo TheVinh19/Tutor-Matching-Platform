@@ -139,6 +139,8 @@ erDiagram
         date offer_from
         date offer_to
         bigint price "giá đã trả, để hiện tiền phạt"
+        varchar(8) mode "trống: theo kế hoạch; ONLINE | OFFLINE sau khi đổi hình thức"
+        uuid moves_session FK "chỉ dòng CHANGE_HELD: giờ mới giữ cho buổi này"
         timestamptz updated_at
     }
     session_incidents {
@@ -249,6 +251,7 @@ erDiagram
         uuid receipt_id FK
         uuid session_id "trống: hoàn cả giao dịch"
         bigint amount
+        boolean partial "hoàn một phần tiền của buổi (PRICE_DROP)"
         varchar(16) reason
         varchar(16) status "PENDING | SENT | DONE | FAILED"
         uuid requested_by "admin, nullable"

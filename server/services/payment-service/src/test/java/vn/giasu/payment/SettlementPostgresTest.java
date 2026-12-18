@@ -359,4 +359,52 @@ class SettlementPostgresTest {
         assertEquals(0, Fees.tutorShare(200000, 100));
         assertEquals(200000, Fees.tutorShare(200000, 0));
     }
+
+    void bookingSays(String type, String payload) {
+        receipts.onBookingEvent(processed.parse("{\"eventId\":\"" + UUID.randomUUID() + "\",\"type\":\"" + type + "\",\"payload\":" + payload + "}"));
+    }
+
+    long fundOf(UUID s, String kind) {
+        return count("SELECT coalesce(sum(amount), 0) FROM session_funds WHERE session_id = ? AND kind = ? AND status = 'HELD'", s, kind);
+    }
+
+    @Test
+    void topUpIsPaidAtTheFeeOfThePeriodAndAPriceDropSendsBackOnlyTheDifference() throws Exception {
+        paidPlan();
+        call(get("/api/v1/payments/internal/plans/" + plan + "/mode-prices?mode=OFFLINE"), UUID.randomUUID(), "SERVICE")
+                .andExpect(jsonPath("$.length()").value(2)).andExpect(jsonPath("$[0].paid").value(200000)).andExpect(jsonPath("$[0].price").value(250000));
+        call(put("/api/v1/payments/admin/fee").contentType(MediaType.APPLICATION_JSON).content("{\"percent\":10}"), UUID.randomUUID(), "ADMIN")
+                .andExpect(status().isOk());
+        UUID change = UUID.randomUUID();
+        when(booking.topUp(change)).thenReturn(new BookingClient.TopUp(change, plan, learner, tutor, "AWAITING_PAYMENT", now.plusHours(5), "OFFLINE", 100000,
+                List.of(new BookingClient.TopUpSession(session, now.plusDays(3), 50000), new BookingClient.TopUpSession(other, now.plusDays(10), 50000))));
+        call(get("/api/v1/payments/slot-changes/" + change), learner, "LEARNER").andExpect(jsonPath("$.change.payable").value(true));
+        call(post("/api/v1/payments/slot-changes/" + change + "/charges"), UUID.randomUUID(), "LEARNER").andExpect(status().isForbidden());
+        UUID charge = start("/api/v1/payments/slot-changes/" + change + "/charges");
+        assertEquals(15, count("SELECT fee_percent FROM charges WHERE id = ?", charge)); // that of the period, not today's 10%
+        jdbc.sql("DELETE FROM fee_settings WHERE percent = 10").update(); // the fee is shared by every test of this class
+        paid(charge, 100000, OffsetDateTime.now(ZoneOffset.UTC));
+        assertEquals(1, count("SELECT count(*) FROM outbox WHERE body LIKE '%TopUpPaid%' AND body LIKE ?", "%" + change + "%"));
+        call(get("/api/v1/payments/slot-changes/" + change), learner, "LEARNER").andExpect(jsonPath("$.change.payable").value(false));
+
+        // Until booking has moved the sessions, the top-up does not follow them.
+        says(session, 1, "ACCEPTED", now.minusDays(1));
+        assertEquals(50000, fundOf(session, "TOP_UP"));
+        bookingSays("PlanConfirmed", "{\"planId\":\"" + plan + "\",\"chargeId\":\"" + charge + "\"}");
+        assertEquals(250000, count("SELECT sum(amount) FROM session_funds WHERE session_id = ? AND status = 'ELIGIBLE'", session));
+        assertEquals(212500, count("SELECT sum((amount * (100 - fee_percent) + 50) / 100) FROM session_funds WHERE session_id = ?", session));
+
+        // Online again: the whole top-up goes back; 30.000đ less again takes a part of the tuition, the rest stays held.
+        bookingSays("PriceDropped", "{\"planId\":\"" + plan + "\",\"changeId\":\"" + UUID.randomUUID() + "\",\"items\":[{\"sessionId\":\"" + other
+                + "\",\"amount\":80000}]}");
+        assertEquals(0, fundOf(other, "TOP_UP"));
+        assertEquals(170000, fundOf(other, "SESSION"));
+        List<UUID> orders = jdbc.sql("SELECT id FROM refunds WHERE session_id = ? AND reason = 'PRICE_DROP' ORDER BY partial").param(other).query(UUID.class).list();
+        assertEquals(2, orders.size());
+        orders.forEach(o -> refunds.answered(o, "OK"));
+        assertEquals("HELD", fund(other, "status"));
+        says(other, 1, "ACCEPTED", now); // the refunded top-up is no longer the session's: nothing owed to the tutor for it
+        assertEquals(0, count("SELECT count(*) FROM recoveries"));
+        assertEquals(170000, count("SELECT sum(amount) FROM session_funds WHERE session_id = ? AND status = 'ELIGIBLE'", other));
+    }
 }

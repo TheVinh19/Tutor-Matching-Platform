@@ -103,6 +103,7 @@ services:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
       IDENTITY_SERVICE_URL: http://identity-service:8081
       TUTOR_SERVICE_URL: http://tutor-service:8082
+      PAYMENT_SERVICE_URL: http://payment-service:8084
       NOTIFICATION_SERVICE_URL: http://notification-service:8085
       KAFKA_BOOTSTRAP_SERVERS: kafka:19092
       DB_URL: jdbc:postgresql://postgres:5432/learning_db

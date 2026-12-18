@@ -7,9 +7,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import vn.giasu.common.time.AppTime;
+import vn.giasu.common.web.ApiException;
 
 /** Read side of the finance pages (TASK 6.9.1): totals of a period, the balances now, and every transaction under one filter. */
 @Component
@@ -80,6 +82,18 @@ public class Finance {
         List<Row> items = jdbc.sql("SELECT * " + where + " ORDER BY at DESC, id LIMIT :size OFFSET :skip").params(params).param("size", size)
                 .param("skip", (long) page * size).query(Row.class).list();
         return new Page(items, page, size, total.count(), total.amount());
+    }
+
+    /** Most rows one Excel file holds: past that the admin narrows the filter. */
+    public static final int EXPORT_MAX = 50_000;
+
+    /** Every row of the filter, with the same totals as the page. */
+    public Page all(Filter f) {
+        Page p = page(f, 0, EXPORT_MAX);
+        if (p.count() > EXPORT_MAX) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "TOO_MANY_ROWS", "Quá " + EXPORT_MAX + " giao dịch, hãy thu hẹp bộ lọc", Map.of("count", p.count()));
+        }
+        return p;
     }
 
     private static String where(Filter f, Map<String, Object> params) {

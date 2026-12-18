@@ -56,10 +56,13 @@ public class Penalties {
 
     static ApiException notDue() { return new ApiException(HttpStatus.CONFLICT, "PENALTY_NOT_DUE", "Khoản phạt này không còn cần đóng"); }
 
-    /** The tuition line of the session in the paid invoice of its period. */
+    /** The tuition line of the session in the paid invoice of its period; amount: its price now, after a change of mode. */
     private Optional<Charges.Item> item(UUID sessionId) {
         return jdbc.sql("""
-                SELECT i.session_id, i.start_at, i.rank, i.mode, i.unit_price, i.amount FROM charge_items i JOIN charges c ON c.id = i.charge_id
+                SELECT i.session_id, i.start_at, i.rank, i.mode, i.unit_price,
+                       (SELECT sum(f.amount) FROM session_funds f JOIN charges t ON t.id = f.charge_id WHERE f.session_id = i.session_id AND (f.charge_id = c.id
+                            OR t.kind = 'TOP_UP' AND t.plan_confirmed_at IS NOT NULL AND f.status NOT IN ('REFUNDING', 'REFUNDED', 'REVIEW'))) AS amount
+                FROM charge_items i JOIN charges c ON c.id = i.charge_id
                 WHERE i.session_id = ? AND c.status = 'PAID' AND c.kind IN ('PLAN', 'RENEWAL')""").param(sessionId).query(Charges.Item.class).optional();
     }
 }

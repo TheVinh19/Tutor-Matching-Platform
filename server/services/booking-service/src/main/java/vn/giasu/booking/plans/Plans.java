@@ -31,7 +31,7 @@ public class Plans {
                           OffsetDateTime completedAt, OffsetDateTime confirmDeadline, OffsetDateTime confirmedAt,
                           boolean autoConfirmed, String disputeReason, LocalDate offerFrom, LocalDate offerTo,
                           OffsetDateTime startedAt, Integer lateMinutes, String earlyEndBy, String earlyEndNote,
-                          String absentNote, OffsetDateTime absentDeadline, OffsetDateTime cancelDeadline, Long price) {}
+                          String absentNote, OffsetDateTime absentDeadline, OffsetDateTime cancelDeadline, Long price, String mode) {}
 
     public static final String PLAN_SELECT = """
             SELECT id, learner_id, tutor_id, subject_code, level_code, mode, note, status, payment_status, reject_reason,
@@ -40,7 +40,8 @@ public class Plans {
     public static final String SESSION_SELECT = """
             SELECT id, plan_id, tutor_id, learner_id, start_at, end_at, status, meet_link, cancel_reason, cancelled_by, cancelled_at,
                    completed_at, confirm_deadline, confirmed_at, auto_confirmed, dispute_reason, offer_from, offer_to,
-                   started_at, late_minutes, early_end_by, early_end_note, absent_note, absent_deadline, cancel_deadline, price FROM sessions""";
+                   started_at, late_minutes, early_end_by, early_end_note, absent_note, absent_deadline, cancel_deadline, price,
+                   coalesce(mode, (SELECT p.mode FROM plans p WHERE p.id = plan_id)) AS mode FROM sessions""";
 
     private final JdbcClient jdbc;
     private final Notifier notifier;
@@ -67,7 +68,7 @@ public class Plans {
     }
 
     public List<Session> sessionsOf(UUID planId) {
-        return jdbc.sql(SESSION_SELECT + " WHERE plan_id = ? AND status <> 'RELEASED' ORDER BY start_at").param(planId).query(Session.class).list();
+        return jdbc.sql(SESSION_SELECT + " WHERE plan_id = ? AND status NOT IN ('RELEASED', 'CHANGE_HELD') ORDER BY start_at").param(planId).query(Session.class).list();
     }
 
     public Session session(UUID id, boolean forUpdate) {

@@ -30,24 +30,28 @@ public class Refunds {
     private static final Logger log = LoggerFactory.getLogger(Refunds.class);
     public static final String TOPIC = "payment.events";
 
-    public record Refund(UUID id, UUID receiptId, UUID sessionId, String provider, String providerTxn, long amount, String reason, String status) {}
+    public record Refund(UUID id, UUID receiptId, UUID sessionId, String provider, String providerTxn, long amount, String reason, String status, boolean partial) {}
     /** What the learner sees of money going back: one row per transaction, or per session of it, with the last refund order. */
     public record Returned(String providerTxn, long amount, OffsetDateTime paidAt, String status, String reason, OffsetDateTime updatedAt,
                            String kind, UUID sessionId) {}
     /** Money waiting for an admin; the invoice fields are empty when nobody knows what it pays. sessionId: only that session's part waits. */
     public record Waiting(UUID id, UUID sessionId, String provider, String providerTxn, long amount, OffsetDateTime paidAt, String content, String reviewReason,
                           String chargeCode, UUID planId, UUID learnerId, String refundReason) {}
-    record Stuck(long amount, String status) {}
+    record Stuck(long amount, String status, boolean partial) {}
     record Payer(UUID chargeId, String code, UUID planId, UUID learnerId) {}
 
     private static final String SELECT = """
-            SELECT f.id, f.receipt_id, f.session_id, r.provider, r.provider_txn, f.amount, f.reason, f.status
+            SELECT f.id, f.receipt_id, f.session_id, r.provider, r.provider_txn, f.amount, f.reason, f.status, f.partial
             FROM refunds f JOIN receipts r ON r.id = f.receipt_id""";
 
     /** s = session_funds: the partner refused this session's refund and nobody ordered a new one. */
     private static final String STUCK = """
             (s.status = 'REVIEW' OR s.returned_at IS NOT NULL AND (SELECT f.status FROM refunds f WHERE f.receipt_id = s.receipt_id
-                AND f.session_id = s.session_id ORDER BY f.created_at DESC, f.sent_at DESC LIMIT 1) = 'FAILED')""";
+                AND f.session_id = s.session_id AND NOT f.partial ORDER BY f.created_at DESC, f.sent_at DESC LIMIT 1) = 'FAILED')""";
+    /** The last order for a part of a session's money (a price drop), where the partner refused it. */
+    public static final String STUCK_PARTS = """
+            SELECT * FROM (SELECT DISTINCT ON (receipt_id, session_id) receipt_id, session_id, amount, status FROM refunds WHERE partial
+                           ORDER BY receipt_id, session_id, created_at DESC, sent_at DESC) part WHERE status = 'FAILED'""";
 
     private final JdbcClient jdbc;
     private final Ledger ledger;
@@ -64,9 +68,15 @@ public class Refunds {
     /** The order for money just marked REFUNDING: a whole transaction, or one session of it. actor: the admin, null when the system decided. */
     @Transactional(propagation = Propagation.MANDATORY)
     public UUID order(UUID receiptId, UUID sessionId, long amount, String reason, UUID actor, String note) {
+        return order(receiptId, sessionId, amount, reason, actor, note, false);
+    }
+
+    /** partial: the rest of the session's money stays where it is. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public UUID order(UUID receiptId, UUID sessionId, long amount, String reason, UUID actor, String note, boolean partial) {
         UUID id = UUID.randomUUID();
-        jdbc.sql("INSERT INTO refunds (id, receipt_id, session_id, amount, reason, status, requested_by, note) VALUES (?, ?, ?, ?, ?, 'PENDING', ?, ?)")
-                .params(id, receiptId, sessionId, amount, reason, actor, note).update();
+        jdbc.sql("INSERT INTO refunds (id, receipt_id, session_id, amount, reason, status, requested_by, note, partial) VALUES (?, ?, ?, ?, ?, 'PENDING', ?, ?, ?)")
+                .params(id, receiptId, sessionId, amount, reason, actor, note, partial).update();
         long ordered = jdbc.sql("SELECT sum(amount) FROM refunds WHERE receipt_id = ? AND status <> 'FAILED'").param(receiptId).query(Long.class).single();
         long received = jdbc.sql("SELECT amount FROM receipts WHERE id = ?").param(receiptId).query(Long.class).single();
         if (ordered > received) throw new IllegalStateException("Refunds " + ordered + " of receipt " + receiptId + " exceed " + received);
@@ -97,8 +107,10 @@ public class Refunds {
         } else {
             ledger.moveFund(State.REFUNDING, to, f.amount(), f.receiptId(), f.sessionId(), f.id(), f.reason(), AppTime.now());
             // A session refunded after its payout stays PAID_OUT.
-            jdbc.sql("UPDATE session_funds SET status = ?, updated_at = app_now() WHERE receipt_id = ? AND session_id = ? AND status = 'REFUNDING'")
-                    .params(to.name(), f.receiptId(), f.sessionId()).update();
+            if (!f.partial()) {
+                jdbc.sql("UPDATE session_funds SET status = ?, updated_at = app_now() WHERE receipt_id = ? AND session_id = ? AND status = 'REFUNDING'")
+                        .params(to.name(), f.receiptId(), f.sessionId()).update();
+            }
         }
         if (!done) return;
         payer(f.receiptId()).ifPresent(p -> {
@@ -112,19 +124,24 @@ public class Refunds {
     /** Admin sends waiting money back by hand: the whole transaction, or the part of one session. */
     @Transactional
     public void byHand(UUID receiptId, UUID sessionId, UUID admin, String note) {
-        String row = sessionId == null ? "SELECT amount, status FROM receipts WHERE id = :receipt"
-                : "SELECT amount, CASE WHEN " + STUCK + " THEN 'REVIEW' ELSE status END AS status FROM session_funds s WHERE receipt_id = :receipt AND session_id = :session";
+        String row = sessionId == null ? "SELECT amount, status, false AS partial FROM receipts WHERE id = :receipt"
+                : "SELECT amount, CASE WHEN " + STUCK + " THEN 'REVIEW' ELSE status END AS status, false AS partial FROM session_funds s"
+                        + " WHERE receipt_id = :receipt AND session_id = :session";
         Stuck r = jdbc.sql(row + " FOR UPDATE").param("receipt", receiptId).param("session", sessionId)
                 .query(Stuck.class).optional()
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "RECEIPT_NOT_FOUND", "Không tìm thấy giao dịch"));
+        if (sessionId != null && !"REVIEW".equals(r.status())) { // locked above: two admins at once order one refund
+            r = jdbc.sql("SELECT amount, 'REVIEW' AS status, true AS partial FROM (" + STUCK_PARTS + ") p WHERE receipt_id = :receipt AND session_id = :session")
+                    .param("receipt", receiptId).param("session", sessionId).query(Stuck.class).optional().orElse(r);
+        }
         if (!"REVIEW".equals(r.status())) throw new ApiException(HttpStatus.CONFLICT, "RECEIPT_NOT_WAITING", "Giao dịch này đã được xử lý");
         if (sessionId == null) {
             jdbc.sql("UPDATE receipts SET status = 'REFUNDING', review_reason = NULL, updated_at = app_now() WHERE id = ?").param(receiptId).update();
-        } else {
+        } else if (!r.partial()) {
             jdbc.sql("UPDATE session_funds SET status = 'REFUNDING', updated_at = app_now() WHERE receipt_id = ? AND session_id = ? AND status = 'REVIEW'")
                     .params(receiptId, sessionId).update();
         }
-        UUID refund = order(receiptId, sessionId, r.amount(), "MANUAL", admin, note);
+        UUID refund = order(receiptId, sessionId, r.amount(), "MANUAL", admin, note, r.partial());
         ledger.byAdmin(State.REVIEW, State.REFUNDING, r.amount(), receiptId, sessionId, refund, admin, "MANUAL");
     }
 
@@ -132,10 +149,11 @@ public class Refunds {
         return jdbc.sql("""
                 SELECT w.id, w.session_id, r.provider, r.provider_txn, w.amount, r.paid_at, r.content, w.review_reason, c.code AS charge_code, c.plan_id,
                        c.learner_id, (SELECT f.reason FROM refunds f WHERE f.receipt_id = w.id AND f.session_id IS NOT DISTINCT FROM w.session_id
-                                      ORDER BY f.created_at DESC LIMIT 1) AS refund_reason
-                FROM (SELECT id, NULL::uuid AS session_id, amount, review_reason FROM receipts WHERE status = 'REVIEW'
-                      UNION ALL SELECT receipt_id, session_id, amount, 'REFUND_FAILED' FROM session_funds s WHERE %s) w
-                JOIN receipts r ON r.id = w.id LEFT JOIN charges c ON c.id = r.charge_id ORDER BY r.paid_at, r.id, w.session_id""".formatted(STUCK))
+                                      AND f.partial = w.partial ORDER BY f.created_at DESC LIMIT 1) AS refund_reason
+                FROM (SELECT id, NULL::uuid AS session_id, amount, review_reason, false AS partial FROM receipts WHERE status = 'REVIEW'
+                      UNION ALL SELECT receipt_id, session_id, amount, 'REFUND_FAILED', false FROM session_funds s WHERE %s
+                      UNION ALL SELECT receipt_id, session_id, amount, 'REFUND_FAILED', true FROM (%s) p) w
+                JOIN receipts r ON r.id = w.id LEFT JOIN charges c ON c.id = r.charge_id ORDER BY r.paid_at, r.id, w.session_id""".formatted(STUCK, STUCK_PARTS))
                 .query(Waiting.class).list();
     }
 
@@ -143,12 +161,12 @@ public class Refunds {
     public List<Returned> ofPlan(UUID planId, UUID penalty) {
         return jdbc.sql("""
                 SELECT * FROM (
-                    SELECT DISTINCT ON (f.receipt_id, f.session_id) r.provider_txn, f.amount, r.paid_at,
+                    SELECT DISTINCT ON (f.receipt_id, f.session_id, f.partial) r.provider_txn, f.amount, r.paid_at,
                            CASE f.status WHEN 'DONE' THEN 'REFUNDED' WHEN 'FAILED' THEN 'REVIEW' ELSE 'REFUNDING' END AS status,
                            f.reason, f.updated_at, c.kind, f.session_id
                     FROM refunds f JOIN receipts r ON r.id = f.receipt_id JOIN charges c ON c.id = r.charge_id
                     WHERE c.plan_id = :plan AND (:penalty::text IS NULL OR c.plan_version = :penalty)
-                    ORDER BY f.receipt_id, f.session_id, f.created_at DESC) last
+                    ORDER BY f.receipt_id, f.session_id, f.partial, f.created_at DESC) last
                 ORDER BY updated_at DESC, provider_txn, session_id""")
                 .param("plan", planId).param("penalty", penalty == null ? null : penalty.toString()).query(Returned.class).list();
     }
@@ -179,6 +197,7 @@ public class Refunds {
             case "DUPLICATE" -> "kỳ học đã được thanh toán bằng giao dịch khác.";
             case "PLAN_EXPIRED" -> "không chốt được lịch học.";
             case "SESSION" -> "buổi học không diễn ra.";
+            case "PRICE_DROP" -> "hoàn phần chênh do đổi hình thức học.";
             case "PENALTY" -> "hoàn tiền phạt, bạn không phải đóng khoản này.";
             default -> "hoàn theo xử lý của quản trị viên.";
         };

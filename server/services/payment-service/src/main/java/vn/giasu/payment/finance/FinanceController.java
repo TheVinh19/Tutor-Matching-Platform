@@ -5,13 +5,19 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.format.annotation.DateTimeFormat.ISO;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -26,6 +32,8 @@ import vn.giasu.common.web.ApiException;
 @RestController
 class FinanceController {
     private static final Logger log = LoggerFactory.getLogger(FinanceController.class);
+    private static final MediaType XLSX = MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss");
     record Summary(LocalDate from, LocalDate to, Finance.Period period, Finance.Balance now) {}
 
     private final Finance finance;
@@ -55,6 +63,28 @@ class FinanceController {
                               @RequestParam(defaultValue = "0") @Min(0) @Max(100_000) int page, @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
         LocalDate last = last(to);
         return finance.page(new Finance.Filter(type, first(from, last), last, q, learner, tutor, provider, status), page, size);
+    }
+
+    /** The same filter as the page, every row, and a last row whose totals are those the page shows (TASK 6.9.1). */
+    @GetMapping("/api/v1/payments/admin/transactions/export")
+    @PreAuthorize("hasRole('ADMIN')")
+    ResponseEntity<byte[]> export(@RequestParam Finance.Type type, @RequestParam(required = false) @DateTimeFormat(iso = ISO.DATE) LocalDate from,
+                                  @RequestParam(required = false) @DateTimeFormat(iso = ISO.DATE) LocalDate to, @RequestParam(required = false) @Size(max = 64) String q,
+                                  @RequestParam(required = false) @Size(max = 36) String learner, @RequestParam(required = false) @Size(max = 36) String tutor,
+                                  @RequestParam(required = false) String provider, @RequestParam(required = false) String status) {
+        LocalDate last = last(to), first = first(from, last);
+        Finance.Page all = finance.all(new Finance.Filter(type, first, last, q, learner, tutor, provider, status));
+        List<List<Object>> rows = new ArrayList<>();
+        rows.add(List.of("Loại", "Thời điểm", "Mã", "Mã giao dịch", "Số tiền (VND)", "Cổng", "Trạng thái", "Lý do",
+                "Hóa đơn", "Kế hoạch", "Học viên", "Gia sư", "Buổi", "Đợt chi"));
+        for (Finance.Row r : all.items()) {
+            rows.add(Arrays.asList(r.type().name(), r.at() == null ? null : TIME.format(r.at().atZoneSameInstant(AppTime.VN)), r.code(), r.txn(), r.amount(),
+                    r.provider(), r.status(), r.reason(), r.chargeId(), r.planId(), r.learnerId(), r.tutorId(), r.sessionId(), r.batchId()));
+        }
+        rows.add(Arrays.asList("Tổng", all.count() + " giao dịch", null, null, all.amount()));
+        String file = "giao-dich-%s-%s-%s.xlsx".formatted(type.name().toLowerCase(), first, last);
+        return ResponseEntity.ok().contentType(XLSX).header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + file + "\"")
+                .body(Xlsx.sheet("Giao dịch", rows));
     }
 
     @GetMapping("/api/v1/payments/admin/charges/{id}")

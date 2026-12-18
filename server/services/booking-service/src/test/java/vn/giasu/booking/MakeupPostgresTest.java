@@ -73,6 +73,7 @@ class MakeupPostgresTest {
     @MockitoBean TutorClient tutors;
     @MockitoBean Notifier notifier;
     @MockitoBean IdentityClient identity;
+    @MockitoBean PaymentClient prices;
     MockMvc mvc;
 
     final UUID tutor = UUID.randomUUID();
@@ -578,5 +579,77 @@ class MakeupPostgresTest {
         assertEquals(jdbc.sql("SELECT confirmed_at FROM sessions WHERE id = ?").param(ids.get(0)).query(OffsetDateTime.class).single().toInstant(),
                 jdbc.sql("SELECT at FROM money_outcomes WHERE subject_id = ?").param(ids.get(0)).query(OffsetDateTime.class).single().toInstant());
         assertTrue(money(ids.get(0)).contains("ACCEPTED"));
+    }
+
+    // ---- slot change to another mode (TASK 6.5)
+
+    String changeTo(String toMode, int fromDay, String fromTime, int toDay, String toTime, Long expected) {
+        return """
+                {"fromDay":%d,"fromTime":"%s","toDay":%d,"toTime":"%s","effectiveFrom":"%s","toMode":%s,"expectedAmount":%s}""".formatted(fromDay, fromTime,
+                toDay, toTime, monday.plusWeeks(1), toMode == null ? "null" : "\"" + toMode + "\"", expected);
+    }
+
+    long count(String sql, Object... params) { return jdbc.sql(sql).params(params).query(Long.class).single(); }
+
+    void pricedAt(UUID plan, String mode, long paid, long price, List<UUID> sessions) {
+        when(prices.modePrices(plan, mode)).thenReturn(sessions.stream().map(s -> new PaymentClient.ModePrice(s, paid, price)).toList());
+    }
+
+    @Test
+    void dearerModeIsPaidBeforeTheSessionsMoveAndCheaperOneIsRefunded() throws Exception {
+        List<UUID> ids = period();
+        UUID plan = jdbc.sql("SELECT plan_id FROM sessions WHERE id = ?").param(ids.get(0)).query(UUID.class).single();
+        pricedAt(plan, "OFFLINE", 200_000, 250_000, ids);
+        String url = "/api/v1/bookings/plans/" + plan + "/slot-changes";
+        // The page has to show the difference before anyone agrees to it.
+        call(post(url), learner, "LEARNER", changeTo("OFFLINE", 1, "08:00", 2, "14:00", null))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PRICE_CHANGED")).andExpect(jsonPath("$.details.amount").value(150_000));
+        String change = JsonPath.read(call(post(url), learner, "LEARNER", changeTo("OFFLINE", 1, "08:00", 2, "14:00", 150_000L))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.toMode").value("OFFLINE")).andExpect(jsonPath("$.amount").value(150_000))
+                .andReturn().getResponse().getContentAsString(), "$.id");
+        call(post("/api/v1/bookings/slot-changes/" + change + "/accept"), tutor, "TUTOR", null).andExpect(jsonPath("$.status").value("AWAITING_PAYMENT"));
+        // Old sessions stay, the three new times are held and nobody sees them as sessions.
+        assertEquals(3, count("SELECT count(*) FROM sessions WHERE status = 'CHANGE_HELD' AND plan_id = ?", plan));
+        assertEquals(4, count("SELECT count(*) FROM sessions WHERE plan_id = ? AND extract(isodow FROM start_at AT TIME ZONE 'Asia/Ho_Chi_Minh') = 1 AND status = 'SCHEDULED'", plan));
+        call(get("/api/v1/bookings/plans/" + plan), learner, "LEARNER", null).andExpect(jsonPath("$.sessions.length()").value(4))
+                .andExpect(jsonPath("$.pendingSlotChange.status").value("AWAITING_PAYMENT"));
+        call(get("/api/v1/bookings/internal/slot-changes/" + change + "/payment-quote"), admin, "SERVICE", null)
+                .andExpect(jsonPath("$.amount").value(150_000)).andExpect(jsonPath("$.sessions.length()").value(3));
+
+        UUID charge = UUID.randomUUID();
+        String paid = """
+                {"chargeId":"%s","changeId":"%s","planId":"%s","kind":"TOP_UP","amount":150000}""".formatted(charge, change, plan);
+        event("TopUpPaid", paid);
+        assertEquals(0, count("SELECT count(*) FROM sessions WHERE status = 'CHANGE_HELD'"));
+        assertEquals(3, count("""
+                SELECT count(*) FROM sessions WHERE plan_id = ? AND mode = 'OFFLINE' AND price = 250000 AND meet_link IS NULL
+                  AND extract(isodow FROM start_at AT TIME ZONE 'Asia/Ho_Chi_Minh') = 2""", plan));
+        event("TopUpPaid", paid); // reported again: answered again, nothing moves twice
+        assertEquals(2, count("SELECT count(*) FROM outbox WHERE body LIKE '%\"PlanConfirmed\"%' AND body LIKE ?", "%" + charge + "%"));
+        call(get("/api/v1/bookings/plans/" + plan), learner, "LEARNER", null).andExpect(jsonPath("$.pendingSlotChange").value(nullValue()));
+
+        // Back online at the same time: cheaper, so it happens at once and payment refunds the difference.
+        List<UUID> moved = ids.subList(1, 4);
+        pricedAt(plan, "ONLINE", 250_000, 200_000, moved);
+        String back = JsonPath.read(call(post(url), tutor, "TUTOR", changeTo("ONLINE", 2, "14:00", 2, "14:00", -150_000L))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.id");
+        call(post("/api/v1/bookings/slot-changes/" + back + "/accept"), learner, "LEARNER", null).andExpect(jsonPath("$.status").value("ACCEPTED"));
+        assertEquals(3, count("SELECT count(*) FROM sessions WHERE plan_id = ? AND mode = 'ONLINE' AND price = 200000", plan));
+        assertEquals(1, count("SELECT count(*) FROM outbox WHERE body LIKE '%\"PriceDropped\"%' AND body LIKE ?", "%" + back + "%"));
+
+        // Agreed but never paid: the old schedule stays, money that comes late goes back.
+        pricedAt(plan, "OFFLINE", 200_000, 250_000, moved);
+        String unpaid = JsonPath.read(call(post(url), learner, "LEARNER", changeTo("OFFLINE", 2, "14:00", 1, "08:00", 150_000L))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.id");
+        call(post("/api/v1/bookings/slot-changes/" + unpaid + "/accept"), tutor, "TUTOR", null).andExpect(jsonPath("$.status").value("AWAITING_PAYMENT"));
+        assertEquals(3, count("SELECT count(*) FROM sessions WHERE status = 'CHANGE_HELD'"));
+        jumpStraightTo(in(1, 1));
+        assertEquals("EXPIRED", jdbc.sql("SELECT status FROM slot_changes WHERE id = ?").param(UUID.fromString(unpaid)).query(String.class).single());
+        assertEquals(0, count("SELECT count(*) FROM sessions WHERE status = 'CHANGE_HELD'"));
+        UUID late = UUID.randomUUID();
+        event("TopUpPaid", """
+                {"chargeId":"%s","changeId":"%s","planId":"%s","kind":"TOP_UP","amount":150000}""".formatted(late, unpaid, plan));
+        assertEquals(1, count("SELECT count(*) FROM outbox WHERE body LIKE '%PlanConfirmFailed%' AND body LIKE '%HOLD_EXPIRED%' AND body LIKE ?", "%" + late + "%"));
+        assertEquals(3, count("SELECT count(*) FROM sessions WHERE plan_id = ? AND mode = 'ONLINE' AND extract(isodow FROM start_at AT TIME ZONE 'Asia/Ho_Chi_Minh') = 2", plan));
     }
 }

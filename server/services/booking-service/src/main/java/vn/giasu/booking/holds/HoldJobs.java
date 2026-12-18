@@ -25,6 +25,7 @@ import vn.giasu.booking.plans.Plans.Session;
 @Component
 public class HoldJobs {
     record At(UUID id, UUID planId, OffsetDateTime at) {}
+    record Unpaid(UUID planId, UUID learnerId, UUID tutorId) {}
     record Due(UUID id, UUID planId, UUID tutorId, UUID learnerId, OffsetDateTime startAt) {}
 
     private static final String NO_CASE = " AND NOT EXISTS (SELECT 1 FROM cases c WHERE c.session_id = s.id AND c.status <> 'DECIDED')";
@@ -132,10 +133,23 @@ public class HoldJobs {
                 .query(At.class).list();
     }
 
-    /** Unanswered weekly slot changes expire; the old schedule stays (P12). */
-    @Transactional
+    /** Weekly slot changes nobody answered, or nobody paid the difference of, expire; the old schedule stays (P12). Own transaction, see releaseExpired. */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public int expireSlotChanges() {
-        return jdbc.sql("UPDATE slot_changes SET status = 'EXPIRED', decided_at = expires_at WHERE status = 'PENDING' AND expires_at <= app_now()").update();
+        jdbc.sql("""
+                DELETE FROM sessions WHERE status = 'CHANGE_HELD' AND moves_session IN (SELECT i.session_id FROM slot_change_items i
+                    JOIN slot_changes c ON c.id = i.change_id WHERE c.status = 'AWAITING_PAYMENT' AND c.expires_at <= app_now())""").update();
+        List<Unpaid> unpaid = jdbc.sql("""
+                UPDATE slot_changes c SET status = 'EXPIRED', decided_at = expires_at FROM plans p
+                WHERE p.id = c.plan_id AND c.status = 'AWAITING_PAYMENT' AND c.expires_at <= app_now() RETURNING p.id AS plan_id, p.learner_id, p.tutor_id""")
+                .query(Unpaid.class).list();
+        for (Unpaid u : unpaid) {
+            for (UUID party : List.of(u.learnerId(), u.tutorId())) {
+                notifier.send(party, "SLOT_CHANGE_EXPIRED", "Không đổi lịch học", "Quá hạn đóng phần chênh, lịch cũ giữ nguyên.", "PLAN", u.planId());
+            }
+        }
+        return unpaid.size()
+                + jdbc.sql("UPDATE slot_changes SET status = 'EXPIRED', decided_at = expires_at WHERE status = 'PENDING' AND expires_at <= app_now()").update();
     }
 
     /** Reminders 60 and 30 minutes before a scheduled session, to both parties, once each. */

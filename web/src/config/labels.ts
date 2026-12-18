@@ -42,6 +42,7 @@ export const REFUND_REASON: Record<RefundReason, string> = {
   MANUAL: "Quản trị viên đã kiểm tra và hoàn lại.",
   SESSION: "Buổi học không diễn ra và không do lỗi của bạn.",
   PENALTY: "Không phải chịu phạt nữa, tiền phạt được trả lại.",
+  PRICE_DROP: "Đổi sang hình thức học rẻ hơn, phần chênh được trả lại.",
 };
 export const SESSION_STATUS: Record<SessionStatus, [string, Tone]> = {
   HELD: ["Đang giữ chỗ", "warning"], SCHEDULED: ["Đã chốt", "info"], IN_PROGRESS: ["Đang học", "info"],

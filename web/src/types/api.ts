@@ -119,6 +119,8 @@ export type Session = {
   completedAt: string | null; confirmDeadline: string | null; confirmedAt: string | null; autoConfirmed: boolean; disputeReason: string | null;
   /** Date range of the learner's "can attend" offer on a CANCEL_REPORTED session, waiting for the tutor to pick a slot. */
   offerFrom: string | null; offerTo: string | null;
+  /** Study mode of this session: the plan's, or the one a slot change moved it to. */
+  mode: "ONLINE" | "OFFLINE";
   /** Server time the tutor pressed "start"; lateMinutes only when more than 10 minutes late. */
   startedAt: string | null; lateMinutes: number | null;
   earlyEndBy: "LEARNER" | "TUTOR" | null; earlyEndNote: string | null;
@@ -130,7 +132,9 @@ export type WeekCell = { dayOfWeek: number; startTime: string };
 export type WeekWindow = { dayOfWeek: number; startTime: string; endTime: string };
 export type SlotChange = {
   id: string; planId: string; requestedBy: string; fromDay: number; fromTime: string; toDay: number; toTime: string;
-  effectiveFrom: string; status: "PENDING" | "ACCEPTED" | "DECLINED" | "EXPIRED" | "CANCELLED"; declineReason: string | null;
+  /** toMode: null keeps the mode. amount: what all sessions cost more (above 0) or less (below 0) after the change. */
+  toMode: "ONLINE" | "OFFLINE" | null; amount: number;
+  effectiveFrom: string; status: "PENDING" | "AWAITING_PAYMENT" | "ACCEPTED" | "DECLINED" | "EXPIRED" | "CANCELLED"; declineReason: string | null;
   expiresAt: string; createdAt: string; decidedAt: string | null;
 };
 export type PlanDetail = { plan: Plan; sessions: Session[]; preferredSlots: WeekCell[]; pendingSlotChange: SlotChange | null };
@@ -233,7 +237,7 @@ export type PayProvider = "SEPAY_SANDBOX" | "PARTNER_MOCK";
 /** VOID: paid, but the schedule could not be confirmed, so the money goes back. */
 export type ChargeKind = "PLAN" | "RENEWAL" | "TOP_UP" | "PENALTY";
 export type ChargeStatus = "PENDING" | "EXPIRED" | "FAILED" | "PAID" | "VOID";
-export type RefundReason = "LATE" | "MISMATCH" | "HOLD_FAILED" | "PLAN_EXPIRED" | "DUPLICATE" | "MANUAL" | "SESSION" | "PENALTY";
+export type RefundReason = "LATE" | "MISMATCH" | "HOLD_FAILED" | "PLAN_EXPIRED" | "DUPLICATE" | "MANUAL" | "SESSION" | "PENALTY" | "PRICE_DROP";
 /** Money going back: a whole transaction that paid for nothing, or the part of one session (sessionId). REVIEW: the refund was refused, an admin is on it. */
 export type Refund = {
   providerTxn: string; amount: number; paidAt: string; status: "REFUNDING" | "REFUNDED" | "REVIEW"; reason: RefundReason; updatedAt: string;
@@ -263,6 +267,10 @@ export type SessionFund = {
 /** DUE: waiting for the learner. KEEP: paid and kept. LOCKED: a case is open. REFUND: given back. CLOSED: the session was given up. */
 export type PenaltyView = {
   penalty: { id: string; sessionId: string; planId: string; amount: number; outcome: string; deadline: string | null; payable: boolean };
+  sepay: PaymentQuote["sepay"]; charge: Charge | null;
+};
+export type TopUpView = {
+  change: { id: string; planId: string; amount: number; sessions: number; mode: "ONLINE" | "OFFLINE"; status: string; deadline: string; payable: boolean };
   sepay: PaymentQuote["sepay"]; charge: Charge | null;
 };
 export type PayoutStatus = "PENDING" | "SENT" | "DONE" | "FAILED";

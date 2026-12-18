@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import vn.giasu.payment.refunds.Refunds;
 
 /**
  * Whether every đồng is in exactly one place: the balance of each state in the ledger against the records of it. EXTERNAL is the sum of
@@ -17,7 +18,8 @@ public final class Balances {
 
     private static final String STUCK = """
             SELECT sum(amount) FROM session_funds s WHERE status = 'REVIEW' OR returned_at IS NOT NULL AND 'FAILED' =
-                (SELECT f.status FROM refunds f WHERE f.receipt_id = s.receipt_id AND f.session_id = s.session_id ORDER BY created_at DESC, sent_at DESC LIMIT 1)""";
+                (SELECT f.status FROM refunds f WHERE f.receipt_id = s.receipt_id AND f.session_id = s.session_id AND NOT f.partial ORDER BY created_at DESC, sent_at DESC LIMIT 1)""";
+    private static final String STUCK_PARTS = "SELECT sum(amount) FROM (" + Refunds.STUCK_PARTS + ") p";
     private static final String SETTLED = "SELECT sum(amount) FROM recoveries WHERE status = 'SETTLED'";
     /** The amount of each state as the records have it: the sum of the first list minus the sum of the second. */
     private static final Map<String, List<List<String>>> RECORDS = Map.ofEntries(
@@ -28,7 +30,7 @@ public final class Balances {
             Map.entry("PAYING", List.of(List.of(funds("PAYING")), List.of())),
             Map.entry("REFUNDING", List.of(List.of("SELECT sum(amount) FROM refunds WHERE status IN ('PENDING', 'SENT')"), List.of())),
             Map.entry("REFUNDED", List.of(List.of("SELECT sum(amount) FROM refunds WHERE status = 'DONE'"), List.of())),
-            Map.entry("REVIEW", List.of(List.of("SELECT sum(amount) FROM receipts WHERE status = 'REVIEW'", STUCK), List.of())),
+            Map.entry("REVIEW", List.of(List.of("SELECT sum(amount) FROM receipts WHERE status = 'REVIEW'", STUCK, STUCK_PARTS), List.of())),
             Map.entry("PAID_OUT", List.of(List.of("SELECT sum(amount) FROM payouts WHERE status = 'DONE'", SETTLED), List.of())),
             Map.entry("FEE", List.of(List.of("""
                     SELECT sum(amount - (amount * (100 - fee_percent) + 50) / 100) FROM session_funds WHERE status = 'PAID_OUT' AND returned_at IS NULL"""),

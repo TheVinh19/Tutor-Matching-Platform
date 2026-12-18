@@ -29,6 +29,7 @@ public class Charges {
     static final String PARTNER_MOCK = "PARTNER_MOCK";
     static final String SEPAY_SANDBOX = "SEPAY_SANDBOX";
     static final String PENALTY = "PENALTY";
+    static final String TOP_UP = "TOP_UP";
 
     public record Item(UUID sessionId, OffsetDateTime startAt, int rank, String mode, long unitPrice, long amount) {}
     /** OFF: no settings. CLOCK_AHEAD: the demo clock has left real time, or is about to. */
@@ -36,7 +37,7 @@ public class Charges {
     /** renewedFrom: a renewal period (P09) is charged the same way, as kind RENEWAL. sepay: whether that channel can be chosen now. */
     public record Quote(UUID planId, UUID tutorId, String planVersion, int rank, String mode, long unitPrice, long amount, OffsetDateTime holdExpiresAt,
                         UUID renewedFrom, List<Item> items, Sepay sepay) {}
-    /** code: names the invoice to people and in a bank transfer. planVersion: what is paid for, the proposal or, for a PENALTY, the penalty's id. */
+    /** code: names the invoice to people and in a bank transfer. planVersion: what is paid for, the proposal or the id of the penalty or slot change. */
     public record Charge(UUID id, String code, UUID planId, String planVersion, UUID learnerId, UUID tutorId, String kind, long amount, String provider,
                          String payUrl, OffsetDateTime expiresAt, String status, OffsetDateTime planConfirmedAt, OffsetDateTime createdAt) {}
 
@@ -122,7 +123,7 @@ public class Charges {
                 .params(q.planId(), q.planVersion()).query(Long.class).single() > 0;
         if (paid) {
             throw new ApiException(HttpStatus.CONFLICT, "ALREADY_PAID", PENALTY.equals(kind) ? "Khoản phạt này đã được đóng"
-                    : "Kế hoạch này đã được thanh toán, đang xác nhận lịch học");
+                    : TOP_UP.equals(kind) ? "Phần chênh này đã được đóng, đang đổi lịch học" : "Kế hoạch này đã được thanh toán, đang xác nhận lịch học");
         }
         // Booking may have closed the penalty since the caller looked; locked, so that closing it now also closes the invoice made here.
         if (PENALTY.equals(kind) && !jdbc.sql("SELECT outcome = 'DUE' AND deadline > app_now() FROM outcomes WHERE subject_id = ?::uuid FOR SHARE")
@@ -149,7 +150,7 @@ public class Charges {
                 INSERT INTO charges (id, code, plan_id, plan_version, learner_id, tutor_id, kind, amount, fee_percent, provider, expires_at, status)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING')""")
                 .params(id, code(id), q.planId(), q.planVersion(), learnerId, q.tutorId(), kind, q.amount(),
-                        PENALTY.equals(kind) ? 0 : fees.current(), provider, expires).update();
+                        fee(kind, q.planId()), provider, expires).update();
         for (Item i : q.items()) {
             jdbc.sql("INSERT INTO charge_items (charge_id, session_id, start_at, rank, mode, unit_price, amount) VALUES (?, ?, ?, ?, ?, ?, ?)")
                     .params(id, i.sessionId(), i.startAt(), i.rank(), i.mode(), i.unitPrice(), i.amount()).update();
@@ -157,6 +158,16 @@ public class Charges {
         long sum = jdbc.sql("SELECT coalesce(sum(amount), 0) FROM charge_items WHERE charge_id = ?").param(id).query(Long.class).single();
         if (sum != q.amount() || sum <= 0) throw new IllegalStateException("Charge items " + sum + " do not add up to " + q.amount());
         return get(id);
+    }
+
+    /** Platform fee: none on a penalty, that of the period on what is paid on top of it, today's otherwise. */
+    private int fee(String kind, UUID planId) {
+        return switch (kind) {
+            case PENALTY -> 0;
+            case TOP_UP -> jdbc.sql("SELECT fee_percent FROM charges WHERE plan_id = ? AND status = 'PAID' AND kind IN ('PLAN', 'RENEWAL')")
+                    .param(planId).query(Integer.class).single();
+            default -> fees.current();
+        };
     }
 
     /** Letters and digits only: banks drop anything else from a transfer's content. */
@@ -171,12 +182,12 @@ public class Charges {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "CHARGE_NOT_FOUND", "Không tìm thấy giao dịch"));
     }
 
-    /** The invoice that matters now, of the period itself or of one of its penalties: the paid one, otherwise the latest. */
-    public Optional<Charge> latest(UUID planId, UUID penalty) {
+    /** The invoice that matters now, of the period itself or of one of its penalties or slot changes (version): the paid one, otherwise the latest. */
+    public Optional<Charge> latest(UUID planId, UUID version) {
         return jdbc.sql(SELECT + """
-                 WHERE plan_id = :plan AND CASE WHEN :penalty::text IS NULL THEN kind IN ('PLAN', 'RENEWAL') ELSE plan_version = :penalty END
+                 WHERE plan_id = :plan AND CASE WHEN :version::text IS NULL THEN kind IN ('PLAN', 'RENEWAL') ELSE plan_version = :version END
                 ORDER BY (status = 'PAID') DESC, created_at DESC, id LIMIT 1""")
-                .param("plan", planId).param("penalty", penalty == null ? null : penalty.toString()).query(Charge.class).optional();
+                .param("plan", planId).param("version", version == null ? null : version.toString()).query(Charge.class).optional();
     }
 
     public List<Item> items(UUID chargeId) {

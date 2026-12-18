@@ -59,7 +59,7 @@ class HoldSchedule implements DemoJob {
                         WHERE status = 'COMPLETED_PENDING_CONFIRM' AND started_at IS NOT NULL AND confirm_deadline > app_now()
                     UNION ALL SELECT min(absent_deadline) FROM sessions WHERE status = 'LEARNER_ABSENT_PENDING' AND absent_deadline > app_now()
                     UNION ALL SELECT min(cancel_deadline) FROM sessions WHERE status = 'CANCEL_REPORTED' AND cancel_deadline > app_now()
-                    UNION ALL SELECT min(expires_at) FROM slot_changes WHERE status = 'PENDING' AND expires_at > app_now()) d""")
+                    UNION ALL SELECT min(expires_at) FROM slot_changes WHERE status IN ('PENDING', 'AWAITING_PAYMENT') AND expires_at > app_now()) d""")
                 .query(OffsetDateTime.class).list().stream().filter(Objects::nonNull).findFirst().map(OffsetDateTime::toInstant);
     }
 }

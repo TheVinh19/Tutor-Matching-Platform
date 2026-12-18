@@ -213,7 +213,7 @@ class RescheduleController {
             rows = jdbc.sql("SELECT day_of_week, start_time, end_time, mode, effective_from, effective_to FROM availability_slots WHERE tutor_id = ?")
                     .param(s.tutorId()).query(AvailabilityRow.class).list();
         }
-        String planMode = tutorPicks ? null : plans.get(s.planId()).mode();
+        String planMode = tutorPicks ? null : s.mode();
         List<Window> free = new ArrayList<>();
         for (AvailabilityRow w : rows) {
             LocalDate date = fromDate.plusDays(Math.floorMod(w.dayOfWeek() - fromDate.getDayOfWeek().getValue(), 7));

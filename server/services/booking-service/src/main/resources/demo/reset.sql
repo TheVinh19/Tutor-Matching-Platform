@@ -12,6 +12,7 @@ DELETE FROM incident_reminders;
 DELETE FROM session_incidents;
 DELETE FROM money_outcomes;
 DELETE FROM session_offer_windows;
+DELETE FROM slot_change_items;
 DELETE FROM slot_changes;
 DELETE FROM sessions WHERE plan_id <> '10000000-0000-0000-0000-000000000001';
 DELETE FROM plan_preferred_slots WHERE plan_id <> '10000000-0000-0000-0000-000000000001';

@@ -33,9 +33,12 @@ public class PlanPayments {
     private final ProcessedEvents processed;
     private final JsonMapper json;
     private final Incidents incidents;
+    private final SlotChanges changes;
 
-    PlanPayments(JdbcClient jdbc, Plans plans, Notifier notifier, Outbox outbox, ProcessedEvents processed, JsonMapper json, Incidents incidents) {
+    PlanPayments(JdbcClient jdbc, Plans plans, Notifier notifier, Outbox outbox, ProcessedEvents processed, JsonMapper json, Incidents incidents,
+                 SlotChanges changes) {
         this.incidents = incidents;
+        this.changes = changes;
         this.jdbc = jdbc;
         this.plans = plans;
         this.notifier = notifier;
@@ -55,6 +58,7 @@ public class PlanPayments {
         switch (e.type()) {
             case "PaymentSucceeded" -> paid(json.treeToValue(e.payload(), Paid.class));
             case "PenaltyPaid" -> incidents.paid(json.treeToValue(e.payload(), Incidents.PenaltyPaid.class));
+            case "TopUpPaid" -> changes.paid(json.treeToValue(e.payload(), SlotChanges.TopUpPaid.class));
             default -> { }
         }
     }

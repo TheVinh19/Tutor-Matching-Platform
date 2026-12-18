@@ -204,6 +204,14 @@ Số dư một trạng thái = tổng vào − tổng ra. `RECEIVABLE` và `LOSS
 
 Hóa đơn loại `TOP_UP` đúng số chênh dương, hạn 10 phút. Lịch cũ giữ nguyên, lịch mới tạm giữ. Trả đủ thì booking chốt lịch mới và giải phóng lịch cũ trong một transaction; thất bại/hết hạn thì bỏ giữ mới; tiền muộn hoàn (P03, P08).
 
+Đã làm như sau:
+
+- Giá chỉ đổi khi đổi hình thức ONLINE/OFFLINE: kỳ đã trả giữ Hạng và bảng giá của lúc trả (G06, GS05). Payment tính chênh từng buổi qua `GET /internal/plans/{id}/mode-prices`; người đề nghị xác nhận đúng tổng chênh (`expectedAmount`), lệch thì `409 PRICE_CHANGED`.
+- Chấp nhận với chênh dương: booking giữ giờ mới bằng các dòng `CHANGE_HELD` trỏ về buổi gốc, đề nghị chuyển `AWAITING_PAYMENT`. Hạn đóng là min(24h sau khi chấp nhận, giờ bắt đầu sớm nhất của buổi cũ hoặc mới). Mỗi hóa đơn vẫn hạn 10 phút trong khoảng đó, được tạo lại.
+- Hóa đơn `TOP_UP` lấy % phí của hóa đơn gốc của kỳ, không phải phí hiện tại. Tiền đóng thêm chỉ theo buổi sau khi booking chốt (`PlanConfirmed`); trước đó kết quả buổi không đụng tới nó.
+- Chênh âm: dời ngay, booking phát `PriceDropped`, payment hoàn phần chênh, lấy từ khoản đóng thêm mới nhất trước. Hoàn một phần khoản tiền thì ghi `refunds.partial`, khoản tiền giảm số, giữ trạng thái.
+- Tiền phạt tính trên giá hiện tại của buổi (tiền kỳ cộng tiền đóng thêm đã chốt, chưa hoàn).
+
 ## 5. Dữ liệu (`payment_db`)
 
 | Bảng | Nội dung chính |

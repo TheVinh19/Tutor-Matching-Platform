@@ -123,7 +123,7 @@ public class MoneyOutcomes {
                                       CASE s.status WHEN 'CONFIRMED' THEN s.confirmed_at WHEN 'LEARNER_ABSENT' THEN s.absent_deadline
                                                     WHEN 'CANCELLED' THEN s.cancel_deadline END, s.updated_at) AS at
                 FROM sessions s
-                WHERE s.status NOT IN ('HELD', 'RELEASED', 'SCHEDULED', 'IN_PROGRESS', 'COMPLETED_PENDING_CONFIRM', 'CANCEL_REPORTED', 'MAKEUP_PENDING')
+                WHERE s.status NOT IN ('HELD', 'RELEASED', 'CHANGE_HELD', 'SCHEDULED', 'IN_PROGRESS', 'COMPLETED_PENDING_CONFIRM', 'CANCEL_REPORTED', 'MAKEUP_PENDING')
                   AND NOT EXISTS (SELECT 1 FROM money_outcomes o WHERE o.subject_id = s.id)
                 ORDER BY s.start_at LIMIT 500 FOR UPDATE OF s""").query(Missing.class).list();
         missing.forEach(m -> session(m.id(), m.at()));

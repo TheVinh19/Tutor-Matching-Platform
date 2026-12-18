@@ -23,6 +23,11 @@ public class BookingClient {
     public record Quote(UUID planId, UUID learnerId, UUID tutorId, String status, String version, OffsetDateTime holdExpiresAt,
                         String mode, Integer rank, UUID renewedFrom, List<QuoteSession> sessions) {}
 
+    public record TopUpSession(UUID id, OffsetDateTime startAt, long amount) {}
+    /** An agreed slot change that costs more: status AWAITING_PAYMENT until expiresAt, the new times are held. amount: the sum of the sessions. */
+    public record TopUp(UUID id, UUID planId, UUID learnerId, UUID tutorId, String status, OffsetDateTime expiresAt, String mode, long amount,
+                        List<TopUpSession> sessions) {}
+
     /** What became of a session, or of the penalty (subjectId: the incident) of a session. version: counts up per subject. */
     public record Outcome(UUID subjectId, int version, String subject, UUID sessionId, UUID planId, UUID learnerId, UUID tutorId, String outcome,
                           OffsetDateTime at, LocalDate serviceDate, OffsetDateTime deadline, UUID caseId) {}
@@ -39,6 +44,16 @@ public class BookingClient {
             return client.get().uri("/api/v1/bookings/internal/plans/{id}/payment-quote", planId).retrieve().body(Quote.class);
         } catch (HttpClientErrorException.NotFound e) {
             throw new ApiException(HttpStatus.NOT_FOUND, "PLAN_NOT_FOUND", "Không tìm thấy kế hoạch");
+        } catch (RestClientException e) {
+            throw unavailable();
+        }
+    }
+
+    public TopUp topUp(UUID changeId) {
+        try {
+            return client.get().uri("/api/v1/bookings/internal/slot-changes/{id}/payment-quote", changeId).retrieve().body(TopUp.class);
+        } catch (HttpClientErrorException.NotFound e) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "SLOT_CHANGE_NOT_FOUND", "Không tìm thấy đề nghị đổi giờ");
         } catch (RestClientException e) {
             throw unavailable();
         }

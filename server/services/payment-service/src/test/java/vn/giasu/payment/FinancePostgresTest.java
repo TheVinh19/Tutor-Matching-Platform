@@ -1,6 +1,7 @@
 package vn.giasu.payment;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doNothing;
@@ -9,10 +10,13 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -22,6 +26,8 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -111,6 +117,15 @@ class FinancePostgresTest {
                 .header("Authorization", "Bearer " + issuer.issue(id, role, "x@t.vn", Duration.ofHours(1)).getTokenValue()));
     }
 
+    static String sheet(byte[] xlsx) throws Exception {
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(xlsx))) {
+            for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
+                if (e.getName().equals("xl/worksheets/sheet1.xml")) return new String(zip.readAllBytes(), StandardCharsets.UTF_8);
+            }
+        }
+        throw new AssertionError("no sheet");
+    }
+
     ResultActions admin(String path) throws Exception { return call(get(API + "admin/" + path), admin, "ADMIN").andExpect(status().isOk()); }
 
     /** An online plan at 15%, 200.000đ per session, paid now by this learner. */
@@ -172,6 +187,15 @@ class FinancePostgresTest {
         String march = "transactions?type=PAYMENT&from=2030-03-01&to=2030-03-31";
         admin(march + "&size=3").andExpect(jsonPath("$.items.length()").value(3)).andExpect(jsonPath("$.count").value(4)).andExpect(jsonPath("$.amount").value(800000));
         admin(march + "&size=3&page=1").andExpect(jsonPath("$.items.length()").value(1)).andExpect(jsonPath("$.count").value(4)).andExpect(jsonPath("$.amount").value(800000));
+        // The Excel file holds every row of the same filter, and its last row carries the totals of the page.
+        String sheet = sheet(admin("transactions/export?type=PAYMENT&from=2030-03-01&to=2030-03-31")
+                .andExpect(header().string("Content-Disposition", "attachment; filename=\"giao-dich-payment-2030-03-01-2030-03-31.xlsx\""))
+                .andReturn().getResponse().getContentAsByteArray());
+        assertEquals(6, sheet.split("<row ").length - 1);
+        assertTrue(sheet.contains(">4 giao dịch</t></is></c><c/><c/><c><v>800000</v></c></row></sheetData>"), sheet);
+        for (String role : List.of("LEARNER", "TUTOR", "SUPPORT")) {
+            call(get(API + "admin/transactions/export?type=PAYMENT"), learner, role).andExpect(status().isForbidden());
+        }
         String all = "transactions?from=2030-02-01&to=2030-03-31&type=";
         admin(all + "PAYMENT").andExpect(jsonPath("$.count").value(5)).andExpect(jsonPath("$.amount").value(1600000));
         for (String one : List.of("&q=PAY1", "&q=" + code.toLowerCase(), "&q=" + plan, "&learner=" + learner.toString().substring(28), "&learner=" + learner)) {

@@ -34,14 +34,20 @@ class InternalServicesController {
     /** What payment-service prices: the held sessions of one proposal version, the tutor's rank when it was sent (P15). */
     record PaymentQuote(UUID planId, UUID learnerId, UUID tutorId, String status, String version, OffsetDateTime holdExpiresAt, String mode,
                         Integer rank, UUID renewedFrom, List<QuoteSession> sessions) {}
+    record TopUpSession(UUID id, OffsetDateTime startAt, long amount) {}
+    /** What payment-service asks the learner to pay for an agreed slot change; sessions with their new times. */
+    record TopUpQuote(UUID id, UUID planId, UUID learnerId, UUID tutorId, String status, OffsetDateTime expiresAt, String mode, long amount,
+                      List<TopUpSession> sessions) {}
 
     private final JdbcClient jdbc;
     private final Plans plans;
     private final Cases cases;
     private final TutorClient tutors;
+    private final SlotChanges changes;
 
-    InternalServicesController(JdbcClient jdbc, Plans plans, Cases cases, TutorClient tutors) {
+    InternalServicesController(JdbcClient jdbc, Plans plans, Cases cases, TutorClient tutors, SlotChanges changes) {
         this.tutors = tutors;
+        this.changes = changes;
         this.jdbc = jdbc;
         this.plans = plans;
         this.cases = cases;
@@ -62,6 +68,15 @@ class InternalServicesController {
                 .param(id).query(QuoteSession.class).list();
         return new PaymentQuote(p.id(), p.learnerId(), p.tutorId(), p.status(), PlanPayments.version(p), p.holdExpiresAt(), p.mode(),
                 rank == 0 ? null : rank, p.renewedFrom(), sessions);
+    }
+
+    @GetMapping("/api/v1/bookings/internal/slot-changes/{id}/payment-quote")
+    @Transactional(readOnly = true)
+    TopUpQuote topUpQuote(@PathVariable UUID id) {
+        SlotChangeController.SlotChange c = changes.get(id);
+        Plans.Plan p = plans.get(c.planId());
+        return new TopUpQuote(c.id(), p.id(), p.learnerId(), p.tutorId(), c.status(), c.expiresAt(), c.toMode(), c.amount(),
+                changes.items(id).stream().map(i -> new TopUpSession(i.sessionId(), i.newStart(), i.amount())).toList());
     }
 
     // shortcut: one row per learner who ever had a confirmed period; page it when learners number in the tens of thousands.

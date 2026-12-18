@@ -39,6 +39,9 @@ public class Settlement {
         public long tutorShare() { return Fees.tutorShare(amount, feePercent); }
     }
 
+    public record Less(UUID sessionId, long amount) {}
+    /** Sessions that became cheaper in an agreed slot change, and by how much. */
+    public record PriceDrop(UUID planId, UUID changeId, List<Less> items) {}
     record Paid(UUID penaltyId, UUID sessionId, UUID chargeId, OffsetDateTime paidAt, UUID planId) {}
 
     public static final String SELECT = """
@@ -135,8 +138,45 @@ public class Settlement {
                         "sessionId", p.sessionId(), "paidAt", p.paidAt().toInstant().toString(), "chargeId", p.chargeId())));
     }
 
+    /** A top-up booking has not answered for stays held: it belongs to the session only once the change is confirmed. */
     private List<Fund> funds(UUID subject) {
-        return jdbc.sql(SELECT + " WHERE subject_id = ? ORDER BY receipt_id FOR UPDATE").param(subject).query(Fund.class).list();
+        return jdbc.sql(SELECT + """
+                 WHERE subject_id = ? AND (kind <> 'TOP_UP' OR (SELECT c.plan_confirmed_at FROM charges c WHERE c.id = charge_id) IS NOT NULL)
+                ORDER BY kind = 'TOP_UP' DESC, receipt_id FOR UPDATE""").param(subject).query(Fund.class).list();
+    }
+
+    /** The sessions have moved: from now on what is decided about them counts for the top-up too. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void topUpConfirmed(UUID charge) {
+        jdbc.sql(SELECT + " WHERE charge_id = ? AND kind = 'TOP_UP' ORDER BY session_id FOR UPDATE").param(charge).query(Fund.class).list()
+                .forEach(f -> outcome(f.subjectId(), false).ifPresent(o -> settle(f, o)));
+    }
+
+    /** The difference goes back by the transaction it came with, an earlier top-up first; the rest stays held for the session. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void priceDropped(PriceDrop p) {
+        for (Less less : p.items()) {
+            long left = less.amount();
+            for (Fund f : funds(less.sessionId())) {
+                if (left == 0 || !List.of(State.HELD, State.LOCKED, State.ELIGIBLE).contains(f.status())) continue;
+                long back = Math.min(left, f.amount());
+                boolean part = back < f.amount();
+                if (part) {
+                    jdbc.sql("UPDATE session_funds SET amount = amount - ?, updated_at = app_now() WHERE receipt_id = ? AND session_id = ?")
+                            .params(back, f.receiptId(), f.sessionId()).update();
+                } else {
+                    // A whole top-up goes back: what becomes of the session no longer says anything about it.
+                    jdbc.sql("""
+                            UPDATE session_funds SET status = 'REFUNDING', subject_id = ?, service_date = NULL, eligible_at = NULL, updated_at = app_now()
+                            WHERE receipt_id = ? AND session_id = ?""").params(p.changeId(), f.receiptId(), f.sessionId()).update();
+                }
+                UUID order = refunds.order(f.receiptId(), f.sessionId(), back, "PRICE_DROP", null, "", part);
+                ledger.moveFund(f.status(), State.REFUNDING, back, f.receiptId(), f.sessionId(), order, "PRICE_DROP", AppTime.now());
+                left -= back;
+            }
+            // Refunded as a whole meanwhile: the difference went back with it.
+            if (left > 0) log.warn("Session {} of change {}: {} VND of the price drop found no held money", less.sessionId(), p.changeId(), left);
+        }
     }
 
     private void settle(Fund f, BookingClient.Outcome o) {

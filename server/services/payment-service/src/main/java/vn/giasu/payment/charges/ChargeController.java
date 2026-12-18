@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
@@ -32,6 +33,9 @@ class ChargeController {
                       SepayClient.Transfer transfer) {}
     /** charge: the invoice that matters now, empty before the first one. sepay: whether that channel can be chosen. */
     record PenaltyView(Penalties.Penalty penalty, Charges.Sepay sepay, ChargeView charge) {}
+    /** The same for what an agreed slot change costs more. */
+    record TopUpView(TopUps.Change change, Charges.Sepay sepay, ChargeView charge) {}
+    enum Mode { ONLINE, OFFLINE }
     /** Where the money of each session is. */
     record FundView(UUID sessionId, String kind, long amount, String status, LocalDate serviceDate, OffsetDateTime eligibleAt, OffsetDateTime returnedAt,
                     OffsetDateTime updatedAt) {}
@@ -42,18 +46,20 @@ class ChargeController {
     private final Refunds refunds;
     private final Charges charges;
     private final Penalties penalties;
+    private final TopUps topUps;
     private final PaymentJobs jobs;
     private final PartnerClient partner;
     private final SepayClient sepay;
     private final SepayPayments sepayPayments;
 
-    ChargeController(JdbcClient jdbc, Receipts receipts, Refunds refunds, Charges charges, Penalties penalties, PaymentJobs jobs, PartnerClient partner,
+    ChargeController(JdbcClient jdbc, Receipts receipts, Refunds refunds, Charges charges, Penalties penalties, TopUps topUps, PaymentJobs jobs, PartnerClient partner,
                      SepayClient sepay, SepayPayments sepayPayments) {
         this.jdbc = jdbc;
         this.receipts = receipts;
         this.refunds = refunds;
         this.charges = charges;
         this.penalties = penalties;
+        this.topUps = topUps;
         this.jobs = jobs;
         this.partner = partner;
         this.sepay = sepay;
@@ -107,6 +113,24 @@ class ChargeController {
         return view(penalties.start(caller(jwt), id, provider.name()));
     }
 
+    @GetMapping("/api/v1/payments/slot-changes/{id}")
+    @PreAuthorize("hasRole('LEARNER')")
+    TopUpView topUp(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+        TopUps.Change c = topUps.get(caller(jwt), id);
+        return new TopUpView(c, charges.sepayState(), charges.latest(c.planId(), id).map(this::view).orElse(null));
+    }
+
+    @PostMapping("/api/v1/payments/slot-changes/{id}/charges")
+    @PreAuthorize("hasRole('LEARNER')")
+    ChargeView startTopUp(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @RequestBody(required = false) StartRequest r) {
+        Provider provider = r == null || r.provider() == null ? Provider.PARTNER_MOCK : r.provider();
+        return view(topUps.start(caller(jwt), id, provider.name()));
+    }
+
+    /** For booking-service: what each paid, unsettled session of the period costs in a study mode, and what was paid for it. */
+    @GetMapping("/api/v1/payments/internal/plans/{planId}/mode-prices")
+    List<TopUps.ModePrice> modePrices(@PathVariable UUID planId, @RequestParam Mode mode) { return topUps.modePrices(planId, mode.name()); }
+
     /**
      * "Kiểm tra trạng thái": asks the partner or SePay instead of waiting for its webhook, and handles the answer the same way (a report
      * already received is ignored). Also stands in for the webhook when the partner cannot reach this service.
@@ -134,7 +158,7 @@ class ChargeController {
                 .query(Long.class).single();
         return new ChargeView(c.id(), c.code(), c.planId(), c.planVersion(), c.kind(), c.amount(), c.provider(), payable ? c.payUrl() : null,
                 c.expiresAt(), c.status(), paid.providerTxn(), paid.amount(), paid.paidAt(), held, c.planConfirmedAt(), c.createdAt(),
-                charges.items(c.id()), refunds.ofPlan(c.planId(), Charges.PENALTY.equals(c.kind()) ? UUID.fromString(c.planVersion()) : null),
+                charges.items(c.id()), refunds.ofPlan(c.planId(), List.of("PLAN", "RENEWAL").contains(c.kind()) ? null : UUID.fromString(c.planVersion())),
                 payable && Charges.SEPAY_SANDBOX.equals(c.provider()) ? sepay.transfer(c.code(), c.amount()) : null);
     }
 
