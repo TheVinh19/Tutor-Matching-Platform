@@ -1,0 +1,281 @@
+package vn.giasu.payment.settlement;
+
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+import vn.giasu.common.events.Outbox;
+import vn.giasu.common.time.AppTime;
+import vn.giasu.payment.BookingClient;
+import vn.giasu.payment.Notifier;
+import vn.giasu.payment.fees.Fees;
+import vn.giasu.payment.ledger.Ledger;
+import vn.giasu.payment.ledger.Ledger.State;
+import vn.giasu.payment.refunds.Refunds;
+
+/**
+ * Moves the money of a session, or of a penalty, to where booking's last outcome puts it (spec 2026-12-10, mục 4.2). Outcomes are
+ * numbered per subject, so an old event that arrives late changes nothing. Times are booking's, not those of the event's arrival.
+ */
+@Service
+public class Settlement {
+    private static final Logger log = LoggerFactory.getLogger(Settlement.class);
+    /** How many subjects booking answers for in one call. */
+    private static final int CHUNK = 2000;
+
+    /** One paid amount of one session. subjectId: whose outcome decides about it. */
+    public record Fund(UUID receiptId, UUID sessionId, UUID chargeId, String kind, UUID subjectId, UUID tutorId, long amount, int feePercent, State status,
+                       LocalDate serviceDate, OffsetDateTime eligibleAt, OffsetDateTime returnedAt) {
+        public long tutorShare() { return Fees.tutorShare(amount, feePercent); }
+    }
+
+    public record Less(UUID sessionId, long amount) {}
+    /** Sessions that became cheaper in an agreed slot change, and by how much. */
+    public record PriceDrop(UUID planId, UUID changeId, List<Less> items) {}
+    record Paid(UUID penaltyId, UUID sessionId, UUID chargeId, OffsetDateTime paidAt, UUID planId) {}
+
+    public static final String SELECT = """
+            SELECT receipt_id, session_id, charge_id, kind, subject_id, tutor_id, amount, fee_percent, status, service_date, eligible_at, returned_at
+            FROM session_funds""";
+
+    private final JdbcClient jdbc;
+    private final TransactionTemplate tx;
+    private final BookingClient booking;
+    private final Ledger ledger;
+    private final Refunds refunds;
+    private final Outbox outbox;
+    private final Notifier notifier;
+
+    Settlement(JdbcClient jdbc, TransactionTemplate tx, BookingClient booking, Ledger ledger, Refunds refunds, Outbox outbox,
+               Notifier notifier) {
+        this.jdbc = jdbc;
+        this.tx = tx;
+        this.booking = booking;
+        this.ledger = ledger;
+        this.refunds = refunds;
+        this.outbox = outbox;
+        this.notifier = notifier;
+    }
+
+    /** True when this outcome is newer than the one known. */
+    public boolean apply(BookingClient.Outcome o) {
+        return Boolean.TRUE.equals(tx.execute(s -> {
+            boolean penalty = "PENALTY".equals(o.subject());
+            // Same order of locks as a payment: first the invoices, then the outcome.
+            if (penalty) lockInvoices(o);
+            int newer = jdbc.sql("""
+                    INSERT INTO outcomes (subject_id, version, subject, session_id, plan_id, learner_id, tutor_id, outcome, at, service_date, deadline, case_id)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT (subject_id) DO UPDATE SET version = excluded.version, outcome = excluded.outcome, at = excluded.at,
+                        service_date = excluded.service_date, deadline = excluded.deadline, case_id = excluded.case_id
+                    WHERE outcomes.version < excluded.version""")
+                    .params(o.subjectId(), o.version(), o.subject(), o.sessionId(), o.planId(), o.learnerId(), o.tutorId(), o.outcome(), o.at(),
+                            o.serviceDate(), o.deadline(), o.caseId()).update();
+            if (newer == 0) return false;
+            if (penalty && !"DUE".equals(o.outcome())) closeInvoices(o);
+            funds(o.subjectId()).forEach(f -> settle(f, o));
+            if (penalty && "DUE".equals(o.outcome())) reportPaid(o.subjectId()); // paid during a case, when booking could not take it
+            return true;
+        }));
+    }
+
+    public Optional<BookingClient.Outcome> outcome(UUID subject, boolean lock) {
+        return jdbc.sql("""
+                SELECT subject_id, version, subject, session_id, plan_id, learner_id, tutor_id, outcome, at, service_date, deadline, case_id
+                FROM outcomes WHERE subject_id = ?""" + (lock ? " FOR UPDATE" : "")).param(subject).query(BookingClient.Outcome.class).optional();
+    }
+
+    /** Asks booking for what is missing about these subjects, instead of waiting for its events. Throws when booking does not answer. */
+    public void pull(List<UUID> subjects) {
+        for (int from = 0; from < subjects.size(); from += CHUNK) {
+            List<UUID> chunk = subjects.subList(from, Math.min(from + CHUNK, subjects.size()));
+            Map<UUID, Integer> known = jdbc.sql("SELECT subject_id AS id, version FROM outcomes WHERE subject_id IN (:ids)").param("ids", chunk)
+                    .query(BookingClient.Known.class).list().stream().collect(Collectors.toMap(BookingClient.Known::id, BookingClient.Known::version));
+            booking.outcomes(chunk.stream().map(id -> new BookingClient.Known(id, known.getOrDefault(id, 0))).toList()).forEach(this::apply);
+        }
+    }
+
+    /** The same for all money whose place can still change by itself. */
+    public void pullOpen() {
+        pull(jdbc.sql("SELECT DISTINCT subject_id FROM session_funds WHERE status IN ('HELD', 'LOCKED', 'ELIGIBLE', 'PAYING')").query(UUID.class).list());
+    }
+
+    public List<Fund> ofPayout(UUID payout) {
+        return jdbc.sql(SELECT + " WHERE payout_id = ? ORDER BY receipt_id, session_id FOR UPDATE").param(payout).query(Fund.class).list();
+    }
+
+    /** A payout order got its answer: what booking decided meanwhile counts now. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void reapply(UUID receipt, UUID session) {
+        Fund f = jdbc.sql(SELECT + " WHERE receipt_id = ? AND session_id = ? FOR UPDATE").params(receipt, session).query(Fund.class).single();
+        outcome(f.subjectId(), false).ifPresent(o -> settle(f, o));
+    }
+
+    /** A penalty just came in, in time: its money goes where the known outcome puts it, and booking unlocks the session, even one already given up. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void penaltyPaid(UUID penalty) {
+        BookingClient.Outcome o = outcome(penalty, true).orElseThrow();
+        funds(penalty).forEach(f -> settle(f, o));
+        reportPaid(penalty);
+    }
+
+    private void reportPaid(UUID penalty) {
+        jdbc.sql("""
+                SELECT f.subject_id AS penalty_id, f.session_id, f.charge_id, r.paid_at, c.plan_id
+                FROM session_funds f JOIN receipts r ON r.id = f.receipt_id JOIN charges c ON c.id = f.charge_id
+                WHERE f.subject_id = ? AND f.status IN ('HELD', 'LOCKED', 'ELIGIBLE')""").param(penalty).query(Paid.class).optional()
+                .ifPresent(p -> outbox.add(Refunds.TOPIC, p.planId().toString(), "PenaltyPaid", Map.of("penaltyId", p.penaltyId(),
+                        "sessionId", p.sessionId(), "paidAt", p.paidAt().toInstant().toString(), "chargeId", p.chargeId())));
+    }
+
+    /** A top-up booking has not answered for stays held: it belongs to the session only once the change is confirmed. Newest top-up first. */
+    private List<Fund> funds(UUID subject) {
+        return jdbc.sql(SELECT + """
+                 WHERE subject_id = ? AND (kind <> 'TOP_UP' OR (SELECT c.plan_confirmed_at FROM charges c WHERE c.id = charge_id) IS NOT NULL)
+                ORDER BY kind = 'TOP_UP' DESC, (SELECT r.paid_at FROM receipts r WHERE r.id = receipt_id) DESC, receipt_id FOR UPDATE""").param(subject).query(Fund.class).list();
+    }
+
+    /** The sessions have moved: from now on what is decided about them counts for the top-up too. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void topUpConfirmed(UUID charge) {
+        jdbc.sql(SELECT + " WHERE charge_id = ? AND kind = 'TOP_UP' ORDER BY session_id FOR UPDATE").param(charge).query(Fund.class).list()
+                .forEach(f -> outcome(f.subjectId(), false).ifPresent(o -> settle(f, o)));
+    }
+
+    /** The difference goes back by the transaction it came with, an earlier top-up first; the rest stays held for the session. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void priceDropped(PriceDrop p) {
+        for (Less less : p.items()) {
+            long left = less.amount();
+            for (Fund f : funds(less.sessionId())) {
+                if (left == 0 || !List.of(State.HELD, State.LOCKED, State.ELIGIBLE).contains(f.status())) continue;
+                long back = Math.min(left, f.amount());
+                boolean part = back < f.amount();
+                if (part) {
+                    jdbc.sql("UPDATE session_funds SET amount = amount - ?, updated_at = app_now() WHERE receipt_id = ? AND session_id = ?")
+                            .params(back, f.receiptId(), f.sessionId()).update();
+                } else {
+                    // A whole top-up goes back: what becomes of the session no longer says anything about it.
+                    jdbc.sql("""
+                            UPDATE session_funds SET status = 'REFUNDING', subject_id = ?, service_date = NULL, eligible_at = NULL, updated_at = app_now()
+                            WHERE receipt_id = ? AND session_id = ?""").params(p.changeId(), f.receiptId(), f.sessionId()).update();
+                }
+                UUID order = refunds.order(f.receiptId(), f.sessionId(), back, "PRICE_DROP", null, "", part);
+                ledger.moveFund(f.status(), State.REFUNDING, back, f.receiptId(), f.sessionId(), order, "PRICE_DROP", AppTime.now());
+                left -= back;
+            }
+            // Refunded as a whole meanwhile: the difference went back with it.
+            if (left > 0) log.warn("Session {} of change {}: {} VND of the price drop found no held money", less.sessionId(), p.changeId(), left);
+        }
+    }
+
+    private void settle(Fund f, BookingClient.Outcome o) {
+        boolean penalty = "PENALTY".equals(f.kind());
+        State target = switch (o.outcome()) {
+            case "ACCEPTED", "ABSENCE_CONFIRMED", "FORFEITED", "DUE", "KEEP", "CLOSED" -> State.ELIGIBLE;
+            case "LOCKED" -> State.LOCKED;
+            case "REOPENED" -> State.HELD;
+            case "REFUND" -> State.REFUNDING;
+            default -> throw new IllegalArgumentException("Unknown outcome " + o.outcome() + " of " + o.subjectId());
+        };
+        switch (f.status()) {
+            case HELD, LOCKED, ELIGIBLE, REVIEW -> {
+                if (target == State.REFUNDING) {
+                    if (f.status() != State.REVIEW) refund(f, o); // already refused once: the admin has it
+                } else if (f.status() != target) {
+                    move(f, target, o);
+                } else if (target == State.ELIGIBLE && !penalty && !o.at().isEqual(f.eligibleAt())) {
+                    // Earned again without seeing what came between: the 72 hours start over.
+                    move(f, State.HELD, o);
+                    move(new Fund(f.receiptId(), f.sessionId(), f.chargeId(), f.kind(), f.subjectId(), f.tutorId(), f.amount(), f.feePercent(),
+                            State.HELD, null, null, null), target, o);
+                }
+            }
+            case REFUNDING, REFUNDED -> { if (target == State.ELIGIBLE) owedToTutor(f, f.tutorShare()); }
+            case PAYING -> { } // never a refund and a payout at once: reapply() once the partner has answered
+            case PAID_OUT -> {
+                if (target == State.REFUNDING && f.returnedAt() == null) takeBack(f, o);
+                if (target == State.ELIGIBLE && f.returnedAt() != null) appealWon(f);
+            }
+            default -> throw new IllegalStateException("Fund of session " + f.sessionId() + " is " + f.status());
+        }
+    }
+
+    /** A penalty belongs to the month it was paid in; a session to the month it was held in. */
+    private void move(Fund f, State to, BookingClient.Outcome o) {
+        boolean earned = to == State.ELIGIBLE;
+        OffsetDateTime paidAt = !earned || !"PENALTY".equals(f.kind()) ? null
+                : jdbc.sql("SELECT paid_at FROM receipts WHERE id = ?").param(f.receiptId()).query(OffsetDateTime.class).single();
+        OffsetDateTime at = paidAt != null && paidAt.isAfter(o.at()) ? paidAt : o.at();
+        jdbc.sql("UPDATE session_funds SET status = ?, service_date = ?, eligible_at = ?, updated_at = app_now() WHERE receipt_id = ? AND session_id = ?")
+                .params(to.name(), !earned ? null : paidAt != null ? paidAt.atZoneSameInstant(AppTime.VN).toLocalDate() : o.serviceDate(),
+                        earned ? at : null, f.receiptId(), f.sessionId()).update();
+        ledger.moveFund(f.status(), to, f.amount(), f.receiptId(), f.sessionId(), null, o.outcome(), at);
+    }
+
+    private void refund(Fund f, BookingClient.Outcome o) {
+        String reason = "PENALTY".equals(f.kind()) ? "PENALTY" : "SESSION";
+        jdbc.sql("""
+                UPDATE session_funds SET status = 'REFUNDING', service_date = NULL, eligible_at = NULL, updated_at = app_now()
+                WHERE receipt_id = ? AND session_id = ?""").params(f.receiptId(), f.sessionId()).update();
+        UUID order = refunds.order(f.receiptId(), f.sessionId(), f.amount(), reason, null, "");
+        ledger.moveFund(f.status(), State.REFUNDING, f.amount(), f.receiptId(), f.sessionId(), order, reason, o.at());
+    }
+
+    /** The tutor already has the money: the learner is refunded in full, Lumi gives its fee back, and the tutor owes their part (P11). */
+    private void takeBack(Fund f, BookingClient.Outcome o) {
+        String reason = "PENALTY".equals(f.kind()) ? "PENALTY" : "SESSION";
+        jdbc.sql("UPDATE session_funds SET returned_at = app_now(), updated_at = app_now() WHERE receipt_id = ? AND session_id = ?")
+                .params(f.receiptId(), f.sessionId()).update();
+        UUID order = refunds.order(f.receiptId(), f.sessionId(), f.amount(), reason, null, "");
+        long share = f.tutorShare();
+        ledger.moveFund(State.RECEIVABLE, State.REFUNDING, share, f.receiptId(), f.sessionId(), order, reason, o.at());
+        ledger.moveFund(State.FEE, State.REFUNDING, f.amount() - share, f.receiptId(), f.sessionId(), order, reason, o.at());
+        if (share == 0) return;
+        jdbc.sql("INSERT INTO recoveries (receipt_id, session_id, tutor_id, direction, amount) VALUES (?, ?, ?, 'FROM_TUTOR', ?)")
+                .params(f.receiptId(), f.sessionId(), f.tutorId(), share).update();
+        notifier.send(f.tutorId(), "PAYOUT_RECOVERY", "Cần hoàn lại " + Refunds.money(share),
+                "Một khoản đã chi cho bạn phải hoàn cho học viên theo kết luận vụ việc. Quản trị viên sẽ liên hệ.", "INCOME", null);
+    }
+
+    /** Refunded after the payout, then the tutor won the appeal: no more is asked from them, and what they gave back is owed to them. */
+    private void appealWon(Fund f) {
+        Long back = jdbc.sql("""
+                UPDATE recoveries SET appeal_won = true, updated_at = app_now()
+                WHERE receipt_id = ? AND session_id = ? AND direction = 'FROM_TUTOR' RETURNING recovered""")
+                .params(f.receiptId(), f.sessionId()).query(Long.class).optional().orElse(0L);
+        owedToTutor(f, back);
+    }
+
+    /** The learner has the money back, then the tutor won the appeal: nothing is taken from the learner, an admin settles it. */
+    private void owedToTutor(Fund f, long share) {
+        if (share == 0) return;
+        log.warn("Session {} was refunded but the tutor won it afterwards: {} VND left to an admin", f.sessionId(), share);
+        jdbc.sql("""
+                INSERT INTO recoveries (receipt_id, session_id, tutor_id, direction, amount) VALUES (?, ?, ?, 'TO_TUTOR', ?) ON CONFLICT DO NOTHING""")
+                .params(f.receiptId(), f.sessionId(), f.tutorId(), share).update();
+    }
+
+    private void lockInvoices(BookingClient.Outcome o) {
+        jdbc.sql("SELECT id FROM charges WHERE plan_id = ? AND plan_version = ? FOR UPDATE").params(o.planId(), o.subjectId().toString())
+                .query(UUID.class).list();
+    }
+
+    /** The penalty can no longer be paid from that moment; a payment made before it still counts. */
+    private void closeInvoices(BookingClient.Outcome o) {
+        jdbc.sql("""
+                UPDATE charges SET status = CASE status WHEN 'PENDING' THEN 'EXPIRED' ELSE status END, expires_at = least(expires_at, ?), updated_at = app_now()
+                WHERE plan_id = ? AND plan_version = ? AND status IN ('PENDING', 'EXPIRED', 'FAILED')""")
+                .params(o.at(), o.planId(), o.subjectId().toString()).update();
+    }
+}

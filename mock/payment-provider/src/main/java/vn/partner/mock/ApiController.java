@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
@@ -17,6 +18,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -27,8 +29,11 @@ class ApiController {
     record CreateCharge(UUID chargeId, long amount, OffsetDateTime expiresAt, String returnUrl, String webhookUrl) {}
     record ChargeCreated(String payUrl) {}
     record ChargeStatus(UUID chargeId, String status, String providerRef, Long paidAmount, String paidAt) {}
-    record Command(UUID commandId, String kind, UUID chargeId, long amount, String webhookUrl) {}
-    record CommandResult(UUID commandId, String result) {}
+    /** provider and providerTxn for a REFUND; tutorId, account and lines for a PAYOUT. */
+    record Command(UUID commandId, String kind, String provider, String providerTxn, long amount, String webhookUrl, UUID tutorId, Partner.Account account,
+                   List<Partner.Line> lines) {}
+    record CommandResult(UUID commandId, String result, String reference) {}
+    record AccountCheck(String result) {}
     record Clock(long shiftMillis) {}
 
     private final Partner partner;
@@ -68,14 +73,25 @@ class ApiController {
     /** Accepted, not answered: the result comes by webhook, or by lookup when the webhook does not arrive. */
     @PostMapping("/commands")
     CommandResult command(@RequestBody Command r) {
-        partner.command(r.commandId(), r.kind(), r.chargeId(), r.amount(), r.webhookUrl());
-        return new CommandResult(r.commandId(), "ACCEPTED");
+        switch (r.kind() == null ? "" : r.kind()) {
+            case "REFUND" -> partner.refund(r.commandId(), r.provider(), r.providerTxn(), r.amount(), r.webhookUrl());
+            case "PAYOUT" -> partner.payout(r.commandId(), r.tutorId(), r.account(), r.amount(), r.lines(), r.webhookUrl());
+            default -> throw new IllegalArgumentException("Unsupported kind " + r.kind());
+        }
+        return new CommandResult(r.commandId(), "ACCEPTED", null);
     }
 
     @GetMapping("/commands/{id}")
     CommandResult lookup(@PathVariable UUID id) {
-        return new CommandResult(id, partner.result(id).orElse("NOT_FOUND"));
+        return partner.answer(id).map(a -> new CommandResult(id, a.result(), a.reference())).orElse(new CommandResult(id, "NOT_FOUND", null));
     }
+
+    /** What the partner did between two moments, for the platform to compare with its own books. */
+    @GetMapping(value = "/statement", produces = "text/csv")
+    String statement(@RequestParam OffsetDateTime from, @RequestParam OffsetDateTime to) { return partner.statement(from, to); }
+
+    @PostMapping("/accounts/verify")
+    AccountCheck verify(@RequestBody Partner.Account account) { return new AccountCheck(partner.verify(account) ? "VERIFIED" : "REJECTED"); }
 
     @GetMapping("/demo/clock")
     Clock clock() { return new Clock(partner.shiftMillis()); }

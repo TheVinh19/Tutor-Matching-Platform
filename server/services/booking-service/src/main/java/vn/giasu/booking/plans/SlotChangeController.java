@@ -12,9 +12,9 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
-import org.springframework.dao.ConcurrencyFailureException;
-import org.springframework.dao.DataIntegrityViolationException;
+import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -27,43 +27,53 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import vn.giasu.booking.Notifier;
+import vn.giasu.booking.PaymentClient;
 import vn.giasu.booking.Schedule;
+import vn.giasu.booking.TutorClient;
+import vn.giasu.booking.holds.HoldJobs;
 import vn.giasu.booking.plans.Plans.Plan;
 import vn.giasu.booking.plans.Plans.Session;
+import vn.giasu.booking.plans.SlotChanges.Item;
 import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
 
 /**
- * DOI05: move one weekly slot of a confirmed period (e.g. Tue 18:00 -> Thu 19:00) for every remaining session from a date on.
- * Either party asks, the other accepts within 24h or before the first affected session; otherwise the old schedule stays (P12).
+ * DOI05: move one weekly slot of a confirmed period (e.g. Tue 18:00 -> Thu 19:00) for every remaining session from a date on, also to
+ * the other study mode (toMode), which may change the price. Either party asks, the other accepts within 24h or before the first affected session; otherwise the old schedule stays (P12).
  * Free weekly windows for the new slot come from GET /availability/tutors/{tutorId}/free.
  */
 @RestController
 class SlotChangeController {
+    /** toMode: empty keeps the mode. expectedAmount: the price difference of all sessions the page showed, empty when none. */
     record ChangeRequest(@NotNull @Min(1) @Max(7) Integer fromDay, @NotNull LocalTime fromTime,
-                         @NotNull @Min(1) @Max(7) Integer toDay, @NotNull LocalTime toTime, @NotNull LocalDate effectiveFrom) {}
+                         @NotNull @Min(1) @Max(7) Integer toDay, @NotNull LocalTime toTime, @NotNull LocalDate effectiveFrom,
+                         PlanController.PlanMode toMode, Long expectedAmount) {}
     record ReasonRequest(@NotBlank @Size(max = 1000) String reason) {}
     record SlotChange(UUID id, UUID planId, UUID requestedBy, int fromDay, LocalTime fromTime, int toDay, LocalTime toTime,
-                      LocalDate effectiveFrom, String status, String declineReason, OffsetDateTime expiresAt, OffsetDateTime createdAt,
+                      String toMode, long amount, LocalDate effectiveFrom, String status, String declineReason, OffsetDateTime expiresAt, OffsetDateTime createdAt,
                       OffsetDateTime decidedAt) {}
-
-    private static final String SELECT = """
-            SELECT id, plan_id, requested_by, from_day, from_time, to_day, to_time, effective_from, status, decline_reason,
-                   expires_at, created_at, decided_at FROM slot_changes""";
 
     private final JdbcClient jdbc;
     private final Plans plans;
     private final Notifier notifier;
+    private final SlotChanges changes;
+    private final PaymentClient payments;
+    private final TutorClient tutors;
+    private final HoldJobs holds;
 
-    SlotChangeController(JdbcClient jdbc, Plans plans, Notifier notifier) {
+    SlotChangeController(JdbcClient jdbc, Plans plans, Notifier notifier, SlotChanges changes, PaymentClient payments, TutorClient tutors, HoldJobs holds) {
+        this.changes = changes;
+        this.payments = payments;
+        this.tutors = tutors;
+        this.holds = holds;
         this.jdbc = jdbc;
         this.plans = plans;
         this.notifier = notifier;
     }
 
-    /** Pending request of a plan, shown on the plan detail; an expired one the job has not swept yet is hidden. */
+    /** Request of a plan still waiting for an answer or for the money, shown on the plan detail; an expired one the job has not swept yet is hidden. */
     static SlotChange pending(JdbcClient jdbc, UUID planId) {
-        return jdbc.sql(SELECT + " WHERE plan_id = ? AND status = 'PENDING' AND expires_at > app_now()").param(planId)
+        return jdbc.sql(SlotChanges.SELECT + " WHERE plan_id = ? AND status IN ('PENDING', 'AWAITING_PAYMENT') AND expires_at > app_now()").param(planId)
                 .query(SlotChange.class).optional().orElse(null);
     }
 
@@ -72,6 +82,7 @@ class SlotChangeController {
     @ResponseStatus(HttpStatus.CREATED)
     @Transactional
     SlotChange request(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody ChangeRequest r) {
+        holds.expireSlotChanges(); // one that has run out must not block this request
         Plan plan = plans.getForUpdate(id);
         UUID me = Plans.caller(jwt);
         Plans.require(me.equals(plan.learnerId()) || me.equals(plan.tutorId()), "NOT_PLAN_PARTY", "Không phải người tham gia kế hoạch này");
@@ -82,19 +93,28 @@ class SlotChangeController {
         if (!r.effectiveFrom().isAfter(Schedule.today())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DATE_RANGE", "Ngày áp dụng phải từ ngày mai");
         }
-        if (r.fromDay().equals(r.toDay()) && r.fromTime().equals(r.toTime())) {
+        List<Session> affected = affected(id, r.fromDay(), r.fromTime(), r.effectiveFrom());
+        String toMode = r.toMode() == null || affected.stream().allMatch(s -> r.toMode().name().equals(s.mode())) ? null : r.toMode().name();
+        if (toMode == null && r.fromDay().equals(r.toDay()) && r.fromTime().equals(r.toTime())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "SAME_SLOT", "Ca mới trùng ca cũ");
         }
         PlanController.WeeklySlot target = new PlanController.WeeklySlot(r.toDay(), r.toTime());
         PlanController.checkSlotRules(List.of(target));
-        List<OffsetDateTime[]> moves = moves(id, r.fromDay(), r.fromTime(), r.effectiveFrom(), r.toDay(), r.toTime());
-        LocalDate lastDate = moves.get(moves.size() - 1)[1].atZoneSameInstant(Schedule.ZONE).toLocalDate();
-        PlanController.checkInsideAvailability(jdbc, plan.tutorId(), plan.mode(), List.of(target), r.effectiveFrom(), lastDate);
+        List<Item> moves = moves(affected, r.toDay(), r.toTime());
+        LocalDate lastDate = moves.get(moves.size() - 1).newStart().atZoneSameInstant(Schedule.ZONE).toLocalDate();
+        for (String mode : toMode != null ? List.of(toMode) : affected.stream().map(Session::mode).distinct().toList()) {
+            PlanController.checkInsideAvailability(jdbc, plan.tutorId(), mode, List.of(target), r.effectiveFrom(), lastDate);
+        }
+        List<Item> items = toMode == null ? List.of() : priced(plan, moves, toMode);
+        long amount = items.stream().mapToLong(Item::amount).sum();
+        if (amount != (r.expectedAmount() == null ? 0 : r.expectedAmount())) {
+            throw new ApiException(HttpStatus.CONFLICT, "PRICE_CHANGED", "Đổi hình thức làm thay đổi học phí, cần xác nhận số tiền chênh", Map.of("amount", amount));
+        }
 
         OffsetDateTime now = AppTime.now();
         OffsetDateTime expires = now.plus(Schedule.SLOT_CHANGE_WINDOW);
-        for (OffsetDateTime[] m : moves) {
-            OffsetDateTime earliest = m[0].isBefore(m[1]) ? m[0] : m[1];
+        for (Item m : moves) {
+            OffsetDateTime earliest = m.oldStart().isBefore(m.newStart()) ? m.oldStart() : m.newStart();
             if (earliest.isBefore(expires)) expires = earliest;
         }
         if (!expires.isAfter(now)) {
@@ -102,71 +122,74 @@ class SlotChangeController {
         }
         UUID changeId = UUID.randomUUID();
         jdbc.sql("""
-                INSERT INTO slot_changes (id, plan_id, requested_by, from_day, from_time, to_day, to_time, effective_from, status, expires_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)""")
-                .params(changeId, id, me, r.fromDay(), r.fromTime(), r.toDay(), r.toTime(), r.effectiveFrom(), expires).update();
+                INSERT INTO slot_changes (id, plan_id, requested_by, from_day, from_time, to_day, to_time, to_mode, amount, effective_from, status, expires_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)""")
+                .params(changeId, id, me, r.fromDay(), r.fromTime(), r.toDay(), r.toTime(), toMode, amount, r.effectiveFrom(), expires).update();
+        for (Item i : items) {
+            jdbc.sql("INSERT INTO slot_change_items (change_id, session_id, old_start, new_start, amount) VALUES (?, ?, ?, ?, ?)")
+                    .params(changeId, i.sessionId(), i.oldStart(), i.newStart(), i.amount()).update();
+        }
         notifier.send(other(plan, me), "SLOT_CHANGE_REQUESTED", "Đề nghị đổi giờ học",
                 moves.size() + " buổi từ " + r.effectiveFrom() + " chuyển sang " + (r.toDay() == 7 ? "Chủ nhật" : "thứ " + (r.toDay() + 1))
-                        + " " + r.toTime() + ".", "PLAN", id);
-        return get(changeId);
+                        + " " + r.toTime() + (toMode == null ? "" : "ONLINE".equals(toMode) ? ", học trực tuyến" : ", học trực tiếp")
+                        + (amount == 0 ? "." : amount > 0 ? ". Học viên đóng thêm phần chênh." : ". Học viên được hoàn phần chênh."), "PLAN", id);
+        return changes.get(changeId);
     }
 
-    /** All matching sessions move in one transaction; any clash rolls everything back (EXCLUDE constraints decide). */
+    /** Sessions move in one transaction; any clash rolls everything back (EXCLUDE constraints decide). A higher price is paid first. */
     @PostMapping("/api/v1/bookings/slot-changes/{id}/accept")
     @PreAuthorize("hasAnyRole('LEARNER', 'TUTOR')")
     @Transactional
     SlotChange accept(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
-        SlotChange c = get(id);
-        Plan plan = plans.getForUpdate(c.planId());
-        UUID me = Plans.caller(jwt);
-        requireOtherParty(plan, c, me);
-        requireOpen(c);
+        holds.releaseExpired(); // expired holds of others must not block the new times
+        holds.expireSlotChanges();
+        Plan plan = plans.getForUpdate(changes.get(id).planId());
+        SlotChange c = changes.get(id);
+        requireOtherParty(plan, c, Plans.caller(jwt));
+        requireOpen(c, "PENDING");
         Plans.requireStatus("CONFIRMED".equals(plan.status()), "Kỳ học không còn đang học");
-        List<OffsetDateTime[]> moves = moves(plan.id(), c.fromDay(), c.fromTime(), c.effectiveFrom(), c.toDay(), c.toTime());
-        List<Session> affected = affected(plan.id(), c.fromDay(), c.fromTime(), c.effectiveFrom());
-        try {
-            for (int i = 0; i < affected.size(); i++) {
-                OffsetDateTime start = moves.get(i)[1];
-                OffsetDateTime end = start.plus(Schedule.SESSION_LENGTH);
-                jdbc.sql("""
-                        UPDATE sessions SET start_at = ?, end_at = ?, block_until = ?, reminded_60_at = NULL, reminded_30_at = NULL,
-                            updated_at = app_now() WHERE id = ?""")
-                        .params(start, end, end.plus(Schedule.GAP), affected.get(i).id()).update();
-            }
-        } catch (DataIntegrityViolationException | ConcurrencyFailureException e) {
-            // Concurrent inserts into the EXCLUDE constraint can also end in a deadlock; either way this request lost.
-            throw new ApiException(HttpStatus.CONFLICT, "SCHEDULE_CONFLICT", "Ca mới trùng lịch hoặc không đủ 60 phút với buổi khác");
+        List<Item> items = c.toMode() != null ? changes.items(id)
+                : moves(affected(plan.id(), c.fromDay(), c.fromTime(), c.effectiveFrom()), c.toDay(), c.toTime());
+        if (!changes.intact(items)) {
+            throw new ApiException(HttpStatus.CONFLICT, "SCHEDULE_CHANGED", "Lịch học đã thay đổi từ lúc gửi đề nghị, hãy từ chối và gửi đề nghị mới");
         }
-        LocalDate lastDate = moves.get(moves.size() - 1)[1].atZoneSameInstant(Schedule.ZONE).toLocalDate();
-        jdbc.sql("UPDATE plans SET end_date = greatest(end_date, ?), updated_at = app_now() WHERE id = ?").params(lastDate, plan.id()).update();
-        jdbc.sql("UPDATE slot_changes SET status = 'ACCEPTED', decided_at = app_now() WHERE id = ?").param(id).update();
-        notifier.send(c.requestedBy(), "SLOT_CHANGE_ACCEPTED", "Đã đồng ý đổi giờ học", affected.size() + " buổi đã chuyển sang giờ mới.", "PLAN", plan.id());
-        return get(id);
+        if (c.amount() > 0) {
+            changes.hold(c, plan, items);
+            return changes.get(id);
+        }
+        changes.apply(c, plan, items);
+        notifier.send(c.requestedBy(), "SLOT_CHANGE_ACCEPTED", "Đã đồng ý đổi giờ học", items.size() + " buổi đã chuyển sang giờ mới.", "PLAN", plan.id());
+        return changes.get(id);
     }
 
     @PostMapping("/api/v1/bookings/slot-changes/{id}/decline")
     @PreAuthorize("hasAnyRole('LEARNER', 'TUTOR')")
     @Transactional
     SlotChange decline(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody ReasonRequest r) {
-        SlotChange c = get(id);
-        Plan plan = plans.getForUpdate(c.planId());
+        Plan plan = plans.getForUpdate(changes.get(id).planId());
+        SlotChange c = changes.get(id);
         requireOtherParty(plan, c, Plans.caller(jwt));
-        requireOpen(c);
+        requireOpen(c, "PENDING");
         jdbc.sql("UPDATE slot_changes SET status = 'DECLINED', decline_reason = ?, decided_at = app_now() WHERE id = ?").params(r.reason().strip(), id).update();
         notifier.send(c.requestedBy(), "SLOT_CHANGE_DECLINED", "Đề nghị đổi giờ học bị từ chối", r.reason().strip(), "PLAN", plan.id());
-        return get(id);
+        return changes.get(id);
     }
 
+    /** Whoever asked; once agreed also the learner, who may decide not to pay. Money already on its way comes back by itself. */
     @PostMapping("/api/v1/bookings/slot-changes/{id}/cancel")
     @PreAuthorize("hasAnyRole('LEARNER', 'TUTOR')")
     @Transactional
     SlotChange cancel(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
-        SlotChange c = get(id);
-        plans.getForUpdate(c.planId());
-        Plans.require(c.requestedBy().equals(Plans.caller(jwt)), "NOT_REQUESTER", "Chỉ người đề nghị được hủy");
-        requireOpen(c);
+        Plan plan = plans.getForUpdate(changes.get(id).planId());
+        SlotChange c = changes.get(id);
+        UUID me = Plans.caller(jwt);
+        boolean unpaid = "AWAITING_PAYMENT".equals(c.status());
+        Plans.require(c.requestedBy().equals(me) || unpaid && plan.learnerId().equals(me), "NOT_REQUESTER", "Chỉ người đề nghị được hủy");
+        requireOpen(c, "PENDING", "AWAITING_PAYMENT");
+        changes.release(id);
+        if (unpaid) notifier.send(other(plan, me), "SLOT_CHANGE_CANCELLED", "Đã hủy đổi lịch học", "Lịch cũ giữ nguyên.", "PLAN", plan.id());
         jdbc.sql("UPDATE slot_changes SET status = 'CANCELLED', decided_at = app_now() WHERE id = ?").param(id).update();
-        return get(id);
+        return changes.get(id);
     }
 
     /** Scheduled sessions of the old weekly slot from the date on, in start order. */
@@ -178,9 +201,8 @@ class SlotChangeController {
         }).toList();
     }
 
-    /** [old start, new start] per affected session; the new date is the target weekday of the same Monday-Sunday week. */
-    private List<OffsetDateTime[]> moves(UUID planId, int fromDay, LocalTime fromTime, LocalDate effectiveFrom, int toDay, LocalTime toTime) {
-        List<Session> affected = affected(planId, fromDay, fromTime, effectiveFrom);
+    /** The new date is the target weekday of the same Monday-Sunday week. The price stays (amount 0). */
+    private static List<Item> moves(List<Session> affected, int toDay, LocalTime toTime) {
         if (affected.isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "NO_SESSIONS", "Không có buổi nào của ca này từ ngày áp dụng");
         }
@@ -191,13 +213,25 @@ class SlotChangeController {
             if (!start.isAfter(now)) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DATE_RANGE", "Giờ mới của buổi " + date + " đã qua, hãy chọn ngày áp dụng muộn hơn");
             }
-            return new OffsetDateTime[] {s.startAt(), start};
+            return new Item(s.id(), s.startAt(), start, 0);
         }).toList();
     }
 
-    private SlotChange get(UUID id) {
-        return jdbc.sql(SELECT + " WHERE id = ?").param(id).query(SlotChange.class).optional()
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "SLOT_CHANGE_NOT_FOUND", "Không tìm thấy đề nghị đổi giờ"));
+    /** The same moves with what each session costs more or less in the new mode; payment-service owns the prices. */
+    private List<Item> priced(Plan plan, List<Item> moves, String toMode) {
+        String offered = tutors.requireApproved(plan.tutorId()).teachingMode();
+        if (!"FLEX".equals(offered) && !toMode.equals(offered)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "MODE_NOT_OFFERED", "Gia sư không dạy theo hình thức này");
+        }
+        Map<UUID, PaymentClient.ModePrice> prices = payments.modePrices(plan.id(), toMode).stream()
+                .collect(Collectors.toMap(PaymentClient.ModePrice::sessionId, p -> p));
+        return moves.stream().map(m -> {
+            PaymentClient.ModePrice p = prices.get(m.sessionId());
+            if (p == null) throw new ApiException(HttpStatus.CONFLICT, "SESSION_NOT_PAID", "Có buổi chưa thanh toán qua Lumi nên không đổi được hình thức học");
+            // Booking's own price: payment may not have refunded an earlier drop yet, and its held money would make this change look free.
+            Long price = jdbc.sql("SELECT price FROM sessions WHERE id = ?").param(m.sessionId()).query(Long.class).optional().orElse(null);
+            return new Item(m.sessionId(), m.oldStart(), m.newStart(), p.price() - (price == null ? p.paid() : price));
+        }).toList();
     }
 
     private static void requireOtherParty(Plan plan, SlotChange c, UUID me) {
@@ -205,8 +239,8 @@ class SlotChangeController {
                 "NOT_OTHER_PARTY", "Chỉ bên còn lại được trả lời đề nghị");
     }
 
-    private static void requireOpen(SlotChange c) {
-        Plans.requireStatus("PENDING".equals(c.status()) && c.expiresAt().isAfter(AppTime.now()),
+    private static void requireOpen(SlotChange c, String... statuses) {
+        Plans.requireStatus(List.of(statuses).contains(c.status()) && c.expiresAt().isAfter(AppTime.now()),
                 "Đề nghị đã được trả lời hoặc hết hạn");
     }
 

@@ -2,6 +2,8 @@ package vn.giasu.common.events;
 
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.messaging.converter.MessageConversionException;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -17,9 +19,14 @@ public class ProcessedEvents {
         this.json = json;
     }
 
+    /** A malformed event throws MessageConversionException, which the listener does not retry (EventRetry). */
     public Event parse(String body) {
-        JsonNode node = json.readTree(body);
-        return new Event(UUID.fromString(node.get("eventId").asString()), node.get("type").asString(), node.get("payload"));
+        try {
+            JsonNode node = json.readTree(body);
+            return new Event(UUID.fromString(node.required("eventId").asString()), node.required("type").asString(), node.required("payload"));
+        } catch (JacksonException | IllegalArgumentException e) {
+            throw new MessageConversionException("Malformed event", e);
+        }
     }
 
     /** True the first time this event id is seen; call inside the transaction that applies the event. */

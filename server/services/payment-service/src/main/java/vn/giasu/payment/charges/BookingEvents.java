@@ -7,14 +7,14 @@ import vn.giasu.common.events.ProcessedEvents;
 /** booking.events: whether the paid proposal became the confirmed schedule. */
 @Component
 class BookingEvents {
-    private final Charges charges;
+    private final Receipts receipts;
     private final ProcessedEvents processed;
 
-    BookingEvents(Charges charges, ProcessedEvents processed) {
-        this.charges = charges;
+    BookingEvents(Receipts receipts, ProcessedEvents processed) {
+        this.receipts = receipts;
         this.processed = processed;
     }
 
     @KafkaListener(topics = "booking.events")
-    void on(String body) { charges.onBookingEvent(processed.parse(body)); }
+    void on(String body) { receipts.onBookingEvent(processed.parse(body)); }
 }

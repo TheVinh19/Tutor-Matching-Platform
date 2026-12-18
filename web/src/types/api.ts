@@ -61,18 +61,31 @@ export type Plan = {
   renewedFrom: string | null; renewalQualifiedAt: string | null;
 };
 export type SessionStatus = "HELD" | "SCHEDULED" | "IN_PROGRESS" | "CANCEL_REPORTED" | "COMPLETED_PENDING_CONFIRM" | "CONFIRMED" | "DISPUTED"
-  | "LEARNER_ABSENT_PENDING" | "LEARNER_ABSENT" | "TUTOR_ABSENT_REPORTED" | "FAILED_TUTOR" | "CANCELLED" | "RELEASED";
+  | "LEARNER_ABSENT_PENDING" | "LEARNER_ABSENT" | "TUTOR_ABSENT_REPORTED" | "FAILED_TUTOR" | "CANCELLED" | "RELEASED"
+  | "MAKEUP_PENDING" | "LOCKED" | "FORFEITED";
+/** What calling a session off now means for the learner (TASK 6.6.1); the backend decides, the page only shows it. */
+export type CancelKind = "LEARNER_EARLY" | "LEARNER_LATE" | "LEARNER_REPEAT";
+/** One cancellation or absence. pausedAt: a case about the session is open, its deadlines stand still. */
+export type Incident = {
+  id: string; sessionId: string; kind: CancelKind | "LEARNER_ABSENT" | "TUTOR_CANCEL"; reason: string; slotStart: string; createdAt: string;
+  penalty: "NONE" | "DUE" | "PAID" | "FORFEITED" | "WAIVED"; penaltyDeadline: string | null; pickDeadline: string; makeupUntil: string;
+  pausedAt: string | null; result: string | null; closedAt: string | null;
+};
+export type Obligation = {
+  incident: Incident | null; penaltyAmount: number | null;
+  cancel: { kind: CancelKind; freeCancelsLeft: number; pickDeadline: string; makeupUntil: string } | null;
+};
 
 export type CaseOutcome = "TUTOR_FAULT" | "LEARNER_WRONG" | "NO_FAULT";
 export type CaseInfo = {
-  id: string; sessionId: string; planId: string; learnerId: string; tutorId: string; kind: "DISPUTE" | "TUTOR_ABSENT";
+  id: string; sessionId: string; planId: string; learnerId: string; tutorId: string; kind: "DISPUTE" | "TUTOR_ABSENT" | "MAKEUP";
   status: "OPEN" | "DECIDED" | "APPEALED"; reason: string; evidenceDeadline: string; outcome: CaseOutcome | null;
   decisionReason: string | null; decidedBy: string | null; decidedAt: string | null; createdAt: string; updatedAt: string;
   /** P18: a support staff proposal; only the admin decides. */
   proposedOutcome: CaseOutcome | null; proposalReason: string | null; proposedBy: string | null; proposedAt: string | null;
 };
 export type CaseEvidence = { id: number; submittedBy: string; party: "LEARNER" | "TUTOR"; url: string; note: string | null; createdAt: string };
-export type CaseEvent = { action: "OPENED" | "DECIDED" | "APPEALED" | "PROPOSED"; actorId: string | null; note: string | null; createdAt: string };
+export type CaseEvent = { action: "OPENED" | "DECIDED" | "APPEALED" | "PROPOSED" | "TICKET"; actorId: string | null; note: string | null; createdAt: string };
 export type Channel = "PHONE" | "MESSAGE" | "EMAIL" | "OTHER";
 export type CaseContact = { id: number; actorId: string; party: "LEARNER" | "TUTOR"; channel: Channel; reached: boolean; note: string; createdAt: string };
 export type CaseDetail = {
@@ -106,16 +119,22 @@ export type Session = {
   completedAt: string | null; confirmDeadline: string | null; confirmedAt: string | null; autoConfirmed: boolean; disputeReason: string | null;
   /** Date range of the learner's "can attend" offer on a CANCEL_REPORTED session, waiting for the tutor to pick a slot. */
   offerFrom: string | null; offerTo: string | null;
+  /** Study mode of this session: the plan's, or the one a slot change moved it to. */
+  mode: "ONLINE" | "OFFLINE";
   /** Server time the tutor pressed "start"; lateMinutes only when more than 10 minutes late. */
   startedAt: string | null; lateMinutes: number | null;
   earlyEndBy: "LEARNER" | "TUTOR" | null; earlyEndNote: string | null;
   absentNote: string | null; absentDeadline: string | null; cancelDeadline: string | null;
+  /** Fixed when the period was paid; null on sample data. */
+  price: number | null;
 };
 export type WeekCell = { dayOfWeek: number; startTime: string };
 export type WeekWindow = { dayOfWeek: number; startTime: string; endTime: string };
 export type SlotChange = {
   id: string; planId: string; requestedBy: string; fromDay: number; fromTime: string; toDay: number; toTime: string;
-  effectiveFrom: string; status: "PENDING" | "ACCEPTED" | "DECLINED" | "EXPIRED" | "CANCELLED"; declineReason: string | null;
+  /** toMode: null keeps the mode. amount: what all sessions cost more (above 0) or less (below 0) after the change. */
+  toMode: "ONLINE" | "OFFLINE" | null; amount: number;
+  effectiveFrom: string; status: "PENDING" | "AWAITING_PAYMENT" | "ACCEPTED" | "DECLINED" | "EXPIRED" | "CANCELLED"; declineReason: string | null;
   expiresAt: string; createdAt: string; decidedAt: string | null;
 };
 export type PlanDetail = { plan: Plan; sessions: Session[]; preferredSlots: WeekCell[]; pendingSlotChange: SlotChange | null };
@@ -181,7 +200,7 @@ export type CareLearner = {
 };
 export type CareStats = { tiers: { tier: number; learners: number }[]; openTasks: number; contacts30d: number; reached30d: number };
 export type StrikeProposal = {
-  id: number; learnerId: string; kind: "SELF_CANCEL" | "NO_SHOW"; sessionId: string | null; reason: string; proposedBy: string;
+  id: number; learnerId: string; kind: "SELF_CANCEL" | "NO_SHOW"; sessionId: string | null; reason: string; proposedBy: string | null;
   status: "PENDING" | "APPROVED" | "REJECTED"; decidedBy: string | null; decisionNote: string | null; createdAt: string; decidedAt: string | null;
 };
 
@@ -211,12 +230,137 @@ export type ChargeItem = { sessionId: string; startAt: string; rank: number; mod
 export type PaymentQuote = {
   planId: string; tutorId: string; planVersion: string; rank: number; mode: "ONLINE" | "OFFLINE"; unitPrice: number; amount: number;
   holdExpiresAt: string; items: ChargeItem[];
+  /** CLOCK_AHEAD: SePay runs on real time, the demo clock does not. OFF: not set up here. */
+  sepay: "READY" | "CLOCK_AHEAD" | "OFF";
 };
-export type ChargeStatus = "PENDING" | "EXPIRED" | "FAILED" | "PAID_AWAITING_HOLD" | "HOLD_UNKNOWN" | "HELD" | "REFUNDING" | "REFUNDED" | "REFUND_FAILED";
-export type RefundReason = "LATE" | "MISMATCH" | "HOLD_FAILED" | "PLAN_EXPIRED" | "DUPLICATE";
-/** payUrl only while the request can still be paid. */
+export type PayProvider = "SEPAY_SANDBOX" | "PARTNER_MOCK";
+/** VOID: paid, but the schedule could not be confirmed, so the money goes back. */
+export type ChargeKind = "PLAN" | "RENEWAL" | "TOP_UP" | "PENALTY";
+export type ChargeStatus = "PENDING" | "EXPIRED" | "FAILED" | "PAID" | "VOID";
+export type RefundReason = "LATE" | "MISMATCH" | "HOLD_FAILED" | "PLAN_EXPIRED" | "DUPLICATE" | "MANUAL" | "SESSION" | "PENALTY" | "PRICE_DROP";
+/** Money going back: a whole transaction that paid for nothing, or the part of one session (sessionId). REVIEW: the refund was refused, an admin is on it. */
+export type Refund = {
+  providerTxn: string; amount: number; paidAt: string; status: "REFUNDING" | "REFUNDED" | "REVIEW"; reason: RefundReason; updatedAt: string;
+  kind: ChargeKind; sessionId: string | null;
+};
+/** Money waiting for an admin: no usable invoice code, or a refund the partner refused. */
+export type WaitingReceipt = {
+  id: string; /** Only this session's part waits. */ sessionId: string | null; provider: string; providerTxn: string; amount: number; paidAt: string; content: string; reviewReason: "NO_INVOICE" | "REFUND_FAILED";
+  chargeCode: string | null; planId: string | null; learnerId: string | null; refundReason: RefundReason | null;
+};
+/** payUrl (partner) or transfer (SePay) only while the request can still be paid. refunds cover every invoice of the plan. */
 export type Charge = {
-  id: string; planId: string; planVersion: string; kind: "PLAN" | "RENEWAL" | "TOP_UP"; amount: number; provider: string; payUrl: string | null;
-  expiresAt: string; status: ChargeStatus; providerRef: string | null; paidAmount: number | null; paidAt: string | null;
-  refundReason: RefundReason | null; planConfirmedAt: string | null; createdAt: string; items: ChargeItem[];
+  id: string; code: string; planId: string; planVersion: string; kind: ChargeKind; amount: number; provider: PayProvider; payUrl: string | null;
+  transfer: { bank: string; accountNumber: string; accountName: string; content: string; qrUrl: string } | null;
+  expiresAt: string; status: ChargeStatus; providerTxn: string | null; paidAmount: number | null; paidAt: string | null;
+  heldAmount: number; planConfirmedAt: string | null; createdAt: string; items: ChargeItem[]; refunds: Refund[];
+};
+
+// ---- Settlement per session (TASK 6.6-6.8) ----
+export type FundKind = "SESSION" | "TOP_UP" | "PENALTY";
+export type FundStatus = "HELD" | "LOCKED" | "ELIGIBLE" | "PAYING" | "PAID_OUT" | "REFUNDING" | "REFUNDED" | "REVIEW";
+/** Where the money of one session is, as the learner sees it. */
+export type SessionFund = {
+  sessionId: string; kind: FundKind; amount: number; status: FundStatus; serviceDate: string | null; eligibleAt: string | null;
+  returnedAt: string | null; updatedAt: string;
+};
+/** DUE: waiting for the learner. KEEP: paid and kept. LOCKED: a case is open. REFUND: given back. CLOSED: the session was given up. */
+export type PenaltyView = {
+  penalty: { id: string; sessionId: string; planId: string; amount: number; outcome: string; deadline: string | null; payable: boolean };
+  sepay: PaymentQuote["sepay"]; charge: Charge | null;
+};
+export type TopUpView = {
+  change: { id: string; planId: string; amount: number; sessions: number; mode: "ONLINE" | "OFFLINE"; status: string; deadline: string; payable: boolean };
+  sepay: PaymentQuote["sepay"]; charge: Charge | null;
+};
+export type PayoutStatus = "PENDING" | "SENT" | "DONE" | "FAILED";
+export type Income = {
+  account: { bankCode: string; accountNo: string; holder: string; updatedAt: string } | null;
+  totals: { held: number; locked: number; eligible: number; paying: number; paid: number; owed: number };
+  nextCutoff: string; nextPayday: string;
+  funds: {
+    sessionId: string; planId: string; kind: FundKind; amount: number; feePercent: number; tutorAmount: number; status: FundStatus;
+    /** When the session was planned for when it was paid; serviceDate once the money counts for a day. */
+    plannedAt: string | null; serviceDate: string | null; eligibleAt: string | null; payoutId: string | null; caseId: string | null; returnedAt: string | null;
+  }[];
+  payouts: { id: string; month: string; amount: number; status: PayoutStatus; reference: string | null; updatedAt: string }[];
+};
+export type FeeConfig = { percent: number; history: { percent: number; oldPercent: number | null; changedBy: string | null; changedAt: string }[] };
+export type PayoutBatch = {
+  id: string; month: string; cutoff: string; payAt: string; paidAt: string | null; lines: number; tutorAmount: number; feeAmount: number; paid: number; failed: number;
+};
+export type PayoutLineResult = "PAYOUT" | "FEE_ONLY" | "LOCKED" | "CHANGED" | "NO_ACCOUNT";
+export type PayoutBatchDetail = {
+  batch: PayoutBatch;
+  payouts: {
+    id: string; tutorId: string; amount: number; bankCode: string; accountNo: string; holder: string; status: PayoutStatus; reference: string | null;
+    requestedBy: string | null; createdAt: string; updatedAt: string; retryable: boolean;
+  }[];
+  lines: {
+    sessionId: string; planId: string; tutorId: string; kind: FundKind; amount: number; feePercent: number; tutorAmount: number;
+    serviceDate: string | null; eligibleAt: string | null; result: PayoutLineResult; payoutId: string | null; caseId: string | null;
+  }[];
+};
+// ---- Finance dashboard (TASK 6.9.1) ----
+export type TransactionType = "PAYMENT" | "REFUND" | "PAYOUT";
+export type ReceiptStatus = "ALLOCATED" | "REFUNDING" | "REFUNDED" | "REVIEW";
+export type OrderStatus = PayoutStatus;
+export type FinanceSummary = {
+  from: string; to: string;
+  period: { received: number; refunded: number; paidOut: number; fee: number; recovered: number };
+  now: {
+    held: number; locked: number; eligible: number; paying: number; refunding: number; review: number; receivable: number; loss: number;
+    waitingReceipts: number; failedPayouts: number; openIssues: number;
+  };
+};
+export type TransactionRow = {
+  type: TransactionType; id: string; at: string; /** The invoice, or the month of a payout. */ code: string | null; txn: string | null; amount: number; provider: string;
+  status: ReceiptStatus | OrderStatus; reason: string; chargeId: string | null; planId: string | null; learnerId: string | null; tutorId: string | null;
+  sessionId: string | null; batchId: string | null;
+};
+/** count and amount cover the whole filter. */
+export type TransactionPage = { items: TransactionRow[]; page: number; size: number; count: number; amount: number };
+export type InvoiceReceipt = { id: string; provider: string; providerTxn: string; amount: number; paidAt: string; status: ReceiptStatus; reviewReason: WaitingReceipt["reviewReason"] | null };
+export type LedgerState = FundStatus | "EXTERNAL" | "FEE" | "RECEIVABLE" | "LOSS";
+export type InvoiceDetail = {
+  charge: {
+    id: string; code: string; kind: ChargeKind; planId: string; learnerId: string; tutorId: string; amount: number; feePercent: number; provider: string;
+    status: ChargeStatus; createdAt: string; expiresAt: string; planConfirmedAt: string | null;
+  };
+  receipts: InvoiceReceipt[];
+  refunds: {
+    id: string; providerTxn: string; sessionId: string | null; amount: number; status: OrderStatus; reason: RefundReason; requestedBy: string | null; note: string;
+    createdAt: string; updatedAt: string;
+  }[];
+  sessions: {
+    sessionId: string; kind: FundKind; plannedAt: string | null; amount: number; tutorAmount: number; fee: number; status: FundStatus; serviceDate: string | null;
+    eligibleAt: string | null; returnedAt: string | null; caseId: string | null; payoutId: string | null; batchId: string | null; payoutReference: string | null;
+  }[];
+  timeline: { at: string; fromState: LedgerState; toState: LedgerState; amount: number; sessionId: string | null; reason: string; actorId: string | null }[];
+};
+/** What support may see of an invoice: no tutor share, fee or payout. */
+export type SupportInvoice = {
+  id: string; code: string; kind: ChargeKind; planId: string; learnerId: string; amount: number; provider: string; status: ChargeStatus; createdAt: string;
+  planConfirmedAt: string | null; receipts: InvoiceReceipt[];
+  refunds: { providerTxn: string; sessionId: string | null; amount: number; status: OrderStatus; reason: RefundReason; updatedAt: string }[];
+  sessions: { sessionId: string; kind: FundKind; plannedAt: string | null; amount: number; status: FundStatus }[];
+};
+export type ReconcileSource = "PARTNER" | "SEPAY" | "LEDGER";
+export type ReconcileStatus = "OK" | "MISMATCH" | "FAILED" | "SKIPPED";
+export type ReconcileKind = "MISSING_HERE" | "MISSING_THERE" | "AMOUNT" | "STATUS" | "BALANCE";
+export type ReconcileIssue = {
+  id: number; day: string; source: ReconcileSource; kind: ReconcileKind; ref: string; ours: number | null; theirs: number | null; detail: string;
+  foundAt: string; resolvedAt: string | null; resolvedBy: string | null; note: string;
+};
+export type ReconcileView = {
+  days: { day: string; source: ReconcileSource; status: ReconcileStatus; checked: number; ranAt: string }[]; issues: ReconcileIssue[];
+};
+
+export type RecoveryKind = "RECOVERED" | "HARD_TO_RECOVER" | "SETTLED";
+export type RecoveryView = {
+  recovery: {
+    id: string; sessionId: string; planId: string; tutorId: string; direction: "FROM_TUTOR" | "TO_TUTOR"; amount: number; recovered: number;
+    status: "DUE" | RecoveryKind; appealWon: boolean; createdAt: string; updatedAt: string;
+  };
+  entries: { kind: RecoveryKind; amount: number; note: string; adminId: string; at: string }[];
 };

@@ -30,11 +30,19 @@ management:
       show-details: never
 payment:
   booking-url: ${BOOKING_SERVICE_URL:http://localhost:8083}
-  # Mock escrow partner (spec 2026-12-10): API on its own key, webhooks signed with the secret. Keys only in .env.
+  # Mock payment partner (docs/mock-contract.md): API on its own key, webhooks signed with the secret. Keys only in .env.
   partner:
     url: ${PARTNER_URL:http://localhost:9000}
     api-key: ${PARTNER_API_KEY:}
     webhook-secret: ${PARTNER_WEBHOOK_SECRET:}
+  # SePay Sandbox: bank transfers to a test account. Off while the secret or the account is empty. The token is only for "Kiểm tra trạng thái".
+  sepay:
+    webhook-secret: ${SEPAY_WEBHOOK_SECRET:}
+    bank: ${SEPAY_BANK:}
+    account-number: ${SEPAY_ACCOUNT_NUMBER:}
+    account-name: ${SEPAY_ACCOUNT_NAME:}
+    api-url: ${SEPAY_API_URL:https://userapi-sandbox.sepay.vn/v2}
+    api-token: ${SEPAY_API_TOKEN:}
   # Where the partner posts webhooks (this service as the partner reaches it) and where the learner returns after paying.
   webhook-url: ${PAYMENT_WEBHOOK_URL:http://localhost:8084/api/v1/payments/webhooks/partner}
   web-url: ${WEB_URL:http://localhost:3000}

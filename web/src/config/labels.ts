@@ -1,4 +1,4 @@
-import type { ChargeStatus, EvidenceKind, RefundReason,
+import type { ChargeKind, ChargeStatus, EvidenceKind, FundKind, FundStatus, LedgerState, OrderStatus, PayoutLineResult, PayoutStatus, ReceiptStatus, ReconcileKind, ReconcileSource, ReconcileStatus, RecoveryView, Refund, RefundReason, WaitingReceipt,
   AiCallStatus, AiFeature, AiProvider, CaseInfo, CaseOutcome, Channel, ExamKind, ExpEntry, Mode, PlanStatus, ProfileStatus, QuestionStatus, RankFlag, ReviewStatus, SessionStatus, Strike,
   StrikeProposal, TicketCategory, TicketStatus,
 } from "@/types/api";
@@ -21,16 +21,28 @@ export const PLAN_STATUS: Record<PlanStatus, [string, Tone]> = {
 /** What the learner sees on the payment status page (spec 2026-12-10, mục 7). */
 export const CHARGE_STATUS: Record<ChargeStatus, [string, Tone]> = {
   PENDING: ["Chờ thanh toán", "warning"], EXPIRED: ["Yêu cầu đã hết hạn", "outline"], FAILED: ["Thanh toán không thành công", "destructive"],
-  PAID_AWAITING_HOLD: ["Đã nhận tiền · Đang xác nhận lịch học", "info"], HOLD_UNKNOWN: ["Đã nhận tiền · Đang tra soát", "warning"],
-  HELD: ["Đã nhận tiền · Đang xác nhận lịch học", "info"], REFUNDING: ["Đang hoàn tiền", "warning"], REFUNDED: ["Đã hoàn tiền", "outline"],
-  REFUND_FAILED: ["Hoàn tiền chưa thành công · Đang đối soát", "destructive"],
+  PAID: ["Đã nhận tiền · Đang xác nhận lịch học", "info"], VOID: ["Không chốt được lịch", "destructive"],
 };
+/** The same for staff, who look at it long after the payment. */
+export const invoiceStatus = (c: { status: ChargeStatus; planConfirmedAt: string | null }): [string, Tone] =>
+  c.status !== "PAID" ? CHARGE_STATUS[c.status] : c.planConfirmedAt ? ["Đã trả, đã chốt lịch", "success"] : ["Đã trả", "info"];
+export const REFUND_STATUS: Record<Refund["status"], [string, Tone]> = {
+  REFUNDING: ["Đang hoàn", "warning"], REFUNDED: ["Đã hoàn", "success"], REVIEW: ["Chưa hoàn được", "destructive"],
+};
+export const REVIEW_REASON: Record<WaitingReceipt["reviewReason"], [string, Tone]> = {
+  NO_INVOICE: ["Không rõ hóa đơn", "warning"], REFUND_FAILED: ["Hoàn thất bại", "destructive"],
+};
+export const PROVIDER_LABEL: Record<string, string> = { SEPAY_SANDBOX: "Chuyển khoản QR (SePay Sandbox)", PARTNER_MOCK: "Đối tác giả lập" };
 export const REFUND_REASON: Record<RefundReason, string> = {
   LATE: "Thanh toán sau khi yêu cầu đã hết hạn.",
   MISMATCH: "Số tiền nhận được không khớp số tiền cần trả.",
   HOLD_FAILED: "Đối tác không giữ được tiền.",
   PLAN_EXPIRED: "Kế hoạch đã hết hạn giữ lịch hoặc không còn hiệu lực, không chốt được lịch.",
-  DUPLICATE: "Kế hoạch đã được chốt bằng một giao dịch khác.",
+  DUPLICATE: "Kỳ học đã được thanh toán bằng một giao dịch khác.",
+  MANUAL: "Quản trị viên đã kiểm tra và hoàn lại.",
+  SESSION: "Buổi học không diễn ra và không do lỗi của bạn.",
+  PENALTY: "Không phải chịu phạt nữa, tiền phạt được trả lại.",
+  PRICE_DROP: "Đổi sang hình thức học rẻ hơn, phần chênh được trả lại.",
 };
 export const SESSION_STATUS: Record<SessionStatus, [string, Tone]> = {
   HELD: ["Đang giữ chỗ", "warning"], SCHEDULED: ["Đã chốt", "info"], IN_PROGRESS: ["Đang học", "info"],
@@ -39,6 +51,48 @@ export const SESSION_STATUS: Record<SessionStatus, [string, Tone]> = {
   LEARNER_ABSENT_PENDING: ["Gia sư báo học sinh vắng", "destructive"], LEARNER_ABSENT: ["Học sinh vắng", "outline"],
   TUTOR_ABSENT_REPORTED: ["Báo gia sư vắng", "destructive"], FAILED_TUTOR: ["Thất bại do gia sư", "destructive"],
   CANCELLED: ["Đã hủy", "outline"], RELEASED: ["Đã giải phóng", "outline"],
+  MAKEUP_PENDING: ["Chờ xếp bù", "warning"], LOCKED: ["Tạm khóa", "destructive"], FORFEITED: ["Đã mất buổi", "outline"],
+};
+/** Where a session's money is. The learner must be able to tell "đã trả" from "gia sư đã nhận". */
+export const FUND_STATUS: Record<FundStatus, [string, Tone]> = {
+  HELD: ["Lumi đang giữ", "info"], LOCKED: ["Tạm khóa", "destructive"], ELIGIBLE: ["Chờ trả gia sư", "warning"], PAYING: ["Đang trả gia sư", "warning"],
+  PAID_OUT: ["Đã trả gia sư", "success"], REFUNDING: ["Đang hoàn", "warning"], REFUNDED: ["Đã hoàn", "success"], REVIEW: ["Chưa hoàn được", "destructive"],
+};
+/** The same places as the tutor sees them. */
+export const INCOME_STATUS: Record<FundStatus, [string, Tone]> = {
+  ...FUND_STATUS,
+  HELD: ["Dự kiến", "info"], ELIGIBLE: ["Chờ kỳ chi", "warning"], PAYING: ["Đang chi", "warning"], PAID_OUT: ["Đã nhận", "success"],
+  REFUNDING: ["Hoàn học viên", "outline"], REFUNDED: ["Đã hoàn học viên", "outline"], REVIEW: ["Hoàn học viên", "outline"],
+};
+export const FUND_KIND: Record<FundKind, string> = { SESSION: "Học phí", TOP_UP: "Thu bù đổi lịch", PENALTY: "Tiền phạt" };
+export const CHARGE_KIND: Record<ChargeKind, string> = { PLAN: "Học phí cả kỳ", RENEWAL: "Gia hạn", TOP_UP: "Thu bù đổi lịch", PENALTY: "Tiền phạt" };
+export const RECEIPT_STATUS: Record<ReceiptStatus, [string, Tone]> = {
+  ALLOCATED: ["Đã ghi nhận", "success"], REFUNDING: ["Đang hoàn", "warning"], REFUNDED: ["Đã hoàn", "outline"], REVIEW: ["Chờ xử lý", "destructive"],
+};
+export const REFUND_ORDER: Record<OrderStatus, [string, Tone]> = {
+  PENDING: ["Chờ gửi lệnh", "warning"], SENT: ["Đang hoàn", "info"], DONE: ["Đã hoàn", "success"], FAILED: ["Bị từ chối", "destructive"],
+};
+/** Places of the ledger, for an admin. */
+export const LEDGER_STATE: Record<LedgerState, string> = {
+  EXTERNAL: "Bên ngoài", HELD: "Đang giữ", LOCKED: "Tạm khóa", ELIGIBLE: "Chờ kỳ chi", PAYING: "Đang chi", PAID_OUT: "Đã chi gia sư", FEE: "Phí Lumi",
+  REFUNDING: "Đang hoàn", REFUNDED: "Đã hoàn", REVIEW: "Chờ xử lý", RECEIVABLE: "Cần thu lại từ gia sư", LOSS: "Lumi chịu",
+};
+export const RECONCILE_SOURCE: Record<ReconcileSource, string> = { PARTNER: "Đối tác giả lập", SEPAY: "SePay Sandbox", LEDGER: "Sổ của Lumi" };
+export const RECONCILE_STATUS: Record<ReconcileStatus, [string, Tone]> = {
+  OK: ["Khớp", "success"], MISMATCH: ["Có sai lệch", "destructive"], FAILED: ["Chưa lấy được dữ liệu", "warning"], SKIPPED: ["Chưa cấu hình", "outline"],
+};
+export const RECONCILE_KIND: Record<ReconcileKind, string> = {
+  MISSING_HERE: "Lumi chưa ghi nhận", MISSING_THERE: "Bên kia không có", AMOUNT: "Lệch số tiền", STATUS: "Lệch kết quả", BALANCE: "Sổ và chi tiết lệch nhau",
+};
+export const PAYOUT_STATUS: Record<PayoutStatus, [string, Tone]> = {
+  PENDING: ["Chờ gửi lệnh", "warning"], SENT: ["Đang chi", "info"], DONE: ["Đã chi", "success"], FAILED: ["Chi lỗi", "destructive"],
+};
+export const PAYOUT_LINE: Record<PayoutLineResult, [string, Tone]> = {
+  PAYOUT: ["Đưa vào lệnh chi", "success"], FEE_ONLY: ["Toàn bộ là phí", "outline"], LOCKED: ["Có vụ việc, hoãn", "destructive"],
+  CHANGED: ["Đã đổi kết quả, hoãn", "warning"], NO_ACCOUNT: ["Thiếu tài khoản nhận", "warning"],
+};
+export const RECOVERY_STATUS: Record<RecoveryView["recovery"]["status"], [string, Tone]> = {
+  DUE: ["Chưa xử lý", "warning"], RECOVERED: ["Đã thu đủ", "success"], HARD_TO_RECOVER: ["Khó thu hồi", "destructive"], SETTLED: ["Đã trả gia sư", "success"],
 };
 export const RANK_LABEL = ["", "Hạng 1 · Cơ bản", "Hạng 2 · Kinh nghiệm", "Hạng 3 · Chuyên gia"];
 export const RANK_FLAG: Record<RankFlag, [string, Tone]> = {
@@ -53,7 +107,7 @@ export const fmtRate = (rate: number | null | undefined) => (rate == null ? "Ch�
 export const CASE_STATUS: Record<CaseInfo["status"], [string, Tone]> = {
   OPEN: ["Đang xử lý", "warning"], DECIDED: ["Đã kết luận", "outline"], APPEALED: ["Đang kháng nghị", "destructive"],
 };
-export const CASE_KIND: Record<CaseInfo["kind"], string> = { DISPUTE: "Phản đối buổi học", TUTOR_ABSENT: "Gia sư không dạy" };
+export const CASE_KIND: Record<CaseInfo["kind"], string> = { DISPUTE: "Phản đối buổi học", TUTOR_ABSENT: "Gia sư không dạy", MAKEUP: "Quá hạn chưa xếp bù" };
 export const OUTCOME_LABEL: Record<CaseOutcome, string> = {
   TUTOR_FAULT: "Lỗi gia sư", LEARNER_WRONG: "Người thuê khiếu nại sai", NO_FAULT: "Không lỗi bên nào",
 };

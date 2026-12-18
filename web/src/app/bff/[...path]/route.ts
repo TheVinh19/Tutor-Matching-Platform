@@ -21,10 +21,11 @@ async function forward(request: Request, { params }: { params: Promise<{ path: s
       body: hasBody ? await request.text() : undefined,
       cache: "no-store",
     });
-    return new Response(upstream.status === 204 ? null : await upstream.text(), {
-      status: upstream.status,
-      headers: { "Content-Type": upstream.headers.get("content-type") ?? "application/json" },
-    });
+    // Bytes, not text: the Excel export is binary. Content-Disposition keeps its file name.
+    const out = new Headers({ "Content-Type": upstream.headers.get("content-type") ?? "application/json" });
+    const disposition = upstream.headers.get("content-disposition");
+    if (disposition) out.set("Content-Disposition", disposition);
+    return new Response(upstream.status === 204 ? null : await upstream.arrayBuffer(), { status: upstream.status, headers: out });
   } catch {
     return Response.json({ code: "GATEWAY_UNAVAILABLE", message: "Không kết nối được máy chủ" }, { status: 503 });
   }

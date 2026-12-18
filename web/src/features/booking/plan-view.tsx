@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -10,8 +10,9 @@ import { Empty, ErrorBox, ReasonAction, StatusBadge, useAction } from "@/compone
 import { addDays, block, clashes, countSessions, describeBlocks, GAP, inside, isoToday, norm, SESSION, TimeGrid, toMin, type Block } from "@/components/time-grid";
 import { CLOSED_PLAN, DAY_LABEL, MODE_LABEL, PLAN_STATUS, STARTED_PLAN } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
-import { api, fmtDate, fmtDateTime, fmtTime } from "@/lib/api";
+import { api, ApiError, fmtDate, fmtDateTime, fmtMoney, fmtTime } from "@/lib/api";
 import { RequestWizard } from "@/features/booking/request-wizard";
+import { WAITING } from "@/features/booking/schedule-view";
 import { SessionCard } from "@/features/booking/session-card";
 import { useCatalog } from "@/features/tutors/catalog";
 import { Gradebook } from "@/features/assessment/gradebook";
@@ -29,6 +30,8 @@ export function PlanView({ id, role }: { id: string; role: Role }) {
   if (error) return <ErrorBox error={error} />;
   if (!data) return <p className="text-muted-foreground">Đang tải…</p>;
   const { plan, sessions } = data;
+  const waiting = sessions.filter((s) => WAITING.includes(s.status));
+  const others = sessions.filter((s) => !WAITING.includes(s.status));
   const post = (path: string, body?: unknown) => action.run(async () => {
     await api(`/v1/bookings/plans/${id}/${path}`, { method: "POST", body });
     await reload();
@@ -46,11 +49,19 @@ export function PlanView({ id, role }: { id: string; role: Role }) {
 
       <div className="grid gap-6 lg:grid-cols-[1fr_440px]">
         <div className="grid content-start gap-6">
+          {waiting.length > 0 && (
+            <Card className="border-warning/50">
+              <CardHeader><CardTitle>Cần xử lý ({waiting.length})</CardTitle></CardHeader>
+              <CardContent>
+                <ul className="grid grid-cols-[minmax(0,1fr)] gap-2">{waiting.map((s) => <SessionCard key={s.id} session={s} role={role} onChange={reload} />)}</ul>
+              </CardContent>
+            </Card>
+          )}
           <Card>
-            <CardHeader><CardTitle>Các buổi học ({sessions.length})</CardTitle></CardHeader>
+            <CardHeader><CardTitle>{waiting.length ? "Các buổi còn lại" : "Các buổi học"} ({others.length})</CardTitle></CardHeader>
             <CardContent>
-              {sessions.length ? (
-                <ul className="grid gap-2">{sessions.map((s) => <SessionCard key={s.id} session={s} role={role} onChange={reload} />)}</ul>
+              {others.length ? (
+                <ul className="grid gap-2">{others.map((s) => <SessionCard key={s.id} session={s} role={role} onChange={reload} />)}</ul>
               ) : <Empty>{plan.status === "REQUESTED" ? "Gia sư chưa chốt lịch." : "Không có buổi nào."}</Empty>}
             </CardContent>
           </Card>
@@ -81,17 +92,17 @@ export function PlanView({ id, role }: { id: string; role: Role }) {
               {plan.status === "PROPOSED" && plan.holdExpiresAt && (
                 <p className="font-medium text-primary">Giữ lịch đến {fmtDateTime(plan.holdExpiresAt)}</p>
               )}
-              {plan.paymentStatus === "PAID_HELD" && <p><span className="font-medium">Thanh toán:</span> đã nhận, tiền do đối tác giữ</p>}
+              {plan.paymentStatus === "PAID_HELD" && <p><span className="font-medium">Thanh toán:</span> đã nhận, Lumi đang giữ tiền</p>}
               {plan.paymentStatus === "PAYMENT_PENDING_MOCK" && <p className="text-muted-foreground">Thanh toán: dữ liệu mẫu, không qua cổng.</p>}
               {role === "LEARNER" && plan.status !== "REQUESTED" && (
-                <Link href={`/learner/plans/${plan.id}/payment`} className="text-primary hover:underline">Trạng thái thanh toán</Link>
+                <Link href={`/learner/plans/${plan.id}/payment`} className="text-primary hover:underline">Thanh toán và tiền từng buổi</Link>
               )}
               {plan.rejectReason && <p><span className="font-medium">Lý do từ chối:</span> {plan.rejectReason}</p>}
               {plan.renewedFrom && (
                 <p><span className="font-medium">Gia hạn từ:</span> <Link className="text-primary hover:underline" href={`${base}/plans/${plan.renewedFrom}`}>kỳ trước</Link>
                   {plan.renewalQualifiedAt && <span className="text-muted-foreground"> · gia hạn hợp lệ</span>}</p>
               )}
-              {plan.status === "HET_KY_CON_NGHIA_VU" && <p className="text-destructive">Còn buổi đang phản đối hoặc báo vắng chờ xử lý; kỳ chưa đóng.</p>}
+              {plan.status === "HET_KY_CON_NGHIA_VU" && <p className="text-destructive">Còn buổi tạm khóa, chờ xếp bù hoặc đang có vụ việc; kỳ chưa đóng.</p>}
             </CardContent>
           </Card>
 
@@ -105,7 +116,7 @@ export function PlanView({ id, role }: { id: string; role: Role }) {
           {(plan.status === "CONFIRMED" || plan.status === "HET_KY_CON_NGHIA_VU" || CLOSED_PLAN.includes(plan.status)) && <ContactCard planId={plan.id} role={role} />}
           {plan.status === "CONFIRMED" && <SlotChangeCard detail={data} role={role} onDone={reload} />}
           {role === "LEARNER" && CLOSED_PLAN.includes(plan.status) && <ReviewForm planId={plan.id} closedAt={plan.closedAt} />}
-          {role === "LEARNER" && (plan.status === "CONFIRMED" || CLOSED_PLAN.includes(plan.status)) && <RenewCard detail={data} />}
+          {role === "LEARNER" && (plan.status === "CONFIRMED" || plan.status === "HET_KY_CON_NGHIA_VU" || CLOSED_PLAN.includes(plan.status)) && <RenewCard detail={data} />}
           {role === "TUTOR" && plan.status === "REQUESTED" && (
             <>
               <ProposeForm detail={data} onDone={reload} />
@@ -252,10 +263,17 @@ function weeklySlots(sessions: Session[]): Block[] {
 }
 
 const slotLabel = (day: number, time: string) => `${DAY_LABEL[day]} ${fmtTime(time)}`;
+type StudyMode = "ONLINE" | "OFFLINE";
+
+/** "học viên đóng thêm 150.000đ" / "học viên được hoàn 150.000đ" / null when the price stays. */
+function priceText(amount: number) {
+  return amount > 0 ? `học viên đóng thêm ${fmtMoney(amount)}` : amount < 0 ? `học viên được hoàn ${fmtMoney(-amount)}` : null;
+}
 
 /**
- * DOI05: move one weekly slot for every remaining session from a date on. Either side asks, the other accepts or declines;
- * unanswered requests expire after 24h (or at the first affected session) and the old schedule stays.
+ * DOI05: move one weekly slot for every remaining session from a date on, also to the other study mode. Either side asks, the other
+ * accepts or declines; unanswered requests expire after 24h (or at the first affected session) and the old schedule stays. A dearer
+ * mode is paid by the learner before the sessions move (G06).
  */
 function SlotChangeCard({ detail, role, onDone }: { detail: PlanDetail; role: Role; onDone: () => void }) {
   const { plan, sessions, pendingSlotChange: change } = detail;
@@ -263,20 +281,45 @@ function SlotChangeCard({ detail, role, onDone }: { detail: PlanDetail; role: Ro
   const [from, setFrom] = useState(0);
   const [effectiveFrom, setEffectiveFrom] = useState(addDays(isoToday(), 1));
   const [target, setTarget] = useState<Block | null>(null);
+  const [mode, setMode] = useState<StudyMode | null>(null);
+  const [quoted, setQuoted] = useState<number | null>(null);
   const { pending, error, run } = useAction();
-  const current = weeklySlots(sessions.filter((s) => s.status === "SCHEDULED"));
+  const scheduled = sessions.filter((s) => s.status === "SCHEDULED");
+  const current = weeklySlots(scheduled);
+  const nowMode = (scheduled.at(-1)?.mode ?? plan.mode) as StudyMode;
+  const toMode = mode ?? nowMode;
   const weeks = plan.endDate ? Math.max(1, Math.ceil((new Date(plan.endDate).getTime() - new Date(effectiveFrom).getTime()) / (7 * 86_400_000)) + 1) : 4;
-  const { data } = useLoad<WeekWindow[]>(open ? `/v1/bookings/availability/tutors/${plan.tutorId}/free?fromDate=${effectiveFrom}&weeks=${weeks}&mode=${plan.mode}` : null);
+  const { data } = useLoad<WeekWindow[]>(open ? `/v1/bookings/availability/tutors/${plan.tutorId}/free?fromDate=${effectiveFrom}&weeks=${weeks}&mode=${toMode}` : null);
   const free = data?.map(norm) ?? [];
   const act = (path: string, body?: unknown) => run(async () => { await api(`/v1/bookings/slot-changes/${change?.id}/${path}`, { method: "POST", body }); onDone(); });
 
   if (change) {
     const mine = (change.requestedBy === plan.learnerId ? "LEARNER" : "TUTOR") === role;
+    const price = priceText(change.amount);
+    if (change.status === "AWAITING_PAYMENT") {
+      return (
+        <Card className="border-primary/40">
+          <CardHeader><CardTitle>Đổi lịch học: chờ đóng thêm</CardTitle></CardHeader>
+          <CardContent className="grid gap-3 text-sm">
+            <p>Hai bên đã đồng ý. Lịch cũ giữ nguyên đến khi học viên đóng thêm <b>{fmtMoney(change.amount)}</b>, hạn {fmtDateTime(change.expiresAt)}.</p>
+            <ErrorBox error={error} />
+            {role === "LEARNER" && (
+              <div className="flex flex-wrap gap-2">
+                <Link href={`/learner/plans/${plan.id}/slot-changes/${change.id}`} className={buttonVariants()}>Đóng thêm {fmtMoney(change.amount)}</Link>
+                <Button variant="outline" disabled={pending} onClick={() => act("cancel")}>Không đổi nữa</Button>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      );
+    }
     return (
       <Card className="border-primary/40">
         <CardHeader><CardTitle>Đề nghị đổi giờ học</CardTitle></CardHeader>
         <CardContent className="grid gap-3 text-sm">
-          <p>{slotLabel(change.fromDay, change.fromTime)} → <span className="font-semibold">{slotLabel(change.toDay, change.toTime)}</span>, từ {fmtDate(change.effectiveFrom)}.</p>
+          <p>{slotLabel(change.fromDay, change.fromTime)} → <span className="font-semibold">{slotLabel(change.toDay, change.toTime)}</span>
+            {change.toMode && <>, học {MODE_LABEL[change.toMode].toLowerCase()}</>}, từ {fmtDate(change.effectiveFrom)}.</p>
+          {price && <p className="font-medium">Học phí thay đổi: {price}{change.amount > 0 && " trước khi đổi lịch"}.</p>}
           <p className="text-muted-foreground">Hạn trả lời: {fmtDateTime(change.expiresAt)}. Quá hạn giữ lịch cũ.</p>
           <ErrorBox error={error} />
           {mine ? (
@@ -301,6 +344,27 @@ function SlotChangeCard({ detail, role, onDone }: { detail: PlanDetail; role: Ro
     return block(day, start, start + SESSION);
   };
   const valid = target && free.some((z) => inside(z, target)) ? target : null;
+  const modeOnly = !valid && toMode !== nowMode; // same time, other mode
+  const send = (expectedAmount: number | null) => run(async () => {
+    const to = valid ?? old;
+    try {
+      await api(`/v1/bookings/plans/${plan.id}/slot-changes`, {
+        method: "POST",
+        body: { fromDay: old.dayOfWeek, fromTime: old.startTime, toDay: to.dayOfWeek, toTime: to.startTime, effectiveFrom,
+          toMode: toMode === nowMode ? null : toMode, expectedAmount },
+      });
+    } catch (e) {
+      // The price follows the mode: show the difference, and send again only once the requester has seen it.
+      if (e instanceof ApiError && e.code === "PRICE_CHANGED") {
+        setQuoted((e.details as { amount: number }).amount);
+        return;
+      }
+      throw e;
+    }
+    setQuoted(null);
+    setOpen(false);
+    onDone();
+  });
 
   return (
     <Card className="border-primary/40">
@@ -308,15 +372,7 @@ function SlotChangeCard({ detail, role, onDone }: { detail: PlanDetail; role: Ro
       <CardContent>
         <form className="grid gap-3" onSubmit={(e) => {
           e.preventDefault();
-          if (!valid) return;
-          void run(async () => {
-            await api(`/v1/bookings/plans/${plan.id}/slot-changes`, {
-              method: "POST",
-              body: { fromDay: old.dayOfWeek, fromTime: old.startTime, toDay: valid.dayOfWeek, toTime: valid.startTime, effectiveFrom },
-            });
-            setOpen(false);
-            onDone();
-          });
+          if (valid || modeOnly) void send(null);
         }}>
           <div className="grid gap-1.5" role="group" aria-label="Ca muốn đổi">
             <span className="text-sm font-medium">Ca muốn đổi</span>
@@ -328,16 +384,38 @@ function SlotChangeCard({ detail, role, onDone }: { detail: PlanDetail; role: Ro
               ))}
             </div>
           </div>
+          <div className="grid gap-1.5" role="group" aria-label="Hình thức học">
+            <span className="text-sm font-medium">Hình thức học</span>
+            <div className="flex flex-wrap gap-1.5">
+              {(["ONLINE", "OFFLINE"] as const).map((m) => (
+                <Button key={m} type="button" size="sm" variant={m === toMode ? "default" : "outline"} aria-pressed={m === toMode}
+                  onClick={() => { setMode(m); setTarget(null); setQuoted(null); }}>
+                  {MODE_LABEL[m]}{m === nowMode && " (hiện tại)"}
+                </Button>
+              ))}
+            </div>
+          </div>
           <div className="grid gap-1.5">
             <Label htmlFor="sc-from">Áp dụng từ ngày</Label>
             <Input id="sc-from" type="date" required min={addDays(isoToday(), 1)} max={plan.endDate ?? undefined} value={effectiveFrom}
               onChange={(e) => setEffectiveFrom(e.target.value)} />
           </div>
           <TimeGrid label="Chọn giờ mới trong khoảng trống của gia sư" zones={free} blocks={valid ? [valid] : []} place={place}
-            onPlace={setTarget} onBlockClick={() => setTarget(null)} blockHint="bấm để bỏ" />
+            onPlace={(b) => { setTarget(b); setQuoted(null); }} onBlockClick={() => setTarget(null)} blockHint="bấm để bỏ" />
+          {modeOnly && <p className="text-sm">Giữ giờ {slotLabel(old.dayOfWeek, old.startTime)}, chỉ đổi sang học {MODE_LABEL[toMode].toLowerCase()}.</p>}
+          {quoted !== null && (
+            <div role="alertdialog" aria-labelledby="sc-price" className="grid gap-2 rounded-xl border border-primary/40 bg-accent p-3 text-sm">
+              <p id="sc-price" className="font-semibold">Học phí thay đổi: {priceText(quoted)}.</p>
+              <p>{quoted > 0 ? "Sau khi bên kia đồng ý, học viên đóng phần chênh thì lịch mới có hiệu lực." : "Phần chênh được hoàn theo giao dịch gốc khi bên kia đồng ý."}</p>
+              <div className="flex gap-2">
+                <Button type="button" disabled={pending} onClick={() => void send(quoted)}>Gửi đề nghị với mức này</Button>
+                <Button type="button" variant="ghost" onClick={() => setQuoted(null)}>Thôi</Button>
+              </div>
+            </div>
+          )}
           <ErrorBox error={error} />
           <div className="flex gap-2">
-            <Button type="submit" disabled={!valid || pending}>Gửi đề nghị</Button>
+            <Button type="submit" disabled={(!valid && !modeOnly) || pending || quoted !== null}>Gửi đề nghị</Button>
             <Button type="button" variant="ghost" onClick={() => setOpen(false)}>Đóng</Button>
           </div>
           <p className="text-xs text-muted-foreground">Bên kia cần đồng ý trong 24 giờ. Mọi buổi còn lại của ca này từ ngày áp dụng sẽ chuyển sang giờ mới.</p>

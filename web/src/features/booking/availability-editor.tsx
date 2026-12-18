@@ -9,7 +9,7 @@ import { api } from "@/lib/api";
 import type { Session, Slot } from "@/types/api";
 import { appNow } from "@/lib/app-time";
 
-const ACTIVE: Session["status"][] = ["HELD", "SCHEDULED", "CANCEL_REPORTED"];
+const ACTIVE: Session["status"][] = ["HELD", "SCHEDULED", "CANCEL_REPORTED", "MAKEUP_PENDING", "LOCKED", "FORFEITED"];
 /** Weekday + Vietnam clock time of a session (UTC+7, no DST). */
 function weekly(s: Session): Block {
   const vn = (iso: string) => new Date(new Date(iso).getTime() + 7 * 3600_000);

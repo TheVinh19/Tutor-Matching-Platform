@@ -18,7 +18,7 @@ public class Clients {
     public record CareSignal(UUID learnerId, long cancels30d, long absences30d, long disputes30d, long openCases, boolean restricted,
                              boolean endingWithoutRenewal, boolean lastTwoAbsent) {}
     public record ScoreSignal(UUID learnerId, Double placementPercent, Double previousPercent, Double latestPercent) {}
-    record TicketCaseRequest(UUID sessionId, String reason) {}
+    record TicketCaseRequest(UUID ticketId, UUID authorId, UUID sessionId, String reason) {}
     record CaseRef(UUID caseId) {}
     record Contact(UUID accountId, String phone) {}
 
@@ -42,13 +42,17 @@ public class Clients {
         }
     }
 
-    public UUID caseFromTicket(UUID sessionId, String reason) {
+    public UUID caseFromTicket(UUID ticketId, UUID authorId, UUID sessionId, String reason) {
         try {
-            CaseRef ref = booking.post().uri("/api/v1/bookings/internal/cases/from-ticket").body(new TicketCaseRequest(sessionId, reason))
+            CaseRef ref = booking.post().uri("/api/v1/bookings/internal/cases/from-ticket").body(new TicketCaseRequest(ticketId, authorId, sessionId, reason))
                     .retrieve().body(CaseRef.class);
             return ref == null ? null : ref.caseId();
         } catch (HttpClientErrorException.NotFound e) {
             throw new ApiException(HttpStatus.NOT_FOUND, "SESSION_NOT_FOUND", "Không tìm thấy buổi học của phiếu");
+        } catch (HttpClientErrorException.Forbidden e) {
+            throw new ApiException(HttpStatus.CONFLICT, "NOT_SESSION_PARTY", "Người gửi phiếu không thuộc buổi học này");
+        } catch (HttpClientErrorException.Conflict e) {
+            throw new ApiException(HttpStatus.CONFLICT, "SESSION_NOT_PAID", "Buổi chưa được thanh toán nên không mở được vụ việc");
         } catch (RestClientException e) {
             throw unavailable("BOOKING_UNAVAILABLE", "Dịch vụ lịch học tạm thời không phản hồi");
         }

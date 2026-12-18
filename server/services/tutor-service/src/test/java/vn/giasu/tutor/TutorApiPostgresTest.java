@@ -275,6 +275,27 @@ class TutorApiPostgresTest {
     static final String TOAN = "{\"subjectCode\":\"TOAN\",\"levelCode\":\"THCS\"}";
 
     @Test
+    void reversedDecisionTakesExpBackOnce() throws Exception {
+        UUID tutor = approvedTutor("ONLINE", TOAN, "");
+        var session = event("session:a", "SESSION_ON_TIME", 10);
+        var period = event("period:p", "PERIOD_COMPLETED", 30);
+        when(booking.expSources(tutor)).thenReturn(sources(List.of(session, period), 1, 0, 1, 0, 0));
+        call(get("/api/v1/tutors/me/exp"), tutor, "TUTOR", null).andExpect(jsonPath("$.view.exp").value(40));
+        // The appeal changes the outcome: neither the session nor the period counts any more.
+        when(booking.expSources(tutor)).thenReturn(sources(List.of(), 0, 1, 0, 0, 0));
+        for (int i = 0; i < 2; i++) {
+            call(get("/api/v1/tutors/me/exp"), tutor, "TUTOR", null).andExpect(jsonPath("$.view.exp").value(0))
+                    .andExpect(jsonPath("$.entries", org.hamcrest.Matchers.hasSize(4)));
+        }
+        // And back again.
+        when(booking.expSources(tutor)).thenReturn(sources(List.of(session, period), 1, 0, 1, 0, 0));
+        for (int i = 0; i < 2; i++) {
+            call(get("/api/v1/tutors/me/exp"), tutor, "TUTOR", null).andExpect(jsonPath("$.view.exp").value(40))
+                    .andExpect(jsonPath("$.entries", org.hamcrest.Matchers.hasSize(6)));
+        }
+    }
+
+    @Test
     void expSyncIsIdempotentAndAdminDecidesRank() throws Exception {
         UUID tutor = approvedTutor("ONLINE", TOAN, "");
         when(booking.expSources(tutor)).thenReturn(sources(List.of(event("session:a", "SESSION_ON_TIME", 10), event("session:b", "SESSION_ON_TIME", 10),
