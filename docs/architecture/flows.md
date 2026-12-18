@@ -1,6 +1,6 @@
 # Luồng hoạt động
 
-Theo code hiện tại của `booking-service`, `tutor-service`, `identity-service`. Mỗi bước gửi thông báo đi qua `notification-service` (`POST /api/v1/notifications/internal`).
+Theo code hiện tại của `booking-service`, `payment-service`, `tutor-service`, `identity-service`. Mỗi bước gửi thông báo đi qua `notification-service` (`POST /api/v1/notifications/internal`).
 
 Bản ảnh PNG/SVG: thư mục [docs/diagrams/](../diagrams/).
 
@@ -25,7 +25,7 @@ flowchart TD
     J --> K([Sẵn sàng nhận học sinh])
 ```
 
-## 2. Đặt học: yêu cầu, lập kế hoạch, xác nhận
+## 2. Đặt học: yêu cầu, lập kế hoạch, thanh toán
 
 ```mermaid
 flowchart TD
@@ -43,7 +43,7 @@ flowchart TD
     X2 --> T
     P1 -->|có| P2[Sinh sessions HELD<br/>Plan PROPOSED, giữ lịch 24h<br/>báo học sinh]
     P2 --> Q{Học sinh}
-    Q -->|xác nhận trong 24h<br/>POST /plans/id/confirm| OK[Plan CONFIRMED<br/>sessions SCHEDULED<br/>payment_status = PAYMENT_PENDING_MOCK]
+    Q -->|thanh toán đủ trong 24h<br/>POST /payments/plans/id/charges| OK[Plan CONFIRMED<br/>sessions SCHEDULED<br/>Lumi giữ tiền học]
     Q -->|hủy| CN2[CANCELLED<br/>sessions RELEASED]
     Q -->|quá 24h, HoldJobs| EX[EXPIRED<br/>sessions RELEASED]
     OK --> Z([Vào lịch học])
@@ -84,7 +84,28 @@ flowchart TD
     H -->|có| OK[Buổi SCHEDULED giờ mới<br/>xóa offer<br/>báo bên còn lại]
 ```
 
-## 5. Trạng thái kế hoạch (plans.status)
+## 5. Thanh toán kỳ học
+
+`payment-service` và `booking-service` nói chuyện bằng sự kiện Kafka ghi qua outbox. Trạng thái tiền đầy đủ: spec `docs/superpowers/specs/2026-12-10-payment-escrow-demo-clock-design.md`.
+
+```mermaid
+flowchart TD
+    A([Học sinh bấm thanh toán]) --> B[Hóa đơn PENDING, hạn 10 phút<br/>mã LUMI + 10 ký tự]
+    B -->|hết hạn| X[EXPIRED]
+    B --> C[Kênh thu báo có giao dịch<br/>webhook ký HMAC]
+    C --> D{Khớp hóa đơn nào?}
+    D -->|không| R[Giao dịch chờ xử lý<br/>admin hoàn tay]
+    D -->|có| E{Đúng hạn, đúng số tiền,<br/>chưa trả trước đó?}
+    E -->|không| H[Hoàn toàn bộ về giao dịch gốc]
+    E -->|có| G[Hóa đơn PAID, giữ tiền theo từng buổi<br/>sự kiện PaymentSucceeded]
+    G --> K{Booking: kế hoạch còn giữ lịch,<br/>đúng phiên bản?}
+    K -->|có| OK([PlanConfirmed<br/>plan CONFIRMED])
+    K -->|không| V[PlanConfirmFailed<br/>hóa đơn VOID] --> H
+    H -->|đối tác từ chối| R
+    H -->|xong| Z([Đã hoàn, báo học sinh])
+```
+
+## 6. Trạng thái kế hoạch (plans.status)
 
 ```mermaid
 stateDiagram-v2
@@ -92,7 +113,7 @@ stateDiagram-v2
     REQUESTED --> PROPOSED: gia sư lập kế hoạch, giữ lịch 24h
     REQUESTED --> REJECTED: gia sư từ chối
     REQUESTED --> CANCELLED: học sinh hủy
-    PROPOSED --> CONFIRMED: học sinh xác nhận
+    PROPOSED --> CONFIRMED: học sinh thanh toán đủ
     PROPOSED --> CANCELLED: học sinh hủy
     PROPOSED --> EXPIRED: quá hạn giữ lịch
     CONFIRMED --> COMPLETED: mọi buổi đã nghiệm thu
@@ -102,7 +123,7 @@ stateDiagram-v2
     COMPLETED --> [*]
 ```
 
-## 6. Trạng thái buổi học (sessions.status)
+## 7. Trạng thái buổi học (sessions.status)
 
 ```mermaid
 stateDiagram-v2

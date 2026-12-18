@@ -2,68 +2,60 @@ package vn.giasu.payment.charges;
 
 import java.time.Duration;
 import java.time.OffsetDateTime;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
-import vn.giasu.common.events.Outbox;
-import vn.giasu.common.events.ProcessedEvents;
 import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
 import vn.giasu.payment.BookingClient;
 import vn.giasu.payment.partner.PartnerClient;
+import vn.giasu.payment.partner.SepayClient;
 
 /**
- * Charge of a study period (spec 2026-12-10, mục 4.1): price per session, one open request per proposal, the partner's reports,
- * hold and refund. Every state change and its Kafka event are written in one transaction.
+ * Invoices of a study period (spec 2026-12-10, mục 4.1): price per session, and one open request per proposal. What was paid on them
+ * is in Receipts.
  */
 @Service
 public class Charges {
-    private static final Logger log = LoggerFactory.getLogger(Charges.class);
     static final Duration PAY_WINDOW = Duration.ofMinutes(10);
-    static final String TOPIC = "payment.events";
+    static final String PARTNER_MOCK = "PARTNER_MOCK";
+    static final String SEPAY_SANDBOX = "SEPAY_SANDBOX";
 
     public record Item(UUID sessionId, OffsetDateTime startAt, int rank, String mode, long unitPrice, long amount) {}
-    /** renewedFrom: a renewal period (P09) is charged the same way, as kind RENEWAL. */
+    /** OFF: no settings. CLOCK_AHEAD: the demo clock has left real time, or is about to. */
+    public enum Sepay { READY, CLOCK_AHEAD, OFF }
+    /** renewedFrom: a renewal period (P09) is charged the same way, as kind RENEWAL. sepay: whether that channel can be chosen now. */
     public record Quote(UUID planId, UUID tutorId, String planVersion, int rank, String mode, long unitPrice, long amount, OffsetDateTime holdExpiresAt,
-                        UUID renewedFrom, List<Item> items) {}
-    public record Charge(UUID id, UUID planId, String planVersion, UUID learnerId, UUID tutorId, String kind, long amount, String provider,
-                         String payUrl, OffsetDateTime expiresAt, String status, String providerRef, Long paidAmount, OffsetDateTime paidAt,
-                         UUID holdCommandId, OffsetDateTime holdSentAt, UUID refundCommandId, OffsetDateTime refundSentAt, String refundReason,
-                         OffsetDateTime planConfirmedAt, OffsetDateTime createdAt, OffsetDateTime updatedAt) {}
+                        UUID renewedFrom, List<Item> items, Sepay sepay) {}
+    /** code: names the invoice to people and in a bank transfer. */
+    public record Charge(UUID id, String code, UUID planId, String planVersion, UUID learnerId, UUID tutorId, String kind, long amount, String provider,
+                         String payUrl, OffsetDateTime expiresAt, String status, OffsetDateTime planConfirmedAt, OffsetDateTime createdAt) {}
 
     static final String SELECT = """
-            SELECT id, plan_id, plan_version, learner_id, tutor_id, kind, amount, provider, pay_url, expires_at, status, provider_ref,
-                   paid_amount, paid_at, hold_command_id, hold_sent_at, refund_command_id, refund_sent_at, refund_reason, plan_confirmed_at,
-                   created_at, updated_at
+            SELECT id, code, plan_id, plan_version, learner_id, tutor_id, kind, amount, provider, pay_url, expires_at, status, plan_confirmed_at, created_at
             FROM charges""";
 
     private final JdbcClient jdbc;
     private final TransactionTemplate tx;
     private final BookingClient booking;
     private final PartnerClient partner;
-    private final Outbox outbox;
-    private final ProcessedEvents processed;
+    private final SepayClient sepay;
     private final String webUrl;
 
-    Charges(JdbcClient jdbc, TransactionTemplate tx, BookingClient booking, PartnerClient partner, Outbox outbox, ProcessedEvents processed,
+    Charges(JdbcClient jdbc, TransactionTemplate tx, BookingClient booking, PartnerClient partner, SepayClient sepay,
             @Value("${payment.web-url}") String webUrl) {
         this.jdbc = jdbc;
         this.tx = tx;
         this.booking = booking;
         this.partner = partner;
-        this.outbox = outbox;
-        this.processed = processed;
+        this.sepay = sepay;
         this.webUrl = webUrl;
     }
 
@@ -81,22 +73,30 @@ public class Charges {
                 .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "NO_PRICE", "Chưa có bảng giá cho Hạng/hình thức này"));
         List<Item> items = q.sessions().stream().map(s -> new Item(s.id(), s.startAt(), q.rank(), q.mode(), unit, unit)).toList();
         long amount = items.stream().mapToLong(Item::amount).sum();
-        return new Quote(planId, q.tutorId(), q.version(), q.rank(), q.mode(), unit, amount, q.holdExpiresAt(), q.renewedFrom(), items);
+        return new Quote(planId, q.tutorId(), q.version(), q.rank(), q.mode(), unit, amount, q.holdExpiresAt(), q.renewedFrom(), items, sepayState());
+    }
+
+    /** Inside a transaction the clock row stays locked: a jump announced meanwhile waits and then sees the new invoice. */
+    private Sepay sepayState() {
+        if (!sepay.configured()) return Sepay.OFF;
+        boolean realTime = jdbc.sql("SELECT shift = interval '0' AND coalesce(sepay_blocked_until <= app_now(), true) FROM demo_clock FOR SHARE")
+                .query(Boolean.class).single();
+        return realTime ? Sepay.READY : Sepay.CLOCK_AHEAD;
     }
 
     /**
      * "Xác nhận và thanh toán": the open request of this proposal if there is one (same page, same deadline), otherwise a new one.
-     * Never a second request once the proposal is paid.
+     * Choosing the other channel closes the open request. Never a second request once the proposal is paid.
      */
-    public Charge start(UUID learnerId, UUID planId) {
+    public Charge start(UUID learnerId, UUID planId, String provider) {
         Quote q = quote(learnerId, planId);
         Charge c;
         try {
-            c = tx.execute(s -> open(learnerId, q));
+            c = tx.execute(s -> open(learnerId, q, provider));
         } catch (DuplicateKeyException e) {
             c = pending(planId, q.planVersion()).orElseThrow(() -> e); // concurrent double click: the other request won
         }
-        if (c.payUrl() == null) {
+        if (PARTNER_MOCK.equals(c.provider()) && c.payUrl() == null) {
             String url = partner.createCharge(c.id(), c.amount(), c.expiresAt(), webUrl + "/learner/plans/" + planId + "/payment");
             jdbc.sql("UPDATE charges SET pay_url = ? WHERE id = ?").params(url, c.id()).update();
             c = get(c.id());
@@ -104,27 +104,37 @@ public class Charges {
         return c;
     }
 
-    private Charge open(UUID learnerId, Quote q) {
-        // Same row locks as onPayment: a report landing between the checks below would otherwise let a paid request look absent.
+    private Charge open(UUID learnerId, Quote q, String provider) {
+        // Same row locks as Receipts.record: a report landing between the checks below would otherwise let a paid request look absent.
         jdbc.sql("SELECT id FROM charges WHERE plan_id = ? AND plan_version = ? FOR UPDATE").params(q.planId(), q.planVersion())
                 .query(UUID.class).list();
         boolean paid = jdbc.sql("""
-                SELECT count(*) FROM charges WHERE plan_id = ? AND plan_version = ? AND status IN ('PAID_AWAITING_HOLD', 'HOLD_UNKNOWN', 'HELD')""")
+                SELECT count(*) FROM charges WHERE plan_id = ? AND plan_version = ? AND status = 'PAID'""")
                 .params(q.planId(), q.planVersion()).query(Long.class).single() > 0;
         if (paid) throw new ApiException(HttpStatus.CONFLICT, "ALREADY_PAID", "Kế hoạch này đã được thanh toán, đang xác nhận lịch học");
         jdbc.sql("UPDATE charges SET status = 'EXPIRED', updated_at = app_now() WHERE plan_id = ? AND plan_version = ? AND status = 'PENDING' AND expires_at <= app_now()")
                 .params(q.planId(), q.planVersion()).update();
         Optional<Charge> open = pending(q.planId(), q.planVersion());
-        if (open.isPresent()) return open.get();
+        if (open.isPresent() && open.get().provider().equals(provider)) return open.get();
+        if (SEPAY_SANDBOX.equals(provider)) {
+            switch (sepayState()) {
+                case OFF -> throw new ApiException(HttpStatus.CONFLICT, "SEPAY_UNAVAILABLE", "Chưa cấu hình SePay Sandbox, chọn đối tác giả lập");
+                case CLOCK_AHEAD -> throw new ApiException(HttpStatus.CONFLICT, "SEPAY_UNAVAILABLE",
+                        "Đồng hồ demo đang đi trước, SePay dùng giờ thật. Chọn đối tác giả lập");
+                case READY -> { }
+            }
+        }
+        // Closed as of now: a transfer already made still counts, one made later goes back.
+        open.ifPresent(o -> jdbc.sql("UPDATE charges SET status = 'EXPIRED', expires_at = app_now(), updated_at = app_now() WHERE id = ?").param(o.id()).update());
 
         UUID id = UUID.randomUUID();
         OffsetDateTime now = AppTime.now();
         OffsetDateTime expires = now.plus(PAY_WINDOW).isBefore(q.holdExpiresAt()) ? now.plus(PAY_WINDOW) : q.holdExpiresAt();
         jdbc.sql("""
-                INSERT INTO charges (id, plan_id, plan_version, learner_id, tutor_id, kind, amount, provider, expires_at, status)
-                VALUES (?, ?, ?, ?, ?, ?, ?, 'PARTNER_MOCK', ?, 'PENDING')""")
-                .params(id, q.planId(), q.planVersion(), learnerId, q.tutorId(), q.renewedFrom() == null ? "PLAN" : "RENEWAL", q.amount(), expires)
-                .update();
+                INSERT INTO charges (id, code, plan_id, plan_version, learner_id, tutor_id, kind, amount, provider, expires_at, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING')""")
+                .params(id, code(id), q.planId(), q.planVersion(), learnerId, q.tutorId(), q.renewedFrom() == null ? "PLAN" : "RENEWAL", q.amount(),
+                        provider, expires).update();
         for (Item i : q.items()) {
             jdbc.sql("INSERT INTO charge_items (charge_id, session_id, start_at, rank, mode, unit_price, amount) VALUES (?, ?, ?, ?, ?, ?, ?)")
                     .params(id, i.sessionId(), i.startAt(), i.rank(), i.mode(), i.unitPrice(), i.amount()).update();
@@ -133,6 +143,9 @@ public class Charges {
         if (sum != q.amount() || sum <= 0) throw new IllegalStateException("Charge items " + sum + " do not add up to " + q.amount());
         return get(id);
     }
+
+    /** Letters and digits only: banks drop anything else from a transfer's content. */
+    static String code(UUID id) { return "LUMI" + id.toString().replace("-", "").substring(0, 10).toUpperCase(Locale.ROOT); }
 
     public Optional<Charge> pending(UUID planId, String version) {
         return jdbc.sql(SELECT + " WHERE plan_id = ? AND plan_version = ? AND status = 'PENDING'").params(planId, version).query(Charge.class).optional();
@@ -144,7 +157,7 @@ public class Charges {
     }
 
     public Optional<Charge> latest(UUID planId) {
-        return jdbc.sql(SELECT + " WHERE plan_id = ? ORDER BY created_at DESC, id LIMIT 1").param(planId).query(Charge.class).optional();
+        return jdbc.sql(SELECT + " WHERE plan_id = ? ORDER BY (status = 'PAID') DESC, created_at DESC, id LIMIT 1").param(planId).query(Charge.class).optional();
     }
 
     public List<Item> items(UUID chargeId) {
@@ -152,98 +165,11 @@ public class Charges {
                 .param(chargeId).query(Item.class).list();
     }
 
-    /**
-     * The partner reports a payment (webhook, or lookup by "Kiểm tra trạng thái"). The same providerRef twice changes nothing.
-     * The deadline is judged by when the learner paid (signed paidAt), not by when the report arrived.
-     */
-    @Transactional
-    public void onPayment(PartnerClient.PaymentReport r, String payload) {
-        if (r.providerRef() == null || !firstTime("PAYMENT:" + r.providerRef(), payload)) return;
-        Charge c = forUpdate("id = ?", r.chargeId()).orElse(null);
-        if (c == null) {
-            log.warn("Payment report for unknown charge {}", r.chargeId());
-            return;
-        }
-        if (!List.of("PENDING", "EXPIRED").contains(c.status())) return; // an earlier report already decided this charge
-        if ("FAILED".equals(r.status())) {
-            jdbc.sql("UPDATE charges SET status = 'FAILED', provider_ref = ?, updated_at = app_now() WHERE id = ? AND status = 'PENDING'")
-                    .params(r.providerRef(), c.id()).update();
-            return;
-        }
-        if (!"PAID".equals(r.status()) || r.paidAmount() == null) return;
-        OffsetDateTime paidAt = r.paidAt() != null ? r.paidAt() : AppTime.now();
-        String reason = paidAt.isAfter(c.expiresAt()) ? "LATE" : r.paidAmount() != c.amount() ? "MISMATCH" : null;
-        jdbc.sql("UPDATE charges SET provider_ref = ?, paid_amount = ?, paid_at = ?, updated_at = app_now() WHERE id = ?")
-                .params(r.providerRef(), r.paidAmount(), paidAt, c.id()).update();
-        if (reason == null) {
-            jdbc.sql("UPDATE charges SET status = 'PAID_AWAITING_HOLD', hold_command_id = ? WHERE id = ?").params(UUID.randomUUID(), c.id()).update();
-        } else {
-            refund(c.id(), reason);
-        }
+    void fail(UUID id) {
+        jdbc.sql("UPDATE charges SET status = 'FAILED', updated_at = app_now() WHERE id = ? AND status = 'PENDING'").param(id).update();
     }
 
-    /** The partner's answer to a hold or refund order. OK/REJECTED only; the same command twice changes nothing. */
-    @Transactional
-    public void onCommand(UUID commandId, String result, String payload) {
-        if (!List.of("OK", "REJECTED").contains(result) || !firstTime("COMMAND:" + commandId, payload)) return;
-        Charge c = forUpdate("hold_command_id = ? OR refund_command_id = ?", commandId, commandId).orElse(null);
-        if (c == null) {
-            log.warn("Command result for unknown command {}", commandId);
-            return;
-        }
-        if (commandId.equals(c.holdCommandId()) && List.of("PAID_AWAITING_HOLD", "HOLD_UNKNOWN").contains(c.status())) {
-            if (!"OK".equals(result)) {
-                refund(c.id(), "HOLD_FAILED");
-                return;
-            }
-            jdbc.sql("UPDATE charges SET status = 'HELD', updated_at = app_now() WHERE id = ?").param(c.id()).update();
-            Map<String, Object> event = new LinkedHashMap<>();
-            event.put("chargeId", c.id());
-            event.put("planId", c.planId());
-            event.put("planVersion", c.planVersion());
-            event.put("kind", c.kind());
-            event.put("amount", c.paidAmount());
-            event.put("sessionIds", items(c.id()).stream().map(Item::sessionId).toList());
-            outbox.add(TOPIC, c.planId().toString(), "PaymentSucceeded", event);
-        } else if (commandId.equals(c.refundCommandId()) && "REFUNDING".equals(c.status()) && !"OK".equals(result)) {
-            // Partner refused the refund: stop the lookups and leave it to the admin's reconciliation, not a silent retry.
-            jdbc.sql("UPDATE charges SET status = 'REFUND_FAILED', updated_at = app_now() WHERE id = ?").param(c.id()).update();
-        } else if (commandId.equals(c.refundCommandId()) && "REFUNDING".equals(c.status())) {
-            jdbc.sql("UPDATE charges SET status = 'REFUNDED', updated_at = app_now() WHERE id = ?").param(c.id()).update();
-            outbox.add(TOPIC, c.planId().toString(), "PaymentRefunded",
-                    Map.of("chargeId", c.id(), "planId", c.planId(), "amount", c.paidAmount(), "reason", c.refundReason()));
-        }
-    }
-
-    /** booking.events: PlanConfirmed stamps the charge; PlanConfirmFailed refunds what was received. Repeats are ignored. */
-    @Transactional
-    public void onBookingEvent(ProcessedEvents.Event e) {
-        if (!processed.firstTime(e.eventId())) return;
-        if (!List.of("PlanConfirmed", "PlanConfirmFailed").contains(e.type()) || e.payload().get("chargeId") == null) return;
-        UUID chargeId = UUID.fromString(e.payload().get("chargeId").asString());
-        if ("PlanConfirmed".equals(e.type())) {
-            jdbc.sql("UPDATE charges SET plan_confirmed_at = coalesce(plan_confirmed_at, app_now()), updated_at = app_now() WHERE id = ?")
-                    .param(chargeId).update();
-            return;
-        }
-        Charge c = forUpdate("id = ?", chargeId).orElse(null);
-        if (c == null || !"HELD".equals(c.status())) return;
-        String reason = e.payload().get("reason") == null ? "" : e.payload().get("reason").asString();
-        refund(c.id(), "ALREADY_CONFIRMED".equals(reason) ? "DUPLICATE" : "PLAN_EXPIRED");
-    }
-
-    /** Refund what the partner actually received. One fixed command id per charge, so however often it is sent, it refunds once. */
-    private void refund(UUID chargeId, String reason) {
-        jdbc.sql("""
-                UPDATE charges SET status = 'REFUNDING', refund_reason = ?, refund_command_id = coalesce(refund_command_id, ?),
-                    updated_at = app_now() WHERE id = ?""").params(reason, UUID.randomUUID(), chargeId).update();
-    }
-
-    private boolean firstTime(String key, String payload) {
-        return jdbc.sql("INSERT INTO webhook_events (event_key, payload) VALUES (?, ?) ON CONFLICT DO NOTHING").params(key, payload).update() == 1;
-    }
-
-    private Optional<Charge> forUpdate(String where, Object... params) {
-        return jdbc.sql(SELECT + " WHERE " + where + " FOR UPDATE").params(params).query(Charge.class).optional();
+    Optional<Charge> forUpdate(UUID id) {
+        return jdbc.sql(SELECT + " WHERE id = ? FOR UPDATE").param(id).query(Charge.class).optional();
     }
 }

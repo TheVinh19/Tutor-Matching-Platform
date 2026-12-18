@@ -27,7 +27,7 @@ class ApiController {
     record CreateCharge(UUID chargeId, long amount, OffsetDateTime expiresAt, String returnUrl, String webhookUrl) {}
     record ChargeCreated(String payUrl) {}
     record ChargeStatus(UUID chargeId, String status, String providerRef, Long paidAmount, String paidAt) {}
-    record Command(UUID commandId, String kind, UUID chargeId, long amount, String webhookUrl) {}
+    record Command(UUID commandId, String kind, String provider, String providerTxn, long amount, String webhookUrl) {}
     record CommandResult(UUID commandId, String result) {}
     record Clock(long shiftMillis) {}
 
@@ -68,7 +68,8 @@ class ApiController {
     /** Accepted, not answered: the result comes by webhook, or by lookup when the webhook does not arrive. */
     @PostMapping("/commands")
     CommandResult command(@RequestBody Command r) {
-        partner.command(r.commandId(), r.kind(), r.chargeId(), r.amount(), r.webhookUrl());
+        if (!"REFUND".equals(r.kind())) throw new IllegalArgumentException("Unsupported kind " + r.kind());
+        partner.refund(r.commandId(), r.provider(), r.providerTxn(), r.amount(), r.webhookUrl());
         return new CommandResult(r.commandId(), "ACCEPTED");
     }
 

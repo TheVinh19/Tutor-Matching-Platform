@@ -211,12 +211,24 @@ export type ChargeItem = { sessionId: string; startAt: string; rank: number; mod
 export type PaymentQuote = {
   planId: string; tutorId: string; planVersion: string; rank: number; mode: "ONLINE" | "OFFLINE"; unitPrice: number; amount: number;
   holdExpiresAt: string; items: ChargeItem[];
+  /** CLOCK_AHEAD: SePay runs on real time, the demo clock does not. OFF: not set up here. */
+  sepay: "READY" | "CLOCK_AHEAD" | "OFF";
 };
-export type ChargeStatus = "PENDING" | "EXPIRED" | "FAILED" | "PAID_AWAITING_HOLD" | "HOLD_UNKNOWN" | "HELD" | "REFUNDING" | "REFUNDED" | "REFUND_FAILED";
-export type RefundReason = "LATE" | "MISMATCH" | "HOLD_FAILED" | "PLAN_EXPIRED" | "DUPLICATE";
-/** payUrl only while the request can still be paid. */
+export type PayProvider = "SEPAY_SANDBOX" | "PARTNER_MOCK";
+/** VOID: paid, but the schedule could not be confirmed, so the money goes back. */
+export type ChargeStatus = "PENDING" | "EXPIRED" | "FAILED" | "PAID" | "VOID";
+export type RefundReason = "LATE" | "MISMATCH" | "HOLD_FAILED" | "PLAN_EXPIRED" | "DUPLICATE" | "MANUAL";
+/** A transaction that did not pay for the schedule. REVIEW: the refund was refused, an admin is on it. */
+export type Refund = { providerTxn: string; amount: number; paidAt: string; status: "REFUNDING" | "REFUNDED" | "REVIEW"; reason: RefundReason; updatedAt: string };
+/** Money waiting for an admin: no usable invoice code, or a refund the partner refused. */
+export type WaitingReceipt = {
+  id: string; provider: string; providerTxn: string; amount: number; paidAt: string; content: string; reviewReason: "NO_INVOICE" | "REFUND_FAILED";
+  chargeCode: string | null; planId: string | null; learnerId: string | null; refundReason: RefundReason | null;
+};
+/** payUrl (partner) or transfer (SePay) only while the request can still be paid. refunds cover every invoice of the plan. */
 export type Charge = {
-  id: string; planId: string; planVersion: string; kind: "PLAN" | "RENEWAL" | "TOP_UP"; amount: number; provider: string; payUrl: string | null;
-  expiresAt: string; status: ChargeStatus; providerRef: string | null; paidAmount: number | null; paidAt: string | null;
-  refundReason: RefundReason | null; planConfirmedAt: string | null; createdAt: string; items: ChargeItem[];
+  id: string; code: string; planId: string; planVersion: string; kind: "PLAN" | "RENEWAL" | "TOP_UP"; amount: number; provider: PayProvider; payUrl: string | null;
+  transfer: { bank: string; accountNumber: string; accountName: string; content: string; qrUrl: string } | null;
+  expiresAt: string; status: ChargeStatus; providerTxn: string | null; paidAmount: number | null; paidAt: string | null;
+  heldAmount: number; planConfirmedAt: string | null; createdAt: string; items: ChargeItem[]; refunds: Refund[];
 };

@@ -12,6 +12,7 @@ class SecurityConfig {
                 .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                 // Partner webhooks carry no JWT: WebhookController rejects any body without a valid HMAC signature.
                 .requestMatchers("/api/v1/payments/webhooks/**").permitAll()
+                .requestMatchers("/api/v1/payments/internal/**").hasRole("SERVICE")
                 .requestMatchers("/api/**").authenticated()
                 .anyRequest().denyAll()).build();
     }

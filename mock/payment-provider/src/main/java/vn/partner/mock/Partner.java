@@ -23,13 +23,15 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import tools.jackson.databind.json.JsonMapper;
 
-/** The partner's books: charges paid on its page, hold and refund orders, and the webhooks it sends back. */
+/** The partner's books: charges paid on its page, refund orders, and the webhooks it sends back. It holds no money. */
 @Service
 public class Partner {
     private static final Logger log = LoggerFactory.getLogger(Partner.class);
+    /** The name the platform gives to payments made here. */
+    private static final String OWN = "PARTNER_MOCK";
 
     public record Charge(UUID chargeId, long amount, OffsetDateTime expiresAt, String returnUrl, String webhookUrl, String status,
-                         String providerRef, Long paidAmount, OffsetDateTime paidAt, String holdMode, boolean webhookHeld) {}
+                         String providerRef, Long paidAmount, OffsetDateTime paidAt, String refundMode, boolean webhookHeld) {}
 
     private final JdbcClient jdbc;
     private final JsonMapper json;
@@ -67,7 +69,7 @@ public class Partner {
 
     public Optional<Charge> charge(UUID chargeId) {
         return jdbc.sql("""
-                SELECT charge_id, amount, expires_at, return_url, webhook_url, status, provider_ref, paid_amount, paid_at, hold_mode, webhook_held
+                SELECT charge_id, amount, expires_at, return_url, webhook_url, status, provider_ref, paid_amount, paid_at, refund_mode, webhook_held
                 FROM charges WHERE charge_id = ?""").param(chargeId).query(Charge.class).optional();
     }
 
@@ -75,11 +77,11 @@ public class Partner {
      * The learner pays on the page. The partner does not refuse a payment after the deadline (a real QR may be paid just in time
      * and reported late): it reports paid_at and the platform judges. sendWebhook=false keeps the webhook for "Gửi xác nhận".
      */
-    public void pay(UUID chargeId, long paidAmount, boolean sendWebhook, String holdMode) {
+    public void pay(UUID chargeId, long paidAmount, boolean sendWebhook, String refundMode) {
         int updated = jdbc.sql("""
-                UPDATE charges SET status = 'PAID', paid_amount = ?, paid_at = ?, provider_ref = ?, hold_mode = ?, webhook_held = ?
+                UPDATE charges SET status = 'PAID', paid_amount = ?, paid_at = ?, provider_ref = ?, refund_mode = ?, webhook_held = ?
                 WHERE charge_id = ? AND status = 'PENDING'""")
-                .params(paidAmount, now(), "PAY" + ThreadLocalRandom.current().nextLong(10_000_000L, 99_999_999L), holdMode, !sendWebhook, chargeId)
+                .params(paidAmount, now(), "PAY" + ThreadLocalRandom.current().nextLong(10_000_000L, 99_999_999L), refundMode, !sendWebhook, chargeId)
                 .update();
         if (updated == 1 && sendWebhook) sendPaymentWebhook(chargeId);
     }
@@ -105,20 +107,23 @@ public class Partner {
     }
 
     /**
-     * A hold or refund order. Same commandId again does nothing new: the first result stands. Holds follow the charge's hold
-     * mode; LATE holds the money but sends no webhook, so the platform has to look it up.
+     * A refund of an original transaction, of this partner or of another provider. Same commandId again does nothing new: the first
+     * result stands. A payment made on this page can ask for its next refund to be refused, or done without a webhook (LATE), so the
+     * platform has to look it up.
      */
-    public String command(UUID commandId, String kind, UUID chargeId, long amount, String webhookUrl) {
+    public String refund(UUID commandId, String provider, String providerTxn, long amount, String webhookUrl) {
         Optional<String> done = result(commandId);
         if (done.isPresent()) return done.get();
-        Charge c = charge(chargeId).orElseThrow(() -> new IllegalArgumentException("Unknown charge " + chargeId));
-        if (!"PAID".equals(c.status())) throw new IllegalArgumentException("Charge " + chargeId + " is not paid");
-        String result = "HOLD".equals(kind) && "REJECT".equals(c.holdMode()) ? "REJECTED" : "OK";
-        jdbc.sql("INSERT INTO commands (command_id, kind, charge_id, amount, result, webhook_url) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING")
-                .params(commandId, kind, chargeId, amount, result, webhookUrl).update();
-        if (!("HOLD".equals(kind) && "LATE".equals(c.holdMode()))) {
-            post(webhookUrl, Map.of("type", "COMMAND", "commandId", commandId, "kind", kind, "result", result));
-        }
+        if (amount <= 0 || provider == null || providerTxn == null) throw new IllegalArgumentException("provider, providerTxn and amount > 0 are required");
+        String mode = OWN.equals(provider)
+                ? jdbc.sql("SELECT refund_mode FROM charges WHERE provider_ref = ?").param(providerTxn).query(String.class).optional().orElse("OK") : "OK";
+        String result = "REJECT".equals(mode) ? "REJECTED" : "OK";
+        jdbc.sql("""
+                INSERT INTO commands (command_id, kind, provider, provider_txn, amount, result, webhook_url) VALUES (?, 'REFUND', ?, ?, ?, ?, ?)
+                ON CONFLICT DO NOTHING""").params(commandId, provider, providerTxn, amount, result, webhookUrl).update();
+        // Refused once only: the admin's new order for the same payment goes through.
+        if ("REJECT".equals(mode)) jdbc.sql("UPDATE charges SET refund_mode = 'OK' WHERE provider_ref = ?").param(providerTxn).update();
+        if (!"LATE".equals(mode)) post(webhookUrl, Map.of("type", "COMMAND", "commandId", commandId, "kind", "REFUND", "result", result));
         return result;
     }
 

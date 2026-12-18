@@ -21,6 +21,10 @@ public class EventsAutoConfiguration {
     @Bean
     ProcessedEvents processedEvents(JdbcClient jdbc, JsonMapper json) { return new ProcessedEvents(jdbc, json); }
 
+    /** The only CommonErrorHandler bean: Spring Boot gives it to every @KafkaListener container. */
+    @Bean
+    EventRetry eventRetry() { return new EventRetry(); }
+
     /** Tests turn the relay off (events.relay.enabled=false) and read the outbox table instead. */
     @Bean
     @ConditionalOnProperty(name = "events.relay.enabled", matchIfMissing = true)

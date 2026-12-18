@@ -20,7 +20,7 @@ import org.springframework.web.client.RestClientException;
 import vn.giasu.common.web.ApiException;
 
 /**
- * PARTNER_MOCK: the mock licensed escrow partner (mock/payment-provider) as payment provider and escrow holder.
+ * The mock partner (mock/payment-provider): fallback payment page (PARTNER_MOCK), and the one who carries out refunds. Holds no money.
  * Every call carries the API key; every webhook it sends is HMAC-SHA256 signed with the shared secret.
  */
 @Component
@@ -61,10 +61,13 @@ public class PartnerClient {
         }
     }
 
-    /** HOLD or REFUND_CHARGE. The partner only accepts it here; the result comes by webhook or lookup. Same commandId = same order. */
-    public void command(UUID commandId, String kind, UUID chargeId, long amount) {
-        http.post().uri("/api/commands").body(Map.of("commandId", commandId, "kind", kind, "chargeId", chargeId, "amount", amount,
-                "webhookUrl", webhookUrl)).retrieve().toBodilessEntity();
+    /**
+     * Refund by original transaction, of any provider. The partner only accepts it here; the result comes by webhook or lookup.
+     * Same refundId = same order.
+     */
+    public void refund(UUID refundId, String provider, String providerTxn, long amount) {
+        http.post().uri("/api/commands").body(Map.of("commandId", refundId, "kind", "REFUND", "provider", provider, "providerTxn", providerTxn,
+                "amount", amount, "webhookUrl", webhookUrl)).retrieve().toBodilessEntity();
     }
 
     /** OK, REJECTED, or NOT_FOUND when the partner never received the command. */

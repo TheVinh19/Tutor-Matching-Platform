@@ -10,7 +10,7 @@ Xem [cây thư mục](docs/repository-layout.md), [kiến trúc](docs/architectu
 - `server/services/`: identity (8081), tutor (8082), booking (8083), payment (8084), notification (8085), assessment (8086), care (8087), ai (8089).
 - `server/libs/`: vị trí thư viện chung, chưa là Maven module.
 - `web/`: Next.js, React, TypeScript; ba khu vực Người thuê, Gia sư, Admin.
-- `mock/`: vị trí nhà cung cấp thanh toán giả lập, chưa có server chạy.
+- `mock/payment-provider/`: đối tác thanh toán giả lập (cổng 9000), ứng dụng Spring Boot riêng.
 - `infra/`: Compose, PostgreSQL, Kafka, Redis, Mailpit, Nginx; vị trí giám sát/storage.
 - `docs/`: kiến trúc, domain/route map, API, database, ADR, quy ước, mock contract.
 - `Tai lieu/`: 5 DOCX gốc được giữ nguyên.
@@ -54,6 +54,33 @@ docker compose --env-file .env -f infra/compose.yaml exec -T postgres psql -U po
 ```
 
 Lần đầu cần tải image/dependency và chờ khởi động. Stack nhiều JVM cần đủ RAM; có thể chỉ bật hạ tầng và chạy service liên quan từ IDE. Các cổng local bind loopback, chưa phải cấu hình production.
+
+## Thanh toán qua SePay Sandbox (không bắt buộc)
+
+Mặc định người học chỉ thấy đối tác giả lập (cổng 9000). Để thêm kênh chuyển khoản QR, cần một tài khoản [my.sepay.vn](https://my.sepay.vn) đã bật Test mode và [SePay CLI](https://developer.sepay.vn/vi/agents/cli/cai-dat). CLI chuyển webhook về máy nên không cần URL công khai. Chỉ dùng Test mode, không nối tài khoản ngân hàng thật.
+
+1. Tạo tài khoản ngân hàng thử và webhook ký HMAC. Chọn một chuỗi bí mật dài, đặt vào biến môi trường `SECRET`:
+
+   ```bash
+   sepay login
+   sepay sandbox init --bank ACB --yes
+   printf '%s' "$SECRET" | sepay webhook create --listen-only --bank-mode all --event-type in --auth-type hmac --secret -
+   ```
+
+2. Điền `.env`: `SEPAY_WEBHOOK_SECRET` (chuỗi trên), `SEPAY_BANK=ACB`, `SEPAY_ACCOUNT_NUMBER` và `SEPAY_ACCOUNT_NAME` (xem bằng `sepay bank-account list`). `SEPAY_API_TOKEN` là token tạo ở API Access trong Test mode, chỉ cần khi muốn nút "Kiểm tra trạng thái" hỏi được SePay. Rồi chạy lại `up -d payment-service`.
+3. Mở một terminal nhận webhook, để chạy suốt lúc demo:
+
+   ```bash
+   sepay webhook listen --forward http://localhost:8088/api/v1/payments/webhooks/sepay
+   ```
+
+4. Người học chọn "Chuyển khoản QR (SePay Sandbox)". Mô phỏng chuyển khoản với đúng số tiền và mã hóa đơn trên trang, hoặc sửa một trong hai để xem ca lỗi:
+
+   ```bash
+   sepay sandbox simulate payment_in --bank-account <xid tài khoản> --amount 400000 --override content=LUMI0123456789
+   ```
+
+SePay chạy giờ thật: không chọn được kênh này khi đồng hồ demo đi trước, và không tua được khi còn hóa đơn SePay đang chờ.
 
 ## Chạy từ IDE hoặc terminal
 
@@ -109,7 +136,7 @@ Backend: test route Gateway, test JWT/phân quyền cho 5 service và test API i
 
 ## Phạm vi và dữ liệu
 
-Module có README trong package/features/libs/mock/monitoring là vị trí thiết kế. Chưa có ERD chi tiết, OpenAPI/Swagger UI, thư viện form/UI, Postman/Playwright, outbox, giám sát hoặc triển khai VPS. Chỉ thêm khi triển khai chức năng tương ứng.
+Module có README trong package/features/libs/mock/monitoring là vị trí thiết kế. Chưa có OpenAPI/Swagger UI, Playwright, giám sát hoặc triển khai VPS. Chỉ thêm khi triển khai chức năng tương ứng.
 
 Thanh toán/hoàn/chi của đồ án chỉ mô phỏng. Không giữ tiền thật; không có LMS/đăng ký khóa học, SSO, cổng tuyển dụng, lọc giá hoặc thuật toán xếp hạng gia sư. Khảo thí, trợ lý AI và chăm sóc khách hàng (vai trò CSKH) đã chốt phạm vi mức 2 theo P16–P18 nhưng chưa triển khai. Không commit .env, bí mật hoặc bằng chứng riêng. Chỉ public asset nằm ở web/public.
 
