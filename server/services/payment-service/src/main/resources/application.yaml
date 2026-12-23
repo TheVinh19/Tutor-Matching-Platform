@@ -49,6 +49,12 @@ payment:
     hash-secret: ${VNPAY_HASH_SECRET:}
     pay-url: ${VNPAY_PAY_URL:https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}
     api-url: ${VNPAY_API_URL:https://sandbox.vnpayment.vn/merchant_webapi/api/transaction}
+  # PayPal Sandbox: pays tutors who gave a PayPal email, at a fixed rate. Off while a key is empty. The address is the sandbox on purpose: live keys do not work.
+  paypal:
+    api-url: https://api-m.sandbox.paypal.com
+    client-id: ${PAYPAL_CLIENT_ID:}
+    client-secret: ${PAYPAL_CLIENT_SECRET:}
+    vnd-per-usd: ${PAYPAL_VND_PER_USD:25000}
   # Where the partner posts webhooks (this service as the partner reaches it) and where the learner returns after paying.
   webhook-url: ${PAYMENT_WEBHOOK_URL:http://localhost:8084/api/v1/payments/webhooks/partner}
   web-url: ${WEB_URL:http://localhost:3000}

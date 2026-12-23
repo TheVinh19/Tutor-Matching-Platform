@@ -18,6 +18,7 @@ import vn.giasu.common.web.ApiException;
 import vn.giasu.payment.Notifier;
 import vn.giasu.payment.ledger.Ledger;
 import vn.giasu.payment.ledger.Ledger.State;
+import vn.giasu.payment.partner.PaypalClient;
 import vn.giasu.payment.refunds.Refunds;
 import vn.giasu.payment.settlement.Settlement;
 
@@ -33,11 +34,15 @@ public class Payouts {
     record Batch(UUID id, LocalDate month, OffsetDateTime payAt) {}
     record Line(UUID receiptId, UUID sessionId, long amount, long tutorAmount, State status, boolean payable) {}
     record Account(String bankCode, String accountNo, String holder) {}
-    public record Payout(UUID id, UUID batchId, LocalDate month, UUID tutorId, long amount, String bankCode, String accountNo, String holder, String status) {}
+    public record Payout(UUID id, UUID batchId, LocalDate month, UUID tutorId, long amount, String bankCode, String accountNo, String holder, String status,
+                         String paypalBatch) {}
     public record SessionAmount(UUID sessionId, long amount) {}
 
+    /** An account as the screens show it: the last four digits, or a PayPal email without most of its name. */
+    static final String MASKED = """
+            CASE WHEN bank_code = 'PAYPAL' THEN left(account_no, 2) || '•••' || substring(account_no FROM '@.*$') ELSE '•••• ' || right(account_no, 4) END""";
     private static final String SELECT = """
-            SELECT p.id, p.batch_id, b.month, p.tutor_id, p.amount, p.bank_code, p.account_no, p.holder, p.status
+            SELECT p.id, p.batch_id, b.month, p.tutor_id, p.amount, p.bank_code, p.account_no, p.holder, p.status, p.paypal_batch
             FROM payouts p JOIN payout_batches b ON b.id = p.batch_id""";
 
     private final JdbcClient jdbc;
@@ -258,6 +263,11 @@ public class Payouts {
 
     void sent(UUID id) {
         jdbc.sql("UPDATE payouts SET status = 'SENT', sent_at = app_now(), updated_at = app_now() WHERE id = ? AND status = 'PENDING'").param(id).update();
+    }
+
+    void sentByPaypal(UUID id, PaypalClient.Order order) {
+        jdbc.sql("UPDATE payouts SET status = 'SENT', paypal_batch = ?, usd = ?, sent_at = app_now(), updated_at = app_now() WHERE id = ? AND status = 'PENDING'")
+                .params(order.batchId(), order.usd(), id).update();
     }
 
     /** Asked the partner and got no final answer: ask again in a minute, or send again if it never received the order. */

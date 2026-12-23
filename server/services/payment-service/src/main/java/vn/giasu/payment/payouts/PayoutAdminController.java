@@ -1,5 +1,6 @@
 package vn.giasu.payment.payouts;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -22,7 +23,7 @@ class PayoutAdminController {
     /** tutorAmount and feeAmount: of the closed list. paid: confirmed by the partner. failed: orders nobody has paid again. */
     record BatchView(UUID id, LocalDate month, OffsetDateTime cutoff, OffsetDateTime payAt, OffsetDateTime paidAt, long lines, long tutorAmount, long feeAmount,
                      long paid, long failed) {}
-    record PayoutView(UUID id, UUID tutorId, long amount, String bankCode, String accountNo, String holder, String status, String reference, UUID requestedBy,
+    record PayoutView(UUID id, UUID tutorId, long amount, BigDecimal usd, String bankCode, String accountNo, String holder, String status, String reference, UUID requestedBy,
                       OffsetDateTime createdAt, OffsetDateTime updatedAt, boolean retryable) {}
     record LineView(UUID sessionId, UUID planId, UUID tutorId, String kind, long amount, int feePercent, long tutorAmount, LocalDate serviceDate,
                     OffsetDateTime eligibleAt, String result, UUID payoutId, UUID caseId) {}
@@ -54,7 +55,8 @@ class PayoutAdminController {
         BatchView b = jdbc.sql(BATCHES + " WHERE b.id = ?").param(id).query(BatchView.class).optional()
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "BATCH_NOT_FOUND", "Không tìm thấy đợt chi"));
         List<PayoutView> orders = jdbc.sql("""
-                SELECT id, tutor_id, amount, bank_code, '•••• ' || right(account_no, 4) AS account_no, holder, status, reference, requested_by, created_at,
+                SELECT id, tutor_id, amount, usd, bank_code, """ + Payouts.MASKED + """
+                 AS account_no, holder, status, reference, requested_by, created_at,
                        updated_at, status = 'FAILED' AND EXISTS (SELECT 1 FROM payout_lines l WHERE l.payout_id = payouts.id) AS retryable
                 FROM payouts WHERE batch_id = ? ORDER BY created_at, id""").param(id).query(PayoutView.class).list();
         List<LineView> lines = jdbc.sql("""

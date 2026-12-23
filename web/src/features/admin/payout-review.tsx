@@ -7,7 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Empty, ErrorBox, PageTitle, Skeleton, StatusBadge, useAction } from "@/components/common";
 import { FUND_KIND, PAYOUT_LINE, PAYOUT_STATUS, RECOVERY_STATUS, shortId } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
-import { api, fmtDate, fmtDateTime, fmtMoney, fmtMonth } from "@/lib/api";
+import { api, fmtDate, fmtDateTime, fmtMoney, fmtMonth, fmtUsd } from "@/lib/api";
 import type { PayoutBatch, PayoutBatchDetail, RecoveryKind, RecoveryView } from "@/types/api";
 
 /** /admin/payouts: the monthly lists (closed on the 8th, paid on the 10th) and what has to come back afterwards (TASK 6.8). */
@@ -66,7 +66,7 @@ function Batch({ id, onChange }: { id: string; onChange: () => Promise<void> }) 
               {data.payouts.map((p) => (
                 <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-2">
                   <span>
-                    <b>{fmtMoney(p.amount)}</b> · {p.holder} · {p.bankCode} <span className="font-mono">{p.accountNo}</span>
+                    <b>{fmtMoney(p.amount)}</b>{fmtUsd(p.usd)} · {p.holder} · {p.bankCode} <span className="font-mono">{p.accountNo}</span>
                     <span className="block text-xs text-muted-foreground">Gia sư {shortId(p.tutorId)}{p.reference && <> · mã giao dịch <span className="font-mono">{p.reference}</span></>} · {fmtDateTime(p.updatedAt)}</span>
                     {p.requestedBy && <span className="block text-xs text-muted-foreground">Chi lại bởi <span className="font-mono">{p.requestedBy}</span></span>}
                   </span>

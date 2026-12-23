@@ -37,5 +37,7 @@ export const fmtClock = (iso: string) => clock.format(new Date(iso));
 const money = new Intl.NumberFormat("vi-VN");
 /** "1.200.000đ" */
 export const fmtMoney = (n?: number | null) => (n === null || n === undefined ? "—" : `${money.format(n)}đ`);
+/** " (27,20 USD)" after an amount paid through PayPal, else nothing. */
+export const fmtUsd = (n: number | null) => (n === null ? "" : ` (${n.toLocaleString("vi-VN", { minimumFractionDigits: 2 })} USD)`);
 /** "12/2026" from a month's first day ("2026-12-01"). */
 export const fmtMonth = (date: string) => `${date.slice(5, 7)}/${date.slice(0, 4)}`;

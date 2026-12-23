@@ -16,6 +16,7 @@ import vn.giasu.common.time.AppTime;
 import vn.giasu.common.time.DemoJob;
 import vn.giasu.common.web.ApiException;
 import vn.giasu.payment.partner.PartnerClient;
+import vn.giasu.payment.partner.PaypalClient;
 
 /** Closing on the 8th, payday on the 10th, and the orders on their way. The schedule and the demo clock run the same code, one at a time. */
 @Component
@@ -26,12 +27,15 @@ public class PayoutJobs implements DemoJob {
     private final JdbcClient jdbc;
     private final Payouts payouts;
     private final PartnerClient partner;
+    private final PaypalClient paypal;
     private volatile long postponedAt = System.nanoTime() - QUIET_NANOS;
+    private volatile long paypalFailedAt = System.nanoTime() - QUIET_NANOS;
 
-    PayoutJobs(JdbcClient jdbc, Payouts payouts, PartnerClient partner) {
+    PayoutJobs(JdbcClient jdbc, Payouts payouts, PartnerClient partner, PaypalClient paypal) {
         this.jdbc = jdbc;
         this.payouts = payouts;
         this.partner = partner;
+        this.paypal = paypal;
     }
 
     /** After a failed attempt booking is left alone for a minute. */
@@ -52,6 +56,10 @@ public class PayoutJobs implements DemoJob {
 
     /** After commit, like refunds: the partner answers on the same rows. */
     private void send(Payouts.Payout p) {
+        if (PaypalClient.BANK.equals(p.bankCode())) {
+            sendByPaypal(p);
+            return;
+        }
         try {
             partner.payout(p.id(), p.tutorId(), new PartnerClient.Account(p.bankCode(), p.accountNo(), p.holder()), p.amount(), payouts.lines(p.id()));
             payouts.sent(p.id());
@@ -60,7 +68,28 @@ public class PayoutJobs implements DemoJob {
         }
     }
 
+    /** After a failed attempt PayPal is left alone for a minute. */
+    private void sendByPaypal(Payouts.Payout p) {
+        if (System.nanoTime() - paypalFailedAt < QUIET_NANOS) return;
+        try {
+            paypal.pay(p.id(), p.accountNo(), p.amount()).ifPresentOrElse(o -> payouts.sentByPaypal(p.id(), o), () -> payouts.answered(p.id(), "REJECTED", null));
+        } catch (RestClientException e) {
+            paypalFailedAt = System.nanoTime();
+            log.warn("Payout {} not sent to PayPal, retrying: {}", p.id(), e.getMessage());
+        }
+    }
+
     private void lookup(Payouts.Payout p) {
+        if (PaypalClient.BANK.equals(p.bankCode())) {
+            try {
+                PartnerClient.CommandResult r = paypal.answer(p.id(), p.paypalBatch());
+                payouts.answered(p.id(), r.result(), r.reference());
+            } catch (RestClientException e) {
+                log.warn("PayPal lookup of payout {} failed: {}", p.id(), e.getMessage());
+            }
+            payouts.stillOpen(p.id(), true); // no effect after a final answer
+            return;
+        }
         try {
             PartnerClient.CommandResult r = partner.answer(p.id());
             payouts.answered(p.id(), r.result(), r.reference());
@@ -71,12 +100,13 @@ public class PayoutJobs implements DemoJob {
         }
     }
 
+    /** A PayPal order is no reason for the demo clock to stop: PayPal answers in real time. */
     @Override
     public Optional<Instant> nextDue() {
         Optional<OffsetDateTime> order = jdbc.sql("""
                 SELECT min(t) FROM (
                     SELECT pay_at AS t FROM payout_batches WHERE paid_at IS NULL
-                    UNION ALL SELECT updated_at + interval '1 minute' FROM payouts WHERE status = 'SENT'
+                    UNION ALL SELECT updated_at + interval '1 minute' FROM payouts WHERE status = 'SENT' AND bank_code <> 'PAYPAL'
                 ) due WHERE t > app_now()""").query(OffsetDateTime.class).optional();
         Optional<YearMonth> closing = payouts.nextToClose();
         return Stream.of(order, closing.map(Payouts::cutoff)).flatMap(Optional::stream).map(OffsetDateTime::toInstant)

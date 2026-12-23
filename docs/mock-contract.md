@@ -152,3 +152,20 @@ Thẻ thử: ngân hàng NCB, số `9704198526191432198`, tên `NGUYEN VAN A`, n
 Mailpit nhận SMTP ở môi trường dev nên không cần email mock riêng. Meet là link gia sư nhập/cập nhật, không cần mock Meet.
 
 Xem [API](api/README.md), [domain map](architecture/domain-map.md) và [tổng quan kiến trúc](architecture/overview.md).
+
+## PayPal Sandbox
+
+Nguồn: tài liệu Payouts tại `developer.paypal.com/api/payouts`, xem ngày 2026-12-24. Dùng để chi cho gia sư có tài khoản nhận là email PayPal (`bank_code = PAYPAL`). Tài khoản ngân hàng vẫn chi qua đối tác giả lập. Địa chỉ API cố định là sandbox nên khóa Live không dùng được.
+
+**Gửi lệnh.** `POST /v1/payments/payouts`, một lệnh một người nhận. `sender_batch_id` là mã lệnh chi: PayPal chỉ nhận mỗi mã một lần trong 30 ngày, gửi lại thì trả về lệnh cũ nên không chi hai lần. PayPal không có VND, số tiền đổi sang USD theo tỷ giá cố định `PAYPAL_VND_PER_USD` (mặc định 25.000), làm tròn 2 chữ số. Sổ cái vẫn ghi VND. Lỗi `401`, `403`, `408`, `429`, `5xx` hoặc mất mạng thì gửi lại sau một phút; lỗi `4xx` khác là lệnh thất bại.
+
+**Kết quả.** Hỏi `GET /v1/payments/payouts/{id}` mỗi phút cho đến khi có kết quả cuối, không dùng webhook:
+
+| `transaction_status` | Lệnh chi |
+|---|---|
+| `SUCCESS` | Thành công, `reference` là `transaction_id` của PayPal |
+| `UNCLAIMED` | Email không có tài khoản PayPal: Lumi hủy khoản đó, lệnh thất bại, admin chi lại được |
+| `FAILED`, `DENIED`, `BLOCKED`, `RETURNED`, `REFUNDED`, `REVERSED` | Thất bại |
+| Còn lại | Chưa xong, hỏi tiếp |
+
+Đối soát hằng ngày chưa so với PayPal.
