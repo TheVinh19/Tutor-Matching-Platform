@@ -43,7 +43,7 @@ export function PayoutAccount({ account, paypal, onSaved }: { account: Income["a
                 <Input required type="email" maxLength={127} autoComplete="off" value={form.accountNo} onChange={(e) => setForm({ ...form, accountNo: e.target.value })} />
               </Field>
             ) : (<>
-            <Field label="Mã ngân hàng" hint="Chữ in hoa, ví dụ VCB, TCB, MBBANK">
+            <Field label="Ngân hàng" hint="Chữ in hoa, ví dụ VCB, TCB, MBBANK">
               <Input required pattern="[A-Z]{2,16}" title="2 đến 16 chữ cái in hoa" autoComplete="off" value={form.bankCode} onChange={(e) => setForm({ ...form, bankCode: e.target.value.toUpperCase() })} />
             </Field>
             <Field label="Số tài khoản">
