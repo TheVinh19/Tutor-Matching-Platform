@@ -80,7 +80,7 @@ gia-su-platform/                              # Tên minh họa, không đổi w
 │   └── repository-layout.md
 ├── Tai lieu/                                # 5 DOCX gốc, giữ nguyên
 ├── .github/
-│   ├── workflows/ci.yml                    # Build/test, chưa deploy
+│   ├── workflows/ci.yml                    # Build/test, đẩy image lên GHCR
 │   └── CODEOWNERS.example                  # Chưa gán người phụ trách
 ├── scripts/README.md
 ├── .env.example

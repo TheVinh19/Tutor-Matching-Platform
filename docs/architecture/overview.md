@@ -56,6 +56,6 @@ Lệnh chạy và kiểm tra nằm trong [README dự án](../../README.md). Có
 
 Mailpit nhận email local. Meet là liên kết do gia sư nhập/cập nhật; Leaflet bổ sung khi triển khai giao diện địa bàn. API Google Gemini (chốt 29/11/2026) chỉ gọi từ ai-service ở backend, API key chỉ ở biến môi trường của ai-service, không gửi dữ liệu liên hệ, thanh toán hay bằng chứng. Bằng chứng riêng và video chưa duyệt đi qua API có kiểm tra quyền; không đặt vào `web/public`.
 
-Prometheus/Grafana, HTTPS/Certbot, backup/restore, GHCR và deploy VPS mới có vị trí dành sẵn trong infra/docs. CI hiện cấu hình Maven verify và web build/typecheck; chưa publish hoặc deploy.
+Prometheus/Grafana, HTTPS/Certbot, backup/restore và deploy VPS mới có vị trí dành sẵn trong infra/docs. CI chạy Maven verify, web build/typecheck/test, rồi đẩy image lên GHCR khi push vào `develop`; chưa tự deploy.
 
 Nguồn kiến trúc: `Tai lieu/Kien_truc_va_tich_hop_nen_tang_gia_su.docx`. Xem danh sách nguồn đầy đủ trong [domain map](domain-map.md). Khảo thí, trợ lý AI và chăm sóc khách hàng là service con theo P16–P18 (mức 2); không thêm LMS/đăng ký khóa học, SSO hoặc cổng tuyển dụng.

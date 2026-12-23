@@ -105,7 +105,7 @@ npm --prefix web run typecheck
 docker compose --env-file .env.example -f infra/compose.yaml --profile app config --quiet
 ```
 
-Backend: test route Gateway, test JWT/phân quyền cho 5 service và test API identity không cần database; test Postgres (`*PostgresTest`: đăng nhập demo, hồ sơ/duyệt/tìm kiếm/nhận xét, lịch rảnh/kế hoạch/buổi học/chống trùng đồng thời) dùng Testcontainers và tự bỏ qua khi máy không có Docker. CI chạy build/test server và build/typecheck web; chưa publish hoặc deploy. Chưa thay thế kiểm thử PostgreSQL, Kafka, email hay toàn bộ Docker.
+Backend: test route Gateway, test JWT/phân quyền cho 5 service và test API identity không cần database; test Postgres (`*PostgresTest`: đăng nhập demo, hồ sơ/duyệt/tìm kiếm/nhận xét, lịch rảnh/kế hoạch/buổi học/chống trùng đồng thời) dùng Testcontainers và tự bỏ qua khi máy không có Docker. CI chạy build/test server và build/typecheck/test web. Khi push vào `develop` và test xanh, CI đẩy 11 image `ghcr.io/thevinh19/lumi-<service>` lên GHCR với tag `develop` và mã commit; chưa tự deploy. Server đặt `IMAGE_TAG` trong `.env` bằng mã commit đầy đủ (không dùng tag `develop`, vì có thể lẫn phiên bản), rồi chạy `pull` và `up -d --no-build`. Chưa thay thế kiểm thử PostgreSQL, Kafka, email hay toàn bộ Docker.
 
 ## Phạm vi và dữ liệu
 
