@@ -15,7 +15,7 @@ export function AccountInfo({ me, reload }: { me: Me; reload: () => Promise<void
       <CardHeader><CardTitle>{learner ? "Thông tin cá nhân" : "Liên hệ"}</CardTitle></CardHeader>
       <CardContent className="grid gap-5">
         {learner && (
-          <SavedField label="Họ tên chủ tài khoản" hint="Người đứng tên thuê gia sư, có thể là phụ huynh. Hiện chỉ bạn thấy tên này."
+          <SavedField label="Họ và tên" hint="Người đứng tên thuê gia sư, có thể là phụ huynh. Hiện chỉ bạn thấy tên này."
             value={me.fullName} maxLength={100} autoComplete="name"
             save={async (fullName) => { await api("/v1/identity/me/full-name", { method: "PUT", body: { fullName } }); await reload(); }} />
         )}
