@@ -32,7 +32,17 @@ export const REFUND_STATUS: Record<Refund["status"], [string, Tone]> = {
 export const REVIEW_REASON: Record<WaitingReceipt["reviewReason"], [string, Tone]> = {
   NO_INVOICE: ["Không rõ hóa đơn", "warning"], REFUND_FAILED: ["Hoàn thất bại", "destructive"],
 };
-export const PROVIDER_LABEL: Record<string, string> = { SEPAY_SANDBOX: "Chuyển khoản QR (SePay Sandbox)", PARTNER_MOCK: "Đối tác giả lập" };
+export const PROVIDER_LABEL: Record<string, string> = { VNPAY_SANDBOX: "VNPAY Sandbox", SEPAY_SANDBOX: "Chuyển khoản QR (SePay Sandbox)", PARTNER_MOCK: "Lumi Pay (giả lập)" };
+/** Why the checkout page failed an invoice. An unknown or missing reason shows the general message. */
+export const FAIL_REASON: Record<string, string> = {
+  CARD_DECLINED_BALANCE: "Thẻ không đủ số dư.",
+  CARD_LOCKED: "Thẻ bị khóa.",
+  OTP_FAILED: "Nhập sai OTP quá 3 lần.",
+  CANCELLED: "Bạn đã hủy thanh toán.",
+  EXPIRED: "Hóa đơn đã hết hạn trước khi xác nhận.",
+  "07": "VNPAY đang kiểm tra giao dịch này. Nếu thẻ đã bị trừ tiền, hãy liên hệ hỗ trợ trước khi thử lại.",
+};
+export const failMessage = (reason: string | null | undefined) => `Thanh toán không thành công. ${(reason && FAIL_REASON[reason]) ?? ""}`.trim();
 export const REFUND_REASON: Record<RefundReason, string> = {
   LATE: "Thanh toán sau khi yêu cầu đã hết hạn.",
   MISMATCH: "Số tiền nhận được không khớp số tiền cần trả.",
@@ -77,7 +87,7 @@ export const LEDGER_STATE: Record<LedgerState, string> = {
   EXTERNAL: "Bên ngoài", HELD: "Đang giữ", LOCKED: "Tạm khóa", ELIGIBLE: "Chờ kỳ chi", PAYING: "Đang chi", PAID_OUT: "Đã chi gia sư", FEE: "Phí Lumi",
   REFUNDING: "Đang hoàn", REFUNDED: "Đã hoàn", REVIEW: "Chờ xử lý", RECEIVABLE: "Cần thu lại từ gia sư", LOSS: "Lumi chịu",
 };
-export const RECONCILE_SOURCE: Record<ReconcileSource, string> = { PARTNER: "Đối tác giả lập", SEPAY: "SePay Sandbox", LEDGER: "Sổ của Lumi" };
+export const RECONCILE_SOURCE: Record<ReconcileSource, string> = { PARTNER: "Đối tác giả lập", SEPAY: "SePay Sandbox", VNPAY: "VNPAY Sandbox", LEDGER: "Sổ của Lumi" };
 export const RECONCILE_STATUS: Record<ReconcileStatus, [string, Tone]> = {
   OK: ["Khớp", "success"], MISMATCH: ["Có sai lệch", "destructive"], FAILED: ["Chưa lấy được dữ liệu", "warning"], SKIPPED: ["Chưa cấu hình", "outline"],
 };

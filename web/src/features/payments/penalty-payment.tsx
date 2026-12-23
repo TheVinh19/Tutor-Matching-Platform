@@ -1,16 +1,16 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { ErrorBox, StatusBadge, useAction } from "@/components/common";
-import { CHARGE_STATUS, type Tone } from "@/config/labels";
-import { ProviderPicker, Refunds, TransferCard } from "@/features/payments/plan-payment";
+import { CHARGE_STATUS, failMessage, type Tone } from "@/config/labels";
+import { Refunds, TransferCard } from "@/features/payments/plan-payment";
 import { useCountdown } from "@/hooks/use-countdown";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtDateTime, fmtMoney } from "@/lib/api";
 import { fmtShift } from "@/lib/demo-time";
-import type { Charge, PayProvider, PenaltyView, Session } from "@/types/api";
+import type { Charge, PenaltyView, Session } from "@/types/api";
 
 /** What the penalty is now, by the booking decision first and the money second. */
 function penaltyState(v: PenaltyView): [string, Tone] {
@@ -28,7 +28,6 @@ export function PenaltyPayment({ id }: { id: string }) {
   const { data, error, reload } = useLoad<PenaltyView>(`/v1/payments/penalties/${id}`);
   const { data: session } = useLoad<Session>(data ? `/v1/bookings/sessions/${data.penalty.sessionId}` : null);
   const action = useAction();
-  const [chosen, setChosen] = useState<PayProvider | null>(null);
   const charge = data?.charge ?? null;
   const pending = charge?.status === "PENDING";
   const left = useCountdown(pending ? charge?.expiresAt : data?.penalty.deadline);
@@ -43,11 +42,10 @@ export function PenaltyPayment({ id }: { id: string }) {
 
   if (error) return <ErrorBox error={error} onRetry={reload} />;
   if (!data) return <p className="text-muted-foreground">Đang tải…</p>;
-  const { penalty, sepay } = data;
-  const provider = chosen ?? (sepay === "READY" ? "SEPAY_SANDBOX" : "PARTNER_MOCK");
+  const { penalty } = data;
   const plan = `/learner/plans/${penalty.planId}`;
   const pay = () => action.run(async () => {
-    const c = await api<Charge>(`/v1/payments/penalties/${id}/charges`, { method: "POST", body: { provider } });
+    const c = await api<Charge>(`/v1/payments/penalties/${id}/charges`, { method: "POST", body: { provider: "VNPAY_SANDBOX" } });
     if (c.payUrl) window.location.href = c.payUrl;
     else await reload();
   });
@@ -66,10 +64,10 @@ export function PenaltyPayment({ id }: { id: string }) {
         <CardContent className="grid gap-3 pt-6 text-sm">
           <p className="text-lg font-semibold">{fmtMoney(penalty.amount)} <span className="text-sm font-normal text-muted-foreground">(50% giá buổi)</span></p>
           {penalty.amount === 0 && <p>Buổi này chưa được thanh toán qua cổng nên không có tiền phạt để đóng.</p>}
+          {charge?.status === "FAILED" && <p className="text-destructive">{failMessage(charge.failReason)} Có thể thử lại nếu còn hạn.</p>}
           {penalty.payable && !pending && (
             <>
               <p>Hạn đóng: <b>{fmtDateTime(penalty.deadline)}</b> (còn {fmtShift(left)}). Đóng xong, bạn chọn lịch học bù. Quá hạn sẽ mất buổi, không hoàn tiền.</p>
-              <ProviderPicker sepay={sepay} value={provider} onChange={setChosen} />
               <Button disabled={action.pending} onClick={pay}>{action.pending ? "Đang tạo hóa đơn…" : `Đóng phạt ${fmtMoney(penalty.amount)}`}</Button>
             </>
           )}

@@ -61,19 +61,22 @@ public class Receipts {
     @Transactional
     public void onPartnerReport(PartnerClient.PaymentReport r, String payload) {
         if ("FAILED".equals(r.status())) {
-            charges.fail(r.chargeId());
+            charges.fail(r.chargeId(), r.reason());
         } else if ("PAID".equals(r.status()) && r.providerRef() != null && r.paidAmount() != null) {
             record(new Incoming(Charges.PARTNER_MOCK, r.providerRef(), r.chargeId(), r.paidAmount(), r.paidAt() == null ? AppTime.now() : r.paidAt(),
                     "", "", payload));
         }
     }
 
-    /** The invoice row is locked first, so two transactions for one invoice are decided one after the other. */
+    /**
+     * The invoice row is locked first, so two transactions for one invoice are decided one after the other. Returns false when this
+     * transaction was already recorded.
+     */
     @Transactional
-    public void record(Incoming in) {
+    public boolean record(Incoming in) {
         Charges.Charge c = in.chargeId() == null ? null
                 : charges.forUpdate(in.chargeId()).filter(found -> found.provider().equals(in.provider())).orElse(null);
-        if (reportedUnderItsOtherId(in)) return;
+        if (reportedUnderItsOtherId(in)) return false;
         String refund = c == null ? null : refundReason(c, in);
         State state = c == null ? State.REVIEW : refund == null ? State.HELD : State.REFUNDING;
         UUID id = UUID.randomUUID();
@@ -83,19 +86,20 @@ public class Receipts {
                 .params(id, in.provider(), in.providerTxn(), c == null ? null : c.id(), in.amount(), in.paidAt(), in.content(), in.reference(), in.payload(),
                         state == State.HELD ? "ALLOCATED" : state.name(), c == null ? "NO_INVOICE" : null)
                 .update();
-        if (added == 0) return; // the same transaction reported again
+        if (added == 0) return false; // the same transaction reported again
         switch (state) {
             case HELD -> hold(c, id, in.amount(), in.paidAt());
             case REFUNDING -> {
                 ledger.move(State.EXTERNAL, state, in.amount(), id, refunds.order(id, null, in.amount(), refund, null, ""), refund);
                 // The partner's page takes one payment only, so after a wrong amount the learner needs a new request.
-                if ("MISMATCH".equals(refund) && Charges.PARTNER_MOCK.equals(c.provider())) charges.fail(c.id());
+                if ("MISMATCH".equals(refund) && Charges.PARTNER_MOCK.equals(c.provider())) charges.fail(c.id(), null);
             }
             default -> {
                 log.warn("Transaction {} {} of {} VND matches no invoice, waiting for an admin", in.provider(), in.providerTxn(), in.amount());
                 ledger.move(State.EXTERNAL, state, in.amount(), id, null, "NO_INVOICE");
             }
         }
+        return true;
     }
 
     /**

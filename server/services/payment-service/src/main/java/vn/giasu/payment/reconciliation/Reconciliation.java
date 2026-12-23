@@ -29,17 +29,19 @@ import vn.giasu.common.time.DemoJob;
 import vn.giasu.common.web.ApiException;
 import vn.giasu.payment.charges.Receipts;
 import vn.giasu.payment.charges.SepayPayments;
+import vn.giasu.payment.charges.VnpayPayments;
 import vn.giasu.payment.ledger.Balances;
 import vn.giasu.payment.ledger.Ledger;
 import vn.giasu.payment.partner.PartnerClient;
 import vn.giasu.payment.partner.PartnerClient.Line;
 import vn.giasu.payment.partner.SepayClient;
+import vn.giasu.payment.partner.VnpayClient;
 import vn.giasu.payment.payouts.Payouts;
 import vn.giasu.payment.refunds.Refunds;
 import vn.giasu.payment.settlement.Settlement;
 
 /**
- * Every day after 01:00 (Vietnam) the day before is compared with the partner's statement and SePay's list, and the ledger with the
+ * Every day after 01:00 (Vietnam) the day before is compared with the partner's statement, SePay's list and VNPAY's lookup, and the ledger with the
  * records. A report that merely got lost is taken in the same way as its webhook; whatever still differs stays open for an admin.
  * Days missed while the service was down, or jumped over by the demo clock, are compared together at the next run.
  */
@@ -49,7 +51,7 @@ public class Reconciliation implements DemoJob {
     private static final LocalTime START = LocalTime.of(1, 0);
     private static final long QUIET_NANOS = Duration.ofMinutes(1).toNanos();
 
-    enum Source { PARTNER, SEPAY, LEDGER }
+    enum Source { PARTNER, SEPAY, VNPAY, LEDGER }
     enum Kind { MISSING_HERE, MISSING_THERE, AMOUNT, STATUS, BALANCE }
     /** ours and theirs in đồng; empty when that side has nothing. */
     record Issue(LocalDate day, Kind kind, String ref, Long ours, Long theirs, String detail) {}
@@ -66,6 +68,8 @@ public class Reconciliation implements DemoJob {
     private final PartnerClient partner;
     private final SepayClient sepay;
     private final SepayPayments sepayPayments;
+    private final VnpayClient vnpay;
+    private final VnpayPayments vnpayPayments;
     private final Receipts receipts;
     private final Refunds refunds;
     private final Payouts payouts;
@@ -76,12 +80,14 @@ public class Reconciliation implements DemoJob {
     private volatile LocalDate done;
     private volatile long failedAt = System.nanoTime() - QUIET_NANOS;
 
-    Reconciliation(JdbcClient jdbc, PartnerClient partner, SepayClient sepay, SepayPayments sepayPayments, Receipts receipts, Refunds refunds,
-                   Payouts payouts, Settlement settlement, PlatformTransactionManager transactions) {
+    Reconciliation(JdbcClient jdbc, PartnerClient partner, SepayClient sepay, SepayPayments sepayPayments, VnpayClient vnpay,
+                   VnpayPayments vnpayPayments, Receipts receipts, Refunds refunds, Payouts payouts, Settlement settlement, PlatformTransactionManager transactions) {
         this.jdbc = jdbc;
         this.partner = partner;
         this.sepay = sepay;
         this.sepayPayments = sepayPayments;
+        this.vnpay = vnpay;
+        this.vnpayPayments = vnpayPayments;
         this.receipts = receipts;
         this.refunds = refunds;
         this.payouts = payouts;
@@ -128,13 +134,14 @@ public class Reconciliation implements DemoJob {
 
     private boolean run(Source s, LocalDate first, LocalDate last) {
         try {
-            if (s == Source.SEPAY && !sepay.canList()) {
+            if (s == Source.SEPAY && !sepay.canList() || s == Source.VNPAY && !vnpay.configured()) {
                 for (LocalDate d = first; !d.isAfter(last); d = d.plusDays(1)) save(d, s, "SKIPPED", 0);
                 return true;
             }
             Found found = switch (s) {
                 case PARTNER -> partner(first, last);
                 case SEPAY -> sepay(first, last);
+                case VNPAY -> vnpay(first, last);
                 case LEDGER -> ledger(last);
             };
             tx.executeWithoutResult(t -> store(s, first, last, found));
@@ -219,6 +226,29 @@ public class Reconciliation implements DemoJob {
                 SELECT provider_txn AS id, charge_id, amount, paid_at AS at, status, reference FROM receipts
                 WHERE provider = 'SEPAY_SANDBOX' AND reference = ? AND paid_at = ? AND amount = ? ORDER BY provider_txn LIMIT 1""")
                 .params(Objects.toString(t.referenceNumber(), ""), SepayPayments.time(t.transactionDate()), t.amountIn()).query(Ours.class).optional();
+    }
+
+    // ---- VNPAY: money in
+
+    /** VNPAY has no list, so every invoice made on these days is looked up, unpaid ones too: that is how a lost IPN is found. */
+    private Found vnpay(LocalDate first, LocalDate last) {
+        Found found = new Found();
+        for (Ours invoice : between("SELECT code AS id, id AS charge_id, amount, created_at AS at, status, '' AS reference FROM charges WHERE provider = 'VNPAY_SANDBOX' AND",
+                "created_at", first, last)) {
+            Optional<VnpayPayments.Paid> theirs = vnpayPayments.recover(invoice.chargeId());
+            theirs.ifPresent(p -> {
+                found.saw(day(invoice.at()));
+                Optional<Ours> ours = receipt("VNPAY_SANDBOX", p.transactionNo());
+                if (ours.isEmpty()) found.issues().add(new Issue(day(invoice.at()), Kind.MISSING_HERE, p.transactionNo(), null, p.amount(), invoice.id()));
+                else if (ours.get().amount() != p.amount()) {
+                    found.issues().add(new Issue(day(invoice.at()), Kind.AMOUNT, p.transactionNo(), ours.get().amount(), p.amount(), invoice.id()));
+                }
+            });
+            jdbc.sql("SELECT provider_txn AS id, charge_id, amount, paid_at AS at, status, reference FROM receipts WHERE charge_id = ?").param(invoice.chargeId())
+                    .query(Ours.class).list().stream().filter(o -> theirs.filter(p -> p.transactionNo().equals(o.id())).isEmpty())
+                    .forEach(o -> found.issues().add(new Issue(day(invoice.at()), Kind.MISSING_THERE, o.id(), o.amount(), null, "PAYMENT " + invoice.id())));
+        }
+        return found;
     }
 
     // ---- our own book

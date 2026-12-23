@@ -10,10 +10,10 @@ Thu tiền kỳ học, giữ tiền theo từng buổi và hoàn tiền. Lumi gi
 - `recoveries/`: khoản thu lại sau khi đã chi, và khoản Lumi nợ gia sư.
 - `fees/`: phần trăm phí Lumi do ADMIN đặt, chỉ áp dụng cho hóa đơn mới.
 - `charges/BookingEvents`: nhận sự kiện `booking.events`. `charges/PaymentJobs`: hết hạn hóa đơn, gửi và tra soát lệnh hoàn, gửi lại sự kiện chưa được trả lời; tham gia đồng hồ demo.
-- `charges/WebhookController`: webhook ký HMAC của đối tác và của SePay. `charges/SepayPayments`: tìm mã hóa đơn trong nội dung chuyển khoản, hỏi lại SePay khi mất webhook.
-- `charges/SepayClockController`: không cho tua đồng hồ demo khi còn hóa đơn SePay đang chờ.
+- `charges/WebhookController`: webhook ký HMAC của đối tác và của SePay. `charges/SepayPayments`: tìm mã hóa đơn trong nội dung chuyển khoản, hỏi lại SePay khi mất webhook. `charges/VnpayPayments`: IPN và tra cứu của VNPAY.
+- `charges/SepayClockController`: không cho tua đồng hồ demo khi còn hóa đơn SePay hoặc VNPAY đang chờ.
 - `refunds/`: lệnh hoàn cả giao dịch hoặc từng buổi và danh sách giao dịch chờ admin xử lý. `ledger/Ledger`: sổ cái chỉ thêm.
-- `partner/PartnerClient`, `partner/SepayClient`: gọi đối tác giả lập (`mock/payment-provider`) và SePay Sandbox, hợp đồng ở `docs/mock-contract.md`.
+- `partner/PartnerClient`, `partner/SepayClient`, `partner/VnpayClient`: gọi đối tác giả lập (`mock/payment-provider`), SePay Sandbox và VNPAY Sandbox, hợp đồng ở `docs/mock-contract.md`.
 
 Luôn đúng: tiền nhận + đã thu hồi − đã hoàn − đã chi = đang giữ (`HELD`, `LOCKED`, `ELIGIBLE`, `PAYING`, đang hoàn) + phí Lumi + chờ xử lý − còn phải thu − đã mất. Test nào cũng kiểm tra (`Books`).
 

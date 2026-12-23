@@ -85,7 +85,7 @@ class SettlementPostgresTest {
         // Rank 1, online: 200.000đ per session.
         when(booking.quote(plan)).thenReturn(new BookingClient.Quote(plan, learner, tutor, "PROPOSED", "v1", now.plusHours(20), "ONLINE", 1, null,
                 List.of(new BookingClient.QuoteSession(session, now.plusDays(3)), new BookingClient.QuoteSession(other, now.plusDays(10)))));
-        doReturn("http://partner/pay/x").when(partner).createCharge(any(), anyLong(), any(), any());
+        doReturn("http://partner/pay/x").when(partner).createCharge(any(), anyLong(), any(), any(), any());
         doNothing().when(partner).refund(any(), any(), any(), anyLong());
     }
 

@@ -233,7 +233,7 @@ export type PaymentQuote = {
   /** CLOCK_AHEAD: SePay runs on real time, the demo clock does not. OFF: not set up here. */
   sepay: "READY" | "CLOCK_AHEAD" | "OFF";
 };
-export type PayProvider = "SEPAY_SANDBOX" | "PARTNER_MOCK";
+export type PayProvider = "VNPAY_SANDBOX" | "SEPAY_SANDBOX" | "PARTNER_MOCK";
 /** VOID: paid, but the schedule could not be confirmed, so the money goes back. */
 export type ChargeKind = "PLAN" | "RENEWAL" | "TOP_UP" | "PENALTY";
 export type ChargeStatus = "PENDING" | "EXPIRED" | "FAILED" | "PAID" | "VOID";
@@ -248,12 +248,14 @@ export type WaitingReceipt = {
   id: string; /** Only this session's part waits. */ sessionId: string | null; provider: string; providerTxn: string; amount: number; paidAt: string; content: string; reviewReason: "NO_INVOICE" | "REFUND_FAILED";
   chargeCode: string | null; planId: string | null; learnerId: string | null; refundReason: RefundReason | null;
 };
-/** payUrl (partner) or transfer (SePay) only while the request can still be paid. refunds cover every invoice of the plan. */
+/** payUrl (partner, VNPAY) or transfer (SePay) only while the request can still be paid. refunds cover every invoice of the plan. */
 export type Charge = {
   id: string; code: string; planId: string; planVersion: string; kind: ChargeKind; amount: number; provider: PayProvider; payUrl: string | null;
   transfer: { bank: string; accountNumber: string; accountName: string; content: string; qrUrl: string } | null;
   expiresAt: string; status: ChargeStatus; providerTxn: string | null; paidAmount: number | null; paidAt: string | null;
   heldAmount: number; planConfirmedAt: string | null; createdAt: string; items: ChargeItem[]; refunds: Refund[];
+  /** Why the checkout page failed it; null when not FAILED or for older invoices. */
+  failReason: string | null;
 };
 
 // ---- Settlement per session (TASK 6.6-6.8) ----
@@ -345,7 +347,7 @@ export type SupportInvoice = {
   refunds: { providerTxn: string; sessionId: string | null; amount: number; status: OrderStatus; reason: RefundReason; updatedAt: string }[];
   sessions: { sessionId: string; kind: FundKind; plannedAt: string | null; amount: number; status: FundStatus }[];
 };
-export type ReconcileSource = "PARTNER" | "SEPAY" | "LEDGER";
+export type ReconcileSource = "PARTNER" | "SEPAY" | "VNPAY" | "LEDGER";
 export type ReconcileStatus = "OK" | "MISMATCH" | "FAILED" | "SKIPPED";
 export type ReconcileKind = "MISSING_HERE" | "MISSING_THERE" | "AMOUNT" | "STATUS" | "BALANCE";
 export type ReconcileIssue = {

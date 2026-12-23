@@ -9,7 +9,7 @@ import type { LedgerState, ReconcileIssue, ReconcileSource, ReconcileView } from
 
 const SOURCES = Object.keys(RECONCILE_SOURCE) as ReconcileSource[];
 
-/** The daily comparison with the partner, SePay and Lumi's own records. onChange: the number of open issues may have changed. */
+/** The daily comparison with the partner, SePay, VNPAY and Lumi's own records. onChange: the number of open issues may have changed. */
 export function ReconciliationView({ onChange }: { onChange: () => Promise<void> }) {
   const { data, error, reload } = useLoad<ReconcileView>("/v1/payments/admin/reconciliation");
   const { pending, error: runError, run } = useAction();

@@ -32,8 +32,13 @@ public class Partner {
     /** The name the platform gives to payments made here. */
     private static final String OWN = "PARTNER_MOCK";
 
+    /** code: the platform's invoice code, shown on the page. method: the card form passed, waiting for the OTP. */
     public record Charge(UUID chargeId, long amount, OffsetDateTime expiresAt, String returnUrl, String webhookUrl, String status,
-                         String providerRef, Long paidAmount, OffsetDateTime paidAt, String refundMode, boolean webhookHeld) {}
+                         String providerRef, Long paidAmount, OffsetDateTime paidAt, String refundMode, boolean webhookHeld, String code,
+                         String method, int otpFailures, String failReason) {}
+    /** Why a charge failed, sent with the result. */
+    public static final String CARD_DECLINED_BALANCE = "CARD_DECLINED_BALANCE", CARD_LOCKED = "CARD_LOCKED", OTP_FAILED = "OTP_FAILED",
+            CANCELLED = "CANCELLED", EXPIRED = "EXPIRED";
 
     public record Account(String bankCode, String accountNo, String holder) {}
     public record Line(UUID sessionId, long amount) {}
@@ -67,15 +72,16 @@ public class Partner {
     }
 
     /** Same chargeId again returns the existing charge: the platform may retry. */
-    public void createCharge(UUID chargeId, long amount, OffsetDateTime expiresAt, String returnUrl, String webhookUrl) {
+    public void createCharge(UUID chargeId, long amount, OffsetDateTime expiresAt, String returnUrl, String webhookUrl, String code) {
         jdbc.sql("""
-                INSERT INTO charges (charge_id, amount, expires_at, return_url, webhook_url) VALUES (?, ?, ?, ?, ?)
-                ON CONFLICT (charge_id) DO NOTHING""").params(chargeId, amount, expiresAt, returnUrl, webhookUrl).update();
+                INSERT INTO charges (charge_id, amount, expires_at, return_url, webhook_url, code) VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT (charge_id) DO NOTHING""").params(chargeId, amount, expiresAt, returnUrl, webhookUrl, code).update();
     }
 
     public Optional<Charge> charge(UUID chargeId) {
         return jdbc.sql("""
-                SELECT charge_id, amount, expires_at, return_url, webhook_url, status, provider_ref, paid_amount, paid_at, refund_mode, webhook_held
+                SELECT charge_id, amount, expires_at, return_url, webhook_url, status, provider_ref, paid_amount, paid_at, refund_mode, webhook_held,
+                       code, method, otp_failures, fail_reason
                 FROM charges WHERE charge_id = ?""").param(chargeId).query(Charge.class).optional();
     }
 
@@ -92,11 +98,71 @@ public class Partner {
         if (updated == 1 && sendWebhook) sendPaymentWebhook(chargeId);
     }
 
-    public void fail(UUID chargeId) {
-        int updated = jdbc.sql("UPDATE charges SET status = 'FAILED', provider_ref = ? WHERE charge_id = ? AND status = 'PENDING'")
-                .params("FAIL" + ThreadLocalRandom.current().nextLong(10_000_000L, 99_999_999L), chargeId).update();
+    /** reason: one of the constants above, or null for the demo button "Thanh toán thất bại". */
+    public void fail(UUID chargeId, String reason) {
+        int updated = jdbc.sql("UPDATE charges SET status = 'FAILED', provider_ref = ?, fail_reason = ? WHERE charge_id = ? AND status = 'PENDING'")
+                .params(failRef(), reason, chargeId).update();
         if (updated == 1) sendPaymentWebhook(chargeId);
     }
+
+    public boolean expired(Charge c) { return now().isAfter(c.expiresAt()); }
+
+    /** "Mô phỏng: đã quét và thanh toán". Checked against the deadline at this moment, also when the page was opened long before. */
+    public void payByQr(UUID chargeId) {
+        Charge c = charge(chargeId).orElseThrow();
+        if (expired(c)) fail(chargeId, EXPIRED);
+        else pay(chargeId, c.amount(), true, "OK");
+    }
+
+    /** The card form. A declined card fails the charge (the learner starts a new invoice); a good one waits for the OTP. */
+    public Cards.Outcome card(UUID chargeId, Cards.Method method, String number, String holder, String date, String cvv) {
+        Charge c = charge(chargeId).orElseThrow();
+        if (!"PENDING".equals(c.status())) return Cards.Outcome.OK;
+        if (expired(c)) {
+            fail(chargeId, EXPIRED);
+            return Cards.Outcome.OK;
+        }
+        Cards.Outcome outcome = Cards.check(method, number, holder, date, cvv);
+        switch (outcome) {
+            case OK -> jdbc.sql("UPDATE charges SET method = ? WHERE charge_id = ? AND status = 'PENDING'").params(method.name(), chargeId).update();
+            case NO_BALANCE -> fail(chargeId, CARD_DECLINED_BALANCE);
+            case LOCKED -> fail(chargeId, CARD_LOCKED);
+            case INVALID -> { }
+        }
+        return outcome;
+    }
+
+    /**
+     * The OTP of a card that passed. Wrong ones are counted on the charge in one statement, so two tabs share the count and the third
+     * wrong one fails it; pay() and that statement both need PENDING, so only one of them wins. Returns the tries left, 0 when done.
+     */
+    public int otp(UUID chargeId, String code) {
+        Charge c = charge(chargeId).orElseThrow();
+        if (!"PENDING".equals(c.status()) || c.method() == null) return 0;
+        if (expired(c)) {
+            fail(chargeId, EXPIRED);
+            return 0;
+        }
+        if (Cards.OTP.equals(code == null ? "" : code.trim())) {
+            pay(chargeId, c.amount(), true, "OK");
+            return 0;
+        }
+        Integer failures = jdbc.sql("""
+                UPDATE charges SET otp_failures = otp_failures + 1,
+                    status = CASE WHEN otp_failures + 1 >= ? THEN 'FAILED' ELSE status END,
+                    provider_ref = CASE WHEN otp_failures + 1 >= ? THEN ? ELSE provider_ref END,
+                    fail_reason = CASE WHEN otp_failures + 1 >= ? THEN ? ELSE fail_reason END
+                WHERE charge_id = ? AND status = 'PENDING' RETURNING otp_failures""")
+                .params(Cards.OTP_TRIES, Cards.OTP_TRIES, failRef(), Cards.OTP_TRIES, OTP_FAILED, chargeId).query(Integer.class).optional().orElse(null);
+        if (failures == null) return 0;
+        if (failures >= Cards.OTP_TRIES) {
+            sendPaymentWebhook(chargeId);
+            return 0;
+        }
+        return Cards.OTP_TRIES - failures;
+    }
+
+    private static String failRef() { return "FAIL" + ThreadLocalRandom.current().nextLong(10_000_000L, 99_999_999L); }
 
     /** Sends (or resends) the payment result. A resend carries the same providerRef, so the platform sees a duplicate. */
     public void sendPaymentWebhook(UUID chargeId) {
@@ -109,6 +175,7 @@ public class Partner {
         body.put("status", c.status());
         body.put("paidAmount", c.paidAmount());
         body.put("paidAt", c.paidAt() == null ? null : c.paidAt().toInstant().toString());
+        body.put("reason", c.failReason());
         post(c.webhookUrl(), body);
     }
 

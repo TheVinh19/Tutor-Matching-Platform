@@ -55,9 +55,19 @@ docker compose --env-file .env -f infra/compose.yaml exec -T postgres psql -U po
 
 Lần đầu cần tải image/dependency và chờ khởi động. Stack nhiều JVM cần đủ RAM; có thể chỉ bật hạ tầng và chạy service liên quan từ IDE. Các cổng local bind loopback, chưa phải cấu hình production.
 
+## Thanh toán qua VNPAY Sandbox
+
+Người học thanh toán trên trang VNPAY Sandbox. Thiếu cấu hình thì nút "Thanh toán" báo lỗi.
+
+1. Đăng ký merchant thử nghiệm tại `https://sandbox.vnpayment.vn/devreg/`. VNPAY gửi `vnp_TmnCode` và `vnp_HashSecret` qua email.
+2. Điền `VNPAY_TMN_CODE` và `VNPAY_HASH_SECRET` vào `.env`, rồi chạy lại `up -d payment-service`.
+3. Khai báo IPN URL với VNPAY: `https://<domain>/api/v1/payments/webhooks/vnpay`. Máy local không nhận được IPN; sau khi trả, bấm "Kiểm tra trạng thái" để Lumi hỏi VNPAY.
+
+Thẻ thử và mã lỗi: mục VNPAY Sandbox trong [docs/mock-contract.md](docs/mock-contract.md). VNPAY chạy giờ thật: không thanh toán được khi đồng hồ demo đi trước, và không tua được khi còn hóa đơn VNPAY đang chờ.
+
 ## Thanh toán qua SePay Sandbox (không bắt buộc)
 
-Mặc định người học chỉ thấy đối tác giả lập (cổng 9000). Để thêm kênh chuyển khoản QR, cần một tài khoản [my.sepay.vn](https://my.sepay.vn) đã bật Test mode và [SePay CLI](https://developer.sepay.vn/vi/agents/cli/cai-dat). CLI chuyển webhook về máy nên không cần URL công khai. Chỉ dùng Test mode, không nối tài khoản ngân hàng thật.
+Kênh này chỉ còn ở API (`provider: SEPAY_SANDBOX`), web không cho chọn. Để dùng, cần một tài khoản [my.sepay.vn](https://my.sepay.vn) đã bật Test mode và [SePay CLI](https://developer.sepay.vn/vi/agents/cli/cai-dat). CLI chuyển webhook về máy nên không cần URL công khai. Chỉ dùng Test mode, không nối tài khoản ngân hàng thật.
 
 1. Tạo tài khoản ngân hàng thử và webhook ký HMAC. Chọn một chuỗi bí mật dài, đặt vào biến môi trường `SECRET`:
 
@@ -74,7 +84,7 @@ Mặc định người học chỉ thấy đối tác giả lập (cổng 9000).
    sepay webhook listen --forward http://localhost:8088/api/v1/payments/webhooks/sepay
    ```
 
-4. Người học chọn "Chuyển khoản QR (SePay Sandbox)". Mô phỏng chuyển khoản với đúng số tiền và mã hóa đơn trên trang, hoặc sửa một trong hai để xem ca lỗi:
+4. Tạo hóa đơn qua API với `provider: SEPAY_SANDBOX`. Mô phỏng chuyển khoản với đúng số tiền và mã hóa đơn trên trang, hoặc sửa một trong hai để xem ca lỗi:
 
    ```bash
    sepay sandbox simulate payment_in --bank-account <xid tài khoản> --amount 400000 --override content=LUMI0123456789

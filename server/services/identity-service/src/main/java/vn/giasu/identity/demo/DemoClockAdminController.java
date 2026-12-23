@@ -111,7 +111,7 @@ class DemoClockAdminController {
         return new JumpResult(done.now(), done.shiftSeconds(), steps);
     }
 
-    /** SePay runs on real time (spec 2026-12-10, mục 7): payment refuses here while a learner can still transfer, and takes no new one meanwhile. */
+    /** SePay and VNPAY run on real time (spec 2026-12-10, mục 7): payment refuses here while a learner can still transfer, and takes no new one meanwhile. */
     private void requireNoOpenSepayInvoice() {
         boolean ready = call("payment", c -> c.post().uri("/internal/demo/clock/prepare")
                 .exchange((request, response) -> {
@@ -122,7 +122,7 @@ class DemoClockAdminController {
                 }));
         if (!ready) {
             throw new ApiException(HttpStatus.CONFLICT, "SEPAY_PENDING",
-                    "Còn hóa đơn SePay đang chờ thanh toán, chưa tua được. Chờ thanh toán xong hoặc hết hạn (tối đa 10 phút)");
+                    "Còn hóa đơn SePay hoặc VNPAY đang chờ thanh toán, chưa tua được. Chờ thanh toán xong hoặc hết hạn (tối đa 10 phút)");
         }
     }
 

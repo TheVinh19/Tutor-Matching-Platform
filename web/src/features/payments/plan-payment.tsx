@@ -1,29 +1,27 @@
 "use client";
 import Link from "next/link";
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Empty, ErrorBox, StatusBadge, useAction } from "@/components/common";
-import { CHARGE_STATUS, FUND_KIND, FUND_STATUS, MODE_LABEL, PROVIDER_LABEL, REFUND_REASON, REFUND_STATUS } from "@/config/labels";
+import { CHARGE_STATUS, FUND_KIND, FUND_STATUS, MODE_LABEL, PROVIDER_LABEL, REFUND_REASON, REFUND_STATUS, failMessage } from "@/config/labels";
 import { useCatalog } from "@/features/tutors/catalog";
 import { useCountdown } from "@/hooks/use-countdown";
 import { useLoad } from "@/hooks/use-load";
 import { api, ApiError, fmtDateTime, fmtMoney } from "@/lib/api";
-import type { Charge, PaymentQuote, PayProvider, PlanDetail, PublicTutor, Refund, SessionFund } from "@/types/api";
+import type { Charge, PaymentQuote, PlanDetail, PublicTutor, Refund, SessionFund } from "@/types/api";
 
-/** Opens (or reopens) the payment request of the proposal and goes to the partner's page, or to the QR on our own status page. */
-async function payNow(planId: string, provider: PayProvider) {
-  const charge = await api<Charge>(`/v1/payments/plans/${planId}/charges`, { method: "POST", body: { provider } });
+/** Opens (or reopens) the payment request of the proposal and goes to VNPAY. The other channels stay in the API, not here. */
+async function payNow(planId: string) {
+  const charge = await api<Charge>(`/v1/payments/plans/${planId}/charges`, { method: "POST", body: { provider: "VNPAY_SANDBOX" } });
   if (charge.payUrl) window.location.href = charge.payUrl;
   else window.location.href = `/learner/plans/${planId}/payment`;
 }
 
-/** On a proposed plan: the amount per session, how to pay, then "Xác nhận và thanh toán". The plan is confirmed once the money is held. */
-export function PayCard({ planId }: { planId: string }) {
+/** On a proposed plan: the amount per session, then "Thanh toán" (or "Thử lại" after a failure). The plan is confirmed once the money is held. */
+export function PayCard({ planId, label = "Thanh toán" }: { planId: string; label?: string }) {
   const { data: quote, error } = useLoad<PaymentQuote>(`/v1/payments/plans/${planId}/quote`);
   const action = useAction();
-  const [chosen, setChosen] = useState<PayProvider | null>(null);
-  const provider = chosen ?? (quote?.sepay === "READY" ? "SEPAY_SANDBOX" : "PARTNER_MOCK");
   return (
     <Card className="border-primary/40">
       <CardContent className="grid gap-3 pt-6 text-sm">
@@ -35,31 +33,13 @@ export function PayCard({ planId }: { planId: string }) {
             <p className="text-muted-foreground">Lumi giữ tiền và trả cho gia sư theo từng buổi đã học. Lịch được chốt ngay sau khi nhận đủ tiền.</p>
           </div>
         )}
-        {quote && <ProviderPicker sepay={quote.sepay} value={provider} onChange={setChosen} />}
         {!error && (
-          <Button disabled={action.pending || !quote} onClick={() => action.run(() => payNow(planId, provider))}>
-            {action.pending ? "Đang tạo hóa đơn…" : "Xác nhận và thanh toán"}
+          <Button disabled={action.pending || !quote} onClick={() => action.run(() => payNow(planId))}>
+            {action.pending ? "Đang tạo hóa đơn…" : label}
           </Button>
         )}
       </CardContent>
     </Card>
-  );
-}
-
-/** How to pay: SePay only where it is set up and the demo clock runs on real time. */
-export function ProviderPicker({ sepay, value, onChange }: { sepay: PaymentQuote["sepay"]; value: PayProvider; onChange: (p: PayProvider) => void }) {
-  if (sepay === "OFF") return null;
-  return (
-    <fieldset className="grid gap-2">
-      <legend className="mb-1 font-medium">Cách thanh toán</legend>
-      {(["SEPAY_SANDBOX", "PARTNER_MOCK"] as const).map((p) => (
-        <label key={p} className="flex items-center gap-2 has-disabled:text-muted-foreground">
-          <input type="radio" name="provider" checked={value === p} disabled={p === "SEPAY_SANDBOX" && sepay !== "READY"} onChange={() => onChange(p)} />
-          {PROVIDER_LABEL[p]}
-        </label>
-      ))}
-      {sepay === "CLOCK_AHEAD" && <p className="text-xs text-muted-foreground">Đồng hồ demo đang đi trước. SePay dùng giờ thật nên tạm không chọn được.</p>}
-    </fieldset>
   );
 }
 
@@ -181,7 +161,7 @@ export function PaymentStatus({ planId }: { planId: string }) {
               {charge.status === "PAID" && !confirmed && <p>Đã nhận tiền. Đang xác nhận lịch học với gia sư.</p>}
               {confirmed && <p>Đã chốt lịch học lúc {fmtDateTime(charge.planConfirmedAt)}. Lumi đang giữ {fmtMoney(charge.heldAmount)}, trả cho gia sư theo từng buổi đã học.</p>}
               {charge.status === "EXPIRED" && <p>Yêu cầu thanh toán đã hết hạn và không còn dùng được. Tạo yêu cầu mới nếu kế hoạch còn giữ lịch.</p>}
-              {charge.status === "FAILED" && <p>Cổng báo thanh toán không thành công. Có thể thử lại nếu kế hoạch còn giữ lịch.</p>}
+              {charge.status === "FAILED" && <p>{failMessage(charge.failReason)} Có thể thử lại nếu kế hoạch còn giữ lịch.</p>}
               {charge.status === "VOID" && <p>Đã nhận tiền nhưng không chốt được lịch học. Toàn bộ số tiền được hoàn lại, xem mục Hoàn tiền.</p>}
               {paid && (
                 <dl className="mt-2 grid grid-cols-[120px_1fr] gap-1 text-muted-foreground">
@@ -199,7 +179,7 @@ export function PaymentStatus({ planId }: { planId: string }) {
           <ErrorBox error={action.error} />
           {charge.payUrl && <a href={charge.payUrl} className={buttonVariants()}>Mở trang thanh toán</a>}
           {(charge.status === "EXPIRED" || charge.status === "FAILED") && (
-            <PayCard planId={planId} />
+            <PayCard planId={planId} label={charge.status === "FAILED" ? "Thử lại" : "Thanh toán"} />
           )}
           {/* SePay: the same QR can be paid twice, so a paid invoice can still be checked for a second transfer. */}
           {(charge.status === "PENDING" || charge.status === "EXPIRED" || refunding || (paid && charge.provider === "SEPAY_SANDBOX")) && (

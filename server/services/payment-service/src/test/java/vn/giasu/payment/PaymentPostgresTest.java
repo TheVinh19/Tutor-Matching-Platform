@@ -87,7 +87,7 @@ class PaymentPostgresTest {
         when(booking.quote(plan)).thenReturn(new BookingClient.Quote(plan, learner, UUID.randomUUID(), "PROPOSED", "v1",
                 OffsetDateTime.now(ZoneOffset.UTC).plusHours(20), "ONLINE", 2, null,
                 sessions.stream().map(s -> new BookingClient.QuoteSession(s, first.plusDays(sessions.indexOf(s) * 7L))).toList()));
-        doReturn("http://partner/pay/x").when(partner).createCharge(any(), anyLong(), any(), any());
+        doReturn("http://partner/pay/x").when(partner).createCharge(any(), anyLong(), any(), any(), any());
         doNothing().when(partner).refund(any(), any(), any(), anyLong());
     }
 
@@ -150,7 +150,7 @@ class PaymentPostgresTest {
         assertEquals(charge, start()); // double click / reload: same request
         assertEquals(1L, jdbc.sql("SELECT count(*) FROM charges WHERE plan_id = ?").param(plan).query(Long.class).single());
         assertEquals(1200000L, jdbc.sql("SELECT sum(amount) FROM charge_items WHERE charge_id = ?").param(charge).query(Long.class).single());
-        verify(partner, times(1)).createCharge(eq(charge), eq(1200000L), any(), eq("http://localhost:3000/learner/plans/" + plan + "/payment"));
+        verify(partner, times(1)).createCharge(eq(charge), eq(1200000L), any(), eq("http://localhost:3000/learner/plans/" + plan + "/payment"), any());
         call(post("/api/v1/payments/plans/" + plan + "/charges"), UUID.randomUUID(), "LEARNER").andExpect(status().isForbidden());
         call(get("/api/v1/payments/plans/" + plan + "/charge"), learner, "LEARNER")
                 .andExpect(jsonPath("$.status").value("PENDING")).andExpect(jsonPath("$.payUrl").value("http://partner/pay/x"))
@@ -435,6 +435,29 @@ class PaymentPostgresTest {
         mvc.perform(post("/api/v1/payments/webhooks/partner").contentType(MediaType.APPLICATION_JSON).content(body)
                 .header("X-Partner-Signature", signature)).andExpect(status().isOk());
         assertEquals("PAID", state(charge));
+    }
+
+    /** A declined card on the checkout page (TASK 7): signed failure with its reason, nothing credited, and "Thử lại" opens a new invoice. */
+    @Test
+    void declinedCardFailsWithItsReasonAndCreditsNothing() throws Exception {
+        UUID charge = start();
+        String body = """
+                {"type":"PAYMENT","chargeId":"%s","providerRef":"FAIL12345678","status":"FAILED","paidAmount":null,"paidAt":null,"reason":"CARD_LOCKED"}"""
+                .formatted(charge);
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec("hook-secret".getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        mvc.perform(post("/api/v1/payments/webhooks/partner").contentType(MediaType.APPLICATION_JSON).content(body)
+                .header("X-Partner-Signature", HexFormat.of().formatHex(mac.doFinal(body.getBytes(StandardCharsets.UTF_8))))).andExpect(status().isOk());
+        assertEquals("FAILED", state(charge));
+        assertEquals(0L, jdbc.sql("SELECT count(*) FROM receipts WHERE charge_id = ?").param(charge).query(Long.class).single());
+        assertEquals(0L, held(charge));
+        call(get("/api/v1/payments/plans/" + plan + "/charge"), learner, "LEARNER")
+                .andExpect(jsonPath("$.status").value("FAILED")).andExpect(jsonPath("$.failReason").value("CARD_LOCKED"));
+        UUID next = start();
+        org.junit.jupiter.api.Assertions.assertNotEquals(charge, next);
+        call(get("/api/v1/payments/plans/" + plan + "/charge"), learner, "LEARNER")
+                .andExpect(jsonPath("$.status").value("PENDING")).andExpect(jsonPath("$.failReason").doesNotExist());
+        verify(partner).createCharge(eq(next), eq(1200000L), any(), any(), eq(jdbc.sql("SELECT code FROM charges WHERE id = ?").param(next).query(String.class).single()));
     }
 
     /** Without its settings SePay cannot be chosen, and nothing is accepted in its name. */

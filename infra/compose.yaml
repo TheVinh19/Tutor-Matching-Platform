@@ -134,6 +134,9 @@ services:
       SEPAY_ACCOUNT_NUMBER: ${SEPAY_ACCOUNT_NUMBER:-}
       SEPAY_ACCOUNT_NAME: ${SEPAY_ACCOUNT_NAME:-}
       SEPAY_API_TOKEN: ${SEPAY_API_TOKEN:-}
+      # VNPAY Sandbox (README, mục VNPAY). Empty: learners cannot pay on the web.
+      VNPAY_TMN_CODE: ${VNPAY_TMN_CODE:-}
+      VNPAY_HASH_SECRET: ${VNPAY_HASH_SECRET:-}
       # The partner posts webhooks straight to this service on the compose network; the browser comes back to the web app.
       PAYMENT_WEBHOOK_URL: http://payment-service:8084/api/v1/payments/webhooks/partner
       WEB_URL: ${WEB_URL:-http://localhost:3000}

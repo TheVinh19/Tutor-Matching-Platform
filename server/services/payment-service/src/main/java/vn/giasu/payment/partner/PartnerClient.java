@@ -31,7 +31,11 @@ public class PartnerClient {
     private static final Logger log = LoggerFactory.getLogger(PartnerClient.class);
 
     /** What the partner knows about a charge. providerRef is null while nothing is reported; paidAt is the signed payment time. */
-    public record PaymentReport(UUID chargeId, String providerRef, String status, Long paidAmount, OffsetDateTime paidAt) {}
+    public record PaymentReport(UUID chargeId, String providerRef, String status, Long paidAmount, OffsetDateTime paidAt, String reason) {
+        public PaymentReport(UUID chargeId, String providerRef, String status, Long paidAmount, OffsetDateTime paidAt) {
+            this(chargeId, providerRef, status, paidAmount, paidAt, null);
+        }
+    }
     record ChargeCreated(String payUrl) {}
     /** reference: the partner's own code of a payout, empty for a refund. */
     public record CommandResult(UUID commandId, String result, String reference) {}
@@ -52,11 +56,11 @@ public class PartnerClient {
         this.webhookUrl = webhookUrl;
     }
 
-    /** Same chargeId again returns the same page: safe to retry. */
-    public String createCharge(UUID chargeId, long amount, OffsetDateTime expiresAt, String returnUrl) {
+    /** Same chargeId again returns the same page: safe to retry. code: the invoice code the page shows. */
+    public String createCharge(UUID chargeId, long amount, OffsetDateTime expiresAt, String returnUrl, String code) {
         try {
             return http.post().uri("/api/charges").body(Map.of("chargeId", chargeId, "amount", amount, "expiresAt", expiresAt,
-                    "returnUrl", returnUrl, "webhookUrl", webhookUrl)).retrieve().body(ChargeCreated.class).payUrl();
+                    "returnUrl", returnUrl, "webhookUrl", webhookUrl, "code", code)).retrieve().body(ChargeCreated.class).payUrl();
         } catch (RestClientException e) {
             throw unavailable(e);
         }

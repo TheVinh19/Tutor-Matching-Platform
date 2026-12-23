@@ -43,6 +43,12 @@ payment:
     account-name: ${SEPAY_ACCOUNT_NAME:}
     api-url: ${SEPAY_API_URL:https://userapi-sandbox.sepay.vn/v2}
     api-token: ${SEPAY_API_TOKEN:}
+  # VNPAY Sandbox: what learners pay with. Off while the merchant code or the secret is empty. Test merchant only, never a live one.
+  vnpay:
+    tmn-code: ${VNPAY_TMN_CODE:}
+    hash-secret: ${VNPAY_HASH_SECRET:}
+    pay-url: ${VNPAY_PAY_URL:https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}
+    api-url: ${VNPAY_API_URL:https://sandbox.vnpayment.vn/merchant_webapi/api/transaction}
   # Where the partner posts webhooks (this service as the partner reaches it) and where the learner returns after paying.
   webhook-url: ${PAYMENT_WEBHOOK_URL:http://localhost:8084/api/v1/payments/webhooks/partner}
   web-url: ${WEB_URL:http://localhost:3000}

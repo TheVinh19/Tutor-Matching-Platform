@@ -24,13 +24,13 @@ import vn.giasu.payment.refunds.Refunds;
 /** Learner side of paying for a period or a penalty: the amount, the payment request, and the status page (reopenable from the plan). */
 @RestController
 class ChargeController {
-    enum Provider { PARTNER_MOCK, SEPAY_SANDBOX }
+    enum Provider { PARTNER_MOCK, SEPAY_SANDBOX, VNPAY_SANDBOX }
     record StartRequest(Provider provider) {}
-    /** payUrl (partner) or transfer (SePay) only while the request can still be paid. heldAmount: what Lumi holds for its sessions now. refunds: of all the plan's invoices. */
+    /** payUrl (partner, VNPAY) or transfer (SePay) only while the request can still be paid. heldAmount: what Lumi holds for its sessions now. refunds: of all the plan's invoices. */
     record ChargeView(UUID id, String code, UUID planId, String planVersion, String kind, long amount, String provider, String payUrl,
                       OffsetDateTime expiresAt, String status, String providerTxn, Long paidAmount, OffsetDateTime paidAt, long heldAmount,
                       OffsetDateTime planConfirmedAt, OffsetDateTime createdAt, List<Charges.Item> items, List<Refunds.Returned> refunds,
-                      SepayClient.Transfer transfer) {}
+                      SepayClient.Transfer transfer, String failReason) {}
     /** charge: the invoice that matters now, empty before the first one. sepay: whether that channel can be chosen. */
     record PenaltyView(Penalties.Penalty penalty, Charges.Sepay sepay, ChargeView charge) {}
     /** The same for what an agreed slot change costs more. */
@@ -51,9 +51,10 @@ class ChargeController {
     private final PartnerClient partner;
     private final SepayClient sepay;
     private final SepayPayments sepayPayments;
+    private final VnpayPayments vnpayPayments;
 
     ChargeController(JdbcClient jdbc, Receipts receipts, Refunds refunds, Charges charges, Penalties penalties, TopUps topUps, PaymentJobs jobs, PartnerClient partner,
-                     SepayClient sepay, SepayPayments sepayPayments) {
+                     SepayClient sepay, SepayPayments sepayPayments, VnpayPayments vnpayPayments) {
         this.jdbc = jdbc;
         this.receipts = receipts;
         this.refunds = refunds;
@@ -64,6 +65,7 @@ class ChargeController {
         this.partner = partner;
         this.sepay = sepay;
         this.sepayPayments = sepayPayments;
+        this.vnpayPayments = vnpayPayments;
     }
 
     @GetMapping("/api/v1/payments/plans/{planId}/quote")
@@ -132,7 +134,7 @@ class ChargeController {
     List<TopUps.ModePrice> modePrices(@PathVariable UUID planId, @RequestParam Mode mode) { return topUps.modePrices(planId, mode.name()); }
 
     /**
-     * "Kiểm tra trạng thái": asks the partner or SePay instead of waiting for its webhook, and handles the answer the same way (a report
+     * "Kiểm tra trạng thái": asks the partner, SePay or VNPAY instead of waiting for its webhook, and handles the answer the same way (a report
      * already received is ignored). Also stands in for the webhook when the partner cannot reach this service.
      */
     @PostMapping("/api/v1/payments/charges/{id}/check")
@@ -141,7 +143,10 @@ class ChargeController {
         Charges.Charge c = owned(jwt, charges.get(id));
         // A QR can be paid again after the invoice is paid: SePay is always asked, each transfer it lists is recorded once.
         if (Charges.SEPAY_SANDBOX.equals(c.provider())) sepayPayments.recover(c);
-        else if (List.of("PENDING", "EXPIRED").contains(c.status())) receipts.onPartnerReport(partner.query(id), "query");
+        else if (List.of("PENDING", "EXPIRED").contains(c.status())) {
+            if (Charges.VNPAY_SANDBOX.equals(c.provider())) vnpayPayments.recover(id);
+            else receipts.onPartnerReport(partner.query(id), "query");
+        }
         refunds.find("f.status = 'SENT' AND r.charge_id = ?", id).forEach(jobs::lookup);
         return view(charges.get(id));
     }
@@ -158,7 +163,8 @@ class ChargeController {
         return new ChargeView(c.id(), c.code(), c.planId(), c.planVersion(), c.kind(), c.amount(), c.provider(), payable ? c.payUrl() : null,
                 c.expiresAt(), c.status(), paid.providerTxn(), paid.amount(), paid.paidAt(), held, c.planConfirmedAt(), c.createdAt(),
                 charges.items(c.id()), refunds.ofPlan(c.planId(), List.of("PLAN", "RENEWAL").contains(c.kind()) ? null : UUID.fromString(c.planVersion())),
-                payable && Charges.SEPAY_SANDBOX.equals(c.provider()) ? sepay.transfer(c.code(), c.amount()) : null);
+                payable && Charges.SEPAY_SANDBOX.equals(c.provider()) ? sepay.transfer(c.code(), c.amount()) : null,
+                "FAILED".equals(c.status()) ? jdbc.sql("SELECT fail_reason FROM charges WHERE id = ?").param(c.id()).query(String.class).single() : null);
     }
 
     private static Charges.Charge owned(Jwt jwt, Charges.Charge c) {

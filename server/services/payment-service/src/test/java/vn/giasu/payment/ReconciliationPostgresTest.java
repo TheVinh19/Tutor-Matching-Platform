@@ -150,7 +150,7 @@ class ReconciliationPostgresTest {
         partnerDown = false;
         mvc = MockMvcBuilders.webAppContextSetup(context)
                 .addFilters(context.getBean("springSecurityFilterChain", jakarta.servlet.Filter.class)).build();
-        doReturn("http://partner/pay/x").when(partner).createCharge(any(), anyLong(), any(), any());
+        doReturn("http://partner/pay/x").when(partner).createCharge(any(), anyLong(), any(), any(), any());
         doNothing().when(partner).refund(any(), any(), any(), anyLong());
         doReturn("NOT_FOUND").when(partner).lookup(any());
         when(booking.outcomes(any())).thenReturn(List.of());
@@ -207,7 +207,7 @@ class ReconciliationPostgresTest {
         compareAt("2030-02-21T00:59:00");
         assertEquals(List.of(), days());
         compareAt("2030-02-21T01:00:00");
-        assertEquals(List.of("2030-02-20 LEDGER OK 12", "2030-02-20 PARTNER OK 1", "2030-02-20 SEPAY OK 0"), days());
+        assertEquals(List.of("2030-02-20 LEDGER OK 12", "2030-02-20 PARTNER OK 1", "2030-02-20 SEPAY OK 0", "2030-02-20 VNPAY SKIPPED 0"), days());
         // Three days passed over at once: each gets its row, nothing is compared twice.
         compareAt("2030-02-24T09:00:00");
         assertEquals(3, count("SELECT count(*) FROM reconciliations WHERE source = 'PARTNER' AND day > '2030-02-20' AND status = 'OK'"));

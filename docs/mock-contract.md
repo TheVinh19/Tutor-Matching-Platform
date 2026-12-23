@@ -15,8 +15,8 @@ Mọi lệnh gửi header `X-Api-Key` (`PARTNER_API_KEY` trong `.env`). Sai key 
 
 | Lệnh | Payload | Trả về |
 |---|---|---|
-| `POST /api/charges` | `chargeId`, `amount`, `expiresAt`, `returnUrl`, `webhookUrl` | `payUrl`. Cùng `chargeId` gửi lại không tạo giao dịch mới |
-| `GET /api/charges/{id}` | | `status` (`PENDING`, `PAID`, `FAILED`), `providerRef`, `paidAmount`, `paidAt`. Dùng cho nút "Kiểm tra trạng thái" |
+| `POST /api/charges` | `chargeId`, `amount`, `expiresAt`, `returnUrl`, `webhookUrl`, `code` (mã hóa đơn Lumi, hiện trên trang; có thể thiếu) | `payUrl`. Cùng `chargeId` gửi lại không tạo giao dịch mới |
+| `GET /api/charges/{id}` | | `status` (`PENDING`, `PAID`, `FAILED`), `providerRef`, `paidAmount`, `paidAt`, `reason` (lý do khi `FAILED`). Dùng cho nút "Kiểm tra trạng thái" |
 | `POST /api/commands` | Xem bảng lệnh bên dưới | `ACCEPTED`; kết quả về bằng webhook. Cùng `commandId` chỉ thực hiện một lần, lần sau trả kết quả lần trước |
 | `GET /api/commands/{id}` | | `result`: `OK`, `REJECTED` hoặc `NOT_FOUND` (chưa nhận lệnh); `reference`: mã giao dịch của lệnh chi |
 | `GET /api/statement?from&to` | Hai mốc giờ ISO, gồm `from`, không gồm `to` | CSV `type,id,order,amount,status,at`, xem mục "Sao kê" |
@@ -48,19 +48,42 @@ Payment lấy sao kê mỗi ngày để đối soát. Mỗi dòng là một vi�
 
 `POST` tới `webhookUrl`, header `X-Partner-Signature` = HMAC-SHA256 (hex) của nguyên body với `PARTNER_WEBHOOK_SECRET`. Payment từ chối chữ ký sai (401).
 
-- Kết quả thanh toán: `{"type":"PAYMENT","chargeId","providerRef","status","paidAmount","paidAt"}`. `paidAt` là lúc người học trả, nằm trong phần được ký; payment xét hạn theo mốc này. Cùng `providerRef` gửi lại thì payment bỏ qua.
+- Kết quả thanh toán: `{"type":"PAYMENT","chargeId","providerRef","status","paidAmount","paidAt","reason"}`. `reason` chỉ có khi `FAILED`: `CARD_DECLINED_BALANCE`, `CARD_LOCKED`, `OTP_FAILED`, `CANCELLED`, `EXPIRED`, hoặc `null` (nút demo "Thanh toán thất bại", dữ liệu cũ). `paidAt` là lúc người học trả, nằm trong phần được ký; payment xét hạn theo mốc này. Cùng `providerRef` gửi lại thì payment bỏ qua.
 - Kết quả lệnh: `{"type":"COMMAND","commandId","kind","result"}`, `result` là `OK` hoặc `REJECTED`. Lệnh chi có thêm `reference`. Cùng `commandId` gửi lại thì payment bỏ qua.
 
 ## Trang trả tiền và các ca lỗi
 
-`/pay/{chargeId}` hiện số tiền, hạn, giờ đối tác (theo đồng hồ demo) và nút trả đúng số tiền. Các nút dưới đây nằm trong khu vực demo riêng:
+`/pay/{chargeId}` là trang checkout "Lumi Pay (giả lập)": bên trái thông tin đơn (số tiền, giá trị đơn, phí 0đ, mã hóa đơn, nhà cung cấp Lumi, hạn và đồng hồ đếm ngược theo giờ đối tác), bên phải các bước. Lumi không nhận và không lưu số thẻ.
+
+| Bước | Cách chạy |
+|---|---|
+| Chọn phương thức | Một khung ở giữa: App Ngân hàng và Ví điện tử (QR), Thẻ nội địa và tài khoản ngân hàng, Thẻ thanh toán quốc tế. "Quay lại" về Lumi, giữ nguyên hóa đơn; "Hủy thanh toán" → `FAILED`, `CANCELLED`. Các bước sau có cột "Thông tin đơn hàng" bên trái |
+| QR | Ảnh QR minh họa đóng gói sẵn (không cần mạng, không quét được), số tiền và mã hóa đơn. "Mô phỏng: đã quét và thanh toán" → trả đúng số tiền |
+| Thẻ nội địa | Số thẻ, tên chủ thẻ, ngày phát hành `MM/YY` |
+| Thẻ quốc tế | Số thẻ, tên, ngày hết hạn `MM/YY`, CVV 3 số |
+| OTP | Chỉ mở sau khi thẻ hợp lệ. OTP thử `123456`. Số lần sai đếm theo hóa đơn (mọi tab dùng chung); sai lần thứ 3 → `FAILED`, `OTP_FAILED` |
+
+Thẻ thử (kiểm tra định dạng và Luhn trước):
+
+| Số thẻ | Form | Kết quả |
+|---|---|---|
+| `9704000000000018` | Nội địa | Sang OTP, đúng OTP thì trả thành công |
+| `9704000000000026` | Nội địa | `FAILED`, `CARD_DECLINED_BALANCE` |
+| `9704000000000034` | Nội địa | `FAILED`, `CARD_LOCKED` |
+| `4111111111111111` | Quốc tế | Sang OTP, đúng OTP thì trả thành công |
+| Thẻ khác | | "Thẻ không hợp lệ", chưa tạo giao dịch, nhập lại được |
+
+Thẻ bị từ chối, sai OTP 3 lần, hủy hoặc hết hạn: hóa đơn `FAILED`, mock gửi webhook kèm `reason` rồi chuyển về trang thanh toán của Lumi; người học bấm "Thử lại" để tạo hóa đơn mới. QR và OTP kiểm tra hạn bằng giờ đối tác tại lúc xác nhận, kể cả khi trang mở từ trước: quá hạn thì không ghi `PAID`, lý do `EXPIRED`.
+
+Các nút dưới đây nằm trong khu vực "Tình huống kiểm thử" (ẩn). Chúng gửi `POST /pay/{id}` với `action=pay|underpay|poor|late|fail|send` như trước; script demo một tháng (`infra/demo/one-month.mjs`) và collection Postman `muc3` gọi thẳng `action=pay`:
 
 | Nút | Kết quả phía nền tảng |
 |---|---|
 | Trả thiếu 50.000đ | Hoàn đúng số đã nhận, lý do `MISMATCH`; người học tạo yêu cầu mới |
 | Thiếu số dư | Giao dịch không thành công, không báo gì cho nền tảng; trả lại được ngay |
 | Trả, gửi xác nhận muộn | Chưa báo ngay; bấm "Gửi xác nhận" sau khi tua đồng hồ quá hạn: trả trong hạn vẫn được chốt, trả sau hạn thì hoàn `LATE` |
-| Thanh toán thất bại | `FAILED`, người học tạo yêu cầu mới nếu kế hoạch còn giữ lịch |
+| Trả đúng (bỏ qua thẻ) | Như thanh toán thành công |
+| Thanh toán thất bại | `FAILED` không có `reason`, người học tạo yêu cầu mới nếu kế hoạch còn giữ lịch |
 | Gửi lại webhook | Cùng `providerRef`, không ghi tiền hai lần |
 | Khi hoàn tiền: từ chối | Giao dịch vào danh sách chờ admin xử lý |
 | Khi hoàn tiền: xong nhưng báo muộn | Không gửi webhook; payment tra `GET /api/commands/{id}` sau 1 phút |
@@ -100,6 +123,31 @@ Khi mất webhook, nút "Kiểm tra trạng thái" hỏi `GET https://userapi-sa
 Đối soát hằng ngày dùng cùng API với `transaction_date_from`, `transaction_date_to` (gồm cả hai đầu, `yyyy-MM-dd HH:mm:ss` giờ Việt Nam), `transaction_date_sort=asc`, `per_page=100` và `page`; nguồn: trang "Danh sách giao dịch" của SePay API v2, xem ngày 2026-12-18. Không có `SEPAY_API_TOKEN` thì ngày đó ghi `SKIPPED`.
 
 QR lấy từ `https://vietqr.app/img` của SePay, có sẵn số tài khoản, số tiền và mã hóa đơn. Dùng ngân hàng không bắt buộc tài khoản ảo, ví dụ ACB.
+
+## VNPAY Sandbox
+
+Nguồn: tài liệu PAY và querydr tại `sandbox.vnpayment.vn/apis/docs`, xem ngày 2026-12-23. Đây là kênh người học dùng trên web. Chỉ dùng merchant thử nghiệm.
+
+**URL thanh toán.** Payment tạo URL tới `https://sandbox.vnpayment.vn/paymentv2/vpcpay.html` và lưu vào `pay_url`. Tham số xếp theo tên, URL-encode, ký `vnp_SecureHash` = HMAC-SHA512. `vnp_TxnRef` là mã hóa đơn, `vnp_Amount` = số tiền × 100, `vnp_CreateDate` và `vnp_ExpireDate` là lúc tạo và hạn của hóa đơn (giờ Việt Nam). `vnp_ReturnUrl` trỏ thẳng về trang thanh toán của kế hoạch, khoản phạt hoặc lần đổi lịch; trang này chỉ hỏi trạng thái từ Lumi, không đọc tham số VNPAY gắn thêm và không ghi tiền.
+
+**IPN.** VNPAY gọi `GET /api/v1/payments/webhooks/vnpay`, cần HTTPS công khai. Luôn trả HTTP 200 với `{"RspCode","Message"}`:
+
+| RspCode | Khi nào | VNPAY gửi lại |
+|---|---|---|
+| `00` | Đã ghi nhận thanh toán hoặc thất bại | Không |
+| `02` | Đã ghi nhận trước đó | Không |
+| `01` | Không có hóa đơn VNPAY với mã này | Có |
+| `04` | Sai số tiền, không ghi nhận | Có |
+| `97` | Sai chữ ký hoặc sai `vnp_TmnCode` | Có |
+| `99` | Lỗi khác | Có |
+
+Thanh toán thành công khi `vnp_ResponseCode` và `vnp_TransactionStatus` đều là `00`. Khoản thu lấy `vnp_TransactionNo` làm mã giao dịch và `vnp_PayDate` làm lúc trả. Khi thất bại, `fail_reason` là: `24` → `CANCELLED`, `11` → `EXPIRED`, `51` → `CARD_DECLINED_BALANCE`, `12` → `CARD_LOCKED`, `13` và `79` → `OTP_FAILED`, mã khác giữ nguyên.
+
+**Tra cứu.** Nút "Kiểm tra trạng thái" và đối soát hằng ngày gọi `querydr` tại `https://sandbox.vnpayment.vn/merchant_webapi/api/transaction`. Kết quả được xử lý như IPN. VNPAY không có API liệt kê, nên đối soát hỏi từng hóa đơn VNPAY tạo trong ngày. Ngày 2026-12-23, `querydr` của sandbox trả `99 Unexpected error` cho mọi yêu cầu, kể cả với mã website không tồn tại; khi đó payment trả `503 PARTNER_UNAVAILABLE`.
+
+**Hoàn tiền** vẫn gửi qua đối tác giả lập theo mã giao dịch gốc, chưa gọi API hoàn của VNPAY.
+
+Thẻ thử: ngân hàng NCB, số `9704198526191432198`, tên `NGUYEN VAN A`, ngày phát hành `07/15`, OTP `123456`.
 
 Mailpit nhận SMTP ở môi trường dev nên không cần email mock riêng. Meet là link gia sư nhập/cập nhật, không cần mock Meet.
 

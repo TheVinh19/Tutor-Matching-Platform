@@ -1,16 +1,16 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { ErrorBox, StatusBadge, useAction } from "@/components/common";
-import { CHARGE_STATUS, MODE_LABEL, type Tone } from "@/config/labels";
-import { ProviderPicker, Refunds, TransferCard } from "@/features/payments/plan-payment";
+import { CHARGE_STATUS, MODE_LABEL, failMessage, type Tone } from "@/config/labels";
+import { Refunds, TransferCard } from "@/features/payments/plan-payment";
 import { useCountdown } from "@/hooks/use-countdown";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtDateTime, fmtMoney } from "@/lib/api";
 import { fmtShift } from "@/lib/demo-time";
-import type { Charge, PayProvider, TopUpView } from "@/types/api";
+import type { Charge, TopUpView } from "@/types/api";
 
 /** Where the change is now, by booking first and the money second. */
 function topUpState(v: TopUpView): [string, Tone] {
@@ -24,7 +24,6 @@ function topUpState(v: TopUpView): [string, Tone] {
 export function TopUpPayment({ id }: { id: string }) {
   const { data, error, reload } = useLoad<TopUpView>(`/v1/payments/slot-changes/${id}`);
   const action = useAction();
-  const [chosen, setChosen] = useState<PayProvider | null>(null);
   const charge = data?.charge ?? null;
   const pending = charge?.status === "PENDING";
   const left = useCountdown(pending ? charge?.expiresAt : data?.change.deadline);
@@ -39,11 +38,10 @@ export function TopUpPayment({ id }: { id: string }) {
 
   if (error) return <ErrorBox error={error} onRetry={reload} />;
   if (!data) return <p className="text-muted-foreground">Đang tải…</p>;
-  const { change, sepay } = data;
-  const provider = chosen ?? (sepay === "READY" ? "SEPAY_SANDBOX" : "PARTNER_MOCK");
+  const { change } = data;
   const plan = `/learner/plans/${change.planId}`;
   const pay = () => action.run(async () => {
-    const c = await api<Charge>(`/v1/payments/slot-changes/${id}/charges`, { method: "POST", body: { provider } });
+    const c = await api<Charge>(`/v1/payments/slot-changes/${id}/charges`, { method: "POST", body: { provider: "VNPAY_SANDBOX" } });
     if (c.payUrl) window.location.href = c.payUrl;
     else await reload();
   });
@@ -63,10 +61,10 @@ export function TopUpPayment({ id }: { id: string }) {
       <Card>
         <CardContent className="grid gap-3 pt-6 text-sm">
           <p className="text-lg font-semibold">{fmtMoney(change.amount)} <span className="text-sm font-normal text-muted-foreground">(phần chênh học phí)</span></p>
+          {charge?.status === "FAILED" && <p className="text-destructive">{failMessage(charge.failReason)} Có thể thử lại nếu còn hạn.</p>}
           {change.payable && !pending && (
             <>
               <p>Hạn đóng: <b>{fmtDateTime(change.deadline)}</b> (còn {fmtShift(left)}). Quá hạn thì giữ lịch cũ, không mất tiền.</p>
-              <ProviderPicker sepay={sepay} value={provider} onChange={setChosen} />
               <Button disabled={action.pending} onClick={pay}>{action.pending ? "Đang tạo hóa đơn…" : `Đóng thêm ${fmtMoney(change.amount)}`}</Button>
             </>
           )}

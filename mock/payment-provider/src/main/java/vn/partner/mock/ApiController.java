@@ -26,9 +26,11 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 @RequestMapping("/api")
 class ApiController {
-    record CreateCharge(UUID chargeId, long amount, OffsetDateTime expiresAt, String returnUrl, String webhookUrl) {}
+    /** code: the platform's invoice code, shown on the page; may be absent. */
+    record CreateCharge(UUID chargeId, long amount, OffsetDateTime expiresAt, String returnUrl, String webhookUrl, String code) {}
     record ChargeCreated(String payUrl) {}
-    record ChargeStatus(UUID chargeId, String status, String providerRef, Long paidAmount, String paidAt) {}
+    /** reason: why a FAILED charge failed, null otherwise. */
+    record ChargeStatus(UUID chargeId, String status, String providerRef, Long paidAmount, String paidAt, String reason) {}
     /** provider and providerTxn for a REFUND; tutorId, account and lines for a PAYOUT. */
     record Command(UUID commandId, String kind, String provider, String providerTxn, long amount, String webhookUrl, UUID tutorId, Partner.Account account,
                    List<Partner.Line> lines) {}
@@ -57,7 +59,7 @@ class ApiController {
     @PostMapping("/charges")
     ChargeCreated create(@RequestBody CreateCharge r) {
         if (r.amount() <= 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "amount must be > 0");
-        partner.createCharge(r.chargeId(), r.amount(), r.expiresAt(), r.returnUrl(), r.webhookUrl());
+        partner.createCharge(r.chargeId(), r.amount(), r.expiresAt(), r.returnUrl(), r.webhookUrl(), r.code());
         return new ChargeCreated(publicUrl + "/pay/" + r.chargeId());
     }
 
@@ -67,7 +69,7 @@ class ApiController {
         // A held-back webhook means the partner has not reported yet: the lookup must not leak it either.
         String status = c.webhookHeld() ? "PENDING" : c.status();
         return new ChargeStatus(c.chargeId(), status, c.webhookHeld() ? null : c.providerRef(), c.webhookHeld() ? null : c.paidAmount(),
-                c.webhookHeld() || c.paidAt() == null ? null : c.paidAt().toInstant().toString());
+                c.webhookHeld() || c.paidAt() == null ? null : c.paidAt().toInstant().toString(), c.webhookHeld() ? null : c.failReason());
     }
 
     /** Accepted, not answered: the result comes by webhook, or by lookup when the webhook does not arrive. */

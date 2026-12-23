@@ -220,8 +220,8 @@ erDiagram
         varchar(16) kind "PLAN | RENEWAL | TOP_UP | PENALTY"
         bigint amount "VND"
         int fee_percent "chốt lúc tạo"
-        varchar(16) provider "PARTNER_MOCK | SEPAY_SANDBOX"
-        text pay_url "chỉ PARTNER_MOCK"
+        varchar(16) provider "PARTNER_MOCK | SEPAY_SANDBOX | VNPAY_SANDBOX"
+        text pay_url "PARTNER_MOCK, VNPAY_SANDBOX"
         timestamptz expires_at
         varchar(24) status "PENDING | EXPIRED | FAILED | PAID | VOID"
         timestamptz plan_confirmed_at
@@ -357,7 +357,7 @@ erDiagram
     }
     reconciliations {
         date day PK
-        varchar(16) source PK "PARTNER | SEPAY | LEDGER"
+        varchar(16) source PK "PARTNER | SEPAY | VNPAY | LEDGER"
         varchar(16) status "OK | MISMATCH | FAILED | SKIPPED"
         int checked
         timestamptz ran_at

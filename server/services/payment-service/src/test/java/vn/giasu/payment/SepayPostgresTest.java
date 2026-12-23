@@ -118,7 +118,7 @@ class SepayPostgresTest {
         when(booking.quote(plan)).thenReturn(new BookingClient.Quote(plan, learner, UUID.randomUUID(), "PROPOSED", "v1",
                 OffsetDateTime.now(ZoneOffset.UTC).plusHours(20), "ONLINE", 1, null,
                 List.of(new BookingClient.QuoteSession(UUID.randomUUID(), first), new BookingClient.QuoteSession(UUID.randomUUID(), first.plusDays(7)))));
-        doReturn("http://partner/pay/x").when(partner).createCharge(any(), anyLong(), any(), any());
+        doReturn("http://partner/pay/x").when(partner).createCharge(any(), anyLong(), any(), any(), any());
         doNothing().when(partner).refund(any(), any(), any(), anyLong());
         doNothing().when(partner).reset();
         doNothing().when(partner).setShift(anyLong());
@@ -197,7 +197,7 @@ class SepayPostgresTest {
                 .andExpect(jsonPath("$.transfer.bank").value("ACB")).andExpect(jsonPath("$.transfer.accountNumber").value("0000000001"))
                 .andExpect(jsonPath("$.transfer.content").value(code))
                 .andExpect(jsonPath("$.transfer.qrUrl").value("https://vietqr.app/img?acc=0000000001&bank=ACB&amount=400000&des=" + code + "&template=compact"));
-        verify(partner, never()).createCharge(any(), anyLong(), any(), any());
+        verify(partner, never()).createCharge(any(), anyLong(), any(), any(), any());
         assertEquals(code, invoice()); // clicking again keeps the same invoice
 
         long id = IDS.incrementAndGet();

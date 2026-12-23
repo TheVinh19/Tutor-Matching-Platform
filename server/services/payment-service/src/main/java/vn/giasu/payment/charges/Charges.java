@@ -18,6 +18,7 @@ import vn.giasu.payment.BookingClient;
 import vn.giasu.payment.fees.Fees;
 import vn.giasu.payment.partner.PartnerClient;
 import vn.giasu.payment.partner.SepayClient;
+import vn.giasu.payment.partner.VnpayClient;
 
 /**
  * Invoices of a study period (spec 2026-12-10, mục 4.1): price per session, and one open request per proposal. What was paid on them
@@ -28,6 +29,7 @@ public class Charges {
     static final Duration PAY_WINDOW = Duration.ofMinutes(10);
     static final String PARTNER_MOCK = "PARTNER_MOCK";
     static final String SEPAY_SANDBOX = "SEPAY_SANDBOX";
+    static final String VNPAY_SANDBOX = "VNPAY_SANDBOX";
     static final String PENALTY = "PENALTY";
     static final String TOP_UP = "TOP_UP";
 
@@ -50,16 +52,18 @@ public class Charges {
     private final BookingClient booking;
     private final PartnerClient partner;
     private final SepayClient sepay;
+    private final VnpayClient vnpay;
     private final Fees fees;
     private final String webUrl;
 
-    Charges(JdbcClient jdbc, TransactionTemplate tx, BookingClient booking, PartnerClient partner, SepayClient sepay, Fees fees,
-            @Value("${payment.web-url}") String webUrl) {
+    Charges(JdbcClient jdbc, TransactionTemplate tx, BookingClient booking, PartnerClient partner, SepayClient sepay, VnpayClient vnpay,
+            Fees fees, @Value("${payment.web-url}") String webUrl) {
         this.jdbc = jdbc;
         this.tx = tx;
         this.booking = booking;
         this.partner = partner;
         this.sepay = sepay;
+        this.vnpay = vnpay;
         this.fees = fees;
         this.webUrl = webUrl;
     }
@@ -82,8 +86,11 @@ public class Charges {
     }
 
     /** Inside a transaction the clock row stays locked: a jump announced meanwhile waits and then sees the new invoice. */
-    Sepay sepayState() {
-        if (!sepay.configured()) return Sepay.OFF;
+    Sepay sepayState() { return state(sepay.configured()); }
+
+    /** SePay and VNPAY both run on real time, so the demo clock rules both out alike. */
+    private Sepay state(boolean configured) {
+        if (!configured) return Sepay.OFF;
         boolean realTime = jdbc.sql("SELECT shift = interval '0' AND coalesce(sepay_blocked_until <= app_now(), true) FROM demo_clock FOR SHARE")
                 .query(Boolean.class).single();
         return realTime ? Sepay.READY : Sepay.CLOCK_AHEAD;
@@ -107,7 +114,12 @@ public class Charges {
             c = pending(q.planId(), q.planVersion()).orElseThrow(() -> e); // concurrent double click: the other request won
         }
         if (PARTNER_MOCK.equals(c.provider()) && c.payUrl() == null) {
-            String url = partner.createCharge(c.id(), c.amount(), c.expiresAt(), webUrl + returnPath);
+            String url = partner.createCharge(c.id(), c.amount(), c.expiresAt(), webUrl + returnPath, c.code());
+            jdbc.sql("UPDATE charges SET pay_url = ? WHERE id = ?").params(url, c.id()).update();
+            c = get(c.id());
+        }
+        if (VNPAY_SANDBOX.equals(c.provider()) && c.payUrl() == null) {
+            String url = vnpay.payUrl(c.code(), c.amount(), c.createdAt(), c.expiresAt(), webUrl + returnPath);
             jdbc.sql("UPDATE charges SET pay_url = ? WHERE id = ?").params(url, c.id()).update();
             c = get(c.id());
         }
@@ -137,6 +149,14 @@ public class Charges {
                 case OFF -> throw new ApiException(HttpStatus.CONFLICT, "SEPAY_UNAVAILABLE", "Chưa cấu hình SePay Sandbox, chọn đối tác giả lập");
                 case CLOCK_AHEAD -> throw new ApiException(HttpStatus.CONFLICT, "SEPAY_UNAVAILABLE",
                         "Đồng hồ demo đang đi trước, SePay dùng giờ thật. Chọn đối tác giả lập");
+                case READY -> { }
+            }
+        }
+        if (VNPAY_SANDBOX.equals(provider)) {
+            switch (state(vnpay.configured())) {
+                case OFF -> throw new ApiException(HttpStatus.CONFLICT, "VNPAY_UNAVAILABLE", "Chưa cấu hình VNPAY Sandbox nên chưa thanh toán được");
+                case CLOCK_AHEAD -> throw new ApiException(HttpStatus.CONFLICT, "VNPAY_UNAVAILABLE",
+                        "Đồng hồ demo đang đi trước, VNPAY dùng giờ thật nên chưa thanh toán được. Đặt lại demo rồi thử lại");
                 case READY -> { }
             }
         }
@@ -195,8 +215,9 @@ public class Charges {
                 .param(chargeId).query(Item.class).list();
     }
 
-    void fail(UUID id) {
-        jdbc.sql("UPDATE charges SET status = 'FAILED', updated_at = app_now() WHERE id = ? AND status = 'PENDING'").param(id).update();
+    /** reason: what the checkout page reported, or null. Returns false when the invoice was no longer open. */
+    boolean fail(UUID id, String reason) {
+        return jdbc.sql("UPDATE charges SET status = 'FAILED', fail_reason = ?, updated_at = app_now() WHERE id = ? AND status = 'PENDING'").params(reason, id).update() > 0;
     }
 
     Optional<Charge> forUpdate(UUID id) {
