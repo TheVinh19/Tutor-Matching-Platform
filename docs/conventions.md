@@ -32,7 +32,7 @@ Năm file trong `Tai lieu/` là nguồn nghiệp vụ và kiến trúc. P01–P1
 - Cập nhật tài liệu API và kiểm tra phù hợp với thay đổi. Khi có logic lịch đồng thời hoặc tiền, kiểm tra bằng PostgreSQL thật hoặc Testcontainers.
 - Không commit `.env`, cache, `target`, `node_modules`, bằng chứng riêng hoặc backup. Không ghi mật khẩu/token vào log.
 - `CODEOWNERS.example` là ví dụ, chưa tự gán người phụ trách.
-- CI hiện cấu hình Maven verify, web build và typecheck; chưa có release/deploy.
+- CI chạy Maven verify, web build, typecheck và test; push vào `develop` thì đẩy image lên GHCR. Chưa tự deploy.
 
 ## Biến môi trường
 
