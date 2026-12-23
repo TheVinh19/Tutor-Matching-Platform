@@ -27,7 +27,7 @@ Mọi lệnh gửi header `X-Api-Key` (`PARTNER_API_KEY` trong `.env`). Sai key 
 
 | `kind` | Payload | Ghi chú |
 |---|---|---|
-| `REFUND` | `commandId`, `provider`, `providerTxn`, `amount`, `webhookUrl` | Hoàn theo giao dịch gốc, nên không cần tài khoản người nhận. Học sinh đã khai PayPal thì không dùng lệnh này, xem mục PayPal Sandbox. Giao dịch gốc có thể của SePay: đối tác không bắt buộc có giao dịch đó trong dữ liệu của mình. `amount` > 0 |
+| `REFUND` | `commandId`, `provider`, `providerTxn`, `amount`, `webhookUrl`, tùy chọn `account` (`bankCode`, `accountNo`, `holder`) | Hoàn theo giao dịch gốc. Có `account` thì tiền về tài khoản ngân hàng học sinh đã khai trong Hồ sơ, bất kể ai đã trả. Học sinh đã khai PayPal thì không dùng lệnh này, xem mục PayPal Sandbox. Giao dịch gốc có thể của SePay: đối tác không bắt buộc có giao dịch đó trong dữ liệu của mình. `amount` > 0 |
 | `PAYOUT` | `commandId`, `tutorId`, `account` (`bankCode`, `accountNo`, `holder`), `amount`, `lines` (`sessionId`, `amount`), `webhookUrl` | Chi cho gia sư từ tài khoản Lumi. Một lệnh gộp nhiều buổi của một gia sư; `amount` = tổng `lines`, lệch thì 400 |
 
 Không còn lệnh `HOLD`. Lệnh `REFUND_CHARGE` cũ được thay bằng `REFUND`; lệnh cũ đã có kết quả thì tra cứu hoặc gửi lại cùng `commandId` vẫn nhận đúng kết quả đó.
@@ -93,8 +93,8 @@ Lệnh chi không có trang riêng, nên số tài khoản quyết định ca de
 | Số tài khoản kết thúc bằng | Kết quả |
 |---|---|
 | `000` | Không xác minh được, gia sư phải nhập tài khoản khác |
-| `999` | Lệnh chi đầu tiên bị từ chối, lệnh sau chạy được: dùng để demo admin chi lại |
-| `888` | Chi xong nhưng không gửi webhook: payment tra cứu sau 1 phút |
+| `999` | Lệnh chi đầu tiên và lệnh hoàn đầu tiên bị từ chối, lệnh sau chạy được: dùng để demo admin chi lại, hoàn lại |
+| `888` | Chi hoặc hoàn xong nhưng không gửi webhook: payment tra cứu sau 1 phút |
 | Khác | Chi thành công |
 
 ## SePay Sandbox
@@ -168,6 +168,6 @@ Nguồn: tài liệu Payouts tại `developer.paypal.com/api/payouts`, xem ngày
 | `FAILED`, `DENIED`, `BLOCKED`, `RETURNED`, `REFUNDED`, `REVERSED` | Thất bại |
 | Còn lại | Chưa xong, hỏi tiếp |
 
-Lệnh hoàn thất bại vào danh sách chờ admin và học sinh được báo kiểm tra lại email; admin hoàn lại thì lệnh mới lấy email hiện tại.
+Lệnh hoàn thất bại vào danh sách chờ admin và học sinh được báo kiểm tra lại tài khoản; admin hoàn lại thì lệnh mới lấy tài khoản hiện tại.
 
 Đối soát hằng ngày chưa so với PayPal.

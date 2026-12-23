@@ -65,12 +65,12 @@ Người học thanh toán trên trang VNPAY Sandbox. Thiếu cấu hình thì n
 
 Thẻ thử và mã lỗi: mục VNPAY Sandbox trong [docs/mock-contract.md](docs/mock-contract.md). VNPAY chạy giờ thật: không thanh toán được khi đồng hồ demo đi trước, và không tua được khi còn hóa đơn VNPAY đang chờ.
 
-## Trả lương gia sư qua PayPal Sandbox (không bắt buộc)
+## Trả lương gia sư và hoàn tiền học sinh qua PayPal Sandbox (không bắt buộc)
 
 1. Đăng nhập `https://developer.paypal.com/dashboard`, vào **Apps & Credentials**, chế độ **Sandbox**, tạo app loại Merchant.
 2. Điền `PAYPAL_CLIENT_ID` và `PAYPAL_CLIENT_SECRET` vào `.env`, rồi chạy lại `up -d payment-service`. Không dùng khóa Live.
-3. Gia sư vào trang Thu nhập, chọn PayPal Sandbox và nhập email tài khoản Personal lấy ở **Testing Tools > Sandbox Accounts**.
-4. Đến ngày chi, đăng nhập `https://www.sandbox.paypal.com` bằng tài khoản Personal đó để xem tiền đã nhận.
+3. Lấy email một tài khoản Personal ở **Testing Tools > Sandbox Accounts**, điền vào `PAYPAL_DEMO_EMAIL` trong `.env`: các tài khoản demo gia sư và học sinh có sẵn PayPal này. Tài khoản khác tự nhập ở Hồ sơ.
+4. Đến ngày chi hoặc sau khi hoàn, đăng nhập `https://www.sandbox.paypal.com` bằng tài khoản Personal đó để xem tiền đã nhận.
 
 Chi tiết: mục PayPal Sandbox trong [docs/mock-contract.md](docs/mock-contract.md).
 

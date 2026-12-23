@@ -38,9 +38,6 @@ public class Payouts {
                          String paypalBatch) {}
     public record SessionAmount(UUID sessionId, long amount) {}
 
-    /** An account as the screens show it: the last four digits, or a PayPal email without most of its name. */
-    static final String MASKED = """
-            CASE WHEN bank_code = 'PAYPAL' THEN left(account_no, 2) || '•••' || substring(account_no FROM '@.*$') ELSE '•••• ' || right(account_no, 4) END""";
     private static final String SELECT = """
             SELECT p.id, p.batch_id, b.month, p.tutor_id, p.amount, p.bank_code, p.account_no, p.holder, p.status, p.paypal_batch
             FROM payouts p JOIN payout_batches b ON b.id = p.batch_id""";

@@ -20,10 +20,12 @@ import vn.giasu.common.web.ApiException;
 import vn.giasu.payment.Notifier;
 import vn.giasu.payment.ledger.Ledger;
 import vn.giasu.payment.ledger.Ledger.State;
+import vn.giasu.payment.partner.Accounts;
+import vn.giasu.payment.partner.PartnerClient;
 import vn.giasu.payment.partner.PaypalClient;
 
 /**
- * Refund orders by original transaction (spec 2026-12-10, mục 4.1), or to the PayPal account the learner chose. An order is saved before it is sent (PaymentJobs) and keeps its
+ * Refund orders by original transaction (spec 2026-12-10, mục 4.1), or to the PayPal or bank account the learner chose. An order is saved before it is sent (PaymentJobs) and keeps its
  * id: the partner refunds once however often it arrives. A refused order leaves the money to the admin, who orders a new one.
  */
 @Service
@@ -31,22 +33,20 @@ public class Refunds {
     private static final Logger log = LoggerFactory.getLogger(Refunds.class);
     public static final String TOPIC = "payment.events";
 
+    /** bankCode, accountNo, holder: empty when it follows the original transaction. */
     public record Refund(UUID id, UUID receiptId, UUID sessionId, String provider, String providerTxn, long amount, String reason, String status, boolean partial,
-                         String paypalEmail, String paypalBatch) {}
-    /** What the learner sees of money going back: one row per transaction, or per session of it, with the last refund order. paypal: the masked account it goes to. */
+                         String bankCode, String accountNo, String holder, String paypalBatch) {}
+    /** What the learner sees of money going back: one row per transaction, or per session of it, with the last refund order. account: the masked one it goes to. */
     public record Returned(String providerTxn, long amount, OffsetDateTime paidAt, String status, String reason, OffsetDateTime updatedAt,
-                           String kind, UUID sessionId, String paypal) {}
+                           String kind, UUID sessionId, String account) {}
     /** Money waiting for an admin; the invoice fields are empty when nobody knows what it pays. sessionId: only that session's part waits. */
     public record Waiting(UUID id, UUID sessionId, String provider, String providerTxn, long amount, OffsetDateTime paidAt, String content, String reviewReason,
                           String chargeCode, UUID planId, UUID learnerId, String refundReason) {}
     record Stuck(long amount, String status, boolean partial) {}
     record Payer(UUID chargeId, String code, UUID planId, UUID learnerId) {}
 
-    /** paypal_email as the screens show it. */
-    public static final String MASKED = "left(paypal_email, 2) || '•••' || substring(paypal_email FROM '@.*$')";
-
     private static final String SELECT = """
-            SELECT f.id, f.receipt_id, f.session_id, r.provider, r.provider_txn, f.amount, f.reason, f.status, f.partial, f.paypal_email, f.paypal_batch
+            SELECT f.id, f.receipt_id, f.session_id, r.provider, r.provider_txn, f.amount, f.reason, f.status, f.partial, f.bank_code, f.account_no, f.holder, f.paypal_batch
             FROM refunds f JOIN receipts r ON r.id = f.receipt_id""";
 
     /** s = session_funds: the partner refused this session's refund and nobody ordered a new one. */
@@ -83,12 +83,13 @@ public class Refunds {
     public UUID order(UUID receiptId, UUID sessionId, long amount, String reason, UUID actor, String note, boolean partial) {
         UUID id = UUID.randomUUID();
         Optional<Payer> payer = payer(receiptId);
-        String email = !paypal.configured() ? null : payer.flatMap(p -> jdbc.sql("SELECT paypal_email FROM learner_refund_accounts WHERE learner_id = ?")
-                .param(p.learnerId()).query(String.class).optional()).orElse(null);
+        PartnerClient.Account to = payer.flatMap(p -> jdbc.sql("SELECT bank_code, account_no, holder FROM learner_refund_accounts WHERE learner_id = ?")
+                        .param(p.learnerId()).query(PartnerClient.Account.class).optional())
+                .filter(a -> !PaypalClient.BANK.equals(a.bankCode()) || paypal.configured()).orElse(new PartnerClient.Account(null, null, null));
         jdbc.sql("""
-                INSERT INTO refunds (id, receipt_id, session_id, amount, reason, status, requested_by, note, partial, paypal_email)
-                VALUES (?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?)""")
-                .params(id, receiptId, sessionId, amount, reason, actor, note, partial, email).update();
+                INSERT INTO refunds (id, receipt_id, session_id, amount, reason, status, requested_by, note, partial, bank_code, account_no, holder)
+                VALUES (?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?, ?)""")
+                .params(id, receiptId, sessionId, amount, reason, actor, note, partial, to.bankCode(), to.accountNo(), to.holder()).update();
         long ordered = jdbc.sql("SELECT sum(amount) FROM refunds WHERE receipt_id = ? AND status <> 'FAILED'").param(receiptId).query(Long.class).single();
         long received = jdbc.sql("SELECT amount FROM receipts WHERE id = ?").param(receiptId).query(Long.class).single();
         if (ordered > received) throw new IllegalStateException("Refunds " + ordered + " of receipt " + receiptId + " exceed " + received);
@@ -126,9 +127,9 @@ public class Refunds {
         }
         if (!done) {
             // Only the learner can correct the account; the admin's next order then takes the new one.
-            if (f.paypalEmail() != null) {
-                payer(f.receiptId()).ifPresent(p -> notifier.send(p.learnerId(), "REFUND_FAILED", "Chưa hoàn được " + money(f.amount()) + " vào PayPal",
-                        "Tiền không mất, quản trị viên sẽ hoàn lại. Kiểm tra email PayPal nhận tiền hoàn trong Hồ sơ.", "PROFILE", null));
+            if (f.bankCode() != null) {
+                payer(f.receiptId()).ifPresent(p -> notifier.send(p.learnerId(), "REFUND_FAILED", "Chưa hoàn được " + money(f.amount()) + " vào tài khoản của bạn",
+                        "Tiền không mất, quản trị viên sẽ hoàn lại. Kiểm tra tài khoản nhận tiền hoàn trong Hồ sơ.", "PROFILE", null));
             }
             return;
         }
@@ -136,7 +137,7 @@ public class Refunds {
             outbox.add(TOPIC, p.planId().toString(), "PaymentRefunded",
                     Map.of("chargeId", p.chargeId(), "planId", p.planId(), "amount", f.amount(), "reason", f.reason()));
             notifier.send(p.learnerId(), "PAYMENT_REFUNDED", "Đã hoàn " + money(f.amount()),
-                    "Hóa đơn " + p.code() + ": đã hoàn " + (f.paypalEmail() == null ? "theo giao dịch gốc " + f.providerTxn() : "vào tài khoản PayPal của bạn") + ".", p.planId());
+                    "Hóa đơn " + p.code() + ": đã hoàn " + (f.bankCode() == null ? "theo giao dịch gốc " + f.providerTxn() : "vào tài khoản nhận tiền hoàn của bạn") + ".", p.planId());
         });
     }
 
@@ -183,11 +184,11 @@ public class Refunds {
                 SELECT * FROM (
                     SELECT DISTINCT ON (f.receipt_id, f.session_id, f.partial) r.provider_txn, f.amount, r.paid_at,
                            CASE f.status WHEN 'DONE' THEN 'REFUNDED' WHEN 'FAILED' THEN 'REVIEW' ELSE 'REFUNDING' END AS status,
-                           f.reason, f.updated_at, c.kind, f.session_id, %s AS paypal
+                           f.reason, f.updated_at, c.kind, f.session_id, %s AS account
                     FROM refunds f JOIN receipts r ON r.id = f.receipt_id JOIN charges c ON c.id = r.charge_id
                     WHERE c.plan_id = :plan AND (:penalty::text IS NULL OR c.plan_version = :penalty)
                     ORDER BY f.receipt_id, f.session_id, f.partial, f.created_at DESC) last
-                ORDER BY updated_at DESC, provider_txn, session_id""".formatted(MASKED))
+                ORDER BY updated_at DESC, provider_txn, session_id""".formatted(Accounts.NAMED))
                 .param("plan", planId).param("penalty", penalty == null ? null : penalty.toString()).query(Returned.class).list();
     }
 

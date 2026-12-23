@@ -375,8 +375,11 @@ class PaymentPostgresTest {
                 .query(Long.class).single()); // a refused order is followed by a new one, with a new id
     }
 
-    ResultActions refundAccount(String email, UUID id, String role) throws Exception {
-        return call(put("/api/v1/payments/learner/refund-account").contentType(MediaType.APPLICATION_JSON).content("{\"email\":\"" + email + "\"}"), id, role);
+    ResultActions refundAccount(String email, UUID id, String role) throws Exception { return refundAccount("PAYPAL", email, id, role); }
+
+    ResultActions refundAccount(String bank, String accountNo, UUID id, String role) throws Exception {
+        return call(put("/api/v1/payments/learner/refund-account").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"bankCode\":\"" + bank + "\",\"accountNo\":\"" + accountNo + "\",\"holder\":\"BINH\"}"), id, role);
     }
 
     @Test
@@ -389,11 +392,11 @@ class PaymentPostgresTest {
             refundAccount("binh@example.com", learner, role).andExpect(status().isForbidden());
             call(get(url), learner, role).andExpect(status().isForbidden());
         }
-        refundAccount("binh@example.com", learner, "LEARNER").andExpect(status().isOk()).andExpect(jsonPath("$.email").value("bi•••@example.com"));
+        refundAccount("binh@example.com", learner, "LEARNER").andExpect(status().isOk()).andExpect(jsonPath("$.account.accountNo").value("bi•••@example.com"));
         verify(notifier).send(eq(learner), eq("REFUND_ACCOUNT_CHANGED"), any(), contains("bi•••@example.com"), eq("PROFILE"), any());
-        call(get(url), learner, "LEARNER").andExpect(jsonPath("$.email").value("bi•••@example.com")).andExpect(jsonPath("$.paypal").value(true));
-        call(get(url), UUID.randomUUID(), "LEARNER").andExpect(status().isOk()).andExpect(jsonPath("$.email").isEmpty());
-        call(delete(url), learner, "LEARNER").andExpect(status().isOk()).andExpect(jsonPath("$.email").isEmpty());
+        call(get(url), learner, "LEARNER").andExpect(jsonPath("$.account.accountNo").value("bi•••@example.com")).andExpect(jsonPath("$.paypal").value(true));
+        call(get(url), UUID.randomUUID(), "LEARNER").andExpect(status().isOk()).andExpect(jsonPath("$.account").isEmpty());
+        call(delete(url), learner, "LEARNER").andExpect(status().isOk()).andExpect(jsonPath("$.account").isEmpty());
         verify(notifier, times(2)).send(eq(learner), eq("REFUND_ACCOUNT_CHANGED"), any(), any(), eq("PROFILE"), any());
     }
 
@@ -430,12 +433,52 @@ class PaymentPostgresTest {
             verify(partner, times(0)).refund(eq(o), any(), any(), anyLong());
             verify(partner, times(0)).lookup(o);
         }
-        call(get("/api/v1/payments/plans/" + plan + "/charge"), learner, "LEARNER").andExpect(status().isOk()).andExpect(jsonPath("$.refunds[0].paypal").value("bi•••@example.com"));
+        call(get("/api/v1/payments/plans/" + plan + "/charge"), learner, "LEARNER").andExpect(status().isOk()).andExpect(jsonPath("$.refunds[0].account").value("PayPal bi•••@example.com"));
 
         call(delete("/api/v1/payments/learner/refund-account"), learner, "LEARNER").andExpect(status().isOk());
         String next = paid(start(), 1150000);
         jobs.runDue();
         verify(partner).refund(refundOf(next), "PARTNER_MOCK", next, 1150000L);
+    }
+
+    /** A bank account needs no PayPal: the partner checks it, carries the order out and answers like for any refund. */
+    @Test
+    void refundGoesToTheLearnersBankAccount() throws Exception {
+        doReturn(false).when(partner).verifyAccount(any());
+        refundAccount("VCB", "123456000", learner, "LEARNER").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ACCOUNT_REJECTED"));
+        refundAccount("VCB", "binh@example.com", learner, "LEARNER").andExpect(status().isBadRequest());
+        assertEquals(0L, jdbc.sql("SELECT count(*) FROM learner_refund_accounts WHERE learner_id = ?").param(learner).query(Long.class).single());
+        doReturn(true).when(partner).verifyAccount(any());
+        doNothing().when(partner).refundTo(any(), any(), any(), any(), anyLong());
+        refundAccount("VCB", "123456789", learner, "LEARNER").andExpect(status().isOk()).andExpect(jsonPath("$.account.bankCode").value("VCB"))
+                .andExpect(jsonPath("$.account.accountNo").value("•••• 6789"));
+        verify(notifier).send(eq(learner), eq("REFUND_ACCOUNT_CHANGED"), any(), contains("VCB •••• 6789"), eq("PROFILE"), any());
+
+        String txn = paid(start(), 1150000);
+        UUID order = refundOf(txn);
+        jobs.runDue();
+        verify(partner).refundTo(new PartnerClient.Account("VCB", "123456789", "BINH"), order, "PARTNER_MOCK", txn, 1150000L);
+        verify(partner, times(0)).refund(eq(order), any(), any(), anyLong());
+        verify(paypal, times(0)).pay(eq(order), any(), anyLong(), any());
+        assertEquals("SENT", refund(txn, "status"));
+        refunds.answered(order, "OK");
+        assertEquals("REFUNDED", receipt(txn));
+        call(get("/api/v1/payments/plans/" + plan + "/charge"), learner, "LEARNER").andExpect(jsonPath("$.refunds[0].account").value("VCB •••• 6789"));
+    }
+
+    @Test
+    void demoAccountsStartWithPaypal() {
+        String ours = "SELECT string_agg(bank_code || ' ' || account_no || ' ' || holder, ',' ORDER BY learner_id) FROM learner_refund_accounts WHERE learner_id::text LIKE '00000000-0000-0000-0000-%'";
+        DemoPaypalAccounts demo = new DemoPaypalAccounts(jdbc, paypal, "demo@example.com");
+        demo.reset(); // no PayPal keys
+        assertEquals(0L, jdbc.sql("SELECT count(*) FROM tutor_payout_accounts").query(Long.class).single());
+        when(paypal.configured()).thenReturn(true);
+        jdbc.sql("INSERT INTO learner_refund_accounts VALUES ('00000000-0000-0000-0000-000000000004', '123456789', app_now(), 'VCB', 'BINH')").update();
+        demo.reset();
+        demo.reset();
+        assertEquals("VCB 123456789 BINH,PAYPAL demo@example.com Hoc sinh Demo 2", jdbc.sql(ours).query(String.class).single());
+        assertEquals(17L, jdbc.sql("SELECT count(*) FROM tutor_payout_accounts WHERE account_no = 'demo@example.com'").query(Long.class).single());
+        assertEquals("Gia su Demo 17", jdbc.sql("SELECT holder FROM tutor_payout_accounts WHERE tutor_id = '00000000-0000-0000-0000-000000000117'").query(String.class).single());
     }
 
     @Test

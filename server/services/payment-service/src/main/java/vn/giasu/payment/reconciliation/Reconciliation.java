@@ -188,7 +188,7 @@ public class Reconciliation implements DemoJob {
                 "paid_at", first, last)) {
             if (!known.contains(o.id()) && (o.chargeId() == null || !o.id().equals(partner.query(o.chargeId()).providerRef()))) found.issues().add(missing(o, "PAYMENT"));
         }
-        for (String[] t : new String[][] {{"(SELECT * FROM refunds WHERE paypal_email IS NULL) f", "REFUND"}, {"(SELECT * FROM payouts WHERE bank_code <> 'PAYPAL') p", "PAYOUT"}}) {
+        for (String[] t : new String[][] {{"(SELECT * FROM refunds WHERE bank_code IS DISTINCT FROM 'PAYPAL') f", "REFUND"}, {"(SELECT * FROM payouts WHERE bank_code <> 'PAYPAL') p", "PAYOUT"}}) {
             for (Ours o : between("SELECT id::text, NULL::uuid AS charge_id, amount, sent_at AS at, status, '' AS reference FROM " + t[0]
                     + " WHERE status IN ('DONE', 'FAILED') AND", "sent_at", first, last)) {
                 // Asked by its id before it counts as missing: their date may be another one, say after a demo clock jump.

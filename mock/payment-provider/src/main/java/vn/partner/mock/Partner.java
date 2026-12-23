@@ -182,21 +182,24 @@ public class Partner {
     /**
      * A refund of an original transaction, of this partner or of another provider. Same commandId again does nothing new: the first
      * result stands. A payment made on this page can ask for its next refund to be refused, or done without a webhook (LATE), so the
-     * platform has to look it up.
+     * platform has to look it up. account: where the money goes instead of back to the payer; its number picks the case like for a payout.
      */
-    public String refund(UUID commandId, String provider, String providerTxn, long amount, String webhookUrl) {
+    public String refund(UUID commandId, String provider, String providerTxn, Account account, long amount, String webhookUrl) {
         Optional<String> done = result(commandId);
         if (done.isPresent()) return done.get();
         if (amount <= 0 || provider == null || providerTxn == null) throw new IllegalArgumentException("provider, providerTxn and amount > 0 are required");
+        if (account != null && !verify(account)) throw new IllegalArgumentException("account is not valid");
         String mode = OWN.equals(provider)
                 ? jdbc.sql("SELECT refund_mode FROM charges WHERE provider_ref = ?").param(providerTxn).query(String.class).optional().orElse("OK") : "OK";
-        String result = "REJECT".equals(mode) ? "REJECTED" : "OK";
+        String result = "REJECT".equals(mode) || account != null && refuses("REFUND", account) ? "REJECTED" : "OK";
         jdbc.sql("""
-                INSERT INTO commands (command_id, kind, provider, provider_txn, amount, result, webhook_url, created_at) VALUES (?, 'REFUND', ?, ?, ?, ?, ?, ?)
-                ON CONFLICT DO NOTHING""").params(commandId, provider, providerTxn, amount, result, webhookUrl, now()).update();
+                INSERT INTO commands (command_id, kind, provider, provider_txn, amount, result, webhook_url, bank_code, account_no, holder, created_at)
+                VALUES (?, 'REFUND', ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING""")
+                .params(commandId, provider, providerTxn, amount, result, webhookUrl, account == null ? null : account.bankCode(),
+                        account == null ? null : account.accountNo(), account == null ? null : account.holder(), now()).update();
         // Refused once only: the admin's new order for the same payment goes through.
         if ("REJECT".equals(mode)) jdbc.sql("UPDATE charges SET refund_mode = 'OK' WHERE provider_ref = ?").param(providerTxn).update();
-        if (!"LATE".equals(mode)) post(webhookUrl, Map.of("type", "COMMAND", "commandId", commandId, "kind", "REFUND", "result", result));
+        if (!"LATE".equals(mode) && (account == null || !account.accountNo().endsWith("888"))) post(webhookUrl, Map.of("type", "COMMAND", "commandId", commandId, "kind", "REFUND", "result", result));
         return result;
     }
 
@@ -217,9 +220,7 @@ public class Partner {
         if (amount <= 0 || lines == null || lines.stream().mapToLong(Line::amount).sum() != amount) {
             throw new IllegalArgumentException("amount must be > 0 and equal the sum of the lines");
         }
-        boolean refusedBefore = jdbc.sql("SELECT count(*) FROM commands WHERE kind = 'PAYOUT' AND account_no = ? AND result = 'REJECTED'")
-                .param(account.accountNo()).query(Long.class).single() > 0;
-        String result = account.accountNo().endsWith("999") && !refusedBefore ? "REJECTED" : "OK";
+        String result = refuses("PAYOUT", account) ? "REJECTED" : "OK";
         String reference = "OK".equals(result) ? "CHI" + ThreadLocalRandom.current().nextLong(1_000_000_000L, 9_999_999_999L) : null;
         jdbc.sql("""
                 INSERT INTO commands (command_id, kind, amount, result, webhook_url, reference, tutor_id, bank_code, account_no, holder, lines, created_at)
@@ -236,6 +237,12 @@ public class Partner {
             post(webhookUrl, body);
         }
         return result;
+    }
+
+    /** An account ending in 999 refuses its first order of a kind. */
+    private boolean refuses(String kind, Account account) {
+        return account.accountNo().endsWith("999") && jdbc.sql("SELECT count(*) FROM commands WHERE kind = ? AND account_no = ? AND result = 'REJECTED'")
+                .params(kind, account.accountNo()).query(Long.class).single() == 0;
     }
 
     public Optional<String> result(UUID commandId) { return answer(commandId).map(Answer::result); }

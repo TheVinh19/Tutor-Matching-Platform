@@ -1,17 +1,12 @@
 package vn.giasu.payment.payouts;
 
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Pattern;
-import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.YearMonth;
 import java.util.List;
 import java.util.UUID;
-import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -21,36 +16,26 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 import vn.giasu.common.time.AppTime;
-import vn.giasu.common.web.ApiException;
-import vn.giasu.payment.partner.PartnerClient;
-import vn.giasu.payment.partner.PaypalClient;
+import vn.giasu.payment.partner.Accounts;
 
 /** The tutor's own money: what is expected, locked, earned and paid, how each amount is worked out, and the account it goes to. */
 @RestController
 @PreAuthorize("hasRole('TUTOR')")
 class IncomeController {
-    /** accountNo: digits of a bank account, or the email of a PayPal one (bankCode PAYPAL). */
-    record AccountRequest(@NotNull @Pattern(regexp = "[A-Z]{2,16}") String bankCode,
-                          @NotNull @Size(max = 127) @Pattern(regexp = "\\d{6,19}|[^@\\s]{1,64}@[^@\\s.]+(\\.[^@\\s.]+)+") String accountNo,
-                          @NotBlank @Size(max = 100) String holder) {}
-    /** accountNo: masked. */
-    record AccountView(String bankCode, String accountNo, String holder, OffsetDateTime updatedAt) {}
     /** The tutor's part by where it is. held: taught or not yet, still with Lumi. owed: to be given back after a refund. */
     record Totals(long held, long locked, long eligible, long paying, long paid, long owed) {}
     record FundView(UUID sessionId, UUID planId, String kind, long amount, int feePercent, long tutorAmount, String status, OffsetDateTime plannedAt,
                     LocalDate serviceDate, OffsetDateTime eligibleAt, UUID payoutId, UUID caseId, OffsetDateTime returnedAt) {}
     record PayoutView(UUID id, LocalDate month, long amount, BigDecimal usd, String status, String reference, OffsetDateTime updatedAt) {}
     /** paypal: whether a PayPal account can be saved. */
-    record IncomeView(AccountView account, boolean paypal, Totals totals, OffsetDateTime nextCutoff, OffsetDateTime nextPayday, List<FundView> funds, List<PayoutView> payouts) {}
+    record IncomeView(Accounts.View account, boolean paypal, Totals totals, OffsetDateTime nextCutoff, OffsetDateTime nextPayday, List<FundView> funds, List<PayoutView> payouts) {}
 
     private final JdbcClient jdbc;
-    private final PartnerClient partner;
-    private final PaypalClient paypal;
+    private final Accounts accounts;
 
-    IncomeController(JdbcClient jdbc, PartnerClient partner, PaypalClient paypal) {
+    IncomeController(JdbcClient jdbc, Accounts accounts) {
         this.jdbc = jdbc;
-        this.partner = partner;
-        this.paypal = paypal;
+        this.accounts = accounts;
     }
 
     /** shortcut: the latest 500 amounts; add paging when a tutor has more. Totals cover all of them. */
@@ -76,25 +61,14 @@ class IncomeController {
                 WHERE p.tutor_id = ? ORDER BY p.created_at DESC, p.id LIMIT 60""").param(tutor).query(PayoutView.class).list();
         OffsetDateTime now = AppTime.now();
         YearMonth month = YearMonth.from(AppTime.today());
-        return new IncomeView(account(tutor), paypal.configured(), totals, Payouts.cutoff(Payouts.cutoff(month).isAfter(now) ? month : month.plusMonths(1)),
+        return new IncomeView(account(tutor), accounts.paypal(), totals, Payouts.cutoff(Payouts.cutoff(month).isAfter(now) ? month : month.plusMonths(1)),
                 Payouts.payday(Payouts.payday(month).isAfter(now) ? month : month.plusMonths(1)), funds, payouts);
     }
 
-    /**
-     * The partner checks a bank account before it is kept; a refused one replaces nothing that works. PayPal has no such check: a wrong
-     * email shows when it is paid.
-     */
     @PutMapping("/api/v1/payments/tutor/payout-account")
-    AccountView save(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody AccountRequest r) {
+    Accounts.View save(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody Accounts.Request r) {
+        accounts.check(r);
         UUID tutor = UUID.fromString(jwt.getSubject());
-        boolean isPaypal = PaypalClient.BANK.equals(r.bankCode());
-        if (isPaypal != r.accountNo().contains("@")) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_ACCOUNT", "PayPal cần email, ngân hàng cần số tài khoản");
-        }
-        if (isPaypal && !paypal.configured()) throw new ApiException(HttpStatus.CONFLICT, "PAYPAL_UNAVAILABLE", "Lumi chưa bật chi trả qua PayPal");
-        if (!isPaypal && !partner.verifyAccount(new PartnerClient.Account(r.bankCode(), r.accountNo(), r.holder().strip()))) {
-            throw new ApiException(HttpStatus.CONFLICT, "ACCOUNT_REJECTED", "Ngân hàng không xác nhận tài khoản này, kiểm tra lại số tài khoản và tên");
-        }
         jdbc.sql("""
                 INSERT INTO tutor_payout_accounts (tutor_id, bank_code, account_no, holder) VALUES (?, ?, ?, ?)
                 ON CONFLICT (tutor_id) DO UPDATE SET bank_code = excluded.bank_code, account_no = excluded.account_no, holder = excluded.holder,
@@ -102,8 +76,8 @@ class IncomeController {
         return account(tutor);
     }
 
-    private AccountView account(UUID tutor) {
-        return jdbc.sql("SELECT bank_code, " + Payouts.MASKED + " AS account_no, holder, updated_at FROM tutor_payout_accounts WHERE tutor_id = ?")
-                .param(tutor).query(AccountView.class).optional().orElse(null);
+    private Accounts.View account(UUID tutor) {
+        return jdbc.sql("SELECT bank_code, " + Accounts.MASKED + " AS account_no, holder, updated_at FROM tutor_payout_accounts WHERE tutor_id = ?")
+                .param(tutor).query(Accounts.View.class).optional().orElse(null);
     }
 }

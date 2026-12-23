@@ -50,8 +50,8 @@ public class PaymentJobs implements DemoJob {
     public synchronized void runDue() {
         jdbc.sql("UPDATE charges SET status = 'EXPIRED', updated_at = app_now() WHERE status = 'PENDING' AND expires_at <= app_now()").update();
         // Apart, so that orders waiting for PayPal never fill the list of the others.
-        refunds.find("f.status = 'PENDING' AND f.paypal_email IS NULL").forEach(this::send);
-        refunds.find("f.status = 'PENDING' AND f.paypal_email IS NOT NULL").forEach(this::sendByPaypal);
+        refunds.find("f.status = 'PENDING' AND f.bank_code IS DISTINCT FROM 'PAYPAL'").forEach(this::send);
+        refunds.find("f.status = 'PENDING' AND f.bank_code = 'PAYPAL'").forEach(this::sendByPaypal);
         refunds.find("f.status = 'SENT' AND f.updated_at <= app_now() - interval '1 minute'").forEach(this::lookup);
         resendUnanswered();
     }
@@ -70,7 +70,8 @@ public class PaymentJobs implements DemoJob {
     /** Sent here and not where the order is written: the partner answers on the same rows by webhook, so they must be committed. */
     private void send(Refunds.Refund f) {
         try {
-            partner.refund(f.id(), f.provider(), f.providerTxn(), f.amount());
+            if (f.bankCode() == null) partner.refund(f.id(), f.provider(), f.providerTxn(), f.amount());
+            else partner.refundTo(new PartnerClient.Account(f.bankCode(), f.accountNo(), f.holder()), f.id(), f.provider(), f.providerTxn(), f.amount());
             refunds.sent(f.id());
         } catch (RestClientException e) {
             log.warn("Refund {} not sent, retrying: {}", f.id(), e.getMessage());
@@ -81,7 +82,7 @@ public class PaymentJobs implements DemoJob {
     private void sendByPaypal(Refunds.Refund f) {
         if (System.nanoTime() - paypalFailedAt < QUIET_NANOS) return;
         try {
-            paypal.pay(f.id(), f.paypalEmail(), f.amount(), "Lumi hoàn tiền học")
+            paypal.pay(f.id(), f.accountNo(), f.amount(), "Lumi hoàn tiền học")
                     .ifPresentOrElse(o -> refunds.sentByPaypal(f.id(), o), () -> refunds.answered(f.id(), "REJECTED"));
         } catch (RestClientException e) {
             paypalFailedAt = System.nanoTime();
@@ -92,7 +93,7 @@ public class PaymentJobs implements DemoJob {
     /** Asks the partner what became of an order whose answer never arrived. */
     void lookup(Refunds.Refund f) {
         try {
-            if (f.paypalEmail() != null) {
+            if (PaypalClient.BANK.equals(f.bankCode())) {
                 refunds.answered(f.id(), paypal.answer(f.id(), f.paypalBatch()).result());
                 refunds.stillOpen(f.id(), true); // no effect after a final answer
                 return;
@@ -111,7 +112,7 @@ public class PaymentJobs implements DemoJob {
         return jdbc.sql("""
                 SELECT min(t) FROM (
                     SELECT expires_at AS t FROM charges WHERE status = 'PENDING'
-                    UNION ALL SELECT updated_at + interval '1 minute' FROM refunds WHERE status = 'SENT' AND paypal_email IS NULL
+                    UNION ALL SELECT updated_at + interval '1 minute' FROM refunds WHERE status = 'SENT' AND bank_code IS DISTINCT FROM 'PAYPAL'
                 ) due WHERE t > app_now()""").query(OffsetDateTime.class).optional().map(OffsetDateTime::toInstant);
     }
 

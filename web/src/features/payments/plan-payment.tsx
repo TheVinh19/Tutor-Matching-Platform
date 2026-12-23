@@ -226,7 +226,7 @@ export function Refunds({ items }: { items: Refund[] }) {
               <span className="flex items-center justify-between gap-2 font-medium">{fmtMoney(r.amount)} <StatusBadge value={REFUND_STATUS[r.status]} /></span>
               <span className="text-muted-foreground">{REFUND_REASON[r.reason]}{r.status === "REVIEW" && " Quản trị viên đang xử lý, tiền không mất."}</span>
               <span className="text-xs text-muted-foreground">Trả lúc {fmtDateTime(r.paidAt)} · Mã giao dịch <span className="font-mono">{r.providerTxn}</span></span>
-              <span className="text-xs text-muted-foreground">Nơi nhận: {r.paypal ? <>PayPal <span className="font-mono break-all">{r.paypal}</span></> : "giao dịch đã thanh toán"}</span>
+              <span className="text-xs text-muted-foreground">Nơi nhận: {r.account ? <span className="font-mono break-all">{r.account}</span> : "giao dịch đã thanh toán"}</span>
             </li>
           ))}
         </ul>

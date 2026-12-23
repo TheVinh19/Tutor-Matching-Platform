@@ -314,7 +314,7 @@ class ReconciliationPostgresTest {
         UUID charge = invoice();
         paid(charge, "PAY1", 399000, "2030-02-20T08:05:00");
         listed("PAYMENT", "PAY1", charge.toString(), 399000, "PAID", "2030-02-20T08:05:00");
-        UUID refund = jdbc.sql("UPDATE refunds SET paypal_email = 'binh@example.com' RETURNING id").query(UUID.class).single();
+        UUID refund = jdbc.sql("UPDATE refunds SET bank_code = 'PAYPAL', account_no = 'binh@example.com', holder = 'BINH' RETURNING id").query(UUID.class).single();
         refunds.sent(refund);
         refunds.answered(refund, "OK");
         compareAt("2030-02-21T02:00:00");

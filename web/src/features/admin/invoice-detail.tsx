@@ -55,7 +55,7 @@ export function InvoiceDetailView({ id }: { id: string }) {
                 <div key={f.id} className="border-t pt-3">
                   <b>Hoàn {fmtMoney(f.amount)}</b> · {name(f.sessionId)} <StatusBadge value={REFUND_ORDER[f.status]} />
                   <p className="text-xs text-muted-foreground">{fmtDateTime(f.updatedAt)} · theo giao dịch <span className="font-mono break-all">{f.providerTxn}</span> · {REFUND_REASON[f.reason]}</p>
-                  {f.paypal && <p className="text-xs text-muted-foreground">Vào PayPal <span className="font-mono break-all">{f.paypal}</span>{fmtUsd(f.usd)}</p>}
+                  {f.account && <p className="text-xs text-muted-foreground">Vào tài khoản <span className="font-mono break-all">{f.account}</span>{fmtUsd(f.usd)}</p>}
                   {f.requestedBy && <p className="text-xs break-words text-muted-foreground">Quản trị viên <span className="font-mono">{shortId(f.requestedBy)}</span>: {f.note}</p>}
                 </div>
               ))}
