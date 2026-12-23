@@ -15,6 +15,7 @@ import vn.giasu.common.events.Outbox;
 import vn.giasu.common.time.AppTime;
 import vn.giasu.common.time.DemoJob;
 import vn.giasu.payment.partner.PartnerClient;
+import vn.giasu.payment.partner.PaypalClient;
 import vn.giasu.payment.refunds.Refunds;
 
 /**
@@ -25,16 +26,20 @@ import vn.giasu.payment.refunds.Refunds;
 public class PaymentJobs implements DemoJob {
     private static final Logger log = LoggerFactory.getLogger(PaymentJobs.class);
     private static final Duration ANSWER_WAIT = Duration.ofMinutes(10);
+    private static final long QUIET_NANOS = Duration.ofMinutes(1).toNanos();
 
     private final JdbcClient jdbc;
     private final Refunds refunds;
     private final PartnerClient partner;
+    private final PaypalClient paypal;
     private final Outbox outbox;
+    private long paypalFailedAt = System.nanoTime() - QUIET_NANOS;
 
-    PaymentJobs(JdbcClient jdbc, Refunds refunds, PartnerClient partner, Outbox outbox) {
+    PaymentJobs(JdbcClient jdbc, Refunds refunds, PartnerClient partner, PaypalClient paypal, Outbox outbox) {
         this.jdbc = jdbc;
         this.refunds = refunds;
         this.partner = partner;
+        this.paypal = paypal;
         this.outbox = outbox;
     }
 
@@ -44,7 +49,9 @@ public class PaymentJobs implements DemoJob {
     @Override
     public synchronized void runDue() {
         jdbc.sql("UPDATE charges SET status = 'EXPIRED', updated_at = app_now() WHERE status = 'PENDING' AND expires_at <= app_now()").update();
-        refunds.find("f.status = 'PENDING'").forEach(this::send);
+        // Apart, so that orders waiting for PayPal never fill the list of the others.
+        refunds.find("f.status = 'PENDING' AND f.paypal_email IS NULL").forEach(this::send);
+        refunds.find("f.status = 'PENDING' AND f.paypal_email IS NOT NULL").forEach(this::sendByPaypal);
         refunds.find("f.status = 'SENT' AND f.updated_at <= app_now() - interval '1 minute'").forEach(this::lookup);
         resendUnanswered();
     }
@@ -70,9 +77,26 @@ public class PaymentJobs implements DemoJob {
         }
     }
 
+    /** After a failed attempt PayPal is left alone for a minute. */
+    private void sendByPaypal(Refunds.Refund f) {
+        if (System.nanoTime() - paypalFailedAt < QUIET_NANOS) return;
+        try {
+            paypal.pay(f.id(), f.paypalEmail(), f.amount(), "Lumi hoàn tiền học")
+                    .ifPresentOrElse(o -> refunds.sentByPaypal(f.id(), o), () -> refunds.answered(f.id(), "REJECTED"));
+        } catch (RestClientException e) {
+            paypalFailedAt = System.nanoTime();
+            log.warn("Refund {} not sent to PayPal, retrying: {}", f.id(), e.getMessage());
+        }
+    }
+
     /** Asks the partner what became of an order whose answer never arrived. */
     void lookup(Refunds.Refund f) {
         try {
+            if (f.paypalEmail() != null) {
+                refunds.answered(f.id(), paypal.answer(f.id(), f.paypalBatch()).result());
+                refunds.stillOpen(f.id(), true); // no effect after a final answer
+                return;
+            }
             String result = partner.lookup(f.id());
             refunds.answered(f.id(), result);
             refunds.stillOpen(f.id(), !"NOT_FOUND".equals(result));
@@ -81,12 +105,13 @@ public class PaymentJobs implements DemoJob {
         }
     }
 
+    /** A PayPal order is no reason for the demo clock to stop: PayPal answers in real time. */
     @Override
     public Optional<Instant> nextDue() {
         return jdbc.sql("""
                 SELECT min(t) FROM (
                     SELECT expires_at AS t FROM charges WHERE status = 'PENDING'
-                    UNION ALL SELECT updated_at + interval '1 minute' FROM refunds WHERE status = 'SENT'
+                    UNION ALL SELECT updated_at + interval '1 minute' FROM refunds WHERE status = 'SENT' AND paypal_email IS NULL
                 ) due WHERE t > app_now()""").query(OffsetDateTime.class).optional().map(OffsetDateTime::toInstant);
     }
 

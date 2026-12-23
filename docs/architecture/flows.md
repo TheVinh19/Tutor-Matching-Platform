@@ -120,7 +120,7 @@ flowchart TD
     C --> D{Khớp hóa đơn nào?}
     D -->|không| R[Giao dịch chờ xử lý<br/>admin hoàn tay]
     D -->|có| E{Đúng hạn, đúng số tiền,<br/>chưa trả trước đó?}
-    E -->|không| H[Hoàn toàn bộ về giao dịch gốc]
+    E -->|không| H[Hoàn toàn bộ vào PayPal học sinh đã khai<br/>chưa khai: về giao dịch gốc]
     E -->|có| G[Hóa đơn PAID, giữ tiền theo từng buổi<br/>sự kiện PaymentSucceeded]
     G --> K{Booking: kế hoạch còn giữ lịch,<br/>đúng phiên bản?}
     K -->|có| OK([PlanConfirmed<br/>plan CONFIRMED])

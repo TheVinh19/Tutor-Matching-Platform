@@ -29,7 +29,7 @@ public class Notifier {
 
     public void send(UUID recipientId, String type, String title, String body, UUID planId) { send(recipientId, type, title, body, "PLAN", planId); }
 
-    /** refType tells the web which page the notice opens: PLAN, or INCOME for the tutor's own income page (no refId). */
+    /** refType tells the web which page the notice opens: PLAN, INCOME for the tutor's own income page, or PROFILE for their profile (no refId). */
     public void send(UUID recipientId, String type, String title, String body, String refType, UUID refId) {
         Notice notice = new Notice(recipientId, type, title, body, refType, refId);
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {

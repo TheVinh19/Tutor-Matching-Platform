@@ -72,7 +72,7 @@ public class PayoutJobs implements DemoJob {
     private void sendByPaypal(Payouts.Payout p) {
         if (System.nanoTime() - paypalFailedAt < QUIET_NANOS) return;
         try {
-            paypal.pay(p.id(), p.accountNo(), p.amount()).ifPresentOrElse(o -> payouts.sentByPaypal(p.id(), o), () -> payouts.answered(p.id(), "REJECTED", null));
+            paypal.pay(p.id(), p.accountNo(), p.amount(), "Lumi chuyển tiền dạy").ifPresentOrElse(o -> payouts.sentByPaypal(p.id(), o), () -> payouts.answered(p.id(), "REJECTED", null));
         } catch (RestClientException e) {
             paypalFailedAt = System.nanoTime();
             log.warn("Payout {} not sent to PayPal, retrying: {}", p.id(), e.getMessage());

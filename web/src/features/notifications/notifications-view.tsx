@@ -26,6 +26,7 @@ export function NotificationsView({ base }: { base: "/learner" | "/tutor" }) {
             <div className="flex gap-2">
               {n.refType === "PLAN" && n.refId && <Link href={`${base}/plans/${n.refId}`} className="text-sm text-primary hover:underline">Xem</Link>}
               {n.refType === "INCOME" && <Link href={`${base}/income`} className="text-sm text-primary hover:underline">Xem</Link>}
+              {n.refType === "PROFILE" && <Link href={`${base}/profile`} className="text-sm text-primary hover:underline">Xem</Link>}
               {n.refType === "SESSION" && <Link href={`${base}/schedule`} className="text-sm text-primary hover:underline">Xem lịch</Link>}
               {!n.readAt && <Button size="sm" variant="ghost" onClick={() => markRead(n.id)}>Đã đọc</Button>}
             </div>

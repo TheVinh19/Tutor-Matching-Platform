@@ -406,7 +406,7 @@ function SlotChangeCard({ detail, role, onDone }: { detail: PlanDetail; role: Ro
           {quoted !== null && (
             <div role="alertdialog" aria-labelledby="sc-price" className="grid gap-2 rounded-xl border border-primary/40 bg-accent p-3 text-sm">
               <p id="sc-price" className="font-semibold">Học phí thay đổi: {priceText(quoted)}.</p>
-              <p>{quoted > 0 ? "Sau khi bên kia đồng ý, học viên đóng phần chênh thì lịch mới có hiệu lực." : "Phần chênh được hoàn theo giao dịch gốc khi bên kia đồng ý."}</p>
+              <p>{quoted > 0 ? "Sau khi bên kia đồng ý, học viên đóng phần chênh thì lịch mới có hiệu lực." : "Phần chênh được hoàn lại khi bên kia đồng ý."}</p>
               <div className="flex gap-2">
                 <Button type="button" disabled={pending} onClick={() => void send(quoted)}>Gửi đề nghị với mức này</Button>
                 <Button type="button" variant="ghost" onClick={() => setQuoted(null)}>Thôi</Button>

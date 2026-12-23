@@ -305,14 +305,14 @@ class PayoutPostgresTest {
         call(put(url).content(good), tutor, "TUTOR").andExpect(status().isOk()).andExpect(jsonPath("$.accountNo").value("gi•••@example.com"));
         verify(partner, never()).verifyAccount(any());
         allAccepted();
-        when(paypal.pay(any(), any(), anyLong())).thenReturn(Optional.empty(), Optional.of(new PaypalClient.Order("B1", new BigDecimal("27.20"))));
+        when(paypal.pay(any(), any(), anyLong(), any())).thenReturn(Optional.empty(), Optional.of(new PaypalClient.Order("B1", new BigDecimal("27.20"))));
         runAt("2030-03-10T00:00:00");
         UUID refused = payout();
         assertEquals("FAILED", text("SELECT status FROM payouts WHERE id = ?", refused));
         assertEquals("ELIGIBLE", fund(0));
         call(post("/api/v1/payments/admin/payouts/" + refused + "/retry"), admin, "ADMIN").andExpect(status().isOk());
         UUID order = jdbc.sql("SELECT id FROM payouts WHERE status = 'SENT'").query(UUID.class).single();
-        verify(paypal).pay(order, "giasu@example.com", 680000);
+        verify(paypal).pay(order, "giasu@example.com", 680000, "Lumi chuyển tiền dạy");
         verify(partner, never()).payout(any(), any(), any(), anyLong(), any());
         assertEquals(vn("2030-04-08T23:59:00").toInstant(), jobs.nextDue().orElseThrow()); // PayPal does not hold the demo clock
 

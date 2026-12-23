@@ -64,9 +64,9 @@ class PaypalClientTest {
     @Test
     void sendsDollarsUnderThePayoutId() {
         created(201, "{\"batch_header\":{\"payout_batch_id\":\"B1\",\"batch_status\":\"PENDING\"},\"links\":[]}");
-        assertEquals(new PaypalClient.Order("B1", new BigDecimal("27.20")), paypal.pay(id, "gs@example.com", 680000).orElseThrow());
+        assertEquals(new PaypalClient.Order("B1", new BigDecimal("27.20")), paypal.pay(id, "gs@example.com", 680000, "Lumi hoàn tiền học").orElseThrow());
         String sent = bodies.getLast();
-        assertTrue(sent.contains("\"sender_batch_id\":\"" + id + "\"") && sent.contains("\"27.20\"") && sent.contains("gs@example.com"), sent);
+        assertTrue(sent.contains("\"sender_batch_id\":\"" + id + "\"") && sent.contains("\"27.20\"") && sent.contains("gs@example.com") && sent.contains("Lumi hoàn tiền học"), sent);
         assertEquals(new BigDecimal("0.01"), paypal.usd(1)); // never nothing
     }
 
@@ -74,18 +74,18 @@ class PaypalClientTest {
     void anOrderPaypalAlreadyHasIsFoundNotRefused() {
         created(400, "{\"name\":\"USER_BUSINESS_ERROR\",\"details\":[{\"field\":\"SENDER_BATCH_ID\",\"location\":\"body\",\"issue\":\"Batch with given sender_batch_id already exists\","
                 + "\"link\":[{\"href\":\"https://api.sandbox.paypal.com/v1/payments/payouts/B1\",\"rel\":\"self\"}]}],\"links\":[]}");
-        assertEquals("B1", paypal.pay(id, "gs@example.com", 680000).orElseThrow().batchId());
+        assertEquals("B1", paypal.pay(id, "gs@example.com", 680000, "Lumi hoàn tiền học").orElseThrow().batchId());
     }
 
     @Test
     void refusedForGoodOrTriedAgain() {
         created(422, "{\"name\":\"INSUFFICIENT_FUNDS\",\"message\":\"x\"}");
-        assertTrue(paypal.pay(id, "gs@example.com", 680000).isEmpty());
+        assertTrue(paypal.pay(id, "gs@example.com", 680000, "Lumi hoàn tiền học").isEmpty());
         for (int status : List.of(403, 429, 500)) {
             created(status, "{\"name\":\"X\"}");
-            assertThrows(RestClientException.class, () -> paypal.pay(id, "gs@example.com", 680000));
+            assertThrows(RestClientException.class, () -> paypal.pay(id, "gs@example.com", 680000, "Lumi hoàn tiền học"));
         }
-        assertThrows(RestClientException.class, () -> client("").pay(id, "gs@example.com", 680000));
+        assertThrows(RestClientException.class, () -> client("").pay(id, "gs@example.com", 680000, "Lumi hoàn tiền học"));
     }
 
     @Test

@@ -60,15 +60,15 @@ public class PaypalClient {
     BigDecimal usd(long vnd) { return BigDecimal.valueOf(vnd).divide(vndPerUsd, 2, RoundingMode.HALF_UP).max(CENT); }
 
     /**
-     * Sends one order; empty when PayPal refuses it for good. PayPal takes a payoutId once (for 30 days), so after a lost answer the same
+     * Sends one order (payoutId: a payout or a refund of ours; subject: of PayPal's mail to them); empty when PayPal refuses it for good. PayPal takes a payoutId once (for 30 days), so after a lost answer the same
      * call finds the first order instead of paying twice.
      */
-    public Optional<Order> pay(UUID payoutId, String email, long vnd) {
+    public Optional<Order> pay(UUID payoutId, String email, long vnd, String subject) {
         String token = token();
         BigDecimal usd = usd(vnd);
         try {
             Created created = http.post().uri("/v1/payments/payouts").headers(h -> h.setBearerAuth(token)).contentType(MediaType.APPLICATION_JSON).body(Map.of(
-                    "sender_batch_header", Map.of("sender_batch_id", payoutId.toString(), "email_subject", "Lumi chuyển tiền dạy"),
+                    "sender_batch_header", Map.of("sender_batch_id", payoutId.toString(), "email_subject", subject),
                     "items", List.of(Map.of("recipient_type", "EMAIL", "receiver", email, "sender_item_id", payoutId.toString(), "note", "Lumi " + payoutId,
                             "amount", Map.of("value", usd.toPlainString(), "currency", "USD"))))).retrieve().body(Created.class);
             return Optional.of(new Order(created.header().id(), usd));
@@ -84,7 +84,7 @@ public class PaypalClient {
 
     /**
      * OK, REJECTED, or PENDING while PayPal is still at it. Money for an email without a PayPal account would wait there for 30 days:
-     * it is called back, so that an admin can pay again once the tutor has corrected the email.
+     * it is called back, so that an admin can pay again once the email is corrected.
      */
     public PartnerClient.CommandResult answer(UUID payoutId, String batchId) {
         String token = token();
