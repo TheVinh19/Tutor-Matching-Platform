@@ -52,6 +52,7 @@ services:
 
   identity-service:
     profiles: [app]
+    image: ghcr.io/thevinh19/lumi-identity-service:${IMAGE_TAG:-local}
     build:
       context: ../server
       args:
@@ -77,6 +78,7 @@ services:
 
   tutor-service:
     profiles: [app]
+    image: ghcr.io/thevinh19/lumi-tutor-service:${IMAGE_TAG:-local}
     build:
       context: ../server
       args:
@@ -94,6 +96,7 @@ services:
 
   booking-service:
     profiles: [app]
+    image: ghcr.io/thevinh19/lumi-booking-service:${IMAGE_TAG:-local}
     build:
       context: ../server
       args:
@@ -114,6 +117,7 @@ services:
 
   payment-service:
     profiles: [app]
+    image: ghcr.io/thevinh19/lumi-payment-service:${IMAGE_TAG:-local}
     build:
       context: ../server
       args:
@@ -141,6 +145,7 @@ services:
   # Mock licensed escrow partner (spec 2026-12-10): own app, own database, own keys. Its payment page is opened by the learner.
   payment-provider:
     profiles: [app]
+    image: ghcr.io/thevinh19/lumi-payment-provider:${IMAGE_TAG:-local}
     build: ../mock/payment-provider
     ports: ["127.0.0.1:9000:9000"]
     environment:
@@ -156,6 +161,7 @@ services:
 
   notification-service:
     profiles: [app]
+    image: ghcr.io/thevinh19/lumi-notification-service:${IMAGE_TAG:-local}
     build:
       context: ../server
       args:
@@ -174,6 +180,7 @@ services:
 
   assessment-service:
     profiles: [app]
+    image: ghcr.io/thevinh19/lumi-assessment-service:${IMAGE_TAG:-local}
     build:
       context: ../server
       args:
@@ -192,6 +199,7 @@ services:
 
   care-service:
     profiles: [app]
+    image: ghcr.io/thevinh19/lumi-care-service:${IMAGE_TAG:-local}
     build:
       context: ../server
       args:
@@ -212,6 +220,7 @@ services:
 
   ai-service:
     profiles: [app]
+    image: ghcr.io/thevinh19/lumi-ai-service:${IMAGE_TAG:-local}
     build:
       context: ../server
       args:
@@ -236,6 +245,7 @@ services:
 
   api-gateway:
     profiles: [app]
+    image: ghcr.io/thevinh19/lumi-api-gateway:${IMAGE_TAG:-local}
     build:
       context: ../server
       args:
@@ -254,6 +264,7 @@ services:
     depends_on: [identity-service, tutor-service, booking-service, payment-service, notification-service, assessment-service, care-service, ai-service]
   web:
     profiles: [app]
+    image: ghcr.io/thevinh19/lumi-web:${IMAGE_TAG:-local}
     build: ../web
     ports: ["127.0.0.1:3000:3000"]
     environment:
