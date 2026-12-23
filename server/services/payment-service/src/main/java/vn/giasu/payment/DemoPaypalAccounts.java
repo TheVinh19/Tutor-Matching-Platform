@@ -35,11 +35,11 @@ class DemoPaypalAccounts implements ApplicationRunner, DemoJob {
     @Override
     public void reset() {
         if (email.isBlank() || !paypal.configured()) return;
-        // Ids: tutor1 and 2 are ...002 and 003, tutor3 to 17 are ...103 to 117, learner1 and 2 are ...004 and 005.
+        // Ids: tutor1 and 2 are ...002 and 003, tutor3 to 57 are ...103 to 157, learner1 and 2 are ...004 and 005.
         jdbc.sql("""
                 INSERT INTO tutor_payout_accounts (tutor_id, bank_code, account_no, holder)
                 SELECT ('00000000-0000-0000-0000-' || lpad((CASE WHEN n <= 2 THEN n + 1 ELSE n + 100 END)::text, 12, '0'))::uuid, 'PAYPAL', ?, 'Gia su Demo ' || n
-                FROM generate_series(1, 17) n ON CONFLICT DO NOTHING""").param(email).update();
+                FROM generate_series(1, 57) n ON CONFLICT DO NOTHING""").param(email).update();
         jdbc.sql("""
                 INSERT INTO learner_refund_accounts (learner_id, bank_code, account_no, holder)
                 SELECT ('00000000-0000-0000-0000-' || lpad((n + 3)::text, 12, '0'))::uuid, 'PAYPAL', ?, 'Hoc sinh Demo ' || n

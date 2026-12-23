@@ -1,4 +1,4 @@
-# Resets to the demo seed: keeps the demo accounts (ids 00000000-0000-0000-0000-*: admin, CSKH, tutor1..tutor17,
+# Resets to the demo seed: keeps the demo accounts (ids 00000000-0000-0000-0000-*: admin, CSKH, tutor1..tutor57,
 # learner1/2) with their seeded profiles, availability and the seed plan; deletes every other account and all activity
 # (plans, sessions, cases, reviews, exams, tickets, chats, notices), and puts the demo clock back to real time. Run from infra/:  powershell -File postgres/clean-non-demo.ps1
 # Needs the stack running (postgres container). Irreversible. The admin page /admin/demo (reset button) does the same

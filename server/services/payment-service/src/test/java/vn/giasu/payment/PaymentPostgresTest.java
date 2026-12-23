@@ -477,8 +477,8 @@ class PaymentPostgresTest {
         demo.reset();
         demo.reset();
         assertEquals("VCB 123456789 BINH,PAYPAL demo@example.com Hoc sinh Demo 2", jdbc.sql(ours).query(String.class).single());
-        assertEquals(17L, jdbc.sql("SELECT count(*) FROM tutor_payout_accounts WHERE account_no = 'demo@example.com'").query(Long.class).single());
-        assertEquals("Gia su Demo 17", jdbc.sql("SELECT holder FROM tutor_payout_accounts WHERE tutor_id = '00000000-0000-0000-0000-000000000117'").query(String.class).single());
+        assertEquals(57L, jdbc.sql("SELECT count(*) FROM tutor_payout_accounts WHERE account_no = 'demo@example.com'").query(Long.class).single());
+        assertEquals("Gia su Demo 57", jdbc.sql("SELECT holder FROM tutor_payout_accounts WHERE tutor_id = '00000000-0000-0000-0000-000000000157'").query(String.class).single());
     }
 
     @Test
