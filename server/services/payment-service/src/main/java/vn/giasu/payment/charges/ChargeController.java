@@ -164,7 +164,7 @@ class ChargeController {
                 c.expiresAt(), c.status(), paid.providerTxn(), paid.amount(), paid.paidAt(), held, c.planConfirmedAt(), c.createdAt(),
                 charges.items(c.id()), refunds.ofPlan(c.planId(), List.of("PLAN", "RENEWAL").contains(c.kind()) ? null : UUID.fromString(c.planVersion())),
                 payable && Charges.SEPAY_SANDBOX.equals(c.provider()) ? sepay.transfer(c.code(), c.amount()) : null,
-                "FAILED".equals(c.status()) ? jdbc.sql("SELECT fail_reason FROM charges WHERE id = ?").param(c.id()).query(String.class).single() : null);
+                "FAILED".equals(c.status()) ? jdbc.sql("SELECT fail_reason FROM charges WHERE id = ?").param(c.id()).query(String.class).optional().orElse(null) : null);
     }
 
     private static Charges.Charge owned(Jwt jwt, Charges.Charge c) {
