@@ -2,7 +2,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ChevronDown, ChevronLeft, ExternalLink } from "lucide-react";
+import { Dialog } from "@base-ui/react/dialog";
+import { ChevronDown, ChevronLeft, ExternalLink, X } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Empty, ErrorBox, PageTitle, ReasonAction, Skeleton, StatusBadge, useAction } from "@/components/common";
@@ -166,7 +167,7 @@ function EvidenceItem({ evidence: e, context }: { evidence: Evidence; context: C
   const { post, names } = context;
   return (
     <ReviewItem id={evidenceId(e.id)} context={context} type="EVIDENCE" itemId={String(e.id)} what="minh chứng" status={e.status} reason={e.rejectReason}
-      link={<DocLink href={e.url}>Xem giấy tờ</DocLink>}
+      link={<DocLink href={e.url}>Xem giấy tờ</DocLink>} preview={{ label: "Xem giấy tờ", title: e.title || EVIDENCE_LABEL[e.kind], url: e.url }}
       blocked={!e.title || e.subjectCodes.length === 0 ? "Thiếu tiêu đề hoặc môn: chọn Yêu cầu sửa để gia sư bổ sung." : undefined}
       approve={() => post(`evidence/${e.id}/approve`)} reject={(reason) => post(`evidence/${e.id}/reject`, { reason })}>
       <p className="font-medium">{e.title || EVIDENCE_LABEL[e.kind]}</p>
@@ -201,6 +202,7 @@ function VideoItem({ video: v, context }: { video: TutorVideo; context: Context 
   const { post, names } = context;
   return (
     <ReviewItem context={context} type="VIDEO" itemId={v.id} what="video" status={v.status} reason={v.rejectReason} link={<DocLink href={v.url}>Xem video</DocLink>}
+      preview={{ label: "Xem video", title: v.title ?? v.url, url: v.url, video: true }}
       approve={() => post(`videos/${v.id}/approve`)} reject={(reason) => post(`videos/${v.id}/reject`, { reason })}>
       <p className="font-medium break-words">{v.title ?? v.url}</p>
       {v.subjectCode && v.levelCode && <p className="text-muted-foreground">{names.subjectLevel({ subjectCode: v.subjectCode, levelCode: v.levelCode })}</p>}
@@ -209,11 +211,13 @@ function VideoItem({ video: v, context }: { video: TutorVideo; context: Context 
 }
 
 /** One item with its own decision. A reason on a waiting item is the previous decision. */
-function ReviewItem({ id, context, type, itemId, what, status, reason, link, blocked, approve, reject, children }: {
+function ReviewItem({ id, context, type, itemId, what, status, reason, link, preview, blocked, approve, reject, children }: {
   id?: string; context: Context; type: ItemDecision["itemType"]; itemId: string;
   /** "môn Toán", "minh chứng", "video": names the buttons. */
   what: string;
   status: ReviewStatus; reason: string | null; link?: React.ReactNode;
+  /** The document itself: when given, a waiting item is decided only in the popup that shows it, so nothing is approved unseen. */
+  preview?: Preview;
   /** Why this item cannot be approved as it is; it can still be sent back. */
   blocked?: string;
   approve: () => Promise<void>; reject: (reason: string) => Promise<void>; children: React.ReactNode;
@@ -227,8 +231,10 @@ function ReviewItem({ id, context, type, itemId, what, status, reason, link, blo
       </div>
       {reason && <p className="text-muted-foreground">{status === "PENDING" ? "Lần trước yêu cầu sửa" : "Lý do"}: {reason}</p>}
       <div className="flex flex-wrap gap-2">
-        {link}
-        {context.open && status === "PENDING" && (
+        {context.open && status === "PENDING" && preview
+          ? <PreviewDialog preview={preview} what={what} blocked={blocked} approve={approve} reject={reject} />
+          : link}
+        {context.open && status === "PENDING" && !preview && (
           <>
             <Button size="sm" variant="outline" disabled={pending || !!blocked} onClick={() => run(approve)}>{pending ? "Đang duyệt…" : `Duyệt ${what}`}</Button>
             <ReasonAction label={`Yêu cầu sửa ${what}`} variant="destructive" placeholder="Cần sửa gì ở mục này (gia sư sẽ thấy)" onSubmit={reject} />
@@ -240,6 +246,49 @@ function ReviewItem({ id, context, type, itemId, what, status, reason, link, blo
       {/* Remounted after each decision, so an open history is never stale. */}
       <ItemHistory key={status} accountId={context.accountId} type={type} id={itemId} />
     </li>
+  );
+}
+
+type Preview = { label: string; title: string; url: string; video?: boolean };
+
+/** Shows the document, then offers the decision under it: the only way to decide an item that has one. */
+function PreviewDialog({ preview: { label, title, url, video }, what, blocked, approve, reject }: {
+  preview: Preview; what: string; blocked?: string; approve: () => Promise<void>; reject: (reason: string) => Promise<void>;
+}) {
+  const [open, setOpen] = useState(false);
+  const { pending, error, run } = useAction();
+  const youtube = video ? /(?:v=|youtu\.be\/)([\w-]{11})/.exec(url)?.[1] : undefined;
+  const image = /\.(png|jpe?g|gif|webp)(\?|$)/i.test(url);
+  const decide = async (action: () => Promise<void>) => { if (await run(action)) setOpen(false); };
+  return (
+    <Dialog.Root open={open} onOpenChange={setOpen}>
+      <Dialog.Trigger className={buttonVariants({ size: "sm", variant: "outline", className: "text-primary" })}>{label} để duyệt</Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Backdrop className="fixed inset-0 z-40 bg-navy/60 backdrop-blur-sm transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0" />
+        <Dialog.Popup className="fixed top-1/2 left-1/2 z-50 grid max-h-[90vh] w-[calc(100%-2rem)] max-w-4xl -translate-x-1/2 -translate-y-1/2 gap-3 overflow-y-auto rounded-2xl bg-page p-4 shadow-[0_12px_40px_rgb(29_59_83/0.25)] outline-none transition-all duration-200 data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0 sm:p-6">
+          <div className="flex items-start justify-between gap-2 pr-10">
+            <Dialog.Title className="text-lg font-semibold text-heading break-words">{title}</Dialog.Title>
+          </div>
+          <Dialog.Close aria-label="Đóng"
+            className="absolute top-3 right-3 flex size-9 items-center justify-center rounded-full text-heading hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+            <X className="size-5" aria-hidden />
+          </Dialog.Close>
+          {youtube
+            ? <iframe className="aspect-video w-full rounded-md" src={`https://www.youtube-nocookie.com/embed/${youtube}`} title={title} allowFullScreen allow="accelerometer; encrypted-media; gyroscope; picture-in-picture" />
+            : image
+              ? <img src={url} alt={title} className="max-h-[60vh] w-full rounded-md object-contain" />
+              : <iframe className="h-[60vh] w-full rounded-md border bg-white" src={url} title={title} />}
+          {/* Many sites refuse to be framed; the tab is the fallback. */}
+          <p className="text-xs text-muted-foreground">Không hiện nội dung? <a href={url} target="_blank" rel="noreferrer" className="font-medium text-primary hover:underline">Mở trong tab mới <ExternalLink className="inline size-3" aria-hidden /></a></p>
+          <ErrorBox error={error} />
+          <div className="flex flex-wrap gap-2 border-t pt-3">
+            <Button size="sm" disabled={pending || !!blocked} onClick={() => decide(approve)}>{pending ? "Đang duyệt…" : `Duyệt ${what}`}</Button>
+            <ReasonAction label={`Yêu cầu sửa ${what}`} variant="destructive" placeholder="Cần sửa gì ở mục này (gia sư sẽ thấy)" onSubmit={async (reason) => { await reject(reason); setOpen(false); }} />
+            {blocked && <span className="w-full text-xs text-muted-foreground">{blocked}</span>}
+          </div>
+        </Dialog.Popup>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }
 

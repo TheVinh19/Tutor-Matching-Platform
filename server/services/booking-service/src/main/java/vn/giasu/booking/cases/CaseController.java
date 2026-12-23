@@ -7,6 +7,7 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -23,6 +24,8 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import vn.giasu.booking.IdentityClient;
 import vn.giasu.booking.Notifier;
+import vn.giasu.booking.makeup.Incidents;
+import vn.giasu.booking.money.MoneyOutcomes;
 import vn.giasu.booking.plans.Plans;
 import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
@@ -40,7 +43,8 @@ class CaseController {
     record Case(UUID id, UUID sessionId, UUID planId, UUID learnerId, UUID tutorId, String kind, String status, String reason,
                 OffsetDateTime evidenceDeadline, String outcome, String decisionReason, UUID decidedBy, OffsetDateTime decidedAt,
                 OffsetDateTime createdAt, OffsetDateTime updatedAt,
-                String proposedOutcome, String proposalReason, UUID proposedBy, OffsetDateTime proposedAt) {}
+                String proposedOutcome, String proposalReason, UUID proposedBy, OffsetDateTime proposedAt,
+                UUID openedBy, String beforeStatus, UUID incidentId) {}
     record Evidence(long id, UUID submittedBy, String party, String url, String note, OffsetDateTime createdAt) {}
     record Event(String action, UUID actorId, String note, OffsetDateTime createdAt) {}
     record Contact(long id, UUID actorId, String party, String channel, boolean reached, String note, OffsetDateTime createdAt) {}
@@ -61,15 +65,22 @@ class CaseController {
 
     private static final String SELECT = """
             SELECT id, session_id, plan_id, learner_id, tutor_id, kind, status, reason, evidence_deadline, outcome, decision_reason,
-                   decided_by, decided_at, created_at, updated_at, proposed_outcome, proposal_reason, proposed_by, proposed_at FROM cases""";
+                   decided_by, decided_at, created_at, updated_at, proposed_outcome, proposal_reason, proposed_by, proposed_at,
+                   opened_by, before_status, incident_id FROM cases""";
+    /** Statuses a complaint or an earlier decision put on the session; before_status is what it was. */
+    private static final Set<String> SET_BY_CASE = Set.of("DISPUTED", "TUTOR_ABSENT_REPORTED", "FAILED_TUTOR", "CANCELLED");
 
     private final JdbcClient jdbc;
     private final Plans plans;
     private final Cases cases;
     private final Notifier notifier;
     private final IdentityClient identity;
+    private final Incidents incidents;
+    private final MoneyOutcomes money;
 
-    CaseController(JdbcClient jdbc, Plans plans, Cases cases, Notifier notifier, IdentityClient identity) {
+    CaseController(JdbcClient jdbc, Plans plans, Cases cases, Notifier notifier, IdentityClient identity, Incidents incidents, MoneyOutcomes money) {
+        this.incidents = incidents;
+        this.money = money;
         this.jdbc = jdbc;
         this.plans = plans;
         this.cases = cases;
@@ -98,10 +109,10 @@ class CaseController {
         return detailOf(c);
     }
 
-    /** The case of a session, for the session card. */
+    /** The latest case of a session, for the session card. */
     @GetMapping("/api/v1/bookings/sessions/{sessionId}/case")
     Detail ofSession(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID sessionId) {
-        Case c = jdbc.sql(SELECT + " WHERE session_id = ?").param(sessionId).query(Case.class).optional()
+        Case c = jdbc.sql(SELECT + " WHERE session_id = ? ORDER BY created_at DESC LIMIT 1").param(sessionId).query(Case.class).optional()
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "CASE_NOT_FOUND", "Buổi này chưa có vụ việc"));
         requireCaseReader(jwt, c);
         return detailOf(c);
@@ -132,12 +143,12 @@ class CaseController {
     @PreAuthorize("hasAnyRole('LEARNER', 'TUTOR')")
     @Transactional
     Detail appeal(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody ReasonRequest r) {
-        Case c = get(id, true);
+        Case c = lockWithSession(id);
         UUID me = Plans.caller(jwt);
         Plans.require(me.equals(c.tutorId()) || me.equals(c.learnerId()), "NOT_CASE_PARTY", "Không phải bên trong vụ việc");
         Plans.requireStatus("DECIDED".equals(c.status()), "Chỉ kháng nghị vụ việc đã có kết luận");
-        jdbc.sql("UPDATE cases SET status = 'APPEALED', updated_at = app_now() WHERE id = ?").param(id).update();
-        jdbc.sql("INSERT INTO case_events (case_id, action, actor_id, note) VALUES (?, 'APPEALED', ?, ?)").params(id, me, r.reason().strip()).update();
+        Plans.requireStatus(!plans.underReview(c.sessionId()), "Buổi này đang có vụ việc khác chờ kết luận");
+        cases.reopen(id, c.sessionId(), "APPEALED", me, r.reason().strip());
         notifier.send(me.equals(c.tutorId()) ? c.learnerId() : c.tutorId(), "CASE_APPEALED", "Vụ việc bị kháng nghị", r.reason().strip(), "CASE", id);
         return detailOf(get(id, false));
     }
@@ -190,38 +201,66 @@ class CaseController {
         return new PhoneView(party.name(), identity.phone(account));
     }
 
-    /** The session follows the outcome; a re-decision after appeal reverses the previous one (strike revoked, session updated). */
+    /** The session follows the outcome; a re-decision after appeal reverses the previous one (strike revoked, session and money updated). */
     @PostMapping("/api/v1/bookings/admin/cases/{id}/decide")
     @PreAuthorize("hasRole('ADMIN')")
     @Transactional
     Detail decide(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody DecideRequest r) {
-        Case c = get(id, true);
+        Case c = lockWithSession(id);
         Plans.requireStatus(!"DECIDED".equals(c.status()), "Vụ việc đã có kết luận");
         UUID admin = Plans.caller(jwt);
         String reason = r.reason().strip();
-        plans.session(c.sessionId(), true);
+        OffsetDateTime now = AppTime.now();
+        Plans.Session s = plans.session(c.sessionId(), false);
+        boolean refunded = money.refunded(s.id());
         cases.revokeStrikesOf(id);
-        switch (r.outcome()) {
-            case TUTOR_FAULT -> jdbc.sql("UPDATE sessions SET status = 'FAILED_TUTOR', updated_at = app_now() WHERE id = ?").param(c.sessionId()).update();
-            case LEARNER_WRONG -> {
-                jdbc.sql("UPDATE sessions SET status = 'CONFIRMED', confirmed_at = coalesce(confirmed_at, app_now()), updated_at = app_now() WHERE id = ?")
-                        .param(c.sessionId()).update();
-                cases.strike(c.learnerId(), "FALSE_COMPLAINT", id, c.sessionId(), "Khiếu nại sai đã xác minh: " + reason, admin);
-            }
-            case NO_FAULT -> jdbc.sql("UPDATE sessions SET status = 'CANCELLED', cancelled_by = NULL, updated_at = app_now() WHERE id = ?")
-                    .param(c.sessionId()).update();
-        }
         jdbc.sql("""
                 UPDATE cases SET status = 'DECIDED', outcome = ?, decision_reason = ?, decided_by = ?, decided_at = app_now(), updated_at = app_now()
                 WHERE id = ?""").params(r.outcome().name(), reason, admin, id).update();
         jdbc.sql("INSERT INTO case_events (case_id, action, actor_id, note) VALUES (?, 'DECIDED', ?, ?)")
                 .params(id, admin, r.outcome().name() + ": " + reason).update();
-        // shortcut: a re-decision after the period already closed changes the session only, the period is not reopened.
+        switch (r.outcome()) {
+            case TUTOR_FAULT -> {
+                jdbc.sql("UPDATE sessions SET status = 'FAILED_TUTOR', updated_at = app_now() WHERE id = ?").param(s.id()).update();
+                incidents.settledByCase(s.id(), true, c.incidentId(), now);
+            }
+            case NO_FAULT -> {
+                jdbc.sql("UPDATE sessions SET status = 'CANCELLED', cancelled_by = NULL, updated_at = app_now() WHERE id = ?").param(s.id()).update();
+                incidents.settledByCase(s.id(), false, c.incidentId(), now);
+            }
+            case LEARNER_WRONG -> {
+                learnerWrong(c, s, refunded, reason, now);
+                // Only a complaint the learner made can be a false one (P14).
+                if (c.learnerId().equals(c.openedBy()) && !"MAKEUP".equals(c.kind())) {
+                    cases.strike(c.learnerId(), "FALSE_COMPLAINT", id, s.id(), "Khiếu nại sai đã xác minh: " + reason, admin);
+                }
+            }
+        }
+        money.session(s.id(), now);
         plans.closeIfDone(c.planId());
         for (UUID party : List.of(c.learnerId(), c.tutorId())) {
             notifier.send(party, "CASE_DECIDED", "Vụ việc đã có kết luận", reason, "CASE", id);
         }
         return detailOf(get(id, false));
+    }
+
+    /** The complaint changes nothing: the session goes on from where it was, by what the complaint was about. */
+    private void learnerWrong(Case c, Plans.Session s, boolean refunded, String reason, OffsetDateTime now) {
+        String state = SET_BY_CASE.contains(s.status()) ? c.beforeStatus() : s.status();
+        incidents.keepPenalties(s.id(), now);
+        if ("COMPLETED_PENDING_CONFIRM".equals(state) || "TUTOR_ABSENT".equals(c.kind()) && "SCHEDULED".equals(state)) {
+            jdbc.sql("UPDATE sessions SET status = 'CONFIRMED', confirmed_at = coalesce(confirmed_at, app_now()), updated_at = app_now() WHERE id = ?")
+                    .param(s.id()).update();
+        } else if ("MAKEUP".equals(c.kind()) && "MAKEUP_PENDING".equals(state)
+                || refunded && Set.of("SCHEDULED", "LEARNER_ABSENT_PENDING", "LOCKED", "MAKEUP_PENDING", "CANCEL_REPORTED").contains(state)) {
+            // After a refund there is no money left for a makeup; the tutor's share is settled by hand (TASK 6.6).
+            incidents.forfeit(s, "vụ việc kết luận: " + reason + ".", now);
+        } else if ("LEARNER_ABSENT_PENDING".equals(state)) {
+            incidents.absenceStands(s, now);
+        } else {
+            jdbc.sql("UPDATE sessions SET status = ?, updated_at = app_now() WHERE id = ?").params(state, s.id()).update();
+            incidents.resume(plans.session(s.id(), false), now);
+        }
     }
 
     @PostMapping("/api/v1/bookings/admin/learners/{learnerId}/strikes")
@@ -260,11 +299,17 @@ class CaseController {
         List<Event> events = jdbc.sql("SELECT action, actor_id, note, created_at FROM case_events WHERE case_id = ? ORDER BY id")
                 .param(c.id()).query(Event.class).list();
         boolean noTutorEvidence = evidence.stream().noneMatch(e -> "TUTOR".equals(e.party()));
-        String suggested = !"DECIDED".equals(c.status()) && noTutorEvidence && AppTime.now().isAfter(c.evidenceDeadline())
+        String suggested = !"DECIDED".equals(c.status()) && !"MAKEUP".equals(c.kind()) && noTutorEvidence && AppTime.now().isAfter(c.evidenceDeadline())
                 ? Outcome.TUTOR_FAULT.name() : null;
         List<Contact> contacts = jdbc.sql("SELECT id, actor_id, party, channel, reached, note, created_at FROM case_contacts WHERE case_id = ? ORDER BY id")
                 .param(c.id()).query(Contact.class).list();
         return new Detail(c, plans.session(c.sessionId(), false), evidence, events, suggested, contacts);
+    }
+
+    /** Session first, then the case: the order every other path locks them in. */
+    private Case lockWithSession(UUID id) {
+        plans.session(get(id, false).sessionId(), true);
+        return get(id, true);
     }
 
     private Case get(UUID id, boolean forUpdate) {

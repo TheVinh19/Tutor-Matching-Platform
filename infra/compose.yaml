@@ -106,6 +106,7 @@ services:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
       IDENTITY_SERVICE_URL: http://identity-service:8081
       TUTOR_SERVICE_URL: http://tutor-service:8082
+      PAYMENT_SERVICE_URL: http://payment-service:8084
       NOTIFICATION_SERVICE_URL: http://notification-service:8085
       KAFKA_BOOTSTRAP_SERVERS: kafka:19092
       DB_URL: jdbc:postgresql://postgres:5432/learning_db
@@ -126,10 +127,20 @@ services:
       JWT_SECRET: ${JWT_SECRET:?Required}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
       BOOKING_SERVICE_URL: http://booking-service:8083
+      NOTIFICATION_SERVICE_URL: http://notification-service:8085
       KAFKA_BOOTSTRAP_SERVERS: kafka:19092
       PARTNER_URL: http://payment-provider:9000
       PARTNER_API_KEY: ${PARTNER_API_KEY:?Required}
       PARTNER_WEBHOOK_SECRET: ${PARTNER_WEBHOOK_SECRET:?Required}
+      # SePay Sandbox (README, mục SePay). Empty: learners only see the mock partner.
+      SEPAY_WEBHOOK_SECRET: ${SEPAY_WEBHOOK_SECRET:-}
+      SEPAY_BANK: ${SEPAY_BANK:-}
+      SEPAY_ACCOUNT_NUMBER: ${SEPAY_ACCOUNT_NUMBER:-}
+      SEPAY_ACCOUNT_NAME: ${SEPAY_ACCOUNT_NAME:-}
+      SEPAY_API_TOKEN: ${SEPAY_API_TOKEN:-}
+      # VNPAY Sandbox (README, mục VNPAY). Empty: learners cannot pay on the web.
+      VNPAY_TMN_CODE: ${VNPAY_TMN_CODE:-}
+      VNPAY_HASH_SECRET: ${VNPAY_HASH_SECRET:-}
       # The partner posts webhooks straight to this service on the compose network; the browser comes back to the web app.
       PAYMENT_WEBHOOK_URL: http://payment-service:8084/api/v1/payments/webhooks/partner
       WEB_URL: ${WEB_URL:-http://localhost:3000}
@@ -142,7 +153,7 @@ services:
       kafka:
         condition: service_started
 
-  # Mock licensed escrow partner (spec 2026-12-10): own app, own database, own keys. Its payment page is opened by the learner.
+  # Mock payment partner (docs/mock-contract.md): own app, own database, own keys. It takes payments and sends refunds; Lumi holds the money.
   payment-provider:
     profiles: [app]
     image: ghcr.io/thevinh19/lumi-payment-provider:${IMAGE_TAG:-local}

@@ -61,7 +61,7 @@ gia-su-platform/                              # Tên minh họa, không đổi w
 │   ├── package-lock.json
 │   └── package.json
 ├── mock/
-│   ├── payment-provider/                   # README-only, callback thanh toán giả
+│   ├── payment-provider/                   # Đối tác thanh toán giả lập, cổng 9000
 │   └── README.md
 ├── infra/
 │   ├── compose.yaml                        # Stack local, profile app

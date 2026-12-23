@@ -9,6 +9,7 @@ import { Empty, ErrorBox, NativeSelect, PageTitle, StatusBadge, useAction } from
 import { fmtRate, RANK_FLAG } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { api } from "@/lib/api";
+import { RiskCancel } from "@/features/admin/risk-cancel";
 import { DecisionList, ExpLedgerList, RankSummary } from "@/features/reputation/rank-panel";
 import type { RankDetail, RankFlag, RankView } from "@/types/api";
 
@@ -125,6 +126,7 @@ function RankDetailPanel({ id, onChange }: { id: string; onChange: () => void })
           </form>
         </CardContent>
       </Card>
+      <RiskCancel tutorId={id} />
       <DecisionList decisions={data.decisions} />
       <ExpLedgerList entries={data.entries} />
     </div>

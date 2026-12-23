@@ -10,7 +10,7 @@ Xem [cây thư mục](docs/repository-layout.md), [kiến trúc](docs/architectu
 - `server/services/`: identity (8081), tutor (8082), booking (8083), payment (8084), notification (8085), assessment (8086), care (8087), ai (8089).
 - `server/libs/`: vị trí thư viện chung, chưa là Maven module.
 - `web/`: Next.js, React, TypeScript; ba khu vực Người thuê, Gia sư, Admin.
-- `mock/`: vị trí nhà cung cấp thanh toán giả lập, chưa có server chạy.
+- `mock/payment-provider/`: đối tác thanh toán giả lập (cổng 9000), ứng dụng Spring Boot riêng.
 - `infra/`: Compose, PostgreSQL, Kafka, Redis, Mailpit, Nginx; vị trí giám sát/storage.
 - `docs/`: kiến trúc, domain/route map, API, database, ADR, quy ước, mock contract.
 - `Tai lieu/`: 5 DOCX gốc được giữ nguyên.
@@ -54,6 +54,57 @@ docker compose --env-file .env -f infra/compose.yaml exec -T postgres psql -U po
 ```
 
 Lần đầu cần tải image/dependency và chờ khởi động. Stack nhiều JVM cần đủ RAM; có thể chỉ bật hạ tầng và chạy service liên quan từ IDE. Các cổng local bind loopback, chưa phải cấu hình production.
+
+## Thanh toán qua VNPAY Sandbox
+
+Người học thanh toán trên trang VNPAY Sandbox. Thiếu cấu hình thì nút "Thanh toán" báo lỗi.
+
+1. Đăng ký merchant thử nghiệm tại `https://sandbox.vnpayment.vn/devreg/`. VNPAY gửi `vnp_TmnCode` và `vnp_HashSecret` qua email.
+2. Điền `VNPAY_TMN_CODE` và `VNPAY_HASH_SECRET` vào `.env`, rồi chạy lại `up -d payment-service`.
+3. Khai báo IPN URL với VNPAY: `https://<domain>/api/v1/payments/webhooks/vnpay`. Máy local không nhận được IPN; sau khi trả, bấm "Kiểm tra trạng thái" để Lumi hỏi VNPAY.
+
+Thẻ thử và mã lỗi: mục VNPAY Sandbox trong [docs/mock-contract.md](docs/mock-contract.md). VNPAY chạy giờ thật: không thanh toán được khi đồng hồ demo đi trước, và không tua được khi còn hóa đơn VNPAY đang chờ.
+
+## Thanh toán qua SePay Sandbox (không bắt buộc)
+
+Kênh này chỉ còn ở API (`provider: SEPAY_SANDBOX`), web không cho chọn. Để dùng, cần một tài khoản [my.sepay.vn](https://my.sepay.vn) đã bật Test mode và [SePay CLI](https://developer.sepay.vn/vi/agents/cli/cai-dat). CLI chuyển webhook về máy nên không cần URL công khai. Chỉ dùng Test mode, không nối tài khoản ngân hàng thật.
+
+1. Tạo tài khoản ngân hàng thử và webhook ký HMAC. Chọn một chuỗi bí mật dài, đặt vào biến môi trường `SECRET`:
+
+   ```bash
+   sepay login
+   sepay sandbox init --bank ACB --yes
+   printf '%s' "$SECRET" | sepay webhook create --listen-only --bank-mode all --event-type in --auth-type hmac --secret -
+   ```
+
+2. Điền `.env`: `SEPAY_WEBHOOK_SECRET` (chuỗi trên), `SEPAY_BANK=ACB`, `SEPAY_ACCOUNT_NUMBER` và `SEPAY_ACCOUNT_NAME` (xem bằng `sepay bank-account list`). `SEPAY_API_TOKEN` là token tạo ở API Access trong Test mode, cần cho nút "Kiểm tra trạng thái" và đối soát hằng ngày với SePay. Rồi chạy lại `up -d payment-service`.
+3. Mở một terminal nhận webhook, để chạy suốt lúc demo:
+
+   ```bash
+   sepay webhook listen --forward http://localhost:8088/api/v1/payments/webhooks/sepay
+   ```
+
+4. Tạo hóa đơn qua API với `provider: SEPAY_SANDBOX`. Mô phỏng chuyển khoản với đúng số tiền và mã hóa đơn trên trang, hoặc sửa một trong hai để xem ca lỗi:
+
+   ```bash
+   sepay sandbox simulate payment_in --bank-account <xid tài khoản> --amount 400000 --override content=LUMI0123456789
+   ```
+
+SePay chạy giờ thật: không chọn được kênh này khi đồng hồ demo đi trước, và không tua được khi còn hóa đơn SePay đang chờ.
+
+## Demo một tháng học
+
+Script chạy qua API thật: `learner2` trả 1.600.000đ cho 8 buổi với `tutor1`, rồi đồng hồ demo đi hết 7 buổi đã nghiệm thu. Cần stack chạy với `SPRING_PROFILES_ACTIVE=demo` và Node.js trên máy. Script tua đồng hồ của cả hệ thống, nên bấm "Đặt lại demo" ở `/admin/demo` trước khi chạy; nút này xóa mọi dữ liệu ngoài dữ liệu mẫu.
+
+```powershell
+node --env-file=.env infra/demo/one-month.mjs
+```
+
+1. Ở `/admin/demo`, tua tới giờ buổi 8 (script in ra). `tutor1` bấm bắt đầu, tua thêm 2 giờ, `tutor1` kết thúc, `learner2` xác nhận.
+2. Bấm "Tới 23:59 ngày 8": `/admin/payouts` có đợt chi 8 buổi, gia sư 1.360.000đ, phí Lumi 240.000đ.
+3. Bấm "Tới 00:00 ngày 10": `tutor1` thấy "Đã nhận" ở `/tutor/income`; `/admin/finance` có tổng thu, đã chi và phí.
+
+Thêm `--all` để script tự làm cả ba bước và kiểm tra số tiền. Muốn xem lệnh chi bị từ chối, đổi tài khoản nhận tiền của `tutor1` thành số có đuôi `999` trước bước 3, rồi bấm "Chi lại" ở `/admin/payouts`.
 
 ## Chạy từ IDE hoặc terminal
 
@@ -109,7 +160,7 @@ Backend: test route Gateway, test JWT/phân quyền cho 5 service và test API i
 
 ## Phạm vi và dữ liệu
 
-Module có README trong package/features/libs/mock/monitoring là vị trí thiết kế. Chưa có ERD chi tiết, OpenAPI/Swagger UI, thư viện form/UI, Postman/Playwright, outbox, giám sát hoặc triển khai VPS. Chỉ thêm khi triển khai chức năng tương ứng.
+Module có README trong package/features/libs/mock/monitoring là vị trí thiết kế. Chưa có OpenAPI/Swagger UI, Playwright, giám sát hoặc triển khai VPS. Chỉ thêm khi triển khai chức năng tương ứng.
 
 Thanh toán/hoàn/chi của đồ án chỉ mô phỏng. Không giữ tiền thật; không có LMS/đăng ký khóa học, SSO, cổng tuyển dụng, lọc giá hoặc thuật toán xếp hạng gia sư. Khảo thí, trợ lý AI và chăm sóc khách hàng (vai trò CSKH) đã chốt phạm vi mức 2 theo P16–P18 nhưng chưa triển khai. Không commit .env, bí mật hoặc bằng chứng riêng. Chỉ public asset nằm ở web/public.
 

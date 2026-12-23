@@ -81,7 +81,7 @@ class CareApiPostgresTest {
                 .andExpect(jsonPath("$.ticket.firstResponseAt").isNotEmpty()).andExpect(jsonPath("$.messages.length()").value(2));
         verify(notifier).send(eq(learner), eq("TICKET_REPLIED"), anyString(), anyString(), eq("TICKET"), eq(UUID.fromString(id)));
 
-        when(clients.caseFromTicket(eq(session), anyString())).thenReturn(caseId);
+        when(clients.caseFromTicket(eq(UUID.fromString(id)), eq(learner), eq(session), anyString())).thenReturn(caseId);
         call(post("/api/v1/care/support/tickets/" + id + "/case"), support, "SUPPORT", null)
                 .andExpect(status().isOk()).andExpect(jsonPath("$.ticket.caseId").value(caseId.toString()));
         call(post("/api/v1/care/support/tickets/" + id + "/case"), support, "SUPPORT", null).andExpect(status().isConflict());

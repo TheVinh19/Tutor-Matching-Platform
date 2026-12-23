@@ -20,8 +20,15 @@ public final class Schedule {
     /** A proposal must be confirmed at least this long before its first session. */
     public static final Duration CUTOFF_BEFORE_FIRST = Duration.ofHours(12);
     public static final Duration CONFIRM_WINDOW = Duration.ofHours(24);
-    /** A cancel report waits this long (or until the session start) for a new time, then the session is cancelled. */
+    /** The tutor's cancel report waits this long (or until the session start) for a new time, then the session is cancelled. */
     public static final Duration CANCEL_REPORT_WINDOW = Duration.ofHours(24);
+    /** The learner calls a session off without a penalty this long before it starts, at most FREE_CANCELS times per session. */
+    public static final Duration EARLY_CANCEL = Duration.ofHours(12);
+    public static final int FREE_CANCELS = 2;
+    /** Days to pay the penalty; in the last days of a period also the days to pick the makeup, which then runs this long after it. */
+    public static final int PENALTY_DAYS = 7;
+    /** What the learner always has left after a penalty payment or a decided case. */
+    public static final Duration LAST_CHANCE = Duration.ofHours(24);
     /** The tutor may press "start" this early. */
     public static final Duration START_EARLY = Duration.ofMinutes(15);
     /** Starting later than this after the planned start is recorded as late. */

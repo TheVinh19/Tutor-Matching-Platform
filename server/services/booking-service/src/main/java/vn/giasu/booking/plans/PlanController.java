@@ -105,7 +105,9 @@ class PlanController {
     PlanDetail renew(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody RenewRequest r) {
         Plan old = plans.getForUpdate(id);
         Plans.require(old.learnerId().equals(Plans.caller(jwt)), "NOT_PLAN_OWNER", "Chỉ tài khoản đứng tên đơn được gia hạn");
-        Plans.requireStatus(List.of("CONFIRMED", "HOAN_TAT_NGHIA_VU", "KET_THUC_CO_HOAN_MOT_PHAN").contains(old.status()),
+        // A period that only waits for makeups can be renewed; one with an open dispute cannot.
+        Plans.requireStatus(List.of("CONFIRMED", "HOAN_TAT_NGHIA_VU", "KET_THUC_CO_HOAN_MOT_PHAN").contains(old.status())
+                        || "HET_KY_CON_NGHIA_VU".equals(old.status()) && !plans.disputed(id, plans.sessionsOf(id)),
                 "Chỉ gia hạn kỳ đang học hoặc đã kết thúc bình thường");
         if (old.endDate() != null && !r.startDate().isAfter(old.endDate())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DATE_RANGE", "Kỳ gia hạn phải bắt đầu sau ngày kết thúc kỳ cũ " + old.endDate());
@@ -192,6 +194,7 @@ class PlanController {
     @Transactional
     PlanDetail propose(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody ProposeRequest r) {
         holds.releaseExpired(); // expired holds of other plans must not block this proposal
+        holds.expireSlotChanges();
         Plan plan = plans.getForUpdate(id);
         Plans.require(plan.tutorId().equals(Plans.caller(jwt)), "NOT_PLAN_TUTOR", "Không phải gia sư của kế hoạch này");
         Plans.requireStatus("REQUESTED".equals(plan.status()), "Chỉ lập kế hoạch cho yêu cầu đang chờ");

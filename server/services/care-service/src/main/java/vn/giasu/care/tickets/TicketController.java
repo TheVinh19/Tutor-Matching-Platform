@@ -134,7 +134,7 @@ class TicketController {
         if (t.caseId() != null) throw new ApiException(HttpStatus.CONFLICT, "ALREADY_CASE", "Phiếu đã được chuyển thành vụ việc");
         String firstMessage = jdbc.sql("SELECT body FROM ticket_messages WHERE ticket_id = ? ORDER BY id LIMIT 1").param(id).query(String.class)
                 .optional().orElse("");
-        UUID caseId = clients.caseFromTicket(t.sessionId(), "Từ phiếu hỗ trợ: " + t.subject() + ". " + firstMessage);
+        UUID caseId = clients.caseFromTicket(id, t.authorId(), t.sessionId(), "Từ phiếu hỗ trợ: " + t.subject() + ". " + firstMessage);
         jdbc.sql("UPDATE tickets SET case_id = ?, status = 'IN_PROGRESS', assignee_id = coalesce(assignee_id, ?), updated_at = app_now() WHERE id = ?")
                 .params(caseId, caller(jwt), id).update();
         jdbc.sql("INSERT INTO ticket_messages (ticket_id, author_id, author_role, body) VALUES (?, ?, 'SUPPORT', ?)")

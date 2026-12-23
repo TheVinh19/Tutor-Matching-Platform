@@ -34,6 +34,7 @@ import vn.giasu.booking.Notifier;
 import vn.giasu.booking.Schedule;
 import vn.giasu.booking.availability.FreeTime;
 import vn.giasu.booking.availability.FreeTime.Window;
+import vn.giasu.booking.makeup.Incidents;
 import vn.giasu.booking.plans.Plans;
 import vn.giasu.booking.plans.Plans.Session;
 import vn.giasu.booking.sessions.SessionController.ReasonRequest;
@@ -41,7 +42,7 @@ import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
 
 /**
- * Moves a CANCEL_REPORTED session to a new time, back to SCHEDULED:
+ * Moves a called off session (CANCEL_REPORTED, MAKEUP_PENDING) to a new time within its makeup dates, back to SCHEDULED:
  * - the learner picks a free slot of the tutor (the tutor already agreed to those hours), or
  * - the learner sends the weekly windows they can attend within a date range, and the tutor picks one slot inside them
  *   (outside the tutor's public availability, so nobody else can take it first).
@@ -60,8 +61,10 @@ class RescheduleController {
     private final JdbcClient jdbc;
     private final Plans plans;
     private final Notifier notifier;
+    private final Incidents incidents;
 
-    RescheduleController(JdbcClient jdbc, Plans plans, Notifier notifier) {
+    RescheduleController(JdbcClient jdbc, Plans plans, Notifier notifier, Incidents incidents) {
+        this.incidents = incidents;
         this.jdbc = jdbc;
         this.plans = plans;
         this.notifier = notifier;
@@ -81,12 +84,14 @@ class RescheduleController {
     @Transactional
     Session pick(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody PickRequest r) {
         Session s = reported(jwt, id, true);
+        requireInTime(s);
         UUID me = Plans.caller(jwt);
         OffsetDateTime start = r.startAt();
         LocalDateTime local = start.atZoneSameInstant(Schedule.ZONE).toLocalDateTime();
         int from = FreeTime.minutes(local.toLocalTime());
         int to = from + (int) Schedule.SESSION_LENGTH.toMinutes();
         int day = local.getDayOfWeek().getValue();
+        requireWithinMakeup(s, local.toLocalDate());
         // Trust boundary: the start must lie inside what this caller was offered, recomputed now.
         boolean offered = options(s, me.equals(s.tutorId()), local.toLocalDate()).stream().anyMatch(w -> w.dayOfWeek() == day
                 && FreeTime.minutes(w.startTime()) <= from && to <= FreeTime.minutes(w.endTime()));
@@ -106,6 +111,7 @@ class RescheduleController {
             throw new ApiException(HttpStatus.CONFLICT, "SCHEDULE_CONFLICT", "Ca vừa được đặt, hãy chọn ca khác");
         }
         jdbc.sql("DELETE FROM session_offer_windows WHERE session_id = ?").param(id).update();
+        incidents.rescheduled(id, AppTime.now());
         UUID other = me.equals(s.learnerId()) ? s.tutorId() : s.learnerId();
         notifier.send(other, "SESSION_RESCHEDULED", "Buổi học đã dời lịch",
                 "Buổi " + SessionController.local(s.startAt()) + " đã dời sang " + SessionController.local(start) + ".", "SESSION", id);
@@ -119,9 +125,11 @@ class RescheduleController {
     Session offer(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody OfferRequest r) {
         Session s = reported(jwt, id, true);
         Plans.require(s.learnerId().equals(Plans.caller(jwt)), "NOT_SESSION_LEARNER", "Chỉ học viên gửi lịch có thể học");
+        requireInTime(s);
         if (r.fromDate().isBefore(Schedule.today()) || r.toDate().isBefore(r.fromDate()) || r.toDate().isAfter(r.fromDate().plusDays(MAX_OFFER_DAYS))) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DATE_RANGE", "Khoảng ngày phải từ hôm nay, tối đa " + MAX_OFFER_DAYS + " ngày");
         }
+        requireWithinMakeup(s, r.toDate());
         List<OfferWindow> windows = r.windows().stream()
                 .sorted(Comparator.comparingInt(OfferWindow::dayOfWeek).thenComparing(OfferWindow::startTime)).toList();
         for (int i = 0; i < windows.size(); i++) {
@@ -140,6 +148,7 @@ class RescheduleController {
                     .params(id, w.dayOfWeek(), w.startTime(), w.endTime()).update();
         }
         jdbc.sql("UPDATE sessions SET offer_from = ?, offer_to = ?, updated_at = app_now() WHERE id = ?").params(r.fromDate(), r.toDate(), id).update();
+        jdbc.sql("UPDATE session_incidents SET offered_at = app_now(), declined_at = NULL WHERE session_id = ? AND result IS NULL").param(id).update();
         notifier.send(s.tutorId(), "SESSION_RESCHEDULE_OFFER", "Học viên gửi lịch có thể học",
                 "Chọn 1 ca để dời buổi " + SessionController.local(s.startAt()) + ".", "SESSION", id);
         return plans.session(id, false);
@@ -155,6 +164,7 @@ class RescheduleController {
         Plans.requireStatus(s.offerFrom() != null, "Học viên chưa gửi lịch có thể học");
         jdbc.sql("DELETE FROM session_offer_windows WHERE session_id = ?").param(id).update();
         jdbc.sql("UPDATE sessions SET offer_from = NULL, offer_to = NULL, updated_at = app_now() WHERE id = ?").param(id).update();
+        jdbc.sql("UPDATE session_incidents SET declined_at = app_now() WHERE session_id = ? AND result IS NULL").param(id).update();
         notifier.send(s.learnerId(), "SESSION_RESCHEDULE_DECLINED", "Gia sư không xếp được lịch bạn gửi", r.reason().strip(), "SESSION", id);
         return plans.session(id, false);
     }
@@ -163,8 +173,22 @@ class RescheduleController {
         Session s = plans.session(id, forUpdate);
         UUID me = Plans.caller(jwt);
         Plans.require(me.equals(s.learnerId()) || me.equals(s.tutorId()), "NOT_SESSION_PARTY", "Không phải người tham gia buổi này");
-        Plans.requireStatus("CANCEL_REPORTED".equals(s.status()), "Chỉ dời lịch buổi đang báo bận/hủy");
+        Plans.requireStatus("CANCEL_REPORTED".equals(s.status()) || "MAKEUP_PENDING".equals(s.status()), "Chỉ dời lịch buổi đang báo bận/hủy");
+        incidents.requireNoCase(id);
         return s;
+    }
+
+    /** The deadline counts by the clock, not by when the job runs. */
+    private void requireInTime(Session s) {
+        incidents.open(s.id()).filter(i -> !AppTime.now().isBefore(i.pickDeadline())).ifPresent(i -> {
+            throw new ApiException(HttpStatus.CONFLICT, "MAKEUP_DEADLINE_PASSED", "Đã hết hạn chọn lịch học bù");
+        });
+    }
+
+    private void requireWithinMakeup(Session s, LocalDate date) {
+        incidents.open(s.id()).filter(i -> date.isAfter(i.makeupUntil())).ifPresent(i -> {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "AFTER_MAKEUP_LIMIT", "Buổi học bù chậm nhất là ngày " + i.makeupUntil());
+        });
     }
 
     /** Pickable windows in [fromDate, fromDate + 7 days): past dates and the elapsed part of today are dropped. */
@@ -177,6 +201,8 @@ class RescheduleController {
         List<AvailabilityRow> rows;
         LocalDate first = fromDate;
         LocalDate last = toDate.minusDays(1);
+        LocalDate limit = incidents.open(s.id()).map(Incidents.Incident::makeupUntil).orElse(last);
+        last = last.isAfter(limit) ? limit : last;
         if (tutorPicks) {
             if (s.offerFrom() == null) return List.of();
             first = first.isBefore(s.offerFrom()) ? s.offerFrom() : first;
@@ -187,7 +213,7 @@ class RescheduleController {
             rows = jdbc.sql("SELECT day_of_week, start_time, end_time, mode, effective_from, effective_to FROM availability_slots WHERE tutor_id = ?")
                     .param(s.tutorId()).query(AvailabilityRow.class).list();
         }
-        String planMode = tutorPicks ? null : plans.get(s.planId()).mode();
+        String planMode = tutorPicks ? null : s.mode();
         List<Window> free = new ArrayList<>();
         for (AvailabilityRow w : rows) {
             LocalDate date = fromDate.plusDays(Math.floorMod(w.dayOfWeek() - fromDate.getDayOfWeek().getValue(), 7));

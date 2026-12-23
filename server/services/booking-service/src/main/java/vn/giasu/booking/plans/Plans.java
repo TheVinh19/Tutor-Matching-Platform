@@ -11,6 +11,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Repository;
 import vn.giasu.booking.Notifier;
+import vn.giasu.booking.Schedule;
 import vn.giasu.common.web.ApiException;
 
 /** Plan + session reads, ownership checks and plan completion; shared by plan, session and job code. */
@@ -30,7 +31,7 @@ public class Plans {
                           OffsetDateTime completedAt, OffsetDateTime confirmDeadline, OffsetDateTime confirmedAt,
                           boolean autoConfirmed, String disputeReason, LocalDate offerFrom, LocalDate offerTo,
                           OffsetDateTime startedAt, Integer lateMinutes, String earlyEndBy, String earlyEndNote,
-                          String absentNote, OffsetDateTime absentDeadline, OffsetDateTime cancelDeadline) {}
+                          String absentNote, OffsetDateTime absentDeadline, OffsetDateTime cancelDeadline, Long price, String mode) {}
 
     public static final String PLAN_SELECT = """
             SELECT id, learner_id, tutor_id, subject_code, level_code, mode, note, status, payment_status, reject_reason,
@@ -39,7 +40,8 @@ public class Plans {
     public static final String SESSION_SELECT = """
             SELECT id, plan_id, tutor_id, learner_id, start_at, end_at, status, meet_link, cancel_reason, cancelled_by, cancelled_at,
                    completed_at, confirm_deadline, confirmed_at, auto_confirmed, dispute_reason, offer_from, offer_to,
-                   started_at, late_minutes, early_end_by, early_end_note, absent_note, absent_deadline, cancel_deadline FROM sessions""";
+                   started_at, late_minutes, early_end_by, early_end_note, absent_note, absent_deadline, cancel_deadline, price,
+                   coalesce(mode, (SELECT p.mode FROM plans p WHERE p.id = plan_id)) AS mode FROM sessions""";
 
     private final JdbcClient jdbc;
     private final Notifier notifier;
@@ -66,7 +68,7 @@ public class Plans {
     }
 
     public List<Session> sessionsOf(UUID planId) {
-        return jdbc.sql(SESSION_SELECT + " WHERE plan_id = ? AND status <> 'RELEASED' ORDER BY start_at").param(planId).query(Session.class).list();
+        return jdbc.sql(SESSION_SELECT + " WHERE plan_id = ? AND status NOT IN ('RELEASED', 'CHANGE_HELD') ORDER BY start_at").param(planId).query(Session.class).list();
     }
 
     public Session session(UUID id, boolean forUpdate) {
@@ -95,41 +97,66 @@ public class Plans {
     }
 
     /** Sessions that are settled for closing the period: taught and accepted, learner absent, cancelled, or never booked. */
-    static final Set<String> DONE = Set.of("CONFIRMED", "LEARNER_ABSENT", "FAILED_TUTOR", "CANCELLED", "RELEASED");
+    static final Set<String> DONE = Set.of("CONFIRMED", "LEARNER_ABSENT", "FORFEITED", "FAILED_TUTOR", "CANCELLED", "RELEASED");
     /** Open obligations: wait for the case module (P07); the period cannot close normally while one is open. */
     static final Set<String> OPEN = Set.of("DISPUTED", "TUTOR_ABSENT_REPORTED");
+    /** Waiting for a makeup or for the penalty: an obligation only once the period's last day is over. */
+    static final Set<String> MAKEUP = Set.of("MAKEUP_PENDING", "LOCKED");
+    static final Set<String> CLOSED = Set.of("HOAN_TAT_NGHIA_VU", "KET_THUC_CO_HOAN_MOT_PHAN");
+
+    /** A case about the session is undecided (opened, or appealed): its money and its clocks wait. */
+    public boolean underReview(UUID sessionId) {
+        return jdbc.sql("SELECT count(*) FROM cases WHERE session_id = ? AND status <> 'DECIDED'").param(sessionId).query(Long.class).single() > 0;
+    }
+
+    /** Something other than a makeup is still open; a makeup alone does not stop a renewal. */
+    boolean disputed(UUID planId, List<Session> sessions) {
+        return sessions.stream().anyMatch(s -> OPEN.contains(s.status()))
+                || jdbc.sql("SELECT count(*) FROM cases WHERE plan_id = ? AND status <> 'DECIDED'").param(planId).query(Long.class).single() > 0;
+    }
 
     /**
-     * Closes the period once no session is still to happen (P07): HOAN_TAT_NGHIA_VU, or KET_THUC_CO_HOAN_MOT_PHAN when the tutor
-     * cancelled a session (refund of that part), or HET_KY_CON_NGHIA_VU while a dispute/absence report is open.
+     * Closes the period once no session is still to happen (P07): HOAN_TAT_NGHIA_VU, or KET_THUC_CO_HOAN_MOT_PHAN when a session
+     * was refunded (cancelled by anyone but the learner, or failed by the tutor), or HET_KY_CON_NGHIA_VU while a dispute is open or,
+     * after the last day, a makeup. A period already closed is judged again when a decision about one of its sessions changes.
      * Locks the plan row so two session updates committing together cannot both miss the last step.
      */
     public void closeIfDone(UUID planId) {
         Plan plan = getForUpdate(planId);
-        if (!"CONFIRMED".equals(plan.status()) && !"HET_KY_CON_NGHIA_VU".equals(plan.status())) return;
+        boolean wasClosed = CLOSED.contains(plan.status());
+        if (!wasClosed && !"CONFIRMED".equals(plan.status()) && !"HET_KY_CON_NGHIA_VU".equals(plan.status())) return;
         List<Session> sessions = sessionsOf(planId);
-        if (sessions.isEmpty() || sessions.stream().anyMatch(s -> !DONE.contains(s.status()) && !OPEN.contains(s.status()))) return;
+        boolean disputed = disputed(planId, sessions);
+        boolean makeup = sessions.stream().anyMatch(s -> MAKEUP.contains(s.status()));
+        boolean running = sessions.stream().anyMatch(s -> !DONE.contains(s.status()) && !OPEN.contains(s.status()) && !MAKEUP.contains(s.status()));
+        if (sessions.isEmpty() || running && !wasClosed || disputed && wasClosed) return;
+        if (makeup && !disputed && !wasClosed && plan.endDate() != null && !Schedule.today().isAfter(plan.endDate())) return;
         String next;
-        if (sessions.stream().anyMatch(s -> OPEN.contains(s.status()))) {
+        if (disputed || makeup || running) {
             next = "HET_KY_CON_NGHIA_VU";
         } else if (sessions.stream().anyMatch(s -> "FAILED_TUTOR".equals(s.status())
-                || "CANCELLED".equals(s.status()) && plan.tutorId().equals(s.cancelledBy()))) {
+                || "CANCELLED".equals(s.status()) && !plan.learnerId().equals(s.cancelledBy()))) {
             next = "KET_THUC_CO_HOAN_MOT_PHAN";
         } else {
             next = "HOAN_TAT_NGHIA_VU";
         }
         if (next.equals(plan.status())) return;
-        boolean closed = !"HET_KY_CON_NGHIA_VU".equals(next);
-        jdbc.sql("UPDATE plans SET status = ?, closed_at = CASE WHEN ? THEN app_now() END, updated_at = app_now() WHERE id = ?")
+        boolean closed = CLOSED.contains(next);
+        jdbc.sql("UPDATE plans SET status = ?, closed_at = CASE WHEN ? THEN coalesce(closed_at, app_now()) ELSE closed_at END, updated_at = app_now() WHERE id = ?")
                 .params(next, closed, planId).update();
+        if ("HOAN_TAT_NGHIA_VU".equals(next)) {
+            qualifyRenewal(planId);
+        } else {
+            jdbc.sql("UPDATE plans SET renewal_qualified_at = NULL WHERE renewed_from = ? AND renewal_qualified_at IS NOT NULL").param(planId).update();
+        }
+        if (plan.closedAt() != null) return; // told once
         if (closed) {
             notifier.send(plan.learnerId(), "PLAN_COMPLETED", "Kỳ học đã kết thúc", "Bạn có 14 ngày để gửi nhận xét về gia sư.", "PLAN", planId);
             notifier.send(plan.tutorId(), "PLAN_COMPLETED", "Kỳ học đã kết thúc",
                     "HOAN_TAT_NGHIA_VU".equals(next) ? "Kỳ học đã hoàn tất nghĩa vụ." : "Kỳ học kết thúc, có phần hoàn tiền buổi đã hủy.", "PLAN", planId);
-            qualifyRenewal(planId);
         } else {
             notifier.send(plan.learnerId(), "PLAN_OPEN_OBLIGATION", "Kỳ học còn nghĩa vụ chưa xử lý",
-                    "Hết lịch học nhưng còn buổi đang phản đối/báo vắng.", "PLAN", planId);
+                    disputed ? "Hết lịch học nhưng còn buổi đang phản đối/báo vắng." : "Hết kỳ nhưng còn buổi chưa xếp bù.", "PLAN", planId);
         }
     }
 

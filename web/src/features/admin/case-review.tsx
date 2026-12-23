@@ -11,7 +11,7 @@ import { CaseBox } from "@/features/disputes/case-box";
 import type { CaseInfo, Restriction } from "@/types/api";
 
 /** /admin/cases: open/appealed cases first; decide with a reason; learner strikes and the 30-day block (P14). */
-export function CaseReview() {
+export function CaseReview({ caseId }: { caseId?: string }) {
   const [status, setStatus] = useState<CaseInfo["status"] | "">("OPEN");
   const [selected, setSelected] = useState<CaseInfo | null>(null);
   const { data, error, reload } = useLoad<CaseInfo[]>(`/v1/bookings/admin/cases${status ? `?status=${status}` : ""}`);
@@ -47,7 +47,7 @@ export function CaseReview() {
             <CaseBox path={`/v1/bookings/cases/${selected.id}`} viewer="ADMIN" onChange={reload} />
             <LearnerStrikes learnerId={selected.learnerId} />
           </div>
-        ) : <Empty>Chọn một vụ việc.</Empty>}
+        ) : caseId ? <CaseBox path={`/v1/bookings/cases/${caseId}`} viewer="ADMIN" onChange={reload} /> : <Empty>Chọn một vụ việc.</Empty>}
       </div>
     </>
   );
