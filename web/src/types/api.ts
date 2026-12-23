@@ -278,6 +278,8 @@ export type TopUpView = {
 export type PayoutStatus = "PENDING" | "SENT" | "DONE" | "FAILED";
 export type Income = {
   account: { bankCode: string; accountNo: string; holder: string; updatedAt: string } | null;
+  /** Whether a PayPal account can be saved. */
+  paypal: boolean;
   totals: { held: number; locked: number; eligible: number; paying: number; paid: number; owed: number };
   nextCutoff: string; nextPayday: string;
   funds: {
@@ -285,7 +287,8 @@ export type Income = {
     /** When the session was planned for when it was paid; serviceDate once the money counts for a day. */
     plannedAt: string | null; serviceDate: string | null; eligibleAt: string | null; payoutId: string | null; caseId: string | null; returnedAt: string | null;
   }[];
-  payouts: { id: string; month: string; amount: number; status: PayoutStatus; reference: string | null; updatedAt: string }[];
+  /** usd: what was sent, for PayPal only. */
+  payouts: { id: string; month: string; amount: number; usd: number | null; status: PayoutStatus; reference: string | null; updatedAt: string }[];
 };
 export type FeeConfig = { percent: number; history: { percent: number; oldPercent: number | null; changedBy: string | null; changedAt: string }[] };
 export type PayoutBatch = {
@@ -295,7 +298,7 @@ export type PayoutLineResult = "PAYOUT" | "FEE_ONLY" | "LOCKED" | "CHANGED" | "N
 export type PayoutBatchDetail = {
   batch: PayoutBatch;
   payouts: {
-    id: string; tutorId: string; amount: number; bankCode: string; accountNo: string; holder: string; status: PayoutStatus; reference: string | null;
+    id: string; tutorId: string; amount: number; usd: number | null; bankCode: string; accountNo: string; holder: string; status: PayoutStatus; reference: string | null;
     requestedBy: string | null; createdAt: string; updatedAt: string; retryable: boolean;
   }[];
   lines: {

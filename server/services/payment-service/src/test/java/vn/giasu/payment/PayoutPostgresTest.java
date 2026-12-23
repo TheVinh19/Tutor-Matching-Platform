@@ -18,12 +18,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -56,6 +58,7 @@ import vn.giasu.common.time.DemoReset;
 import vn.giasu.common.web.ApiException;
 import vn.giasu.payment.charges.Receipts;
 import vn.giasu.payment.partner.PartnerClient;
+import vn.giasu.payment.partner.PaypalClient;
 import vn.giasu.payment.payouts.PayoutJobs;
 import vn.giasu.payment.payouts.Payouts;
 import vn.giasu.payment.refunds.Refunds;
@@ -85,6 +88,7 @@ class PayoutPostgresTest {
     @MockitoBean BookingClient booking;
     @MockitoBean Notifier notifier;
     @MockitoSpyBean PartnerClient partner;
+    @MockitoBean PaypalClient paypal;
     MockMvc mvc;
 
     final UUID learner = UUID.randomUUID();
@@ -285,6 +289,42 @@ class PayoutPostgresTest {
         account();
         runAt("2030-04-10T00:00:00");
         assertEquals(680000, count("SELECT amount FROM payouts"));
+    }
+
+    /** The money goes to the PayPal email, never through the mock partner; a refused one is paid again after the email is corrected. */
+    @Test
+    void paypalAccountIsPaidInDollars() throws Exception {
+        String url = "/api/v1/payments/tutor/payout-account";
+        String good = "{\"bankCode\":\"PAYPAL\",\"accountNo\":\"giasu@example.com\",\"holder\":\"GIA SU A\"}";
+        call(put(url).content(good), tutor, "TUTOR").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PAYPAL_UNAVAILABLE"));
+        when(paypal.configured()).thenReturn(true);
+        for (String bad : List.of(good.replace("giasu@example.com", "123456789"), good.replace("PAYPAL", "ACB"), good.replace("giasu@example.com", "giasu@x"))) {
+            call(put(url).content(bad), tutor, "TUTOR").andExpect(status().isBadRequest());
+        }
+        paidPlan(15);
+        call(put(url).content(good), tutor, "TUTOR").andExpect(status().isOk()).andExpect(jsonPath("$.accountNo").value("gi•••@example.com"));
+        verify(partner, never()).verifyAccount(any());
+        allAccepted();
+        when(paypal.pay(any(), any(), anyLong())).thenReturn(Optional.empty(), Optional.of(new PaypalClient.Order("B1", new BigDecimal("27.20"))));
+        runAt("2030-03-10T00:00:00");
+        UUID refused = payout();
+        assertEquals("FAILED", text("SELECT status FROM payouts WHERE id = ?", refused));
+        assertEquals("ELIGIBLE", fund(0));
+        call(post("/api/v1/payments/admin/payouts/" + refused + "/retry"), admin, "ADMIN").andExpect(status().isOk());
+        UUID order = jdbc.sql("SELECT id FROM payouts WHERE status = 'SENT'").query(UUID.class).single();
+        verify(paypal).pay(order, "giasu@example.com", 680000);
+        verify(partner, never()).payout(any(), any(), any(), anyLong(), any());
+        assertEquals(vn("2030-04-08T23:59:00").toInstant(), jobs.nextDue().orElseThrow()); // PayPal does not hold the demo clock
+
+        when(paypal.answer(order, "B1")).thenReturn(new PartnerClient.CommandResult(order, "PENDING", null), new PartnerClient.CommandResult(order, "OK", "5UW6"));
+        runAt("2030-03-10T00:02:00");
+        assertEquals("PAYING", fund(0));
+        runAt("2030-03-10T00:04:00");
+        assertEquals("PAID_OUT", fund(0));
+        call(get("/api/v1/payments/tutor/income"), tutor, "TUTOR").andExpect(jsonPath("$.paypal").value(true))
+                .andExpect(jsonPath("$.payouts[?(@.status == 'DONE')].usd").value(27.20)).andExpect(jsonPath("$.payouts[?(@.status == 'DONE')].reference").value("5UW6"));
+        call(get("/api/v1/payments/admin/payout-batches/" + text("SELECT batch_id::text FROM payouts WHERE id = ?", order)), admin, "ADMIN")
+                .andExpect(jsonPath("$.payouts[?(@.status == 'DONE')].accountNo").value("gi•••@example.com"));
     }
 
     @Test

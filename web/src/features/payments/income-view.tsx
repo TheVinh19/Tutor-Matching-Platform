@@ -5,10 +5,10 @@ import { Banknote, CalendarClock, Lock, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Empty, ErrorBox, Field, PageTitle, Skeleton, StatCard, StatusBadge, useAction } from "@/components/common";
+import { Empty, ErrorBox, Field, NativeSelect, PageTitle, Skeleton, StatCard, StatusBadge, useAction } from "@/components/common";
 import { FUND_KIND, INCOME_STATUS, PAYOUT_STATUS } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
-import { api, fmtDate, fmtDateTime, fmtMoney, fmtMonth } from "@/lib/api";
+import { api, fmtDate, fmtDateTime, fmtMoney, fmtMonth, fmtUsd } from "@/lib/api";
 import type { Income } from "@/types/api";
 
 /** /tutor/income: the tutor's part of every session, from "dự kiến" to "đã nhận" (TASK 6.9). All amounts are after Lumi's fee. */
@@ -33,7 +33,7 @@ export function IncomeView() {
             </p>
           )}
           <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-            <Account account={data.account} onSaved={reload} />
+            <Account account={data.account} paypal={data.paypal} onSaved={reload} />
             <Card>
               <CardHeader><CardTitle>Kỳ chi tiếp theo</CardTitle></CardHeader>
               <CardContent className="grid gap-2 text-sm">
@@ -43,7 +43,7 @@ export function IncomeView() {
                   <ul className="grid gap-2">
                     {data.payouts.map((p) => (
                       <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 border-t pt-2">
-                        <span><b>{fmtMoney(p.amount)}</b> · tháng {fmtMonth(p.month)}{p.reference && <span className="text-muted-foreground"> · <span className="font-mono">{p.reference}</span></span>}</span>
+                        <span><b>{fmtMoney(p.amount)}</b>{fmtUsd(p.usd)} · tháng {fmtMonth(p.month)}{p.reference && <span className="text-muted-foreground"> · <span className="font-mono">{p.reference}</span></span>}</span>
                         <StatusBadge value={PAYOUT_STATUS[p.status]} />
                       </li>
                     ))}
@@ -101,12 +101,14 @@ function Funds({ funds }: { funds: Income["funds"] }) {
   );
 }
 
-/** Only an account the bank confirmed is kept; afterwards only its last digits come back. */
-function Account({ account, onSaved }: { account: Income["account"]; onSaved: () => Promise<void> }) {
+/** A bank account is kept only once the bank confirmed it, a PayPal email as typed. Afterwards only a masked one comes back. */
+function Account({ account, paypal, onSaved }: { account: Income["account"]; paypal: boolean; onSaved: () => Promise<void> }) {
   const [editing, setEditing] = useState(false);
-  const [form, setForm] = useState({ bankCode: "", accountNo: "", holder: "" });
+  const empty = { bankCode: paypal ? "PAYPAL" : "", accountNo: "", holder: "" };
+  const [form, setForm] = useState(empty);
   const { pending, error, run } = useAction();
   const open = editing || !account;
+  const byPaypal = form.bankCode === "PAYPAL";
   return (
     <Card className={account ? "" : "border-warning/50"}>
       <CardHeader><CardTitle>Tài khoản nhận tiền</CardTitle></CardHeader>
@@ -120,21 +122,35 @@ function Account({ account, onSaved }: { account: Income["account"]; onSaved: ()
           <form className="grid gap-3" onSubmit={async (e) => {
             e.preventDefault();
             const ok = await run(async () => { await api("/v1/payments/tutor/payout-account", { method: "PUT", body: form }); await onSaved(); });
-            if (ok) { setEditing(false); setForm({ bankCode: "", accountNo: "", holder: "" }); }
+            if (ok) { setEditing(false); setForm(empty); }
           }}>
+            {paypal && (
+              <Field label="Nhận tiền qua">
+                <NativeSelect value={byPaypal ? "PAYPAL" : ""} onChange={(e) => setForm({ ...form, bankCode: e.target.value, accountNo: "" })}>
+                  <option value="PAYPAL">PayPal Sandbox</option>
+                  <option value="">Ngân hàng (mô phỏng)</option>
+                </NativeSelect>
+              </Field>
+            )}
+            {byPaypal ? (
+              <Field label="Email PayPal" hint="Tài khoản Personal trong PayPal Sandbox. Tiền được đổi sang USD khi chi.">
+                <Input required type="email" maxLength={127} autoComplete="off" value={form.accountNo} onChange={(e) => setForm({ ...form, accountNo: e.target.value })} />
+              </Field>
+            ) : (<>
             <Field label="Mã ngân hàng" hint="Chữ in hoa, ví dụ VCB, TCB, MBBANK">
               <Input required pattern="[A-Z]{2,16}" title="2 đến 16 chữ cái in hoa" autoComplete="off" value={form.bankCode} onChange={(e) => setForm({ ...form, bankCode: e.target.value.toUpperCase() })} />
             </Field>
             <Field label="Số tài khoản">
               <Input required inputMode="numeric" pattern="[0-9]{6,19}" title="6 đến 19 chữ số" autoComplete="off" value={form.accountNo} onChange={(e) => setForm({ ...form, accountNo: e.target.value })} />
             </Field>
+            </>)}
             <Field label="Tên chủ tài khoản">
               <Input required maxLength={100} autoComplete="off" value={form.holder} onChange={(e) => setForm({ ...form, holder: e.target.value })} />
             </Field>
-            <p className="text-xs text-muted-foreground">Đây là bản mô phỏng. Đừng nhập số tài khoản thật.</p>
+            <p className="text-xs text-muted-foreground">{byPaypal ? "Chỉ dùng tài khoản thử của PayPal Sandbox. Email sai thì lệnh chi thất bại, quản trị viên chi lại được sau khi bạn sửa." : "Đây là bản mô phỏng. Đừng nhập số tài khoản thật."}</p>
             <ErrorBox error={error} />
             <div className="flex gap-2">
-              <Button type="submit" disabled={pending}>{pending ? "Đang xác minh…" : "Xác minh và lưu"}</Button>
+              <Button type="submit" disabled={pending}>{byPaypal ? (pending ? "Đang lưu…" : "Lưu") : pending ? "Đang xác minh…" : "Xác minh và lưu"}</Button>
               {account && <Button type="button" variant="ghost" onClick={() => setEditing(false)}>Hủy</Button>}
             </div>
           </form>
