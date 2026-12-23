@@ -23,8 +23,9 @@ Mọi API đi qua gateway `:8080` (hoặc Nginx `:8088`), prefix `/api/v1/<khu>`
 | POST | `/api/v1/identity/auth/password/forgot` | công khai | `{email}` → 202 cho mọi địa chỉ hợp lệ, kể cả khi vừa yêu cầu mã |
 | POST | `/api/v1/identity/auth/password/reset` | công khai | `{email,code,newPassword}` → 204, xác minh email và đổi mật khẩu |
 | POST | `/api/v1/identity/auth/google` | công khai | `{credential,role?}` → 200 và phiên đăng nhập. Email mới cần chọn LEARNER/TUTOR (409 `ROLE_REQUIRED`). Thiếu cấu hình → 503 `GOOGLE_DISABLED` |
-| GET | `/api/v1/identity/me` | đã đăng nhập | `{accountId,username,email,phone,role,status}` |
+| GET | `/api/v1/identity/me` | đã đăng nhập | `{accountId,username,email,phone,fullName,role,status}`; `fullName` chỉ có ở LEARNER, có thể trống |
 | PUT | `/api/v1/identity/me/phone` | đã đăng nhập | `{phone}` 10 số, bắt đầu bằng 0; chưa xác minh OTP |
+| PUT | `/api/v1/identity/me/full-name` | LEARNER | `{fullName}` tối đa 100 ký tự: họ tên chủ tài khoản. Tên gia sư sửa ở hồ sơ gia sư |
 | GET | `/api/v1/identity/internal/accounts/{id}/contact` | SERVICE | `{accountId,phone}` cho booking |
 | GET | `/api/v1/identity/admin/accounts` | ADMIN | danh sách tài khoản |
 | POST | `/api/v1/identity/admin/accounts/support` | ADMIN | `{username [A-Za-z0-9._]{3,50},password 8-128}` → `201` tài khoản `SUPPORT`; trùng → `409 USERNAME_TAKEN`. Đăng ký thường không nhận role SUPPORT |

@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -38,8 +39,9 @@ class AuthController {
 
     record LoginRequest(@NotBlank @Size(max = 254) String login, @NotBlank @Size(max = 128) String password, Boolean remember) {}
     record LoginResponse(String accessToken, String tokenType, long expiresIn, Account.Role role, UUID accountId) {}
-    record MeResponse(UUID accountId, String username, String email, String phone, Account.Role role, Account.Status status) {}
+    record MeResponse(UUID accountId, String username, String email, String phone, String fullName, Account.Role role, Account.Status status) {}
     record PhoneRequest(@NotBlank @Pattern(regexp = "0[0-9]{9}", message = "Số điện thoại gồm 10 chữ số, bắt đầu bằng 0") String phone) {}
+    record FullNameRequest(@NotBlank @Size(max = 100) String fullName) {}
     /** For booking-service only: contact shown to the other party of a confirmed plan. */
     record ContactResponse(UUID accountId, String phone) {}
 
@@ -170,13 +172,22 @@ class AuthController {
     @GetMapping("/me")
     MeResponse me(@AuthenticationPrincipal Jwt jwt) {
         Account account = current(jwt);
-        return new MeResponse(account.getId(), account.getUsername(), account.getEmail(), account.getPhone(), account.getRole(), account.getStatus());
+        return new MeResponse(account.getId(), account.getUsername(), account.getEmail(), account.getPhone(), account.getFullName(), account.getRole(), account.getStatus());
     }
 
     @PutMapping("/me/phone")
     @Transactional
     MeResponse setPhone(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody PhoneRequest request) {
         current(jwt).setPhone(request.phone());
+        return me(jwt);
+    }
+
+    /** Learners only: a tutor's name is part of the profile an admin approves. */
+    @PutMapping("/me/full-name")
+    @PreAuthorize("hasRole('LEARNER')")
+    @Transactional
+    MeResponse setFullName(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody FullNameRequest request) {
+        current(jwt).setFullName(request.fullName().strip());
         return me(jwt);
     }
 

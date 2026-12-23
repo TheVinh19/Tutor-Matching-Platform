@@ -158,6 +158,25 @@ class DemoAccountsPostgresTest {
                 .andExpect(status().isForbidden());
     }
 
+    /** Accounts from before V6 have no name; a tutor cannot get around the review of theirs. */
+    @Test
+    void onlyLearnersSetTheirFullNameHere() throws Exception {
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context)
+                .addFilters(context.getBean("springSecurityFilterChain", jakarta.servlet.Filter.class)).build();
+        for (String who : java.util.List.of("learner1", "tutor1")) {
+            boolean learner = "learner1".equals(who);
+            String bearer = "Bearer " + com.jayway.jsonpath.JsonPath.read(auth(mvc, "/login", "{\"login\":\"" + who + "@demo.giasu.vn\",\"password\":\"Demo-pass-123\"}")
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.accessToken");
+            mvc.perform(get("/api/v1/identity/me").header("Authorization", bearer)).andExpect(status().isOk()).andExpect(jsonPath("$.fullName").isEmpty());
+            mvc.perform(put("/api/v1/identity/me/full-name").header("Authorization", bearer).contentType(MediaType.APPLICATION_JSON).content("{\"fullName\":\"  Trần Thị Bình \"}"))
+                    .andExpect(learner ? status().isOk() : status().isForbidden());
+            mvc.perform(get("/api/v1/identity/me").header("Authorization", bearer))
+                    .andExpect(learner ? jsonPath("$.fullName").value("Trần Thị Bình") : jsonPath("$.fullName").isEmpty());
+            mvc.perform(put("/api/v1/identity/me/full-name").header("Authorization", bearer).contentType(MediaType.APPLICATION_JSON).content("{\"fullName\":\" \"}"))
+                    .andExpect(learner ? status().isBadRequest() : status().is4xxClientError());
+        }
+    }
+
     @Test
     void adminCreatesSupportAccountAndSignUpCannotPickIt() throws Exception {
         MockMvc mvc = MockMvcBuilders.webAppContextSetup(context)

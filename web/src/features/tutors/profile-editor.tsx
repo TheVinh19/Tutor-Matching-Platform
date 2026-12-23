@@ -1,21 +1,26 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { Tabs } from "@base-ui/react/tabs";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { ErrorBox, Field, NativeSelect, PageTitle, Skeleton, StatusBadge, useAction } from "@/components/common";
-import { MODE_LABEL, PROFILE_STATUS, REVIEW_STATUS } from "@/config/labels";
+import { ErrorBox, Field, NativeSelect, Skeleton, StatusBadge, useAction } from "@/components/common";
+import { ProfileHeader } from "@/components/profile-header";
+import { MODE_LABEL, PROFILE_STATUS, RANK_LABEL, REVIEW_STATUS } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { api } from "@/lib/api";
+import { AccountInfo } from "@/features/identity/account-info";
+import { PayoutAccount } from "@/features/payments/payout-account";
 import { useCatalog } from "@/features/tutors/catalog";
 import { EvidenceSection, SubjectResults, VideoSection } from "@/features/tutors/profile-extras";
 import { firstStep, isLocked, STEPS, stepNotes, type StepId, type StepNote } from "@/features/tutors/profile-steps";
 import { groupSubjects, subjectKey as key } from "@/features/tutors/subject-groups";
 import { cn } from "@/lib/utils";
-import type { Mode, ProfileExtras, ProfileStatus, SubjectLevel, TutorProfile } from "@/types/api";
+import type { Income, Me, Mode, ProfileExtras, SubjectLevel, TutorProfile } from "@/types/api";
 
 const NO_EXTRAS: ProfileExtras = { videos: [], subjects: [], evidence: [] };
 const TONE: Record<StepNote["tone"], string> = { fix: "text-destructive", todo: "text-warning", optional: "text-muted-foreground", done: "text-success" };
@@ -29,6 +34,10 @@ const subjectSet = (subjects: SubjectLevel[]) => subjects.map(key).sort().join()
 /** Same string = nothing to save. The server trims texts and reorders the lists. */
 const snapshot = (f: Form) => JSON.stringify([f.fullName.trim(), f.bio.trim(), f.experience.trim(), f.teachingMode, subjectSet(f.subjects), [...f.areaCodes].sort()]);
 
+const TABS = [{ id: "day-hoc", title: "Hồ sơ dạy học" }, { id: "lien-he", title: "Liên hệ" }, { id: "nhan-tien", title: "Nhận tiền" }] as const;
+type TabId = (typeof TABS)[number]["id"];
+
+/** /tutor/profile. The tab is in the URL (?tab=...). A tab loads when first opened, then stays mounted, so nothing typed is lost. */
 export function ProfileEditor() {
   const profile = useLoad<TutorProfile>("/v1/tutors/me/profile");
   const extras = useLoad<ProfileExtras>("/v1/tutors/me/extras");
@@ -37,24 +46,69 @@ export function ProfileEditor() {
   const reload = async () => { await Promise.all([profile.reload(), extras.reload()]); };
   const ready = [profile, extras].every((x) => x.data || x.error?.code === "PROFILE_NOT_FOUND");
 
+  const params = useSearchParams();
+  const wanted = params.get("tab");
+  const tab: TabId = TABS.find((t) => t.id === wanted)?.id ?? "day-hoc";
+  const [opened, setOpened] = useState<TabId[]>([tab]);
+  if (!opened.includes(tab)) setOpened([...opened, tab]);
+  // Keeps ?muc, so coming back shows the same section.
+  const openTab = (id: TabId) => {
+    const next = new URLSearchParams(params);
+    next.set("tab", id);
+    window.history.pushState(null, "", `?${next}`);
+  };
+
   return (
-    <>
-      <PageTitle title="Hồ sơ gia sư" description="Admin duyệt hồ sơ trước khi bạn xuất hiện trong tìm kiếm và nhận học viên.">
-        {profile.data && <StatusBadge value={PROFILE_STATUS[profile.data.status]} />}
-      </PageTitle>
-      {failure && <div className="mb-4"><ErrorBox error={failure} onRetry={() => void reload()} /></div>}
-      {ready ? <ProfileSections profile={profile.data} extras={extras.data ?? NO_EXTRAS} reload={reload} /> : !failure && (
-        <div role="status" className="grid gap-4 lg:grid-cols-[13rem_1fr]">
-          <span className="sr-only">Đang tải hồ sơ…</span><Skeleton className="h-48" /><Skeleton className="h-80" />
-        </div>
-      )}
-    </>
+    <Tabs.Root value={tab} onValueChange={(id) => openTab(id as TabId)} className="grid gap-4">
+      <ProfileHeader name={profile.data?.fullName} title="Hồ sơ gia sư" description={profile.data?.status === "APPROVED" ? "Hồ sơ gia sư" : "Admin duyệt hồ sơ trước khi bạn xuất hiện trong tìm kiếm và nhận học viên."}>
+        {profile.data && (
+          <>
+            <StatusBadge value={PROFILE_STATUS[profile.data.status]} />
+            {profile.data.status === "APPROVED" && <Badge variant="outline">{RANK_LABEL[profile.data.rank]}</Badge>}
+          </>
+        )}
+      </ProfileHeader>
+      <Tabs.List className="flex gap-1 overflow-x-auto border-b">
+        {TABS.map((t) => (
+          <Tabs.Tab key={t.id} value={t.id}
+            className="-mb-px h-10 shrink-0 border-b-2 border-transparent px-3 text-sm font-medium text-muted-foreground outline-none hover:text-heading focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-active:border-primary data-active:text-primary">
+            {t.title}
+          </Tabs.Tab>
+        ))}
+      </Tabs.List>
+      <Tabs.Panel value="day-hoc" keepMounted className="outline-none">
+        {failure && <div className="mb-4"><ErrorBox error={failure} onRetry={() => void reload()} /></div>}
+        {ready ? <ProfileSections profile={profile.data} extras={extras.data ?? NO_EXTRAS} reload={reload} /> : !failure && <Loading />}
+      </Tabs.Panel>
+      <Tabs.Panel value="lien-he" keepMounted className="outline-none">{opened.includes("lien-he") && <ContactTab />}</Tabs.Panel>
+      <Tabs.Panel value="nhan-tien" keepMounted className="outline-none">{opened.includes("nhan-tien") && <PayoutTab />}</Tabs.Panel>
+    </Tabs.Root>
+  );
+}
+
+function Loading() {
+  return <div role="status"><span className="sr-only">Đang tải…</span><Skeleton className="h-60" /></div>;
+}
+
+function ContactTab() {
+  const { data, error, reload } = useLoad<Me>("/v1/identity/me");
+  return <div className="grid gap-4"><ErrorBox error={error} onRetry={() => void reload()} />{data ? <AccountInfo me={data} reload={reload} /> : !error && <Loading />}</div>;
+}
+
+function PayoutTab() {
+  const { data, error, reload } = useLoad<Income>("/v1/payments/tutor/income");
+  return (
+    <div className="grid gap-4">
+      <ErrorBox error={error} onRetry={() => void reload()} />
+      {data ? <PayoutAccount account={data.account} paypal={data.paypal} onSaved={reload} /> : !error && <Loading />}
+    </div>
   );
 }
 
 /**
  * Four sections, one shown at a time (?muc=...). All stay mounted, so nothing typed is lost when switching.
  * Profile fields are saved together; evidence and videos are sent one by one and need the saved subjects.
+ * Once submitted or approved it is no longer a form in steps: every section shows at once, read-only except what may still be added.
  */
 function ProfileSections({ profile, extras, reload }: { profile: TutorProfile | null; extras: ProfileExtras; reload: () => Promise<void> }) {
   const names = useCatalog();
@@ -82,6 +136,7 @@ function ProfileSections({ profile, extras, reload }: { profile: TutorProfile | 
   const index = STEPS.findIndex((s) => s.id === step);
   const prev = STEPS[index - 1];
   const next = STEPS[index + 1];
+  const shows = (id: StepId) => (locked ? id !== "kiem-tra" : id === step);
   const go = (id: StepId) => { if (id !== step) window.history.pushState(null, "", `?muc=${id}`); };
   const showTop = () => {
     window.scrollTo(0, 0);
@@ -122,8 +177,8 @@ function ProfileSections({ profile, extras, reload }: { profile: TutorProfile | 
   const saveButton = <Button type="button" variant="outline" disabled={busy} onClick={() => saveDraft()}>{save.pending ? "Đang lưu…" : "Lưu nháp hồ sơ"}</Button>;
 
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-6">
-      <nav aria-label="Các mục hồ sơ" className="sticky top-20 hidden lg:block">
+    <div className={cn("grid items-start gap-4", !locked && "lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-6")}>
+      {!locked && <nav aria-label="Các mục hồ sơ" className="sticky top-20 hidden lg:block">
         <ol className="grid gap-1">
           {STEPS.map((s, i) => (
             <li key={s.id}>
@@ -138,8 +193,8 @@ function ProfileSections({ profile, extras, reload }: { profile: TutorProfile | 
             </li>
           ))}
         </ol>
-      </nav>
-      <div className="grid gap-2 lg:hidden">
+      </nav>}
+      {!locked && <div className="grid gap-2 lg:hidden">
         <p className="text-sm text-muted-foreground">Mục {index + 1}/{STEPS.length} · <span className={TONE[notes[step].tone]}>{notes[step].text}</span></p>
         <div className="flex gap-2">
           {prev && <Button type="button" size="icon-lg" variant="outline" aria-label={`Quay lại ${prev.title}`} onClick={() => go(prev.id)}><ChevronLeft aria-hidden /></Button>}
@@ -147,10 +202,10 @@ function ProfileSections({ profile, extras, reload }: { profile: TutorProfile | 
             {STEPS.map((s, i) => <option key={s.id} value={s.id}>{i + 1}. {s.title} ({notes[s.id].text})</option>)}
           </NativeSelect>
         </div>
-      </div>
+      </div>}
 
       <div className="grid min-w-0 gap-4">
-        <h2 ref={heading} tabIndex={-1} className="text-xl font-semibold text-heading outline-none">{STEPS[index].title}</h2>
+        <h2 ref={heading} tabIndex={-1} className={locked ? "sr-only" : "text-xl font-semibold text-heading outline-none"}>{locked ? "Hồ sơ dạy học" : STEPS[index].title}</h2>
         {!locked && profile?.rejectReason && (
           <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">
             <p><span className="font-medium">Admin trả lại hồ sơ:</span> {profile.rejectReason}</p>
@@ -160,8 +215,22 @@ function ProfileSections({ profile, extras, reload }: { profile: TutorProfile | 
         {profile?.status === "PENDING" && <p className="rounded-lg bg-accent p-3 text-sm">Hồ sơ đang chờ duyệt nên thông tin và môn tạm khóa. Bạn vẫn gửi thêm được minh chứng và video.</p>}
         {profile?.status === "APPROVED" && <p className="rounded-lg bg-accent p-3 text-sm">Hồ sơ đã được duyệt nên thông tin cá nhân đã khóa. Bạn vẫn gửi thêm được môn, minh chứng và video.</p>}
 
-        <form id="ho-so" noValidate hidden={step !== "thong-tin"} onSubmit={(e) => { e.preventDefault(); void saveDraft("mon-day"); }}>
-          <fieldset disabled={locked || busy} className="min-w-0">
+        {locked && (
+          <Card>
+            <CardHeader><CardTitle>Thông tin cá nhân</CardTitle></CardHeader>
+            <CardContent>
+              <dl className="grid gap-2">
+                <Row label="Họ tên">{form.fullName}</Row>
+                <Row label="Giới thiệu">{form.bio || "Chưa nhập"}</Row>
+                <Row label="Kinh nghiệm">{form.experience || "Chưa nhập"}</Row>
+                <Row label="Hình thức dạy">{MODE_LABEL[form.teachingMode]}</Row>
+                {form.teachingMode !== "ONLINE" && <Row label="Địa bàn">{form.areaCodes.map(names.area).join("; ") || "Chưa chọn"}</Row>}
+              </dl>
+            </CardContent>
+          </Card>
+        )}
+        <form id="ho-so" noValidate hidden={locked || step !== "thong-tin"} onSubmit={(e) => { e.preventDefault(); void saveDraft("mon-day"); }}>
+          <fieldset disabled={busy} className="min-w-0">
             <Card>
               <CardContent className="grid gap-4">
                 <Field label="Họ tên">
@@ -179,54 +248,52 @@ function ProfileSections({ profile, extras, reload }: { profile: TutorProfile | 
           </fieldset>
         </form>
 
-        <div hidden={step !== "mon-day"}>
+        <div hidden={!shows("mon-day")}>
           <div className="grid gap-4">
-            {profile && (locked || profile.submittedAt) && <SubjectResults extras={extras} status={profile.status} names={names} onAddEvidence={() => go("minh-chung")} reload={reload} />}
-            <fieldset disabled={locked || busy} className="grid min-w-0 gap-4">
-              {/* Once locked, the results above list the subjects. */}
-              {!locked && (
-                <Card>
-                  <CardHeader><CardTitle>Môn và cấp học <span aria-hidden className="text-destructive">*</span></CardTitle></CardHeader>
-                  <CardContent className="grid gap-3">
-                    <p className="text-muted-foreground">Chọn ít nhất một môn. Lưu nháp xong mới gắn được minh chứng và video cho môn đó.</p>
-                    <ErrorBox error={names.error} onRetry={() => void names.reload()} />
-                    {!catalog && !names.error && <><span role="status" className="sr-only">Đang tải danh sách môn…</span><Skeleton className="h-60" /></>}
-                    {catalog && (
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-sm">
-                          <thead>
-                            <tr><th className="py-1 text-left font-medium">Môn</th>{catalog.levels.map((l) => <th key={l.code} className="px-1 font-medium">{l.name}</th>)}</tr>
-                          </thead>
-                          <tbody>
-                            {catalog.subjects.map((s) => (
-                              <tr key={s.code} className="border-t">
-                                <td>{s.name}</td>
-                                {catalog.levels.map((l) => {
-                                  const sl = { subjectCode: s.code, levelCode: l.code };
-                                  if (l.code === "TIEU_HOC" && !s.primarySchool) return <td key={l.code} />;
-                                  return (
-                                    <td key={l.code}>
-                                      <label className="flex min-h-10 items-center justify-center">
-                                        <input type="checkbox" aria-label={`${s.name} ${l.name}`} className="size-4 accent-primary"
-                                          checked={form.subjects.some((x) => key(x) === key(sl))} onChange={() => toggleSubject(sl)} />
-                                      </label>
-                                    </td>
-                                  );
-                                })}
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                    {dropped.length > 0 && (
-                      <p role="status" className="rounded-lg bg-accent p-3">
-                        {dropped.length} video gắn với môn không còn trong hồ sơ nên học sinh sẽ không thấy. Lưu nháp rồi đổi môn của video ở mục Minh chứng và video.
-                      </p>
-                    )}
-                  </CardContent>
-                </Card>
-              )}
+            {profile && (locked || profile.submittedAt) && <SubjectResults extras={extras} status={profile.status} names={names} onAddEvidence={() => (locked ? document.getElementById("minh-chung")?.scrollIntoView() : go("minh-chung"))} reload={reload} />}
+            {/* Once locked, the results above list the subjects and the first card the rest. */}
+            <fieldset disabled={busy} className={cn("min-w-0 gap-4", locked ? "hidden" : "grid")}>
+              <Card>
+                <CardHeader><CardTitle>Môn và cấp học <span aria-hidden className="text-destructive">*</span></CardTitle></CardHeader>
+                <CardContent className="grid gap-3">
+                  <p className="text-muted-foreground">Chọn ít nhất một môn. Lưu nháp xong mới gắn được minh chứng và video cho môn đó.</p>
+                  <ErrorBox error={names.error} onRetry={() => void names.reload()} />
+                  {!catalog && !names.error && <><span role="status" className="sr-only">Đang tải danh sách môn…</span><Skeleton className="h-60" /></>}
+                  {catalog && (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-sm">
+                        <thead>
+                          <tr><th className="py-1 text-left font-medium">Môn</th>{catalog.levels.map((l) => <th key={l.code} className="px-1 font-medium">{l.name}</th>)}</tr>
+                        </thead>
+                        <tbody>
+                          {catalog.subjects.map((s) => (
+                            <tr key={s.code} className="border-t">
+                              <td>{s.name}</td>
+                              {catalog.levels.map((l) => {
+                                const sl = { subjectCode: s.code, levelCode: l.code };
+                                if (l.code === "TIEU_HOC" && !s.primarySchool) return <td key={l.code} />;
+                                return (
+                                  <td key={l.code}>
+                                    <label className="flex min-h-10 items-center justify-center">
+                                      <input type="checkbox" aria-label={`${s.name} ${l.name}`} className="size-4 accent-primary"
+                                        checked={form.subjects.some((x) => key(x) === key(sl))} onChange={() => toggleSubject(sl)} />
+                                    </label>
+                                  </td>
+                                );
+                              })}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                  {dropped.length > 0 && (
+                    <p role="status" className="rounded-lg bg-accent p-3">
+                      {dropped.length} video gắn với môn không còn trong hồ sơ nên học sinh sẽ không thấy. Lưu nháp rồi đổi môn của video ở mục Minh chứng và video.
+                    </p>
+                  )}
+                </CardContent>
+              </Card>
               <Card>
                 <CardContent className="grid gap-4">
                   <Field label="Hình thức dạy">
@@ -254,7 +321,7 @@ function ProfileSections({ profile, extras, reload }: { profile: TutorProfile | 
           </div>
         </div>
 
-        <div hidden={step !== "minh-chung"}>
+        <div id="minh-chung" className="scroll-mt-20" hidden={!shows("minh-chung")}>
           <div className="grid gap-4">
             {unsavedSubjects && form.subjects.length > 0 && (
               <div className="grid justify-items-start gap-2 rounded-lg bg-accent p-3 text-sm">
@@ -279,55 +346,52 @@ function ProfileSections({ profile, extras, reload }: { profile: TutorProfile | 
           </div>
         </div>
 
-        <div hidden={step !== "kiem-tra"}>
-          <Summary form={form} extras={extras} status={profile?.status} names={names} go={go} />
+        <div hidden={!shows("kiem-tra")}>
+          <Summary form={form} extras={extras} names={names} go={go} />
           {openForms.length > 0 && <p className="mt-4 rounded-lg bg-accent p-3 text-sm">Bạn đang nhập dở minh chứng hoặc video ở mục 3. Phần chưa gửi không nằm trong hồ sơ.</p>}
         </div>
 
-        <div className="grid gap-3 border-t pt-4">
-          <ErrorBox error={submit.error ?? (step === "minh-chung" ? null : save.error)} />
-          {!locked && (
-            <p role="status" className="text-sm text-muted-foreground">
-              {step === "kiem-tra" && !hasRequired ? "Chưa gửi được: còn mục bắt buộc chưa điền." : dirty ? "Có thay đổi chưa lưu." : profile && "Đã lưu nháp."}
-            </p>
-          )}
+        <ErrorBox error={submit.error ?? (step === "minh-chung" ? null : save.error)} />
+        {!locked && <div className="grid gap-3 border-t pt-4">
+          <p role="status" className="text-sm text-muted-foreground">
+            {step === "kiem-tra" && !hasRequired ? "Chưa gửi được: còn mục bắt buộc chưa điền." : dirty ? "Có thay đổi chưa lưu." : profile && "Đã lưu nháp."}
+          </p>
           <div className="flex flex-wrap items-center gap-2">
             {prev && <Button type="button" variant="ghost" onClick={() => go(prev.id)}><ChevronLeft aria-hidden /> Quay lại</Button>}
             <div className="ml-auto flex flex-wrap justify-end gap-2">
-              {!locked && step !== "minh-chung" && saveButton}
-              {step === "kiem-tra" && !locked && <Button type="button" disabled={busy || !hasRequired} onClick={submitProfile}>{submit.pending ? "Đang gửi…" : "Gửi hồ sơ để duyệt"}</Button>}
-              {!locked && step === "thong-tin" && <Button type="submit" form="ho-so" disabled={busy}>Lưu và tiếp tục <ChevronRight aria-hidden /></Button>}
-              {!locked && step === "mon-day" && <Button type="button" disabled={busy} onClick={() => saveDraft("minh-chung")}>Lưu và tiếp tục <ChevronRight aria-hidden /></Button>}
+              {step !== "minh-chung" && saveButton}
+              {step === "kiem-tra" && <Button type="button" disabled={busy || !hasRequired} onClick={submitProfile}>{submit.pending ? "Đang gửi…" : "Gửi hồ sơ để duyệt"}</Button>}
+              {step === "thong-tin" && <Button type="submit" form="ho-so" disabled={busy}>Lưu và tiếp tục <ChevronRight aria-hidden /></Button>}
+              {step === "mon-day" && <Button type="button" disabled={busy} onClick={() => saveDraft("minh-chung")}>Lưu và tiếp tục <ChevronRight aria-hidden /></Button>}
               {/* While an evidence or video form is open, its own send button is the main action. */}
-              {next && (locked || step === "minh-chung") && (
-                <Button type="button" variant={step === "minh-chung" && openForms.length > 0 ? "outline" : "default"} onClick={() => go(next.id)}>Tiếp tục <ChevronRight aria-hidden /></Button>
+              {next && step === "minh-chung" && (
+                <Button type="button" variant={openForms.length > 0 ? "outline" : "default"} onClick={() => go(next.id)}>Tiếp tục <ChevronRight aria-hidden /></Button>
               )}
             </div>
           </div>
-        </div>
+        </div>}
       </div>
     </div>
   );
 }
 
 /** Section 4: what will be sent, each part with its way back. */
-function Summary({ form, extras, status, names, go }: {
-  form: Form; extras: ProfileExtras; status?: ProfileStatus; names: ReturnType<typeof useCatalog>; go: (id: StepId) => void;
+function Summary({ form, extras, names, go }: {
+  form: Form; extras: ProfileExtras; names: ReturnType<typeof useCatalog>; go: (id: StepId) => void;
 }) {
-  const locked = isLocked(status);
-  const header = (index: number, editable: boolean) => {
+  const header = (index: number) => {
     const { id, title } = STEPS[index];
     return (
       <CardHeader>
         <CardTitle>{index + 1}. {title}</CardTitle>
-        <CardAction><Button type="button" size="sm" variant="outline" aria-label={`${editable ? "Sửa" : "Xem"} ${title}`} onClick={() => go(id)}>{editable ? "Sửa" : "Xem"}</Button></CardAction>
+        <CardAction><Button type="button" size="sm" variant="outline" aria-label={`Sửa ${title}`} onClick={() => go(id)}>Sửa</Button></CardAction>
       </CardHeader>
     );
   };
   return (
     <div className="grid gap-4">
       <Card>
-        {header(0, !locked)}
+        {header(0)}
         <CardContent>
           <dl className="grid gap-2">
             <Row label="Họ tên">{form.fullName.trim() || <Missing>Chưa nhập (bắt buộc)</Missing>}</Row>
@@ -337,17 +401,11 @@ function Summary({ form, extras, status, names, go }: {
         </CardContent>
       </Card>
       <Card>
-        {header(1, status !== "PENDING")}
+        {header(1)}
         <CardContent>
           <dl className="grid gap-2">
             <Row label="Môn và cấp">
-              {locked ? (
-                <ul className="grid gap-1">
-                  {groupSubjects(extras.subjects).map((g) => (
-                    <li key={g.key} className="flex flex-wrap items-center gap-2">{names.subject(g.subjectCode)} · {names.levels(g.levelCodes)} <StatusBadge value={REVIEW_STATUS[g.first.status]} /></li>
-                  ))}
-                </ul>
-              ) : form.subjects.length === 0 ? <Missing>Chưa chọn môn (bắt buộc)</Missing> : (
+              {form.subjects.length === 0 ? <Missing>Chưa chọn môn (bắt buộc)</Missing> : (
                 <ul className="grid gap-1">{groupSubjects(form.subjects.map(({ subjectCode, levelCode }) => ({ subjectCode, levelCode }))).map((g) => <li key={g.key}>{names.subject(g.subjectCode)} · {names.levels(g.levelCodes)}</li>)}</ul>
               )}
             </Row>
@@ -357,7 +415,7 @@ function Summary({ form, extras, status, names, go }: {
         </CardContent>
       </Card>
       <Card>
-        {header(2, true)}
+        {header(2)}
         <CardContent>
           <dl className="grid gap-2">
             <Row label="Minh chứng">

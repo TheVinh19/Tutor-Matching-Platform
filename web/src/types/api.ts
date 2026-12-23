@@ -139,7 +139,7 @@ export type SlotChange = {
 };
 export type PlanDetail = { plan: Plan; sessions: Session[]; preferredSlots: WeekCell[]; pendingSlotChange: SlotChange | null };
 export type PlanContact = { learnerPhone: string | null; tutorPhone: string | null };
-export type Me = { accountId: string; username: string | null; email: string | null; phone: string | null; role: string; status: string };
+export type Me = { accountId: string; username: string | null; email: string | null; phone: string | null; /** Learners only; empty until they enter it. */ fullName: string | null; role: string; status: string };
 
 export type Notice = { id: string; type: string; title: string; body: string; refType: string | null; refId: string | null; createdAt: string; readAt: string | null };
 

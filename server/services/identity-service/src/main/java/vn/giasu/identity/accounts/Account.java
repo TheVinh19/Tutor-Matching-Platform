@@ -22,6 +22,7 @@ public class Account {
     private Instant emailVerifiedAt;
     private String username;
     private String phone;
+    private String fullName;
     private String passwordHash;
     @Enumerated(EnumType.STRING)
     private Role role;
@@ -61,6 +62,8 @@ public class Account {
     public String getLoginName() { return username != null ? username : email; }
     public String getPhone() { return phone; }
     public void setPhone(String phone) { this.phone = phone; }
+    public String getFullName() { return fullName; }
+    public void setFullName(String fullName) { this.fullName = fullName; }
     public String getPasswordHash() { return passwordHash; }
     public Role getRole() { return role; }
     public Status getStatus() { return status; }
