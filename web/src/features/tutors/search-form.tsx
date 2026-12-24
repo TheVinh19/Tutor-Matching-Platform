@@ -123,7 +123,7 @@ export function SearchForm({ applied, catalog, onSearch }: { applied: Filters; c
               </div>
             </fieldset>
             <div>
-              <Label htmlFor="area" className="mb-2 leading-5">Địa bàn (học trực tiếp)</Label>
+              <Label htmlFor="area" className="mb-2 leading-5">Vị trí (học trực tiếp)</Label>
               <NativeSelect id="area" value={draft.area} onChange={(e) => set({ area: e.target.value })}>
                 <option value="">Tất cả</option>
                 {catalog?.areas.map((a) => <option key={a.code} value={a.code}>{a.name}, {a.province}</option>)}

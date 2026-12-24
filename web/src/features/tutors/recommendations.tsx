@@ -29,7 +29,7 @@ export function Recommendations({ query, filters, subjectLevel, area }: {
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{Array.from({ length: 3 }, (_, i) => <TutorCardSkeleton key={i} />)}</div>
         </>
       )}
-      {shown?.items.length === 0 && <Empty>Chưa có gia sư nào đáp ứng nhu cầu này. Hãy thử bớt buổi học, đổi hình thức hoặc địa bàn.</Empty>}
+      {shown?.items.length === 0 && <Empty>Chưa có gia sư nào đáp ứng nhu cầu này. Hãy thử bớt buổi học, đổi hình thức hoặc vị trí.</Empty>}
       {shown && shown.items.length > 0 && (
         <div className={`grid gap-4 transition-opacity duration-150 sm:grid-cols-2 lg:grid-cols-3 ${loading ? "opacity-60" : ""}`}>
           {shown.items.map((m) => <TutorCard key={m.tutor.accountId} tutor={m.tutor} match={m} subjectLevel={subjectLevel} area={area} />)}

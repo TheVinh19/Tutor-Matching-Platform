@@ -7,7 +7,7 @@ import { getSession } from "@/lib/server-session";
 import { cn } from "@/lib/utils";
 
 const STEPS = [
-  { icon: Search, title: "Tìm đúng gia sư", text: "Lọc theo môn, cấp học, Hạng, hình thức, địa bàn và lịch rảnh. Chỉ gia sư được admin duyệt mới xuất hiện." },
+  { icon: Search, title: "Tìm đúng gia sư", text: "Lọc theo môn, cấp học, Hạng, hình thức, vị trí và lịch rảnh. Chỉ gia sư được admin duyệt mới xuất hiện." },
   { icon: CalendarCheck, title: "Gửi yêu cầu, nhận kế hoạch", text: "Ca 120 phút, hệ thống tự kiểm tra trùng lịch và giữ chỗ 24 giờ trong lúc gia sư lập kế hoạch." },
   { icon: TrendingUp, title: "Học và theo dõi tiến bộ", text: "Xác nhận từng buổi, làm bài kiểm tra và xem bảng điểm ngay trên kế hoạch học." },
 ];
