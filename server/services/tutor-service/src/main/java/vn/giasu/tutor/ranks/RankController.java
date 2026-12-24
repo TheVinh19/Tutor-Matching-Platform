@@ -136,7 +136,7 @@ class RankController {
         UUID id = row.accountId();
         ExpLedger.Stats stats = ledger.stats(id);
         int exp = ledger.total(id);
-        Flag flag = "APPROVED".equals(row.status()) ? flags.flag(id, row.rank(), row.entryRank2(), row.rankSince()) : Flag.OK;
+        Flag flag = flags.flags(List.of(id)).getOrDefault(id, Flag.OK);
         return new RankView(id, row.fullName(), row.rank(), row.entryRank2(), row.rankSince(), exp, stats,
                 RankRules.completionRate(stats.taughtSessions(), stats.tutorFaultFailed()), flag);
     }

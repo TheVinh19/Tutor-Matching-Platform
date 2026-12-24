@@ -87,6 +87,7 @@ services:
       JWT_SECRET: ${JWT_SECRET:?Required}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
       BOOKING_SERVICE_URL: http://booking-service:8083
+      PAYMENT_SERVICE_URL: http://payment-service:8084
       DB_URL: jdbc:postgresql://postgres:5432/tutor_db
       DB_USERNAME: tutor_app
       DB_PASSWORD: ${TUTOR_DB_PASSWORD:?Required}

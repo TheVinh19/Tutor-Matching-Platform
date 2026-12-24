@@ -65,7 +65,8 @@ Breakpoint: dưới 768px một cột, `px-4`; từ 768px `px-6`; từ 1024px hi
 | `Select`, `SelectContent`, `SelectItem` | `components/ui/select.tsx` | Danh sách chọn có kiểu riêng, chọn một hoặc nhiều; nơi dùng tự làm nút mở. Form nhập liệu thường vẫn dùng `NativeSelect`. |
 | `SearchForm` | `features/tutors/search-form.tsx` | Thanh tìm kiếm một khối, trường không viền, ngăn bằng đường kẻ. Chip và bộ lọc chỉ áp dụng khi bấm "Tìm gia sư" hoặc "Áp dụng". |
 | `SortControl` | `features/tutors/sort-control.tsx` | Nút dropdown cùng hàng với số kết quả, giống nhau ở mọi kích thước màn hình. Chỉ hiện cách xếp đang chọn; đổi là áp dụng ngay và về trang đầu. Không đưa vào cách xếp chưa có chức năng. |
-| `TutorCard` / `TutorCardSkeleton` | `features/tutors/tutor-card.tsx` | Chỉ dùng trường API tìm kiếm trả về. |
+| `TutorCard` / `TutorCardSkeleton` | `features/tutors/tutor-card.tsx` | Chỉ dùng trường API tìm kiếm trả về. Có `match` thì thay môn dạy, địa bàn và giới thiệu bằng lý do (dấu tích, `success`) và lưu ý (tam giác, `warning`). |
+| `Recommendations` | `features/tutors/recommendations.tsx` | Khối "Phù hợp nhất với bạn" trên danh sách, chỉ ở trang đầu và khi đã chọn môn, cấp học. Tải và báo lỗi riêng. Không hiện điểm số. |
 
 ## 6. Trạng thái của mỗi màn có dữ liệu
 

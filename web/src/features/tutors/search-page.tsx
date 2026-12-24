@@ -6,14 +6,15 @@ import { SESSION, toMin, toTime } from "@/components/time-grid";
 import { useLoad } from "@/hooks/use-load";
 import { useCatalog } from "@/features/tutors/catalog";
 import { filterLabels } from "@/features/tutors/filter-labels";
+import { Recommendations } from "@/features/tutors/recommendations";
 import { SearchForm } from "@/features/tutors/search-form";
-import { NO_FILTERS, parseSearch, searchQuery, type SearchState } from "@/features/tutors/search-params";
+import { listQuery, NO_FILTERS, parseSearch, recommendQuery, searchQuery, type SearchState } from "@/features/tutors/search-params";
 import { SortControl } from "@/features/tutors/sort-control";
 import { TutorCard, TutorCardSkeleton } from "@/features/tutors/tutor-card";
 import type { SearchPage } from "@/types/api";
 
 function apiPath(state: SearchState) {
-  const q = searchQuery(state);
+  const q = listQuery(state);
   // One day/from/to triple per session; the tutor must be free for all of them.
   for (const s of state.filters.slots) q.append("to", toTime(toMin(s.from) + SESSION));
   q.set("sort", state.sort); // always sent: the API's own default is by name
@@ -31,6 +32,7 @@ export function TutorSearchPage() {
     const query = searchQuery({ ...state, page: 0, ...patch }).toString();
     if (query !== searchQuery(state).toString()) window.history.pushState(null, "", query ? `?${query}` : window.location.pathname);
   };
+  const wanted = recommendQuery(state);
   const clear = () => go({ filters: NO_FILTERS });
   const labels = catalog ? filterLabels(state.filters, { subject, level, area }) : [];
   // After a failed load the old list belongs to other filters, so it is not shown.
@@ -42,6 +44,9 @@ export function TutorSearchPage() {
       <p className="mt-1 mb-5 text-sm text-muted-foreground">Chọn một hoặc nhiều môn, gia sư dạy ít nhất một môn sẽ hiện ra. Không lọc theo giá.</p>
       <SearchForm applied={state.filters} catalog={catalog} onSearch={(filters) => go({ filters })} />
       {catalogError && <div className="mt-4"><ErrorBox error={catalogError} onRetry={() => void reloadCatalog()} /></div>}
+
+      {/* key: cards of the previous need would sit under the new budget while loading. */}
+      {wanted && <Recommendations key={wanted} query={wanted} filters={state.filters} subjectLevel={subjectLevel} area={area} />}
 
       <section aria-label="Kết quả" aria-busy={loading} className="mt-8 grid content-start gap-4">
         <div className="flex min-h-14 items-center justify-between gap-3 border-b pb-3">

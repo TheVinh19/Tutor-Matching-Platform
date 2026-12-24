@@ -3,7 +3,9 @@ package vn.giasu.tutor;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
@@ -15,6 +17,7 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import vn.giasu.common.security.InternalClients;
 import vn.giasu.common.web.ApiException;
+import vn.giasu.tutor.profiles.ProfileStore.Mode;
 
 /** Calls booking-service internal API. Booking owns schedules and plans; tutor only reads. */
 @Component
@@ -23,6 +26,9 @@ public class BookingClient {
     /** One qualifying fact for EXP; key is unique per tutor (session:/period:/renewal: + id). */
     public record ExpEvent(String key, String type, int points, String refType, UUID refId, Instant occurredAt) {}
     public record ExpStats(int taughtSessions, int tutorFaultFailed, int distinctLearners, int renewals, int openIssues, int recentLearners) {}
+    public record WeeklySlot(int dayOfWeek, LocalTime startTime) {}
+    /** A tutor and mode with no free session has no entry. */
+    public record FreeSlots(UUID tutorId, Mode mode, List<WeeklySlot> slots) {}
     public record ExpSources(List<ExpEvent> events, ExpStats stats) {}
 
     public ExpSources expSources(UUID tutorId) {
@@ -46,6 +52,17 @@ public class BookingClient {
                             .queryParam("day", dayOfWeek).queryParam("from", from).queryParam("to", to)
                             .queryParam("fromDate", fromDate).queryParam("toDate", toDate).build())
                     .retrieve().body(new ParameterizedTypeReference<List<UUID>>() {});
+        } catch (RestClientException e) {
+            throw unavailable();
+        }
+    }
+
+    /** Which of these weekly 120-minute sessions each tutor can teach in each mode, every week of [fromDate, fromDate + weeks). */
+    public List<FreeSlots> freeSlots(Collection<UUID> tutorIds, LocalDate fromDate, int weeks, List<WeeklySlot> slots) {
+        try {
+            return client.post().uri("/api/v1/bookings/internal/availability/match")
+                    .body(Map.of("tutorIds", tutorIds, "fromDate", fromDate, "weeks", weeks, "slots", slots))
+                    .retrieve().body(new ParameterizedTypeReference<List<FreeSlots>>() {});
         } catch (RestClientException e) {
             throw unavailable();
         }

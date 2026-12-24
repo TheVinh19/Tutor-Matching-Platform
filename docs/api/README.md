@@ -40,6 +40,7 @@ Identity gửi thư sau khi giao dịch đã commit qua `POST /api/v1/notificati
 |---|---|---|---|
 | GET | `/api/v1/tutors/catalog` | công khai | môn, cấp học, địa bàn |
 | GET | `/api/v1/tutors/search` | công khai | `subjects=TOAN,ANH` (khớp ≥1 môn, mỗi gia sư 1 lần), `level`, `ranks=1,2`, `mode` (ONLINE/OFFLINE/FLEX), `area`, `day`(1–7)+`from`+`to` (HH:mm) [+`fromDate`,`toDate`], lặp bộ ba tối đa 7 lần (`day=2&from=08:00&to=10:00&day=3&from=...`) để lọc gia sư rảnh trọn mọi buổi, `sort` (xem dưới), `page`, `size`≤50. Không lọc giá |
+| GET | `/api/v1/tutors/recommendations` | công khai | tối đa 5 gia sư phù hợp nhất, kèm lý do (xem [Gợi ý gia sư](#gợi-ý-gia-sư)) |
 | GET | `/api/v1/tutors/{accountId}` | công khai | chỉ hồ sơ APPROVED |
 | GET | `/api/v1/tutors/{accountId}/reviews` | công khai | 50 nhận xét mới nhất, không lộ người viết |
 | GET/PUT | `/api/v1/tutors/me/profile` | TUTOR | PUT chỉ khi DRAFT/REJECTED (`409 PROFILE_LOCKED`), mã danh mục sai → `400 UNKNOWN_CATALOG_CODE` |
@@ -86,9 +87,24 @@ Identity gửi thư sau khi giao dịch đã commit qua `POST /api/v1/notificati
 
 `tutor_stats` được chép từ booking-service qua `exp-sources` khoảng 10 phút một lần, nên `POPULAR` và `EXPERIENCE` có thể trễ chừng đó.
 
-Trang `/tutors` luôn gửi `sort`, mặc định `POPULAR`. URL có giá trị lạ, kể cả `RELEVANCE`, được đưa về `POPULAR`.
+Trang `/tutors` luôn gửi `sort`, mặc định `POPULAR`. URL có giá trị lạ được đưa về `POPULAR`. Không có sắp xếp theo độ phù hợp: việc đó thuộc API gợi ý bên dưới.
 
-Chưa có sắp xếp theo độ phù hợp. Khi có thuật toán gợi ý, thêm `RELEVANCE` vào `SearchController.Sort`, vào `SORTS` (`web/src/features/tutors/search-params.ts`) và một dòng trong `GROUPS` (`sort-control.tsx`).
+#### Gợi ý gia sư
+
+`GET /api/v1/tutors/recommendations`. Cách chấm điểm: [thiết kế](../superpowers/specs/2026-12-24-tutor-recommendation-design.md).
+
+| Tham số | Bắt buộc | Ghi chú |
+|---|---|---|
+| `subjects`, `level` | Có | Môn trùng được gộp |
+| `mode` | Không | `ONLINE` hoặc `OFFLINE` |
+| `modeFlexible` | Không | `true`: hình thức kia cũng được, cần có `mode` |
+| `area`, `ranks` | Không | `area` chỉ xét khi học trực tiếp |
+| `day`+`from` | Không | Lặp theo cặp, mỗi ngày một buổi 120 phút trong 08:00–22:00, giờ không có giây. Cần rảnh ít nhất một nửa số buổi trong 4 tuần từ ngày mai |
+| `budget` | Không | VND cho một buổi, > 0. Chỉ ảnh hưởng điểm, không loại gia sư |
+
+Trả `{items:[{tutor,newcomer,newTutorPick,mode,score,reasons[],notes[]}],candidates}`. `tutor` giống một mục của tìm kiếm; `mode` là hình thức mà giá, lịch và lý do nói tới; `newTutorPick` là gia sư vào bằng chỗ dành cho người mới; `candidates` là số gia sư đạt điều kiện. Gia sư đang bị xét lại Hạng không được gợi ý.
+
+Lỗi: `400 VALIDATION_FAILED`, `UNKNOWN_CATALOG_CODE`, `INVALID_SCHEDULE_FILTER`; `503 BOOKING_UNAVAILABLE` (chỉ khi có lịch), `503 PAYMENT_SERVICE_UNAVAILABLE` (chỉ khi có `budget`; gồm cả khi bảng giá thiếu Hạng của ứng viên).
 
 #### Hiển thị công khai và xét duyệt
 
@@ -154,6 +170,7 @@ Duyệt hồ sơ `POST /api/v1/tutors/admin/profiles/{id}/approve` nhận thêm 
 
 Tạo kế hoạch (cả gia hạn) trả `409 LEARNER_RESTRICTED` khi người thuê đang bị khóa; tạo kế hoạch và propose trả `409 RANK_UNDER_REVIEW` khi gia sư mất điều kiện giữ Hạng (cờ từ tutor-service).
 | GET | `/api/v1/bookings/internal/availability/tutors` | SERVICE | dùng cho lọc lịch khi tìm kiếm |
+| POST | `/api/v1/bookings/internal/availability/match` | SERVICE | `{tutorIds[],fromDate,weeks,slots:[{dayOfWeek,startTime}]}` → `[{tutorId,mode,slots[]}]`: các buổi 120 phút gia sư dạy được ở mọi tuần, theo từng hình thức; đã trừ buổi giữ/chốt và khoảng cách 60 phút. Không rảnh buổi nào thì không có dòng. Dùng cho gợi ý |
 | GET | `/api/v1/bookings/internal/plans/{id}/review-eligibility` | SERVICE | dùng cho nhận xét |
 | GET | `/api/v1/bookings/internal/plans/{id}/summary` | SERVICE | `{id,learnerId,tutorId,subjectCode,levelCode,status,renewedFrom}` cho assessment và ai |
 | GET | `/api/v1/bookings/internal/care/signals` | SERVICE | tín hiệu 30 ngày theo người thuê cho care: hủy, vắng, tranh chấp, vụ mở, bị khóa, sắp hết kỳ chưa gia hạn, vắng 2 buổi gần nhất |
@@ -205,6 +222,7 @@ Lumi giữ tiền học; đối tác chỉ thu và hoàn tiền (spec `docs/supe
 | DELETE | `/api/v1/payments/learner/refund-account` | LEARNER | Gỡ tài khoản, hoàn lại theo giao dịch gốc |
 | GET | `/api/v1/payments/tutor/income` | TUTOR | Thu nhập của chính gia sư: `account` (số tài khoản che), `paypal` (có nhận qua PayPal được không), `totals` theo trạng thái, `nextCutoff`, `nextPayday`, `funds[]` (từng buổi: `plannedAt` giờ học lúc trả tiền, giá, % phí, phần gia sư, trạng thái, vụ việc), `payouts[]` (`usd` khi chi qua PayPal) |
 | PUT | `/api/v1/payments/tutor/payout-account` | TUTOR | `{bankCode, accountNo, holder}` → đối tác xác minh rồi mới lưu. Không xác minh được → `409 ACCOUNT_REJECTED`, tài khoản cũ giữ nguyên. `bankCode = PAYPAL` thì `accountNo` là email PayPal, lưu không cần xác minh; chưa cấu hình PayPal → `409 PAYPAL_UNAVAILABLE`; lẫn email với số tài khoản → `400 INVALID_ACCOUNT` |
+| GET | `/api/v1/payments/internal/rank-prices` | SERVICE | `[{rank,mode,perSession}]`: học phí một buổi 120 phút theo Hạng × hình thức (P15). Dùng cho gợi ý gia sư |
 
 Tiền đến muộn, sai số tiền, trả trùng hoặc kế hoạch không chốt được đều tự hoàn. Cho service khác: `GET /api/v1/bookings/internal/plans/{id}/payment-quote` (role SERVICE) trả kế hoạch, phiên bản và các buổi đang giữ cho payment; `GET /api/v1/bookings/internal/slot-changes/{id}/payment-quote` trả lần đổi lịch chờ đóng thêm và phần chênh từng buổi; `GET /api/v1/payments/internal/plans/{planId}/mode-prices?mode=` trả cho booking `[{sessionId, paid, price}]`: số đã trả và giá theo hình thức mới của từng buổi còn giữ tiền. Sự kiện đổi hình thức: payment phát `TopUpPaid {chargeId, changeId, planId, kind, amount}`, booking trả lời `PlanConfirmed`/`PlanConfirmFailed` như hóa đơn kế hoạch; booking phát `PriceDropped {planId, changeId, items[{sessionId, amount}]}`, payment hoàn phần chênh, lấy từ khoản đóng thêm trước (lý do hoàn `PRICE_DROP`). `POST /api/v1/payments/internal/demo/clock/prepare` (role SERVICE, profile `demo`): identity gọi trước khi tua; còn hóa đơn SePay hoặc VNPAY đang chờ → `409 SEPAY_PENDING`.
 

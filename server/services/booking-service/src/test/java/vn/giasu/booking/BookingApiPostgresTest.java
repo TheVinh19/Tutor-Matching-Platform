@@ -975,4 +975,77 @@ class BookingApiPostgresTest {
         call(post("/api/v1/bookings/internal/cases/from-ticket"), service, "SERVICE", ticket).andExpect(jsonPath("$.caseId").value(caseId));
         assertEquals(caseId, caseIdOf(s.get(2)));
     }
+
+    void window(UUID tutor, int day, String from, String to, String mode, LocalDate start, LocalDate end) {
+        jdbc.sql("INSERT INTO availability_slots (id, tutor_id, day_of_week, start_time, end_time, mode, effective_from, effective_to) VALUES (?, ?, ?, ?::time, ?::time, ?, ?, ?)")
+                .params(UUID.randomUUID(), tutor, day, from, to, mode, start, end).update();
+    }
+
+    void session(UUID tutor, LocalDate date, String from, String status) {
+        UUID plan = UUID.randomUUID();
+        jdbc.sql("INSERT INTO plans (id, learner_id, tutor_id, subject_code, level_code, mode, status) VALUES (?, gen_random_uuid(), ?, 'TOAN', 'THPT', 'ONLINE', 'REQUESTED')")
+                .params(plan, tutor).update();
+        java.time.OffsetDateTime start = date.atTime(java.time.LocalTime.parse(from)).atZone(Schedule.ZONE).toOffsetDateTime();
+        jdbc.sql("INSERT INTO sessions (id, plan_id, tutor_id, learner_id, start_at, end_at, block_until, status) SELECT ?, id, tutor_id, learner_id, ?, ?, ?, ? FROM plans WHERE id = ?")
+                .params(UUID.randomUUID(), start, start.plusHours(2), start.plusHours(3), status, plan).update();
+    }
+
+    /** "MODE start,start" per mode in which the tutor is free on the weekday of date, over four weeks from tomorrow. */
+    List<String> freeFor(UUID tutor, LocalDate date, String... starts) throws Exception {
+        int day = date.getDayOfWeek().getValue();
+        String slots = java.util.Arrays.stream(starts).map(s -> "{\"dayOfWeek\":" + day + ",\"startTime\":\"" + s + "\"}").collect(java.util.stream.Collectors.joining(","));
+        String body = call(post("/api/v1/bookings/internal/availability/match"), UUID.randomUUID(), "SERVICE",
+                "{\"tutorIds\":[\"%s\"],\"fromDate\":\"%s\",\"weeks\":4,\"slots\":[%s]}".formatted(tutor, Schedule.today().plusDays(1), slots))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        List<java.util.Map<String, Object>> rows = JsonPath.read(body, "$");
+        return rows.stream().map(r -> r.get("mode") + " " + JsonPath.<List<String>>read(r, "$.slots[*].startTime").stream()
+                .map(t -> t.substring(0, 5)).collect(java.util.stream.Collectors.joining(","))).toList();
+    }
+
+    @Test
+    void matchReportsWantedSessionsFreeOnEveryWeekPerMode() throws Exception {
+        LocalDate first = Schedule.today().plusDays(1);
+        LocalDate last = first.plusDays(27);
+        int day = first.getDayOfWeek().getValue();
+
+        UUID online = UUID.randomUUID();
+        window(online, day, "08:00", "22:00", "ONLINE", first, null);
+        assertEquals(List.of("ONLINE 08:00,20:00"), freeFor(online, first, "08:00", "20:00", "21:00")); // 21:00 would end after 22:00
+        session(online, first.plusWeeks(2), "13:00", "CONFIRMED"); // one week of four; ends 15:00
+        assertEquals(List.of("ONLINE 10:00,16:00"), freeFor(online, first, "10:00", "10:01", "13:00", "15:59", "16:00"));
+
+        UUID flex = UUID.randomUUID();
+        window(flex, day, "08:00", "22:00", "FLEX", first, null);
+        session(flex, first, "08:00", "HELD"); // first day of the period
+        session(flex, first.plusWeeks(1), "18:00", "CANCELLED");
+        session(flex, first.plusWeeks(1), "14:00", "RELEASED");
+        session(flex, first.plusWeeks(4), "18:00", "CONFIRMED"); // the day after the last one
+        assertEquals(List.of("ONLINE 14:00,18:00", "OFFLINE 14:00,18:00"), freeFor(flex, first, "08:00", "14:00", "18:00"));
+
+        // The last day falls on the weekday of today.
+        UUID edge = UUID.randomUUID();
+        window(edge, last.getDayOfWeek().getValue(), "08:00", "22:00", "ONLINE", first.minusDays(1), last);
+        session(edge, first.minusDays(1), "18:00", "CONFIRMED"); // today, before the period
+        session(edge, last, "08:00", "CONFIRMED");
+        assertEquals(List.of("ONLINE 18:00"), freeFor(edge, last, "08:00", "18:00"));
+
+        UUID ending = UUID.randomUUID();
+        window(ending, day, "08:00", "22:00", "FLEX", first, last.minusDays(1));
+        UUID starting = UUID.randomUUID();
+        window(starting, day, "08:00", "22:00", "FLEX", first.plusDays(1), null);
+        assertEquals(List.of(), freeFor(ending, first, "18:00"));
+        assertEquals(List.of(), freeFor(starting, first, "18:00"));
+    }
+
+    @Test
+    void matchIsForServicesAndNeedsTutorsAndSessions() throws Exception {
+        String path = "/api/v1/bookings/internal/availability/match";
+        String json = "{\"tutorIds\":[%s],\"fromDate\":\"" + monday + "\",\"weeks\":4,\"slots\":[%s]}";
+        String id = "\"" + UUID.randomUUID() + "\"";
+        String slot = "{\"dayOfWeek\":1,\"startTime\":\"18:00\"}";
+        call(post(path), UUID.randomUUID(), "LEARNER", json.formatted(id, slot)).andExpect(status().isForbidden());
+        call(post(path), UUID.randomUUID(), "SERVICE", json.formatted("", slot)).andExpect(status().isBadRequest());
+        call(post(path), UUID.randomUUID(), "SERVICE", json.formatted(id, "")).andExpect(status().isBadRequest());
+        call(post(path), UUID.randomUUID(), "SERVICE", json.formatted(id, slot)).andExpect(status().isOk()).andExpect(jsonPath("$", hasSize(0)));
+    }
 }

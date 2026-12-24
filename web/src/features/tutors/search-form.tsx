@@ -2,6 +2,7 @@
 import { useId, useState } from "react";
 import { BookOpen, ChevronDown, GraduationCap, Laptop, Plus, Search, SlidersHorizontal, X, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
 import { NativeSelect, Skeleton } from "@/components/common";
@@ -61,7 +62,7 @@ export function SearchForm({ applied, catalog, onSearch }: { applied: Filters; c
   if (seen !== key) { setSeen(key); setDraft(applied); }
 
   const set = (patch: Partial<Filters>) => setDraft({ ...draft, ...patch });
-  const advancedCount = applied.ranks.length + (applied.area ? 1 : 0) + applied.slots.length;
+  const advancedCount = applied.ranks.length + (applied.area ? 1 : 0) + applied.slots.length + (applied.budget ? 1 : 0) + (applied.modeFlexible ? 1 : 0);
   const nameOf = (list: { code: string; name: string }[] | undefined, code: string) => (list ? list.find((x) => x.code === code)?.name ?? code : "Đang tải…");
   const subjectText = !draft.subjects.length ? "Chọn môn học" : !catalog ? "Đang tải…"
     : draft.subjects.slice(0, 2).map((c) => nameOf(catalog.subjects, c)).join(", ") + (draft.subjects.length > 2 ? ` +${draft.subjects.length - 2}` : "");
@@ -122,11 +123,21 @@ export function SearchForm({ applied, catalog, onSearch }: { applied: Filters; c
               </div>
             </fieldset>
             <div>
-              <Label htmlFor="area" className="mb-2 leading-5">Địa bàn (học trực tiếp)</Label>
+              <Label htmlFor="area" className="mb-2 leading-5">Vị trí (học trực tiếp)</Label>
               <NativeSelect id="area" value={draft.area} onChange={(e) => set({ area: e.target.value })}>
                 <option value="">Tất cả</option>
                 {catalog?.areas.map((a) => <option key={a.code} value={a.code}>{a.name}, {a.province}</option>)}
               </NativeSelect>
+              <Label htmlFor="budget" className="mt-4 mb-2 leading-5">Ngân sách mỗi buổi (chỉ dùng để gợi ý, không lọc)</Label>
+              <Input id="budget" inputMode="numeric" autoComplete="off" placeholder="Ví dụ 300.000" maxLength={11}
+                value={draft.budget && Number(draft.budget).toLocaleString("vi-VN")}
+                onChange={(e) => set({ budget: e.target.value.replace(/\D/g, "").replace(/^0+/, "").slice(0, 9) })} />
+              {draft.mode && (
+                <label className="mt-3 flex min-h-9 items-center gap-2 text-sm">
+                  <input type="checkbox" className="size-4 shrink-0 accent-primary" checked={draft.modeFlexible} onChange={(e) => set({ modeFlexible: e.target.checked })} />
+                  Gợi ý cả gia sư dạy {draft.mode === "ONLINE" ? "trực tiếp" : "online"}
+                </label>
+              )}
             </div>
             <fieldset className="md:col-span-2 lg:col-span-1">
               <legend className="mb-2 text-sm font-medium">Buổi muốn học (2 tiếng)</legend>
@@ -147,12 +158,12 @@ export function SearchForm({ applied, catalog, onSearch }: { applied: Filters; c
                   );
                 })}
                 {draft.slots.length < 7 && <Button type="button" variant="outline" className="w-fit" onClick={addSlot}><Plus aria-hidden /> Thêm buổi</Button>}
-                <p className="text-xs text-muted-foreground">Chỉ hiện gia sư có lịch rảnh trùm trọn tất cả các buổi đã chọn.</p>
+                <p className="text-xs text-muted-foreground">Danh sách chỉ hiện gia sư có lịch rảnh trùm trọn các buổi đã chọn. Phần gợi ý gồm cả người rảnh từ một nửa số buổi.</p>
               </div>
             </fieldset>
           </div>
           <div className="mt-5 flex justify-end gap-2 border-t pt-4">
-            <Button type="button" variant="ghost" onClick={() => set({ ranks: NO_FILTERS.ranks, area: NO_FILTERS.area, slots: NO_FILTERS.slots })}>Bỏ chọn</Button>
+            <Button type="button" variant="ghost" onClick={() => set({ ranks: NO_FILTERS.ranks, area: NO_FILTERS.area, slots: NO_FILTERS.slots, budget: NO_FILTERS.budget, modeFlexible: NO_FILTERS.modeFlexible })}>Bỏ chọn</Button>
             <Button type="submit" variant="outline">Áp dụng</Button>
           </div>
         </div>

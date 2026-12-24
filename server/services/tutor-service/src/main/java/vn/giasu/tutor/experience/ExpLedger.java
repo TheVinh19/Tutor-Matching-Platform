@@ -105,12 +105,6 @@ public class ExpLedger {
                 .param(tutorId).query(Stats.class).optional().orElse(Stats.EMPTY);
     }
 
-    /** Verified discipline in the last 90 days (P10, rank 3). */
-    public boolean penalizedSince(UUID tutorId, Instant since) {
-        return jdbc.sql("SELECT count(*) FROM exp_ledger WHERE tutor_id = ? AND type = 'PENALTY' AND created_at >= ?")
-                .params(tutorId, since.atOffset(ZoneOffset.UTC)).query(Long.class).single() > 0;
-    }
-
     public Optional<Integer> pointsOf(UUID tutorId, String sourceKey) {
         return jdbc.sql("SELECT points FROM exp_ledger WHERE tutor_id = ? AND source_key = ?").params(tutorId, sourceKey).query(Integer.class).optional();
     }

@@ -1,16 +1,16 @@
 import Link from "next/link";
-import { MapPin } from "lucide-react";
+import { Check, MapPin, TriangleAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/common";
 import { MODE_LABEL } from "@/config/labels";
 import { initials } from "@/lib/utils";
-import type { PublicTutor, SubjectLevel } from "@/types/api";
+import type { PublicTutor, Recommendation, SubjectLevel } from "@/types/api";
 
 const MAX_SUBJECTS = 4;
 
-/** Search result card: only fields the search API returns (no price, rating or session count). */
-export function TutorCard({ tutor: t, subjectLevel, area }: {
-  tutor: PublicTutor; subjectLevel: (s: SubjectLevel) => string; area: (code: string) => string;
+/** Search result card: only fields the search API returns (no price, rating or session count). With match: why this tutor is recommended instead. */
+export function TutorCard({ tutor: t, match, subjectLevel, area }: {
+  tutor: PublicTutor; match?: Recommendation; subjectLevel: (s: SubjectLevel) => string; area: (code: string) => string;
 }) {
   const more = t.subjects.length - MAX_SUBJECTS;
   return (
@@ -26,22 +26,36 @@ export function TutorCard({ tutor: t, subjectLevel, area }: {
           </h3>
           <div className="flex flex-wrap gap-1.5">
             <Badge>Hạng {t.rank}</Badge>
-            <Badge variant="outline">{MODE_LABEL[t.teachingMode]}</Badge>
+            <Badge variant="outline">{MODE_LABEL[match?.mode ?? t.teachingMode]}</Badge>
+            {match?.newcomer && <Badge variant="secondary">Mới tham gia</Badge>}
           </div>
         </div>
       </div>
-      <ul aria-label="Môn dạy" className="mt-3 flex flex-wrap gap-1.5">
-        {t.subjects.slice(0, MAX_SUBJECTS).map((s) => (
-          <li key={s.subjectCode + s.levelCode} className="rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-heading">{subjectLevel(s)}</li>
-        ))}
-        {more > 0 && <li className="rounded-md px-1 py-0.5 text-xs text-muted-foreground">+{more} môn</li>}
-      </ul>
-      {t.areaCodes.length > 0 && (
-        <p className="mt-2 flex items-start gap-1.5 text-sm text-muted-foreground">
-          <MapPin className="mt-0.5 size-4 shrink-0" aria-hidden /><span className="line-clamp-2">{t.areaCodes.map(area).join("; ")}</span>
-        </p>
+      {match ? (
+        <ul aria-label="Vì sao phù hợp" className="mt-3 grid gap-1.5 text-sm text-heading">
+          {match.reasons.map((r) => <li key={r} className="flex items-start gap-1.5"><Check className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />{r}</li>)}
+          {match.notes.map((n) => (
+            <li key={n} className="flex items-start gap-1.5 text-warning">
+              <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden /><span><span className="sr-only">Lưu ý: </span>{n}</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <>
+          <ul aria-label="Môn dạy" className="mt-3 flex flex-wrap gap-1.5">
+            {t.subjects.slice(0, MAX_SUBJECTS).map((s) => (
+              <li key={s.subjectCode + s.levelCode} className="rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-heading">{subjectLevel(s)}</li>
+            ))}
+            {more > 0 && <li className="rounded-md px-1 py-0.5 text-xs text-muted-foreground">+{more} môn</li>}
+          </ul>
+          {t.areaCodes.length > 0 && (
+            <p className="mt-2 flex items-start gap-1.5 text-sm text-muted-foreground">
+              <MapPin className="mt-0.5 size-4 shrink-0" aria-hidden /><span className="line-clamp-2">{t.areaCodes.map(area).join("; ")}</span>
+            </p>
+          )}
+          <p className="mt-2 line-clamp-2 text-sm text-muted-foreground">{t.bio || "Chưa có giới thiệu."}</p>
+        </>
       )}
-      <p className="mt-2 line-clamp-2 text-sm text-muted-foreground">{t.bio || "Chưa có giới thiệu."}</p>
       <span aria-hidden className="mt-auto pt-4 text-sm font-semibold text-primary group-hover:underline">Xem hồ sơ →</span>
     </article>
   );
