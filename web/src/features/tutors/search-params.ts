@@ -1,16 +1,19 @@
 import type { Filters, Slot } from "./filter-labels";
 
-/** Same names as the search API's `sort`. Matching score (RELEVANCE) joins this list once the API has it. */
+/** Same names as the search API's `sort`. */
 export const SORTS = ["POPULAR", "NEWEST", "EXPERIENCE", "RANK_DESC", "RANK_ASC"] as const;
 export type Sort = (typeof SORTS)[number];
-/** Used when the URL names no order, or one that does not exist (any more, or yet). Stays out of the URL. */
+/** Used when the URL names no order, or one that does not exist (any more). Stays out of the URL. */
 export const DEFAULT_SORT: Sort = "POPULAR";
 /** Everything the result list depends on; the URL is the only place it is kept. page counts from 0. */
 export type SearchState = { filters: Filters; sort: Sort; page: number };
 
-export const NO_FILTERS: Filters = { subjects: [], level: "", ranks: [], mode: "", area: "", slots: [] };
+export const NO_FILTERS: Filters = { subjects: [], level: "", ranks: [], mode: "", area: "", slots: [], budget: "", modeFlexible: false };
 /** Starts of a two-hour session between 08:00 and 22:00, every 30 minutes. */
 const START = /^((0[89]|1\d):[03]0|20:00)$/;
+
+/** Whole VND, up to 9 digits. */
+const BUDGET = /^[1-9]\d{0,8}$/;
 
 /** Reads /tutors?...; a value the API would refuse is dropped instead of breaking the page. */
 export function parseSearch(q: Pick<URLSearchParams, "get" | "getAll">): SearchState {
@@ -20,6 +23,7 @@ export function parseSearch(q: Pick<URLSearchParams, "get" | "getAll">): SearchS
   const slots: Slot[] = q.getAll("day").map((day, i) => ({ day, from: from[i] ?? "" }))
     .filter((s) => /^[1-7]$/.test(s.day) && START.test(s.from)).slice(0, 7);
   const page = q.get("page") ?? "";
+  const budget = q.get("budget") ?? "";
   return {
     filters: {
       subjects: list("subjects"),
@@ -28,6 +32,8 @@ export function parseSearch(q: Pick<URLSearchParams, "get" | "getAll">): SearchS
       mode: mode === "ONLINE" || mode === "OFFLINE" ? mode : "",
       area: q.get("area") ?? "",
       slots,
+      budget: BUDGET.test(budget) ? budget : "",
+      modeFlexible: q.get("modeFlexible") === "true" && (mode === "ONLINE" || mode === "OFFLINE"),
     },
     sort: SORTS.find((s) => s === q.get("sort")) ?? DEFAULT_SORT,
     page: /^[1-9]\d{0,4}$/.test(page) ? Number(page) - 1 : 0,
@@ -41,7 +47,19 @@ export function searchQuery({ filters: f, sort, page }: SearchState): URLSearchP
   for (const key of ["level", "mode", "area"] as const) if (f[key]) q.set(key, f[key]);
   if (f.ranks.length) q.set("ranks", f.ranks.join(","));
   for (const s of f.slots) { q.append("day", s.day); q.append("from", s.from); }
+  if (f.budget) q.set("budget", f.budget);
+  if (f.modeFlexible && f.mode) q.set("modeFlexible", "true"); // means nothing without a mode
   if (sort !== DEFAULT_SORT) q.set("sort", sort);
   if (page > 0) q.set("page", String(page + 1));
   return q;
+}
+
+/** What the result list depends on: a new budget must not load it again. */
+export function listQuery(state: SearchState): URLSearchParams {
+  return searchQuery({ ...state, filters: { ...state.filters, budget: "", modeFlexible: false } });
+}
+
+/** What the recommendations depend on; null when there are none to show: they need a subject and a level, and sit above the first page. */
+export function recommendQuery({ filters, page }: SearchState): string | null {
+  return filters.subjects.length && filters.level && page === 0 ? searchQuery({ filters, sort: DEFAULT_SORT, page: 0 }).toString() : null;
 }

@@ -23,6 +23,11 @@ export type PublicTutor = Pick<TutorProfile, "accountId" | "fullName" | "bio" | 
 export type EvidenceKind = "DEGREE" | "EXPERIENCE";
 export type Credential = { kind: EvidenceKind; title: string; subjectCodes: string[] };
 export type SearchPage = { items: PublicTutor[]; page: number; size: number; total: number };
+/** One recommended tutor; reasons and notes are ready to show. mode: the study mode they are about. */
+export type Recommendation = {
+  tutor: PublicTutor; newcomer: boolean; newTutorPick: boolean; mode: "ONLINE" | "OFFLINE"; score: number; reasons: string[]; notes: string[];
+};
+export type Recommendations = { items: Recommendation[]; candidates: number };
 export type Review = { id: string; planId: string; content: string; createdAt: string; reply: string | null; repliedAt: string | null };
 export type FullReview = Review & {
   tutorId: string; learnerId: string; hidden: boolean; reportReason: string | null; reportedAt: string | null;
