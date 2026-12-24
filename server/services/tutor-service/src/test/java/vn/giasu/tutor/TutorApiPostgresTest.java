@@ -2,11 +2,14 @@ package vn.giasu.tutor;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -17,16 +20,20 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -36,6 +43,10 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import vn.giasu.common.security.JwtIssuer;
+import vn.giasu.common.time.AppTime;
+import vn.giasu.common.web.ApiException;
+import vn.giasu.tutor.profiles.ProfileStore.Mode;
+import vn.giasu.tutor.ranks.RankFlags;
 
 /** Profiles, approval, search filters and reviews against real PostgreSQL. booking-service is mocked. Skipped without Docker. */
 @Testcontainers(disabledWithoutDocker = true)
@@ -47,6 +58,8 @@ class TutorApiPostgresTest {
     @Autowired WebApplicationContext context;
     @Autowired JwtIssuer issuer;
     @MockitoBean BookingClient booking;
+    @MockitoBean PaymentClient payment;
+    @MockitoSpyBean RankFlags flags;
     MockMvc mvc;
     final UUID admin = UUID.randomUUID();
 
@@ -606,5 +619,134 @@ class TutorApiPostgresTest {
                 .andExpect(jsonPath("$[0].content").value("Dạy khó hiểu, hay đổi lịch.")).andExpect(jsonPath("$[0].reply").isNotEmpty());
         call(get(admins + "/moderation"), admin, "ADMIN", null).andExpect(jsonPath("$", org.hamcrest.Matchers.hasSize(2)))
                 .andExpect(jsonPath("$[0].action").value("HIDE"));
+    }
+
+    // ---- Recommendations ----
+
+    /** A subject of its own, so tutors of other tests are never candidates. Returns the profile JSON for it at THPT. */
+    String newSubject(String code) {
+        jdbc.sql("INSERT INTO subjects (code, name) VALUES (?, ?)").params(code, "Môn " + code).update();
+        return "{\"subjectCode\":\"" + code + "\",\"levelCode\":\"THPT\"}";
+    }
+
+    void approvedDaysAgo(UUID tutor, int days) {
+        jdbc.sql("UPDATE approval_history SET created_at = now() - make_interval(days => ?) WHERE account_id = ?").params(days, tutor).update();
+    }
+
+    void stats(UUID tutor, int taught, int failed, int learners, int renewals) {
+        jdbc.sql("INSERT INTO tutor_stats (account_id, taught_sessions, tutor_fault_failed, distinct_learners, renewals) VALUES (?, ?, ?, ?, ?)")
+                .params(tutor, taught, failed, learners, renewals).update();
+    }
+
+    ResultActions recommend(String query) throws Exception { return call(get("/api/v1/tutors/recommendations?" + query), null, null, null); }
+
+    @Test
+    void recommendsPublicTutorsWhoCanTakeNewPlans() throws Exception {
+        String subject = newSubject("REC_A");
+        UUID noStats = approvedTutor("FLEX", subject, "\"HN-CG\"");
+        UUID underReview = approvedTutor("ONLINE", subject, "");
+        jdbc.sql("UPDATE tutor_profiles SET rank = 3 WHERE account_id = ?").param(underReview).update(); // no EXP: must be reviewed
+        approvedDaysAgo(noStats, 29);
+
+        recommend("subjects=REC_A,REC_A&level=THPT").andExpect(status().isOk())
+                .andExpect(jsonPath("$.candidates").value(1))
+                .andExpect(jsonPath("$.items[0].tutor.accountId").value(noStats.toString()))
+                .andExpect(jsonPath("$.items[0].tutor.subjects[0].subjectCode").value("REC_A"))
+                .andExpect(jsonPath("$.items[0].mode").value("ONLINE"))
+                .andExpect(jsonPath("$.items[0].score").value(0.76)) // the repeated subject counts once
+                .andExpect(jsonPath("$.items[0].newcomer").value(true))
+                .andExpect(jsonPath("$.items[0].newTutorPick").value(false))
+                .andExpect(jsonPath("$.items[0].reasons", is(List.of("Dạy Môn REC_A cấp THPT", "Có video dạy Môn REC_A cấp THPT"))))
+                .andExpect(jsonPath("$.items[0].notes").isEmpty());
+        approvedDaysAgo(noStats, 31);
+        recommend("subjects=REC_A&level=THPT").andExpect(jsonPath("$.items[0].newcomer").value(false));
+
+        recommend("subjects=REC_A&level=THPT&mode=OFFLINE&area=HN-DD").andExpect(jsonPath("$.candidates").value(0));
+        recommend("subjects=REC_A&level=THPT&mode=OFFLINE&modeFlexible=true&area=HN-DD").andExpect(jsonPath("$.items[0].mode").value("ONLINE"));
+        recommend("subjects=REC_A&level=THPT&ranks=2").andExpect(jsonPath("$.candidates").value(0));
+        verify(booking, never()).freeSlots(any(), any(), anyInt(), any());
+        verify(payment, never()).rankPrices();
+    }
+
+    @Test
+    void recommendationsAskBookingAndPaymentOnlyForWhatIsNeeded() throws Exception {
+        UUID tutor = approvedTutor("ONLINE", newSubject("REC_B"), "");
+        String base = "subjects=REC_B&level=THPT";
+        String slots = "&day=1&from=18:00&day=4&from=19:00";
+        BookingClient.WeeklySlot monday = new BookingClient.WeeklySlot(1, LocalTime.of(18, 0));
+        BookingClient.WeeklySlot thursday = new BookingClient.WeeklySlot(4, LocalTime.of(19, 0));
+        when(payment.rankPrices()).thenThrow(new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "PAYMENT_SERVICE_UNAVAILABLE", "x"));
+        when(booking.freeSlots(any(), eq(AppTime.today().plusDays(1)), eq(4), eq(List.of(monday, thursday))))
+                .thenReturn(List.of(new BookingClient.FreeSlots(tutor, Mode.ONLINE, List.of(monday))));
+        recommend(base + slots).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].notes", is(List.of("Rảnh 1/2 buổi, cần đổi ca Thứ Năm 19:00"))));
+        recommend(base + "&budget=150000").andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("PAYMENT_SERVICE_UNAVAILABLE"));
+
+        org.mockito.Mockito.doReturn(List.of(new PaymentClient.RankPrice(1, Mode.ONLINE, 200000), new PaymentClient.RankPrice(1, Mode.OFFLINE, 250000)))
+                .when(payment).rankPrices();
+        when(booking.freeSlots(any(), any(), anyInt(), any())).thenThrow(new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "BOOKING_UNAVAILABLE", "x"));
+        recommend(base + "&budget=150000").andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].notes", is(List.of("Vượt ngân sách 50.000đ/buổi"))));
+        recommend(base + slots).andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("BOOKING_UNAVAILABLE"));
+
+        // Nobody to ask about: neither service is needed.
+        newSubject("REC_C");
+        recommend("subjects=REC_C&level=THPT&budget=150000" + slots).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items").isEmpty()).andExpect(jsonPath("$.candidates").value(0));
+    }
+
+    /** Leaving the fee out would change the order without the learner knowing. */
+    @Test
+    void recommendationsStopWhenAPriceIsMissing() throws Exception {
+        approvedTutor("ONLINE", newSubject("REC_E"), "");
+        when(payment.rankPrices()).thenReturn(List.of(new PaymentClient.RankPrice(2, Mode.ONLINE, 300000), new PaymentClient.RankPrice(2, Mode.OFFLINE, 360000)));
+        recommend("subjects=REC_E&level=THPT&budget=150000").andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("PAYMENT_SERVICE_UNAVAILABLE"));
+        recommend("subjects=REC_E&level=THPT").andExpect(status().isOk());
+    }
+
+    @Test
+    void recommendationsReadProfilesAsOfOneMoment() throws Exception {
+        UUID tutor = approvedTutor("ONLINE", newSubject("REC_F"), "");
+        org.mockito.Mockito.doAnswer(call -> { // an admin changes the rank after the rank filter ran; own thread, so own transaction
+            Object result = call.callRealMethod();
+            CompletableFuture.runAsync(() -> jdbc.sql("UPDATE tutor_profiles SET rank = 2 WHERE account_id = ?").param(tutor).update()).join();
+            return result;
+        }).when(flags).flags(any());
+        recommend("subjects=REC_F&level=THPT&ranks=1").andExpect(jsonPath("$.items[0].tutor.rank").value(1));
+    }
+
+    @Test
+    void oneOfTheFivePlacesGoesToANewTutor() throws Exception {
+        String subject = newSubject("REC_D");
+        for (int i = 0; i < 6; i++) {
+            UUID veteran = approvedTutor("ONLINE", subject, "");
+            stats(veteran, 200, 2, 12, 15);
+            approvedDaysAgo(veteran, 400);
+        }
+        UUID fresh = approvedTutor("ONLINE", subject, "");
+        recommend("subjects=REC_D&level=THPT").andExpect(jsonPath("$.candidates").value(7)).andExpect(jsonPath("$.items.length()").value(5))
+                .andExpect(jsonPath("$.items[3].newTutorPick").value(false))
+                .andExpect(jsonPath("$.items[4].tutor.accountId").value(fresh.toString()))
+                .andExpect(jsonPath("$.items[4].newTutorPick").value(true))
+                .andExpect(jsonPath("$.items[4].reasons[0]").value("Gia sư mới, phù hợp nhu cầu của bạn"));
+        stats(fresh, 0, 1, 0, 0); // a session failed through the tutor's fault
+        recommend("subjects=REC_D&level=THPT").andExpect(jsonPath("$.items[4].newTutorPick").value(false));
+    }
+
+    @Test
+    void recommendationsRefuseABadNeed() throws Exception {
+        String base = "subjects=TOAN&level=THPT";
+        for (String query : List.of("level=THPT", "subjects=&level=THPT", "subjects=TOAN", base + "&budget=0", base + "&budget=abc", base + "&mode=FLEX",
+                base + "&modeFlexible=true", base + "&day=8&from=18:00")) {
+            recommend(query).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+        }
+        for (String query : List.of("subjects=TOAN,XYZ&level=THPT", "subjects=TOAN&level=XYZ", base + "&area=XYZ")) {
+            recommend(query).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("UNKNOWN_CATALOG_CODE"));
+        }
+        for (String slots : List.of("&day=1", "&from=18:00", "&day=1&from=18:00&day=1&from=08:00", "&day=1&from=07:59", "&day=1&from=20:01", "&day=1&from=18:00&day=2",
+                "&day=1&from=18:00:30", "&day=1&day=2&from=&from=18:00", "&day=&day=2&from=19:00&from=18:00")) {
+            recommend(base + slots).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_SCHEDULE_FILTER"));
+        }
     }
 }

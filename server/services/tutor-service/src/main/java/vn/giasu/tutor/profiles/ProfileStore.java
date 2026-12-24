@@ -51,6 +51,11 @@ public class ProfileStore {
                         areas(List.of(accountId)).getOrDefault(accountId, List.of())));
     }
 
+    public List<Profile> findAll(Collection<UUID> accountIds) {
+        if (accountIds.isEmpty()) return List.of();
+        return withDetails(jdbc.sql(SELECT + " WHERE account_id IN (:ids)").param("ids", accountIds).query(this::row).list());
+    }
+
     public List<Profile> findByStatus(Status status) {
         List<Profile> base = jdbc.sql(SELECT + " WHERE status = ? ORDER BY submitted_at NULLS LAST, account_id")
                 .param(status.name()).query(this::row).list();

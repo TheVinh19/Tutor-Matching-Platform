@@ -54,7 +54,8 @@ Module trong khung: `profiles`, `catalog`, `approval`, `media`, `search`, `revie
 - Sở hữu danh mục dùng cho hồ sơ/tìm kiếm và quan hệ môn/cấp học đã được duyệt của từng gia sư.
 - Sở hữu sổ EXP có thưởng, phạt, đảo điểm và mã nguồn sự kiện để chống lặp; theo dõi số lượt gia hạn và distinct tài khoản Người thuê.
 - Sở hữu nhận xét gắn kỳ học, phản hồi của gia sư, bản gốc và lịch sử ẩn/khôi phục. Điều kiện được nhận xét đến từ booking.
-- Tìm kiếm theo môn, cấp học, Hạng, hình thức, địa bàn và lịch; không có lọc giá hoặc thuật toán xếp hạng trong v1.2. Người thuê tự chọn cách sắp xếp: phổ biến, mới nhất, kinh nghiệm, Hạng.
+- Tìm kiếm theo môn, cấp học, Hạng, hình thức, địa bàn và lịch; không có lọc giá. Người thuê tự chọn cách sắp xếp: phổ biến, mới nhất, kinh nghiệm, Hạng.
+- Gợi ý tối đa 5 gia sư phù hợp nhất khi đã chọn môn và cấp học, kèm lý do. tutor-service chấm điểm; hỏi booking về buổi rảnh và payment về giá theo Hạng. Ngân sách chỉ ảnh hưởng điểm.
 - Có thể đọc dữ liệu lịch từ booking hoặc bản chiếu phục vụ tìm kiếm. Chỉ booking được quyết định lịch còn đặt được tại thời điểm chốt.
 - Không sở hữu bảng giá hay sổ tiền. Hạng hiện hành là dữ liệu đầu vào để payment xác định giá theo Hạng × hình thức.
 
@@ -115,7 +116,7 @@ Trợ lý AI mức 2 theo P17; mô tả trong `server/services/ai-service/README
 - So khớp câu hỏi với bộ quy định có sẵn và FAQ, dưới ngưỡng thì không đoán; tìm thấy thì mô hình diễn đạt lại, mô hình lỗi thì trả nguyên văn. Giới hạn lượt/người/ngày (mặc định 30); che số điện thoại/email/CCCD trước khi gửi mô hình và trước khi lưu.
 - Admin đổi provider, model, hạn mức, bật/tắt ở `/admin/ai-config` và xem nhật ký ở `/admin/ai-logs`. Mặc định provider Mock, không gọi mạng.
 - Không tra dữ liệu riêng, không thao tác thay người dùng, không gửi liên hệ/thanh toán/bằng chứng sang nhà cung cấp mô hình. Mô hình: Google Gemini (chốt 29/11/2026), chỉ gọi từ backend.
-- Không phải thuật toán gợi ý hay xếp hạng gia sư. LMS/đăng ký khóa học, SSO và cổng tuyển dụng vẫn ngoài phạm vi.
+- Không gợi ý hay xếp hạng gia sư; việc đó thuộc tutor-service. LMS/đăng ký khóa học, SSO và cổng tuyển dụng vẫn ngoài phạm vi.
 
 ## Trao đổi xuyên service
 

@@ -3,35 +3,46 @@ package vn.giasu.tutor.ranks;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import vn.giasu.common.time.AppTime;
-import vn.giasu.tutor.experience.ExpLedger;
 import vn.giasu.tutor.ranks.RankRules.Flag;
 
-/** P10 flag from the ledger and the last synced booking numbers; shared by rank review and the internal profile for booking. */
+/** P10 flag from the ledger and the last synced booking numbers; shared by rank review, recommendations and the internal profile for booking. */
 @Component
 public class RankFlags {
+    private record Row(UUID accountId, int rank, boolean entryRank2, OffsetDateTime rankSince, int exp, int distinctLearners, int renewals,
+                       int taughtSessions, int tutorFaultFailed, int openIssues, boolean penalized) {}
+
     private final JdbcClient jdbc;
-    private final ExpLedger ledger;
 
-    RankFlags(JdbcClient jdbc, ExpLedger ledger) {
-        this.jdbc = jdbc;
-        this.ledger = ledger;
-    }
+    RankFlags(JdbcClient jdbc) { this.jdbc = jdbc; }
 
-    public Flag flag(UUID id, int rank, boolean entryRank2, OffsetDateTime rankSince) {
-        ExpLedger.Stats s = ledger.stats(id);
-        long days = rankSince == null ? 0 : Duration.between(rankSince.toInstant(), AppTime.instant()).toDays();
-        return RankRules.flag(new RankRules.Input(rank, ledger.total(id), s.distinctLearners(), s.renewals(), s.taughtSessions(),
-                s.tutorFaultFailed(), s.openIssues(), entryRank2, days, ledger.penalizedSince(id, AppTime.instant().minus(Duration.ofDays(90)))));
+    /** By tutor, for the approved ones among ids. One query however many there are. */
+    public Map<UUID, Flag> flags(Collection<UUID> ids) {
+        if (ids.isEmpty()) return Map.of();
+        Instant now = AppTime.instant();
+        return jdbc.sql("""
+                SELECT p.account_id, p.rank, p.entry_rank2, p.rank_since,
+                       (SELECT greatest(0, coalesce(sum(l.points), 0)) FROM exp_ledger l WHERE l.tutor_id = p.account_id) AS exp,
+                       coalesce(s.distinct_learners, 0) AS distinct_learners, coalesce(s.renewals, 0) AS renewals,
+                       coalesce(s.taught_sessions, 0) AS taught_sessions, coalesce(s.tutor_fault_failed, 0) AS tutor_fault_failed,
+                       coalesce(s.open_issues, 0) AS open_issues,
+                       EXISTS (SELECT 1 FROM exp_ledger l WHERE l.tutor_id = p.account_id AND l.type = 'PENALTY' AND l.created_at >= :since) AS penalized
+                FROM tutor_profiles p LEFT JOIN tutor_stats s ON s.account_id = p.account_id
+                WHERE p.account_id IN (:ids) AND p.status = 'APPROVED'""")
+                .param("ids", ids).param("since", now.minus(Duration.ofDays(90)).atOffset(ZoneOffset.UTC)) // P10, rank 3: discipline in the last 90 days
+                .query(Row.class).list().stream().collect(Collectors.toMap(Row::accountId, r -> RankRules.flag(new RankRules.Input(
+                        r.rank(), r.exp(), r.distinctLearners(), r.renewals(), r.taughtSessions(), r.tutorFaultFailed(), r.openIssues(), r.entryRank2(),
+                        r.rankSince() == null ? 0 : Duration.between(r.rankSince().toInstant(), now).toDays(), r.penalized()))));
     }
 
     /** P09: lost a rank condition -> no new plans until the admin decides. */
-    public boolean underReview(UUID id) {
-        record Row(int rank, boolean entryRank2, OffsetDateTime rankSince) {}
-        return jdbc.sql("SELECT rank, entry_rank2, rank_since FROM tutor_profiles WHERE account_id = ? AND status = 'APPROVED'").param(id)
-                .query(Row.class).optional().map(r -> flag(id, r.rank(), r.entryRank2(), r.rankSince()) == Flag.MUST_REVIEW).orElse(false);
-    }
+    public boolean underReview(UUID id) { return flags(List.of(id)).get(id) == Flag.MUST_REVIEW; }
 }
