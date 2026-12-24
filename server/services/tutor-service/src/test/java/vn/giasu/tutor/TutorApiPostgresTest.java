@@ -1,5 +1,6 @@
 package vn.giasu.tutor;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -59,7 +60,7 @@ class TutorApiPostgresTest {
     @Autowired org.springframework.jdbc.core.simple.JdbcClient jdbc;
 
     static BookingClient.ExpSources sources(List<BookingClient.ExpEvent> events, int taught, int failed, int learners, int renewals, int open) {
-        return new BookingClient.ExpSources(events, new BookingClient.ExpStats(taught, failed, learners, renewals, open));
+        return new BookingClient.ExpSources(events, new BookingClient.ExpStats(taught, failed, learners, renewals, open, 0));
     }
 
     static BookingClient.ExpEvent event(String key, String type, int points) {
@@ -183,6 +184,48 @@ class TutorApiPostgresTest {
         call(get(base + "&ranks=2,3"), null, null, null)
                 .andExpect(jsonPath("$.items[*].accountId", not(hasItem(offline.toString()))));
         call(get(base + "&mode=WHATEVER"), null, null, null)
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+    }
+
+    List<String> found(String query) throws Exception {
+        return JsonPath.read(call(get("/api/v1/tutors/search?subjects=DIA&level=LUYEN_THI&" + query), null, null, null)
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.items[*].accountId");
+    }
+
+    @Test
+    void searchSortsTheWholeFilteredResultBeforePaging() throws Exception {
+        String subject = "{\"subjectCode\":\"DIA\",\"levelCode\":\"LUYEN_THI\"}";
+        UUID a = approvedTutor("ONLINE", subject, "");
+        UUID b = approvedTutor("ONLINE", subject, "");
+        UUID c = approvedTutor("OFFLINE", subject, "\"HN-CG\""); // never synced: counts as zero
+        when(booking.expSources(a)).thenReturn(new BookingClient.ExpSources(List.of(), new BookingClient.ExpStats(5, 0, 2, 0, 0, 2)));
+        when(booking.expSources(b)).thenReturn(new BookingClient.ExpSources(List.of(), new BookingClient.ExpStats(9, 0, 7, 0, 0, 1)));
+        for (UUID t : List.of(a, b)) call(get("/api/v1/tutors/me/exp"), t, "TUTOR", null).andExpect(status().isOk());
+        jdbc.sql("UPDATE tutor_profiles SET rank = 3 WHERE account_id = ?").param(c).update();
+        jdbc.sql("UPDATE tutor_profiles SET rank = 2 WHERE account_id = ?").param(a).update();
+        String approvedOn = "UPDATE approval_history SET created_at = now() - make_interval(days => ?) WHERE account_id = ? AND action = 'APPROVE'";
+        jdbc.sql(approvedOn).params(1, a).update();
+        jdbc.sql(approvedOn).params(10, b).update();
+        jdbc.sql(approvedOn).params(5, c).update();
+        // Approved again today: the first approval is what counts.
+        jdbc.sql("INSERT INTO approval_history (account_id, action, actor_id) VALUES (?, 'APPROVE', ?)").params(b, admin).update();
+
+        String A = a.toString(), B = b.toString(), C = c.toString();
+        assertEquals(List.of(A, B, C), found("sort=POPULAR"));
+        assertEquals(List.of(B, A, C), found("sort=EXPERIENCE"));
+        assertEquals(List.of(A, C, B), found("sort=NEWEST"));
+        assertEquals(List.of(C, A, B), found("sort=RANK_DESC"));
+        assertEquals(List.of(B, A, C), found("sort=RANK_ASC"));
+        assertEquals(List.of(B, A), found("sort=EXPERIENCE&mode=ONLINE")); // sorted within the filters
+        assertEquals(List.of(A), found("sort=EXPERIENCE&size=1&page=1"));
+
+        // Three equal names: the pages together still hold each tutor once, in the default order.
+        List<String> paged = new java.util.ArrayList<>();
+        for (int page = 0; page < 3; page++) paged.addAll(found("size=1&page=" + page));
+        assertEquals(found("sort=NAME"), paged);
+        assertEquals(3, java.util.Set.copyOf(paged).size());
+
+        call(get("/api/v1/tutors/search?sort=RELEVANCE"), null, null, null) // no such score yet
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
     }
 

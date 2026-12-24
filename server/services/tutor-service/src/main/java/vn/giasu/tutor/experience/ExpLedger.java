@@ -69,11 +69,12 @@ public class ExpLedger {
         added += adjust(tutorId, sources.events());
         BookingClient.ExpStats s = sources.stats();
         jdbc.sql("""
-                INSERT INTO tutor_stats (account_id, taught_sessions, tutor_fault_failed, distinct_learners, renewals, open_issues, synced_at)
-                VALUES (?, ?, ?, ?, ?, ?, app_now())
+                INSERT INTO tutor_stats (account_id, taught_sessions, tutor_fault_failed, distinct_learners, renewals, open_issues, recent_learners, synced_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, app_now())
                 ON CONFLICT (account_id) DO UPDATE SET taught_sessions = excluded.taught_sessions, tutor_fault_failed = excluded.tutor_fault_failed,
-                    distinct_learners = excluded.distinct_learners, renewals = excluded.renewals, open_issues = excluded.open_issues, synced_at = app_now()""")
-                .params(tutorId, s.taughtSessions(), s.tutorFaultFailed(), s.distinctLearners(), s.renewals(), s.openIssues()).update();
+                    distinct_learners = excluded.distinct_learners, renewals = excluded.renewals, open_issues = excluded.open_issues,
+                    recent_learners = excluded.recent_learners, synced_at = app_now()""")
+                .params(tutorId, s.taughtSessions(), s.tutorFaultFailed(), s.distinctLearners(), s.renewals(), s.openIssues(), s.recentLearners()).update();
         return added;
     }
 

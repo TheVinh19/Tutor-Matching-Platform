@@ -764,7 +764,14 @@ class BookingApiPostgresTest {
                 .andExpect(jsonPath("$.events[?(@.type == 'PERIOD_COMPLETED')].key", hasItem("period:" + old)))
                 .andExpect(jsonPath("$.events[?(@.type == 'RENEWAL')].key", hasItem("renewal:" + next)))
                 .andExpect(jsonPath("$.stats.taughtSessions").value(4)).andExpect(jsonPath("$.stats.distinctLearners").value(1))
-                .andExpect(jsonPath("$.stats.renewals").value(1)).andExpect(jsonPath("$.stats.openIssues").value(0));
+                .andExpect(jsonPath("$.stats.renewals").value(1)).andExpect(jsonPath("$.stats.openIssues").value(0))
+                .andExpect(jsonPath("$.stats.recentLearners").value(1)); // one learner, four sessions
+
+        // Over 90 days ago: still taught, no longer recent.
+        jdbc.sql("UPDATE sessions SET start_at = start_at - interval '98 days', end_at = end_at - interval '98 days', block_until = block_until - interval '98 days' WHERE plan_id = ?")
+                .param(old).update();
+        call(get(sources), UUID.randomUUID(), "SERVICE", null)
+                .andExpect(jsonPath("$.stats.taughtSessions").value(4)).andExpect(jsonPath("$.stats.recentLearners").value(0));
     }
 
     @Test
