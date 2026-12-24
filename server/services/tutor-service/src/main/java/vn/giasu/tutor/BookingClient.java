@@ -22,7 +22,7 @@ public class BookingClient {
     public record PlanEligibility(UUID planId, UUID learnerId, UUID tutorId, String status, Instant closedAt) {}
     /** One qualifying fact for EXP; key is unique per tutor (session:/period:/renewal: + id). */
     public record ExpEvent(String key, String type, int points, String refType, UUID refId, Instant occurredAt) {}
-    public record ExpStats(int taughtSessions, int tutorFaultFailed, int distinctLearners, int renewals, int openIssues) {}
+    public record ExpStats(int taughtSessions, int tutorFaultFailed, int distinctLearners, int renewals, int openIssues, int recentLearners) {}
     public record ExpSources(List<ExpEvent> events, ExpStats stats) {}
 
     public ExpSources expSources(UUID tutorId) {

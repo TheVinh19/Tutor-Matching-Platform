@@ -22,13 +22,27 @@ import vn.giasu.tutor.profiles.ProfileStore.Profile;
 
 /**
  * P01 search: many subjects (match at least one, each tutor once), level, ranks, mode, area, weekly schedule.
- * No price filter and no ranking algorithm: results are ordered by name.
+ * No price filter and no ranking algorithm: the learner picks one of the plain orders in {@link Sort}.
  */
 @RestController
 class SearchController {
     record Item(UUID accountId, String fullName, String bio, Mode teachingMode, int rank,
                 List<ProfileStore.SubjectLevel> subjects, List<String> areaCodes) {}
     record Page(List<Item> items, int page, int size, long total) {}
+
+    /** Applied to the whole filtered result before paging; name then id breaks ties, so no tutor is repeated or lost between pages. */
+    enum Sort {
+        NAME(""),
+        POPULAR("coalesce(st.recent_learners, 0) DESC, "),
+        NEWEST("(SELECT min(h.created_at) FROM approval_history h WHERE h.account_id = p.account_id AND h.action = 'APPROVE') DESC NULLS LAST, "),
+        EXPERIENCE("coalesce(st.taught_sessions, 0) DESC, "),
+        RANK_DESC("p.rank DESC, "),
+        RANK_ASC("p.rank, ");
+
+        final String orderBy;
+
+        Sort(String key) { this.orderBy = " ORDER BY " + key + "p.full_name, p.account_id"; }
+    }
 
     private final JdbcClient jdbc;
     private final ProfileStore store;
@@ -51,6 +65,7 @@ class SearchController {
                 @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.TIME) List<LocalTime> to,
                 @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
                 @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+                @RequestParam(defaultValue = "NAME") Sort sort,
                 @RequestParam(defaultValue = "0") @Min(0) int page,
                 @RequestParam(defaultValue = "20") @Min(1) @Max(50) int size) {
         // P12: public only with at least one approved teaching video.
@@ -103,8 +118,8 @@ class SearchController {
 
         JdbcClient.StatementSpec count = jdbc.sql("SELECT count(*) FROM tutor_profiles p" + where);
         JdbcClient.StatementSpec select = jdbc.sql("SELECT p.account_id, p.full_name, p.bio, p.experience, p.teaching_mode, p.rank, p.status,"
-                + " p.reject_reason, p.submitted_at, p.reviewed_at FROM tutor_profiles p" + where
-                + " ORDER BY p.full_name, p.account_id LIMIT :limit OFFSET :offset");
+                + " p.reject_reason, p.submitted_at, p.reviewed_at FROM tutor_profiles p LEFT JOIN tutor_stats st ON st.account_id = p.account_id" + where
+                + sort.orderBy + " LIMIT :limit OFFSET :offset");
         for (Object[] param : params) {
             count = count.param((String) param[0], param[1]);
             select = select.param((String) param[0], param[1]);

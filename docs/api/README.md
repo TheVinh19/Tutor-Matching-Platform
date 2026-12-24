@@ -39,7 +39,7 @@ Identity gửi thư sau khi giao dịch đã commit qua `POST /api/v1/notificati
 | Method | Path | Quyền | Ghi chú |
 |---|---|---|---|
 | GET | `/api/v1/tutors/catalog` | công khai | môn, cấp học, địa bàn |
-| GET | `/api/v1/tutors/search` | công khai | `subjects=TOAN,ANH` (khớp ≥1 môn, mỗi gia sư 1 lần), `level`, `ranks=1,2`, `mode` (ONLINE/OFFLINE/FLEX), `area`, `day`(1–7)+`from`+`to` (HH:mm) [+`fromDate`,`toDate`], lặp bộ ba tối đa 7 lần (`day=2&from=08:00&to=10:00&day=3&from=...`) để lọc gia sư rảnh trọn mọi buổi, `page`, `size`≤50. Không lọc giá, sắp theo tên |
+| GET | `/api/v1/tutors/search` | công khai | `subjects=TOAN,ANH` (khớp ≥1 môn, mỗi gia sư 1 lần), `level`, `ranks=1,2`, `mode` (ONLINE/OFFLINE/FLEX), `area`, `day`(1–7)+`from`+`to` (HH:mm) [+`fromDate`,`toDate`], lặp bộ ba tối đa 7 lần (`day=2&from=08:00&to=10:00&day=3&from=...`) để lọc gia sư rảnh trọn mọi buổi, `sort` (xem dưới), `page`, `size`≤50. Không lọc giá |
 | GET | `/api/v1/tutors/{accountId}` | công khai | chỉ hồ sơ APPROVED |
 | GET | `/api/v1/tutors/{accountId}/reviews` | công khai | 50 nhận xét mới nhất, không lộ người viết |
 | GET/PUT | `/api/v1/tutors/me/profile` | TUTOR | PUT chỉ khi DRAFT/REJECTED (`409 PROFILE_LOCKED`), mã danh mục sai → `400 UNKNOWN_CATALOG_CODE` |
@@ -71,6 +71,26 @@ Identity gửi thư sau khi giao dịch đã commit qua `POST /api/v1/notificati
 | POST | `/api/v1/tutors/admin/evidence/{id}/approve` · `/reject` | ADMIN | reject cần `{reason}`; không duyệt được khi thiếu tiêu đề hoặc môn (`409 EVIDENCE_INCOMPLETE`) |
 | GET | `/api/v1/tutors/admin/profiles/{id}/decisions` | ADMIN | mọi quyết định theo mục, mới nhất trước: `{itemType,itemId,status,reason,actorEmail,createdAt}` |
 | POST | `/api/v1/tutors/admin/subjects/approve` · `/reject` | ADMIN | `{accountId,subjectCode,levelCodes[],reason?}` (reject cần reason); `levelCodes` là các cấp đang chờ, cấp được duyệt bao các cấp thấp hơn đã khai; hồ sơ phải PENDING hoặc APPROVED; gia sư Hạng 2 đầu vào cần đủ minh chứng cho môn (`409 EVIDENCE_REQUIRED`) |
+
+#### Sắp xếp kết quả tìm kiếm
+
+`sort` áp dụng trên toàn bộ kết quả đã lọc, trước khi phân trang. Bằng nhau thì xếp theo tên, rồi `account_id`. Giá trị lạ → `400 VALIDATION_FAILED`.
+
+| `sort` | Thứ tự | Nguồn |
+|---|---|---|
+| `NAME` (mặc định của API) | Theo tên | `tutor_profiles.full_name` |
+| `POPULAR` | Nhiều người học khác nhau có buổi `CONFIRMED` trong 90 ngày gần nhất | `tutor_stats.recent_learners` |
+| `NEWEST` | Lần duyệt hồ sơ đầu tiên gần đây nhất; duyệt lại không tính | `approval_history` |
+| `EXPERIENCE` | Nhiều buổi `CONFIRMED` nhất từ trước đến nay | `tutor_stats.taught_sessions` |
+| `RANK_DESC`, `RANK_ASC` | Hạng cao đến thấp, thấp đến cao | `tutor_profiles.rank` |
+
+`tutor_stats` được chép từ booking-service qua `exp-sources` khoảng 10 phút một lần, nên `POPULAR` và `EXPERIENCE` có thể trễ chừng đó.
+
+Trang `/tutors` luôn gửi `sort`, mặc định `POPULAR`. URL có giá trị lạ, kể cả `RELEVANCE`, được đưa về `POPULAR`.
+
+Chưa có sắp xếp theo độ phù hợp. Khi có thuật toán gợi ý, thêm `RELEVANCE` vào `SearchController.Sort`, vào `SORTS` (`web/src/features/tutors/search-params.ts`) và một dòng trong `GROUPS` (`sort-control.tsx`).
+
+#### Hiển thị công khai và xét duyệt
 
 Tìm kiếm và hồ sơ công khai chỉ hiện gia sư có ít nhất 1 video đã duyệt (của môn đã duyệt) và chỉ dùng môn đã duyệt; hồ sơ công khai có `videos[{url,title,subjectCode,levelCode}]`, `credentials[{kind,title,subjectCodes}]` (minh chứng đã duyệt), `newcomer` (30 ngày từ lần duyệt đầu). Hồ sơ nội bộ cho booking có `rankUnderReview`.
 
@@ -139,7 +159,7 @@ Tạo kế hoạch (cả gia hạn) trả `409 LEARNER_RESTRICTED` khi người 
 | GET | `/api/v1/bookings/internal/care/signals` | SERVICE | tín hiệu 30 ngày theo người thuê cho care: hủy, vắng, tranh chấp, vụ mở, bị khóa, sắp hết kỳ chưa gia hạn, vắng 2 buổi gần nhất |
 | POST | `/api/v1/bookings/internal/cases/from-ticket` | SERVICE | `{ticketId,authorId,sessionId,reason}` → `{caseId}`; mở vụ DISPUTE, gộp vào vụ đang mở, hoặc mở lại vụ đã kết luận. Mỗi phiếu một lần; tác giả phải thuộc buổi học (403 `NOT_SESSION_PARTY`) |
 | POST | `/api/v1/bookings/internal/money-outcomes` | SERVICE | `{subjects:[{id,version}]}` → các kết quả tiền mới hơn version đã biết của buổi hoặc khoản phạt. payment đọc trước khi chốt kỳ và trước khi chi |
-| GET | `/api/v1/bookings/internal/tutors/{tutorId}/exp-sources` | SERVICE | sự kiện EXP (+10 buổi CONFIRMED bắt đầu đúng phút, +30 kỳ HOAN_TAT_NGHIA_VU, +50 gia hạn hợp lệ, mỗi sự kiện một `key`) và số liệu xét Hạng |
+| GET | `/api/v1/bookings/internal/tutors/{tutorId}/exp-sources` | SERVICE | sự kiện EXP (+10 buổi CONFIRMED bắt đầu đúng phút, +30 kỳ HOAN_TAT_NGHIA_VU, +50 gia hạn hợp lệ, mỗi sự kiện một `key`), số liệu xét Hạng và `stats.recentLearners` (người học khác nhau có buổi CONFIRMED trong 90 ngày, dùng cho `sort=POPULAR`) |
 
 Job mỗi 60 giây: kế hoạch PROPOSED quá hạn giữ → EXPIRED (buổi HELD → RELEASED); buổi chờ xác nhận quá 24h và có `startedAt` → CONFIRMED (`autoConfirmed`); LEARNER_ABSENT_PENDING quá hạn → LEARNER_ABSENT; CANCEL_REPORTED quá `cancelDeadline` → CANCELLED; đề nghị đổi giờ quá hạn → EXPIRED; nhắc buổi học trước 60 và 30 phút; nhắc gia hạn khi kỳ CONFIRMED còn ≤ 14 ngày.
 

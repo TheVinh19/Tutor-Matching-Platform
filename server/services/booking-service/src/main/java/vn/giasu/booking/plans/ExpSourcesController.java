@@ -16,8 +16,11 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 class ExpSourcesController {
     record Event(String key, String type, int points, String refType, UUID refId, OffsetDateTime occurredAt) {}
-    /** tutorFaultFailed: sessions a case concluded as the tutor's fault (FAILED_TUTOR). */
-    record Stats(long taughtSessions, long tutorFaultFailed, long distinctLearners, long renewals, long openIssues) {}
+    /**
+     * tutorFaultFailed: sessions a case concluded as the tutor's fault (FAILED_TUTOR).
+     * recentLearners: learners with a confirmed session in the last 90 days (the "popular" order of the tutor search).
+     */
+    record Stats(long taughtSessions, long tutorFaultFailed, long distinctLearners, long renewals, long openIssues, long recentLearners) {}
     record Sources(List<Event> events, Stats stats) {}
 
     private final JdbcClient jdbc;
@@ -48,7 +51,9 @@ class ExpSourcesController {
                        (SELECT count(*) FROM sessions WHERE tutor_id = :t AND status = 'FAILED_TUTOR') AS tutor_fault_failed,
                        (SELECT count(DISTINCT learner_id) FROM plans WHERE tutor_id = :t AND status = 'HOAN_TAT_NGHIA_VU') AS distinct_learners,
                        (SELECT count(*) FROM plans WHERE tutor_id = :t AND renewal_qualified_at IS NOT NULL) AS renewals,
-                       (SELECT count(*) FROM sessions WHERE tutor_id = :t AND status IN ('DISPUTED', 'TUTOR_ABSENT_REPORTED')) AS open_issues""")
+                       (SELECT count(*) FROM sessions WHERE tutor_id = :t AND status IN ('DISPUTED', 'TUTOR_ABSENT_REPORTED')) AS open_issues,
+                       (SELECT count(DISTINCT learner_id) FROM sessions WHERE tutor_id = :t AND status = 'CONFIRMED'
+                          AND start_at >= app_now() - interval '90 days') AS recent_learners""")
                 .param("t", tutorId).query(Stats.class).single();
         return new Sources(events, stats);
     }

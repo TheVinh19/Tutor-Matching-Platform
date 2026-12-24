@@ -54,7 +54,7 @@ Module trong khung: `profiles`, `catalog`, `approval`, `media`, `search`, `revie
 - Sở hữu danh mục dùng cho hồ sơ/tìm kiếm và quan hệ môn/cấp học đã được duyệt của từng gia sư.
 - Sở hữu sổ EXP có thưởng, phạt, đảo điểm và mã nguồn sự kiện để chống lặp; theo dõi số lượt gia hạn và distinct tài khoản Người thuê.
 - Sở hữu nhận xét gắn kỳ học, phản hồi của gia sư, bản gốc và lịch sử ẩn/khôi phục. Điều kiện được nhận xét đến từ booking.
-- Tìm kiếm theo môn, cấp học, Hạng, hình thức, địa bàn và lịch; không có lọc giá hoặc thuật toán xếp hạng trong v1.2.
+- Tìm kiếm theo môn, cấp học, Hạng, hình thức, địa bàn và lịch; không có lọc giá hoặc thuật toán xếp hạng trong v1.2. Người thuê tự chọn cách sắp xếp: phổ biến, mới nhất, kinh nghiệm, Hạng.
 - Có thể đọc dữ liệu lịch từ booking hoặc bản chiếu phục vụ tìm kiếm. Chỉ booking được quyết định lịch còn đặt được tại thời điểm chốt.
 - Không sở hữu bảng giá hay sổ tiền. Hạng hiện hành là dữ liệu đầu vào để payment xác định giá theo Hạng × hình thức.
 
