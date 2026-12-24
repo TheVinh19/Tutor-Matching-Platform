@@ -4,6 +4,7 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -26,6 +27,15 @@ public final class FreeTime {
                 SELECT tutor_id, start_at, end_at FROM sessions
                 WHERE status NOT IN ('CANCELLED', 'RELEASED') AND (tutor_id = :tutor OR learner_id = :me) AND start_at < :to AND end_at > :from""")
                 .param("tutor", tutorId).param("me", learnerId).param("from", from).param("to", to)
+                .query(Busy.class).list();
+    }
+
+    /** Active sessions of these tutors overlapping [from, to). */
+    static List<Busy> busy(JdbcClient jdbc, Collection<UUID> tutorIds, OffsetDateTime from, OffsetDateTime to) {
+        return jdbc.sql("""
+                SELECT tutor_id, start_at, end_at FROM sessions
+                WHERE status NOT IN ('CANCELLED', 'RELEASED') AND tutor_id IN (:tutors) AND start_at < :to AND end_at > :from""")
+                .param("tutors", tutorIds).param("from", from).param("to", to)
                 .query(Busy.class).list();
     }
 

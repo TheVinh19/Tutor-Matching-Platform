@@ -581,4 +581,12 @@ class PaymentPostgresTest {
         mvc.perform(post("/api/v1/payments/webhooks/sepay").contentType(MediaType.APPLICATION_JSON).content("{}")
                 .header("X-SePay-Signature", "sha256=00").header("X-SePay-Timestamp", String.valueOf(System.currentTimeMillis() / 1000))).andExpect(status().isUnauthorized());
     }
+
+    @Test
+    void rankPricesAreForServicesOnly() throws Exception {
+        String path = "/api/v1/payments/internal/rank-prices";
+        call(get(path), learner, "LEARNER").andExpect(status().isForbidden());
+        call(get(path), UUID.randomUUID(), "SERVICE").andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(6))
+                .andExpect(jsonPath("$[?(@.rank == 2 && @.mode == 'ONLINE')].perSession").value(300000));
+    }
 }

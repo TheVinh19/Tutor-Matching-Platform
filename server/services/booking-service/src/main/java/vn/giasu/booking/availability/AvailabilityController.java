@@ -3,6 +3,7 @@ package vn.giasu.booking.availability;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.Duration;
@@ -13,6 +14,7 @@ import java.util.ArrayList;
 import java.util.Map;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -45,6 +47,12 @@ class AvailabilityController {
     record WindowsRequest(@NotNull @Size(max = 50) List<@Valid @NotNull WindowRequest> windows) {}
     record Slot(UUID id, UUID tutorId, int dayOfWeek, LocalTime startTime, LocalTime endTime, Mode mode,
                 LocalDate effectiveFrom, LocalDate effectiveTo) {}
+    /** One weekly session of 120 minutes. */
+    record WantedSlot(@NotNull @Min(1) @Max(7) Integer dayOfWeek, @NotNull LocalTime startTime) {}
+    record MatchRequest(@NotEmpty List<@NotNull UUID> tutorIds, @NotNull LocalDate fromDate, @NotNull @Min(1) @Max(26) Integer weeks,
+                        @NotEmpty @Size(max = 7) List<@Valid @NotNull WantedSlot> slots) {}
+    /** The wanted sessions this tutor can teach in this mode on every week asked for. */
+    record FreeSlots(UUID tutorId, Mode mode, List<WantedSlot> slots) {}
 
     private static final String SELECT = "SELECT id, tutor_id, day_of_week, start_time, end_time, mode, effective_from, effective_to FROM availability_slots";
 
@@ -174,5 +182,39 @@ class AvailabilityController {
                   AND effective_from <= :fromDate AND (effective_to IS NULL OR effective_to >= :toDate)""")
                 .param("day", day).param("from", from).param("to", to).param("fromDate", fromDate).param("toDate", toDate)
                 .query(UUID.class).list();
+    }
+
+    /**
+     * For tutor-service recommendations: which wanted sessions each tutor could teach every week of [fromDate, fromDate + weeks), per study
+     * mode. Same rules as {@link #free}; a tutor and mode with no such session is left out. Booking re-checks when the plan is proposed.
+     */
+    @PostMapping("/api/v1/bookings/internal/availability/match")
+    List<FreeSlots> match(@Valid @RequestBody MatchRequest r) {
+        LocalDate toDate = r.fromDate().plusWeeks(r.weeks());
+        Map<UUID, List<FreeTime.Busy>> busy = FreeTime.busy(jdbc, r.tutorIds(), r.fromDate().atStartOfDay(Schedule.ZONE).toOffsetDateTime(),
+                toDate.atStartOfDay(Schedule.ZONE).toOffsetDateTime()).stream().collect(Collectors.groupingBy(FreeTime.Busy::tutorId));
+        Map<UUID, List<Slot>> windows = jdbc.sql(SELECT + " " + """
+                 WHERE tutor_id IN (:tutors) AND effective_from <= :from AND (effective_to IS NULL OR effective_to >= :last)""")
+                .param("tutors", r.tutorIds()).param("from", r.fromDate()).param("last", toDate.minusDays(1))
+                .query(Slot.class).list().stream().collect(Collectors.groupingBy(Slot::tutorId));
+        List<FreeSlots> result = new ArrayList<>();
+        windows.forEach((tutorId, own) -> {
+            Map<Integer, List<int[]>> blocked = FreeTime.byWeekday(busy.getOrDefault(tutorId, List.of()), tutorId);
+            for (Mode mode : List.of(Mode.ONLINE, Mode.OFFLINE)) {
+                List<Window> free = own.stream().filter(w -> w.mode() == Mode.FLEX || w.mode() == mode)
+                        .flatMap(w -> FreeTime.remaining(w.dayOfWeek(), w.startTime(), w.endTime(), blocked.getOrDefault(w.dayOfWeek(), List.of())).stream())
+                        .toList();
+                List<WantedSlot> open = r.slots().stream().filter(s -> free.stream().anyMatch(w -> covers(w, s))).toList();
+                if (!open.isEmpty()) result.add(new FreeSlots(tutorId, mode, open));
+            }
+        });
+        return result;
+    }
+
+    /** In minutes: LocalTime would wrap past midnight for a session starting after 22:00. */
+    private static boolean covers(Window w, WantedSlot s) {
+        int start = FreeTime.minutes(s.startTime());
+        return w.dayOfWeek() == s.dayOfWeek() && FreeTime.minutes(w.startTime()) <= start
+                && FreeTime.minutes(w.endTime()) >= start + Schedule.SESSION_LENGTH.toMinutes();
     }
 }
