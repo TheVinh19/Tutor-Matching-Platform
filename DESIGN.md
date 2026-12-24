@@ -62,6 +62,9 @@ Breakpoint: dưới 768px một cột, `px-4`; từ 768px `px-6`; từ 1024px hi
 | `ErrorBox` | `components/common.tsx` | Lỗi từ backend; truyền `onRetry` khi lỗi tải dữ liệu để có nút "Thử lại". |
 | `Skeleton` | `components/common.tsx` | Khung chờ; đi kèm một chữ `role="status"` cho trình đọc màn hình. |
 | `Empty` | `components/common.tsx` | Trạng thái rỗng: nêu lý do và việc nên làm tiếp. |
+| `Select`, `SelectContent`, `SelectItem` | `components/ui/select.tsx` | Danh sách chọn có kiểu riêng, chọn một hoặc nhiều; nơi dùng tự làm nút mở. Form nhập liệu thường vẫn dùng `NativeSelect`. |
+| `SearchForm` | `features/tutors/search-form.tsx` | Thanh tìm kiếm một khối, trường không viền, ngăn bằng đường kẻ. Chip và bộ lọc chỉ áp dụng khi bấm "Tìm gia sư" hoặc "Áp dụng". |
+| `SortControl` | `features/tutors/sort-control.tsx` | Nút dropdown cùng hàng với số kết quả, giống nhau ở mọi kích thước màn hình. Chỉ hiện cách xếp đang chọn; đổi là áp dụng ngay và về trang đầu. Không đưa vào cách xếp chưa có chức năng. |
 | `TutorCard` / `TutorCardSkeleton` | `features/tutors/tutor-card.tsx` | Chỉ dùng trường API tìm kiếm trả về. |
 
 ## 6. Trạng thái của mỗi màn có dữ liệu
@@ -73,7 +76,9 @@ Breakpoint: dưới 768px một cột, `px-4`; từ 768px `px-6`; từ 1024px hi
 | Rỗng | `Empty` kèm hành động, ví dụ "Xóa bộ lọc". |
 | Đang gửi | Nút đổi nhãn ("Đang đăng nhập…") và bị khoá để không gửi trùng. |
 
-Danh sách có bộ lọc phải hiện các điều kiện đang áp dụng ngay cạnh số kết quả.
+Danh sách có bộ lọc phải hiện các điều kiện đang áp dụng ngay cạnh hoặc ngay dưới số kết quả. Trên `/tutors`, bộ lọc, cách sắp xếp và số trang nằm trong URL.
+
+Chip chọn được: chưa chọn nền `muted`, đã chọn nền `accent` chữ `primary`, không viền. Chip chỉ để đọc luôn dùng nền `muted`.
 
 ## 7. Tiếp cận
 
