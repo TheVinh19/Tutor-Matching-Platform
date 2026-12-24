@@ -3,12 +3,8 @@ import { MapPin } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/common";
 import { MODE_LABEL } from "@/config/labels";
+import { initials } from "@/lib/utils";
 import type { PublicTutor, SubjectLevel } from "@/types/api";
-
-/** Vietnamese names end with the given name, so its first letter is the avatar initial. */
-export function initials(name: string): string {
-  return name.trim().split(/\s+/).at(-1)?.charAt(0).toUpperCase() || "?";
-}
 
 const MAX_SUBJECTS = 4;
 

@@ -307,6 +307,20 @@ class ReconciliationPostgresTest {
         assertEquals(List.of("2030-02-20 PARTNER STATUS " + refund + " 399000 399000"), issues());
     }
 
+    /** The partner never hears of a refund sent through PayPal, so it is not missing there. */
+    @Test
+    void paypalRefundIsNotComparedWithThePartner() throws Exception {
+        at("2030-02-20T08:00:00");
+        UUID charge = invoice();
+        paid(charge, "PAY1", 399000, "2030-02-20T08:05:00");
+        listed("PAYMENT", "PAY1", charge.toString(), 399000, "PAID", "2030-02-20T08:05:00");
+        UUID refund = jdbc.sql("UPDATE refunds SET bank_code = 'PAYPAL', account_no = 'binh@example.com', holder = 'BINH' RETURNING id").query(UUID.class).single();
+        refunds.sent(refund);
+        refunds.answered(refund, "OK");
+        compareAt("2030-02-21T02:00:00");
+        assertEquals(List.of(), issues());
+    }
+
     /** No answer: every day of the gap stays FAILED and is compared with the next run, also when an admin repeats a single day in between. */
     @Test
     void partnerThatDoesNotAnswerIsAskedAgain() throws Exception {

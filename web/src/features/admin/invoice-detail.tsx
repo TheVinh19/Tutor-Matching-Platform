@@ -6,7 +6,7 @@ import {
   CHARGE_KIND, FUND_KIND, FUND_STATUS, LEDGER_STATE, PROVIDER_LABEL, RECEIPT_STATUS, REFUND_ORDER, REFUND_REASON, REVIEW_REASON, invoiceStatus, shortId,
 } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
-import { fmtDate, fmtDateTime, fmtMoney } from "@/lib/api";
+import { fmtDate, fmtDateTime, fmtMoney, fmtUsd } from "@/lib/api";
 import type { InvoiceDetail } from "@/types/api";
 
 /** /admin/finance/charges/[id]: one invoice from the money coming in to what became of each session. */
@@ -55,6 +55,7 @@ export function InvoiceDetailView({ id }: { id: string }) {
                 <div key={f.id} className="border-t pt-3">
                   <b>Hoàn {fmtMoney(f.amount)}</b> · {name(f.sessionId)} <StatusBadge value={REFUND_ORDER[f.status]} />
                   <p className="text-xs text-muted-foreground">{fmtDateTime(f.updatedAt)} · theo giao dịch <span className="font-mono break-all">{f.providerTxn}</span> · {REFUND_REASON[f.reason]}</p>
+                  {f.account && <p className="text-xs text-muted-foreground">Vào tài khoản <span className="font-mono break-all">{f.account}</span>{fmtUsd(f.usd)}</p>}
                   {f.requestedBy && <p className="text-xs break-words text-muted-foreground">Quản trị viên <span className="font-mono">{shortId(f.requestedBy)}</span>: {f.note}</p>}
                 </div>
               ))}

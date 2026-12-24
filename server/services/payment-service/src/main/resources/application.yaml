@@ -55,6 +55,8 @@ payment:
     client-id: ${PAYPAL_CLIENT_ID:}
     client-secret: ${PAYPAL_CLIENT_SECRET:}
     vnd-per-usd: ${PAYPAL_VND_PER_USD:25000}
+    # Profile demo: the Personal sandbox account the demo tutors and learners start with. Empty: none.
+    demo-email: ${PAYPAL_DEMO_EMAIL:}
   # Where the partner posts webhooks (this service as the partner reaches it) and where the learner returns after paying.
   webhook-url: ${PAYMENT_WEBHOOK_URL:http://localhost:8084/api/v1/payments/webhooks/partner}
   web-url: ${WEB_URL:http://localhost:3000}

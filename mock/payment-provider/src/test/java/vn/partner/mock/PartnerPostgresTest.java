@@ -57,10 +57,10 @@ class PartnerPostgresTest {
         String txn = partner.charge(id).orElseThrow().providerRef();
         String hook = "http://127.0.0.1:1/hook";
         UUID refused = UUID.randomUUID();
-        assertEquals("REJECTED", partner.refund(refused, "PARTNER_MOCK", txn, 750_000, hook));
-        assertEquals("REJECTED", partner.refund(refused, "PARTNER_MOCK", txn, 750_000, hook)); // same order, same answer
+        assertEquals("REJECTED", partner.refund(refused, "PARTNER_MOCK", txn, null, 750_000, hook));
+        assertEquals("REJECTED", partner.refund(refused, "PARTNER_MOCK", txn, null, 750_000, hook)); // same order, same answer
         UUID refund = UUID.randomUUID();
-        assertEquals("OK", partner.refund(refund, "PARTNER_MOCK", txn, 750_000, hook)); // a new order goes through
+        assertEquals("OK", partner.refund(refund, "PARTNER_MOCK", txn, null, 750_000, hook)); // a new order goes through
         mvc.perform(get("/api/commands/" + refund).header("X-Api-Key", "test-key")).andExpect(jsonPath("$.result").value("OK"));
         mvc.perform(get("/api/commands/" + UUID.randomUUID()).header("X-Api-Key", "test-key")).andExpect(jsonPath("$.result").value("NOT_FOUND"));
     }
@@ -78,6 +78,20 @@ class PartnerPostgresTest {
             mvc.perform(post("/api/commands").header("X-Api-Key", "test-key").contentType(MediaType.APPLICATION_JSON).content(bad))
                     .andExpect(status().isBadRequest());
         }
+    }
+
+    /** To the learner's own account: the number picks the case, apart from what payouts did with it. */
+    @Test
+    void refundToAnAccount() {
+        String hook = "http://127.0.0.1:1/hook";
+        Partner.Account refusedOnce = new Partner.Account("VCB", "77777999", "BINH");
+        UUID first = UUID.randomUUID();
+        assertEquals("REJECTED", partner.refund(first, "SEPAY_SANDBOX", "92705", refusedOnce, 200000, hook));
+        assertEquals("REJECTED", partner.refund(first, "SEPAY_SANDBOX", "92705", refusedOnce, 200000, hook));
+        assertEquals("OK", partner.refund(UUID.randomUUID(), "SEPAY_SANDBOX", "92705", refusedOnce, 200000, hook));
+        assertEquals("OK", partner.refund(UUID.randomUUID(), "SEPAY_SANDBOX", "92705", new Partner.Account("VCB", "123456789", "BINH"), 200000, hook));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> partner.refund(UUID.randomUUID(), "SEPAY_SANDBOX", "92705", new Partner.Account("VCB", "123456000", "BINH"), 200000, hook));
     }
 
     @Test
@@ -119,7 +133,7 @@ class PartnerPostgresTest {
         }
         partner.pay(charge, 800_000, false, "OK");
         String txn = partner.charge(charge).orElseThrow().providerRef();
-        partner.refund(refund, "PARTNER_MOCK", txn, 800_000, "http://127.0.0.1:1/hook");
+        partner.refund(refund, "PARTNER_MOCK", txn, null, 800_000, "http://127.0.0.1:1/hook");
         partner.payout(payout, UUID.randomUUID(), new Partner.Account("ACB", "12345678", "GIA SU"), 170000,
                 java.util.List.of(new Partner.Line(UUID.randomUUID(), 170000)), "http://127.0.0.1:1/hook");
         String csv = mvc.perform(get("/api/statement").param("from", from.toString()).param("to", to.toString()).header("X-Api-Key", "test-key"))

@@ -86,6 +86,13 @@ public class PartnerClient {
                 "amount", amount, "webhookUrl", webhookUrl)).retrieve().toBodilessEntity();
     }
 
+    /** The same order, but the money goes to a bank account instead of back to whoever paid. */
+    public void refundTo(Account account, UUID refundId, String provider, String providerTxn, long amount) {
+        followClock();
+        http.post().uri("/api/commands").body(Map.of("commandId", refundId, "kind", "REFUND", "provider", provider, "providerTxn", providerTxn,
+                "account", account, "amount", amount, "webhookUrl", webhookUrl)).retrieve().toBodilessEntity();
+    }
+
     /** Pays one tutor for several sessions; amount is the sum of the lines. Accepted here, answered like a refund. */
     public void payout(UUID payoutId, UUID tutorId, Account account, long amount, List<?> lines) {
         followClock();

@@ -31,7 +31,7 @@ class ApiController {
     record ChargeCreated(String payUrl) {}
     /** reason: why a FAILED charge failed, null otherwise. */
     record ChargeStatus(UUID chargeId, String status, String providerRef, Long paidAmount, String paidAt, String reason) {}
-    /** provider and providerTxn for a REFUND; tutorId, account and lines for a PAYOUT. */
+    /** provider and providerTxn for a REFUND, account when it goes elsewhere than back; tutorId, account and lines for a PAYOUT. */
     record Command(UUID commandId, String kind, String provider, String providerTxn, long amount, String webhookUrl, UUID tutorId, Partner.Account account,
                    List<Partner.Line> lines) {}
     record CommandResult(UUID commandId, String result, String reference) {}
@@ -76,7 +76,7 @@ class ApiController {
     @PostMapping("/commands")
     CommandResult command(@RequestBody Command r) {
         switch (r.kind() == null ? "" : r.kind()) {
-            case "REFUND" -> partner.refund(r.commandId(), r.provider(), r.providerTxn(), r.amount(), r.webhookUrl());
+            case "REFUND" -> partner.refund(r.commandId(), r.provider(), r.providerTxn(), r.account(), r.amount(), r.webhookUrl());
             case "PAYOUT" -> partner.payout(r.commandId(), r.tutorId(), r.account(), r.amount(), r.lines(), r.webhookUrl());
             default -> throw new IllegalArgumentException("Unsupported kind " + r.kind());
         }

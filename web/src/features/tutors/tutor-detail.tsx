@@ -11,7 +11,7 @@ import { fmtDate } from "@/lib/api";
 import { isoToday, norm, TimeGrid } from "@/components/time-grid";
 import { useCatalog } from "@/features/tutors/catalog";
 import { groupSubjects } from "@/features/tutors/subject-groups";
-import { initials } from "@/features/tutors/tutor-card";
+import { initials } from "@/lib/utils";
 import { RequestWizard } from "@/features/booking/request-wizard";
 import type { Role } from "@/lib/session";
 import type { PublicTutor, Review, WeekWindow } from "@/types/api";

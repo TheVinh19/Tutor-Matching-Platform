@@ -11,18 +11,22 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import javax.crypto.Mac;
@@ -50,6 +54,7 @@ import vn.giasu.common.security.JwtIssuer;
 import vn.giasu.payment.charges.PaymentJobs;
 import vn.giasu.payment.charges.Receipts;
 import vn.giasu.payment.partner.PartnerClient;
+import vn.giasu.payment.partner.PaypalClient;
 import vn.giasu.payment.refunds.Refunds;
 
 /** Invoice per session, each transaction decided once, money held per session, refunds, admin list and booking's answer. Skipped without Docker. */
@@ -72,6 +77,7 @@ class PaymentPostgresTest {
     @MockitoBean BookingClient booking;
     @MockitoBean Notifier notifier;
     @MockitoSpyBean PartnerClient partner;
+    @MockitoBean PaypalClient paypal;
     MockMvc mvc;
 
     final UUID learner = UUID.randomUUID();
@@ -367,6 +373,112 @@ class PaymentPostgresTest {
         }
         assertEquals(2L, jdbc.sql("SELECT count(*) FROM refunds f JOIN receipts r ON r.id = f.receipt_id WHERE r.provider_txn = ?").param(refused)
                 .query(Long.class).single()); // a refused order is followed by a new one, with a new id
+    }
+
+    ResultActions refundAccount(String email, UUID id, String role) throws Exception { return refundAccount("PAYPAL", email, id, role); }
+
+    ResultActions refundAccount(String bank, String accountNo, UUID id, String role) throws Exception {
+        return call(put("/api/v1/payments/learner/refund-account").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"bankCode\":\"" + bank + "\",\"accountNo\":\"" + accountNo + "\",\"holder\":\"BINH\"}"), id, role);
+    }
+
+    @Test
+    void refundAccountIsTheLearnersOwnAndMasked() throws Exception {
+        String url = "/api/v1/payments/learner/refund-account";
+        refundAccount("binh@example.com", learner, "LEARNER").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PAYPAL_UNAVAILABLE"));
+        when(paypal.configured()).thenReturn(true);
+        for (String bad : List.of("", "123456789", "binh@x", "a b@example.com")) refundAccount(bad, learner, "LEARNER").andExpect(status().isBadRequest());
+        for (String role : List.of("TUTOR", "ADMIN", "SUPPORT")) {
+            refundAccount("binh@example.com", learner, role).andExpect(status().isForbidden());
+            call(get(url), learner, role).andExpect(status().isForbidden());
+        }
+        refundAccount("binh@example.com", learner, "LEARNER").andExpect(status().isOk()).andExpect(jsonPath("$.account.accountNo").value("bi•••@example.com"));
+        verify(notifier).send(eq(learner), eq("REFUND_ACCOUNT_CHANGED"), any(), contains("bi•••@example.com"), eq("PROFILE"), any());
+        call(get(url), learner, "LEARNER").andExpect(jsonPath("$.account.accountNo").value("bi•••@example.com")).andExpect(jsonPath("$.paypal").value(true));
+        call(get(url), UUID.randomUUID(), "LEARNER").andExpect(status().isOk()).andExpect(jsonPath("$.account").isEmpty());
+        call(delete(url), learner, "LEARNER").andExpect(status().isOk()).andExpect(jsonPath("$.account").isEmpty());
+        verify(notifier, times(2)).send(eq(learner), eq("REFUND_ACCOUNT_CHANGED"), any(), any(), eq("PROFILE"), any());
+    }
+
+    /** Whoever paid, the money goes to the learner's PayPal account of when the order was written; a refused one waits for the admin. */
+    @Test
+    void refundGoesToTheLearnersPaypalAccount() throws Exception {
+        when(paypal.configured()).thenReturn(true);
+        refundAccount("wrong@example.com", learner, "LEARNER").andExpect(status().isOk());
+        String txn = paid(start(), 1150000);
+        UUID refused = refundOf(txn);
+        refundAccount("binh@example.com", learner, "LEARNER").andExpect(status().isOk()); // only for new orders
+        when(paypal.pay(any(), any(), anyLong(), any())).thenReturn(Optional.empty(), Optional.of(new PaypalClient.Order("B1", new BigDecimal("46.00"))));
+        jobs.runDue();
+        verify(paypal).pay(refused, "wrong@example.com", 1150000, "Lumi hoàn tiền học");
+        assertEquals("REVIEW", receipt(txn));
+        verify(notifier).send(eq(learner), eq("REFUND_FAILED"), any(), any(), eq("PROFILE"), any());
+
+        UUID id = jdbc.sql("SELECT id FROM receipts WHERE provider_txn = ?").param(txn).query(UUID.class).single();
+        call(post("/api/v1/payments/admin/receipts/" + id + "/refund").contentType(MediaType.APPLICATION_JSON).content("{\"note\":\"Đã sửa email\"}"), UUID.randomUUID(), "ADMIN")
+                .andExpect(status().isOk());
+        UUID order = refundOf(txn);
+        jobs.runDue();
+        verify(paypal).pay(order, "binh@example.com", 1150000, "Lumi hoàn tiền học");
+        assertEquals("SENT", refund(txn, "status"));
+        assertEquals("46.00", refund(txn, "usd"));
+        when(paypal.answer(order, "B1")).thenReturn(new PartnerClient.CommandResult(order, "PENDING", null), new PartnerClient.CommandResult(order, "OK", "5UW6"));
+        for (String expected : List.of("SENT", "DONE")) {
+            jdbc.sql("UPDATE refunds SET updated_at = app_now() - interval '2 minutes' WHERE id = ?").param(order).update();
+            jobs.runDue();
+            assertEquals(expected, refund(txn, "status"));
+        }
+        assertEquals("REFUNDED", receipt(txn));
+        for (UUID o : List.of(refused, order)) {
+            verify(partner, times(0)).refund(eq(o), any(), any(), anyLong());
+            verify(partner, times(0)).lookup(o);
+        }
+        call(get("/api/v1/payments/plans/" + plan + "/charge"), learner, "LEARNER").andExpect(status().isOk()).andExpect(jsonPath("$.refunds[0].account").value("PayPal bi•••@example.com"));
+
+        call(delete("/api/v1/payments/learner/refund-account"), learner, "LEARNER").andExpect(status().isOk());
+        String next = paid(start(), 1150000);
+        jobs.runDue();
+        verify(partner).refund(refundOf(next), "PARTNER_MOCK", next, 1150000L);
+    }
+
+    /** A bank account needs no PayPal: the partner checks it, carries the order out and answers like for any refund. */
+    @Test
+    void refundGoesToTheLearnersBankAccount() throws Exception {
+        doReturn(false).when(partner).verifyAccount(any());
+        refundAccount("VCB", "123456000", learner, "LEARNER").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ACCOUNT_REJECTED"));
+        refundAccount("VCB", "binh@example.com", learner, "LEARNER").andExpect(status().isBadRequest());
+        assertEquals(0L, jdbc.sql("SELECT count(*) FROM learner_refund_accounts WHERE learner_id = ?").param(learner).query(Long.class).single());
+        doReturn(true).when(partner).verifyAccount(any());
+        doNothing().when(partner).refundTo(any(), any(), any(), any(), anyLong());
+        refundAccount("VCB", "123456789", learner, "LEARNER").andExpect(status().isOk()).andExpect(jsonPath("$.account.bankCode").value("VCB"))
+                .andExpect(jsonPath("$.account.accountNo").value("•••• 6789"));
+        verify(notifier).send(eq(learner), eq("REFUND_ACCOUNT_CHANGED"), any(), contains("VCB •••• 6789"), eq("PROFILE"), any());
+
+        String txn = paid(start(), 1150000);
+        UUID order = refundOf(txn);
+        jobs.runDue();
+        verify(partner).refundTo(new PartnerClient.Account("VCB", "123456789", "BINH"), order, "PARTNER_MOCK", txn, 1150000L);
+        verify(partner, times(0)).refund(eq(order), any(), any(), anyLong());
+        verify(paypal, times(0)).pay(eq(order), any(), anyLong(), any());
+        assertEquals("SENT", refund(txn, "status"));
+        refunds.answered(order, "OK");
+        assertEquals("REFUNDED", receipt(txn));
+        call(get("/api/v1/payments/plans/" + plan + "/charge"), learner, "LEARNER").andExpect(jsonPath("$.refunds[0].account").value("VCB •••• 6789"));
+    }
+
+    @Test
+    void demoAccountsStartWithPaypal() {
+        String ours = "SELECT string_agg(bank_code || ' ' || account_no || ' ' || holder, ',' ORDER BY learner_id) FROM learner_refund_accounts WHERE learner_id::text LIKE '00000000-0000-0000-0000-%'";
+        DemoPaypalAccounts demo = new DemoPaypalAccounts(jdbc, paypal, "demo@example.com");
+        demo.reset(); // no PayPal keys
+        assertEquals(0L, jdbc.sql("SELECT count(*) FROM tutor_payout_accounts").query(Long.class).single());
+        when(paypal.configured()).thenReturn(true);
+        jdbc.sql("INSERT INTO learner_refund_accounts VALUES ('00000000-0000-0000-0000-000000000004', '123456789', app_now(), 'VCB', 'BINH')").update();
+        demo.reset();
+        demo.reset();
+        assertEquals("VCB 123456789 BINH,PAYPAL demo@example.com Hoc sinh Demo 2", jdbc.sql(ours).query(String.class).single());
+        assertEquals(57L, jdbc.sql("SELECT count(*) FROM tutor_payout_accounts WHERE account_no = 'demo@example.com'").query(Long.class).single());
+        assertEquals("Gia su Demo 57", jdbc.sql("SELECT holder FROM tutor_payout_accounts WHERE tutor_id = '00000000-0000-0000-0000-000000000157'").query(String.class).single());
     }
 
     @Test

@@ -15,7 +15,7 @@ import org.springframework.stereotype.Component;
 import vn.giasu.identity.accounts.Account.Role;
 
 /**
- * Mock login (mục 3): upserts the demo accounts (5 users + 1 CSKH + 15 extra approved tutors) when env DEMO_PASSWORD is set; no seeding otherwise.
+ * Mock login (mục 3): upserts the demo accounts (5 users + 1 CSKH + 55 extra tutors) when env DEMO_PASSWORD is set; no seeding otherwise.
  * Fixed UUIDs so tutor/booking seed data can reference the same accounts.
  * Demo addresses are provisioned as verified.
  */
@@ -33,8 +33,8 @@ class DemoAccountSeeder implements ApplicationRunner {
             new DemoAccount(UUID.fromString("00000000-0000-0000-0000-000000000004"), "learner1@demo.giasu.vn", Role.LEARNER, "0901000004"),
             new DemoAccount(UUID.fromString("00000000-0000-0000-0000-000000000005"), "learner2@demo.giasu.vn", Role.LEARNER, "0901000005"),
             new DemoAccount(UUID.fromString("00000000-0000-0000-0000-000000000006"), "support@demo.giasu.vn", Role.SUPPORT, null)),
-            // tutor3..tutor17: approved profiles seeded by tutor-service R__demo_tutors.sql, ids ...0103..0117.
-            IntStream.rangeClosed(3, 17).mapToObj(n -> new DemoAccount(
+            // tutor3..tutor57: profiles seeded by tutor-service R__demo_tutors.sql and R__demo_tutors_search.sql, ids ...0103..0157.
+            IntStream.rangeClosed(3, 57).mapToObj(n -> new DemoAccount(
                     UUID.fromString("00000000-0000-0000-0000-000000000%d".formatted(100 + n)),
                     "tutor%d@demo.giasu.vn".formatted(n), Role.TUTOR, "0901000%d".formatted(100 + n)))).toList();
 
@@ -54,8 +54,9 @@ class DemoAccountSeeder implements ApplicationRunner {
     @Override
     public void run(ApplicationArguments args) {
         // save() merges by id: inserts on first run, refreshes the hash if DEMO_PASSWORD changed.
+        String hash = encoder.encode(password); // once: BCrypt is slow on purpose
         ACCOUNTS.forEach(a -> {
-            Account account = new Account(a.id(), a.email(), encoder.encode(password), a.role());
+            Account account = new Account(a.id(), a.email(), hash, a.role());
             account.verifyEmail();
             account.setPhone(a.phone());
             accounts.save(account);

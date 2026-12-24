@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 import vn.giasu.common.web.ApiException;
+import vn.giasu.payment.partner.Accounts;
 
 /** Admin: the monthly closings, what payday did with every line, and paying a refused order again. */
 @RestController
@@ -55,7 +56,7 @@ class PayoutAdminController {
         BatchView b = jdbc.sql(BATCHES + " WHERE b.id = ?").param(id).query(BatchView.class).optional()
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "BATCH_NOT_FOUND", "Không tìm thấy đợt chi"));
         List<PayoutView> orders = jdbc.sql("""
-                SELECT id, tutor_id, amount, usd, bank_code, """ + Payouts.MASKED + """
+                SELECT id, tutor_id, amount, usd, bank_code, """ + Accounts.MASKED + """
                  AS account_no, holder, status, reference, requested_by, created_at,
                        updated_at, status = 'FAILED' AND EXISTS (SELECT 1 FROM payout_lines l WHERE l.payout_id = payouts.id) AS retryable
                 FROM payouts WHERE batch_id = ? ORDER BY created_at, id""").param(id).query(PayoutView.class).list();

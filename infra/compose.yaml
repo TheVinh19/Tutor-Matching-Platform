@@ -145,6 +145,7 @@ services:
       PAYPAL_CLIENT_ID: ${PAYPAL_CLIENT_ID:-}
       PAYPAL_CLIENT_SECRET: ${PAYPAL_CLIENT_SECRET:-}
       PAYPAL_VND_PER_USD: ${PAYPAL_VND_PER_USD:-25000}
+      PAYPAL_DEMO_EMAIL: ${PAYPAL_DEMO_EMAIL:-}
       # The partner posts webhooks straight to this service on the compose network; the browser comes back to the web app.
       PAYMENT_WEBHOOK_URL: http://payment-service:8084/api/v1/payments/webhooks/partner
       WEB_URL: ${WEB_URL:-http://localhost:3000}

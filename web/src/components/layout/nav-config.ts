@@ -16,6 +16,7 @@ export const NAV: Record<Role, NavGroup[]> = {
       { href: "/tutors", label: "Tìm gia sư", icon: UserSearch },
     ] },
     { title: "Tài khoản", items: [
+      { href: "/learner/profile", label: "Hồ sơ", icon: UserRound },
       { href: "/learner/notifications", label: "Thông báo", icon: Bell },
       { href: "/learner/support", label: "Hỗ trợ", icon: LifeBuoy },
     ] },

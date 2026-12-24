@@ -139,7 +139,7 @@ export type SlotChange = {
 };
 export type PlanDetail = { plan: Plan; sessions: Session[]; preferredSlots: WeekCell[]; pendingSlotChange: SlotChange | null };
 export type PlanContact = { learnerPhone: string | null; tutorPhone: string | null };
-export type Me = { accountId: string; username: string | null; email: string | null; phone: string | null; role: string; status: string };
+export type Me = { accountId: string; username: string | null; email: string | null; phone: string | null; /** Learners only; empty until they enter it. */ fullName: string | null; role: string; status: string };
 
 export type Notice = { id: string; type: string; title: string; body: string; refType: string | null; refId: string | null; createdAt: string; readAt: string | null };
 
@@ -242,7 +242,13 @@ export type RefundReason = "LATE" | "MISMATCH" | "HOLD_FAILED" | "PLAN_EXPIRED" 
 export type Refund = {
   providerTxn: string; amount: number; paidAt: string; status: "REFUNDING" | "REFUNDED" | "REVIEW"; reason: RefundReason; updatedAt: string;
   kind: ChargeKind; sessionId: string | null;
+  /** The masked account it goes to, bank first; null when it follows the original transaction. */
+  account: string | null;
 };
+/** Where someone receives money; accountNo is masked. */
+export type ReceivingAccount = { bankCode: string; accountNo: string; holder: string; updatedAt: string };
+/** paypal: whether a PayPal account can be saved. account: null when refunds follow the original transaction. */
+export type RefundAccount = { paypal: boolean; account: ReceivingAccount | null };
 /** Money waiting for an admin: no usable invoice code, or a refund the partner refused. */
 export type WaitingReceipt = {
   id: string; /** Only this session's part waits. */ sessionId: string | null; provider: string; providerTxn: string; amount: number; paidAt: string; content: string; reviewReason: "NO_INVOICE" | "REFUND_FAILED";
@@ -277,7 +283,7 @@ export type TopUpView = {
 };
 export type PayoutStatus = "PENDING" | "SENT" | "DONE" | "FAILED";
 export type Income = {
-  account: { bankCode: string; accountNo: string; holder: string; updatedAt: string } | null;
+  account: ReceivingAccount | null;
   /** Whether a PayPal account can be saved. */
   paypal: boolean;
   totals: { held: number; locked: number; eligible: number; paying: number; paid: number; owed: number };
@@ -335,7 +341,7 @@ export type InvoiceDetail = {
   receipts: InvoiceReceipt[];
   refunds: {
     id: string; providerTxn: string; sessionId: string | null; amount: number; status: OrderStatus; reason: RefundReason; requestedBy: string | null; note: string;
-    createdAt: string; updatedAt: string;
+    createdAt: string; updatedAt: string; /** Masked account when not by the original transaction; usd for PayPal only. */ account: string | null; usd: number | null;
   }[];
   sessions: {
     sessionId: string; kind: FundKind; plannedAt: string | null; amount: number; tutorAmount: number; fee: number; status: FundStatus; serviceDate: string | null;

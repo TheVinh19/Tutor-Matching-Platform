@@ -71,7 +71,7 @@ public class PlanPayments {
         if (refused != null) {
             outbox.add(TOPIC, plan.id().toString(), "PlanConfirmFailed", Map.of("planId", plan.id(), "chargeId", p.chargeId(), "reason", refused));
             notifier.send(plan.learnerId(), "PLAN_CONFIRM_FAILED", "Chưa chốt được lịch học",
-                    "Khoản thanh toán không dùng để chốt lịch được; tiền đã thu sẽ được hoàn theo giao dịch gốc.", "PLAN", plan.id());
+                    "Khoản thanh toán không dùng để chốt lịch được; tiền đã thu sẽ được hoàn lại cho bạn.", "PLAN", plan.id());
             return;
         }
         jdbc.sql("UPDATE sessions SET status = 'SCHEDULED', meet_link = ?, price = ?, updated_at = app_now() WHERE plan_id = ? AND status = 'HELD'")

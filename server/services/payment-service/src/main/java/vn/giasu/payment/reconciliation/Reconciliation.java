@@ -157,7 +157,7 @@ public class Reconciliation implements DemoJob {
     // ---- the partner: payments on its page, refunds, payouts
 
     private Found partner(LocalDate first, LocalDate last) {
-        // shortcut: PayPal payouts are left out, their result already comes from asking PayPal; compare its reports here if amounts can be edited there.
+        // shortcut: PayPal payouts and refunds are left out, their result already comes from asking PayPal; compare its reports here if amounts can be edited there.
         // One day more on both sides: an order is dated by us when it is sent and by them when it arrives.
         List<Line> theirs = partner.statement(start(first.minusDays(1)), start(last.plusDays(2)));
         for (Line l : theirs) {
@@ -188,7 +188,7 @@ public class Reconciliation implements DemoJob {
                 "paid_at", first, last)) {
             if (!known.contains(o.id()) && (o.chargeId() == null || !o.id().equals(partner.query(o.chargeId()).providerRef()))) found.issues().add(missing(o, "PAYMENT"));
         }
-        for (String[] t : new String[][] {{"refunds", "REFUND"}, {"(SELECT * FROM payouts WHERE bank_code <> 'PAYPAL') p", "PAYOUT"}}) {
+        for (String[] t : new String[][] {{"(SELECT * FROM refunds WHERE bank_code IS DISTINCT FROM 'PAYPAL') f", "REFUND"}, {"(SELECT * FROM payouts WHERE bank_code <> 'PAYPAL') p", "PAYOUT"}}) {
             for (Ours o : between("SELECT id::text, NULL::uuid AS charge_id, amount, sent_at AS at, status, '' AS reference FROM " + t[0]
                     + " WHERE status IN ('DONE', 'FAILED') AND", "sent_at", first, last)) {
                 // Asked by its id before it counts as missing: their date may be another one, say after a demo clock jump.

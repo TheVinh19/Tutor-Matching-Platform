@@ -1,8 +1,8 @@
--- Weekly windows for the 15 extra demo tutors (ids ...0103..0117, profiles in tutor-service R__demo_tutors.sql).
+-- Weekly windows for the extra demo tutors (ids ...0103..0157, profiles in tutor-service R__demo_tutors.sql and R__demo_tutors_search.sql).
 -- Spread over mornings, afternoons, evenings and weekends. Format per window: day/start/end (1 = Monday).
 -- Seeded only for a tutor with no windows yet, so edits made in the calendar editor are never doubled.
 DROP TABLE IF EXISTS demo_tutor_windows;
-CREATE TEMP TABLE demo_tutor_windows (n int, mode text, windows text);
+CREATE TEMP TABLE demo_tutor_windows (n int, mode text, windows text, starts int DEFAULT -30, ends int);
 INSERT INTO demo_tutor_windows VALUES
  (3,  'FLEX',    '1/17:30/21:30 3/17:30/21:30 5/17:30/21:30 6/08:00/11:00 7/08:00/11:00'),
  (4,  'ONLINE',  '1/18:00/22:00 2/18:00/22:00 3/18:00/22:00 4/18:00/22:00 5/18:00/22:00'),
@@ -18,11 +18,48 @@ INSERT INTO demo_tutor_windows VALUES
  (14, 'OFFLINE', '1/16:00/19:00 2/16:00/19:00 3/16:00/19:00 4/16:00/19:00 5/16:00/19:00 6/09:00/11:00'),
  (15, 'ONLINE',  '1/19:30/21:30 3/19:30/21:30 5/19:30/21:30 7/14:00/18:00'),
  (16, 'FLEX',    '2/08:00/11:00 4/08:00/11:00 6/13:00/17:00 7/13:00/17:00 5/18:00/22:00'),
- (17, 'FLEX',    '1/18:00/22:00 3/18:00/22:00 5/18:00/22:00 6/08:00/12:00 7/08:00/12:00 7/14:00/18:00');
+ (17, 'FLEX',    '1/18:00/22:00 3/18:00/22:00 5/18:00/22:00 6/08:00/12:00 7/08:00/12:00 7/14:00/18:00'),
+ (18, 'ONLINE',  '2/19:00/21:00 4/19:00/21:00 6/19:00/21:00'),
+ (19, 'OFFLINE', '1/17:00/21:00 3/17:00/21:00 5/17:00/21:00'),
+ (20, 'FLEX',    '2/19:00/21:00 5/19:00/21:00'),
+ (21, 'OFFLINE', '1/17:00/19:00 2/17:00/19:00 3/17:00/19:00 4/17:00/19:00 5/17:00/19:00'),
+ (22, 'FLEX',    '1/18:00/22:00 2/18:00/22:00 4/18:00/22:00 7/08:00/22:00'),
+ (23, 'ONLINE',  '1/08:00/12:00 2/08:00/12:00 3/08:00/12:00 4/08:00/12:00 5/08:00/12:00 1/19:00/22:00 3/19:00/22:00'),
+ (24, 'OFFLINE', '6/08:00/11:30 6/14:00/17:30 7/08:00/11:30 7/14:00/17:30'),
+ (25, 'OFFLINE', '2/13:00/18:00 4/13:00/18:00 6/13:00/18:00'),
+ (26, 'FLEX',    '3/18:30/21:30 5/18:30/21:30 7/08:30/11:30'),
+ (27, 'ONLINE',  '1/20:00/22:00 2/20:00/22:00 3/20:00/22:00 4/20:00/22:00 5/20:00/22:00 6/20:00/22:00 7/20:00/22:00'),
+ (28, 'OFFLINE', '1/18:00/21:00 3/18:00/21:00 5/18:00/21:00'),
+ (29, 'FLEX',    '1/08:00/17:00 2/08:00/17:00 3/08:00/17:00 4/08:00/17:00 5/08:00/17:00'),
+ (30, 'OFFLINE', '1/08:00/11:00 2/08:00/11:00 3/08:00/11:00 4/08:00/11:00 5/08:00/11:00 6/08:00/11:00'),
+ (31, 'FLEX',    '2/08:00/10:00 4/08:00/10:00 6/15:00/18:00'),
+ (32, 'OFFLINE', '1/19:30/21:30 2/19:30/21:30 3/19:30/21:30 4/19:30/21:30 5/19:30/21:30'),
+ (33, 'OFFLINE', '3/14:00/17:00 5/14:00/17:00 7/14:00/17:00'),
+ -- Always free, then a single window.
+ (34, 'ONLINE',  '1/08:00/22:00 2/08:00/22:00 3/08:00/22:00 4/08:00/22:00 5/08:00/22:00 6/08:00/22:00 7/08:00/22:00'),
+ (35, 'OFFLINE', '7/19:00/21:00'),
+ (37, 'ONLINE',  '1/16:00/20:00 2/16:00/20:00 3/16:00/20:00 4/16:00/20:00 5/16:00/20:00 6/08:00/12:00'),
+ (38, 'OFFLINE', '2/19:00/22:00 4/19:00/22:00 7/15:00/20:00'),
+ (39, 'ONLINE',  '1/14:00/18:00 3/14:00/18:00 5/14:00/18:00 6/08:00/12:00 7/08:00/12:00'),
+ (40, 'OFFLINE', '1/17:30/20:30 4/17:30/20:30 6/08:00/11:00'),
+ (41, 'OFFLINE', '2/18:00/20:00 4/18:00/20:00 6/18:00/20:00 7/18:00/20:00'),
+ (42, 'ONLINE',  '3/20:00/22:00 6/20:00/22:00 7/20:00/22:00'),
+ (43, 'FLEX',    '1/08:00/12:00 3/08:00/12:00 5/08:00/12:00 2/18:00/22:00 4/18:00/22:00'),
+ (44, 'OFFLINE', '1/17:00/21:30 2/17:00/21:30 3/17:00/21:30 4/17:00/21:30 5/17:00/21:30 6/13:30/17:30'),
+ (45, 'FLEX',    '1/17:00/20:00 3/17:00/20:00 6/09:00/12:00 7/09:00/12:00'),
+ (47, 'ONLINE',  '5/08:00/10:00 5/10:00/12:00'),
+ (48, 'ONLINE',  '2/18:00/21:00 4/18:00/21:00 6/08:00/11:00 7/18:00/21:00'),
+ (49, 'ONLINE',  '1/13:00/17:00 2/13:00/17:00 4/13:00/17:00 5/18:00/22:00 7/08:00/11:00'),
+ (50, 'FLEX',    '6/08:00/22:00 7/08:00/22:00');
+-- Only for two weeks more, ended last week, starting in two weeks. tutor52 has none on purpose.
+INSERT INTO demo_tutor_windows VALUES
+ (36, 'FLEX',    '1/18:00/21:00 3/18:00/21:00 6/08:00/12:00', -30, 14),
+ (46, 'FLEX',    '2/17:00/20:00 4/17:00/20:00', -30, -7),
+ (51, 'OFFLINE', '2/14:00/17:00 5/14:00/17:00 7/08:00/11:00', 14, NULL);
 
-INSERT INTO availability_slots (id, tutor_id, day_of_week, start_time, end_time, mode, effective_from)
+INSERT INTO availability_slots (id, tutor_id, day_of_week, start_time, end_time, mode, effective_from, effective_to)
 SELECT md5('demo-slot-' || d.n || '-' || w)::uuid, ('00000000-0000-0000-0000-000000000' || (100 + d.n))::uuid,
-       split_part(w, '/', 1)::smallint, split_part(w, '/', 2)::time, split_part(w, '/', 3)::time, d.mode, current_date - 30
+       split_part(w, '/', 1)::smallint, split_part(w, '/', 2)::time, split_part(w, '/', 3)::time, d.mode, current_date + d.starts, current_date + d.ends
 FROM demo_tutor_windows d, unnest(string_to_array(d.windows, ' ')) AS w
 WHERE NOT EXISTS (SELECT 1 FROM availability_slots s WHERE s.tutor_id = ('00000000-0000-0000-0000-000000000' || (100 + d.n))::uuid);
 

@@ -27,7 +27,7 @@ Mọi lệnh gửi header `X-Api-Key` (`PARTNER_API_KEY` trong `.env`). Sai key 
 
 | `kind` | Payload | Ghi chú |
 |---|---|---|
-| `REFUND` | `commandId`, `provider`, `providerTxn`, `amount`, `webhookUrl` | Hoàn theo giao dịch gốc, nên không cần tài khoản người nhận. Giao dịch gốc có thể của SePay: đối tác không bắt buộc có giao dịch đó trong dữ liệu của mình. `amount` > 0 |
+| `REFUND` | `commandId`, `provider`, `providerTxn`, `amount`, `webhookUrl`, tùy chọn `account` (`bankCode`, `accountNo`, `holder`) | Hoàn theo giao dịch gốc. Có `account` thì tiền về tài khoản ngân hàng học sinh đã khai trong Hồ sơ, bất kể ai đã trả. Học sinh đã khai PayPal thì không dùng lệnh này, xem mục PayPal Sandbox. Giao dịch gốc có thể của SePay: đối tác không bắt buộc có giao dịch đó trong dữ liệu của mình. `amount` > 0 |
 | `PAYOUT` | `commandId`, `tutorId`, `account` (`bankCode`, `accountNo`, `holder`), `amount`, `lines` (`sessionId`, `amount`), `webhookUrl` | Chi cho gia sư từ tài khoản Lumi. Một lệnh gộp nhiều buổi của một gia sư; `amount` = tổng `lines`, lệch thì 400 |
 
 Không còn lệnh `HOLD`. Lệnh `REFUND_CHARGE` cũ được thay bằng `REFUND`; lệnh cũ đã có kết quả thì tra cứu hoặc gửi lại cùng `commandId` vẫn nhận đúng kết quả đó.
@@ -93,8 +93,8 @@ Lệnh chi không có trang riêng, nên số tài khoản quyết định ca de
 | Số tài khoản kết thúc bằng | Kết quả |
 |---|---|
 | `000` | Không xác minh được, gia sư phải nhập tài khoản khác |
-| `999` | Lệnh chi đầu tiên bị từ chối, lệnh sau chạy được: dùng để demo admin chi lại |
-| `888` | Chi xong nhưng không gửi webhook: payment tra cứu sau 1 phút |
+| `999` | Lệnh chi đầu tiên và lệnh hoàn đầu tiên bị từ chối, lệnh sau chạy được: dùng để demo admin chi lại, hoàn lại |
+| `888` | Chi hoặc hoàn xong nhưng không gửi webhook: payment tra cứu sau 1 phút |
 | Khác | Chi thành công |
 
 ## SePay Sandbox
@@ -145,7 +145,7 @@ Thanh toán thành công khi `vnp_ResponseCode` và `vnp_TransactionStatus` đ�
 
 **Tra cứu.** Nút "Kiểm tra trạng thái" và đối soát hằng ngày gọi `querydr` tại `https://sandbox.vnpayment.vn/merchant_webapi/api/transaction`. Kết quả được xử lý như IPN. VNPAY không có API liệt kê, nên đối soát hỏi từng hóa đơn VNPAY tạo trong ngày. Ngày 2026-12-23, `querydr` của sandbox trả `99 Unexpected error` cho mọi yêu cầu, kể cả với mã website không tồn tại; khi đó payment trả `503 PARTNER_UNAVAILABLE`.
 
-**Hoàn tiền** vẫn gửi qua đối tác giả lập theo mã giao dịch gốc, chưa gọi API hoàn của VNPAY.
+**Hoàn tiền** gửi qua đối tác giả lập theo mã giao dịch gốc, chưa gọi API hoàn của VNPAY. Học sinh đã khai PayPal thì hoàn qua PayPal Sandbox.
 
 Thẻ thử: ngân hàng NCB, số `9704198526191432198`, tên `NGUYEN VAN A`, ngày phát hành `07/15`, OTP `123456`.
 
@@ -155,9 +155,9 @@ Xem [API](api/README.md), [domain map](architecture/domain-map.md) và [tổng q
 
 ## PayPal Sandbox
 
-Nguồn: tài liệu Payouts tại `developer.paypal.com/api/payouts`, xem ngày 2026-12-24. Dùng để chi cho gia sư có tài khoản nhận là email PayPal (`bank_code = PAYPAL`). Tài khoản ngân hàng vẫn chi qua đối tác giả lập. Địa chỉ API cố định là sandbox nên khóa Live không dùng được.
+Nguồn: tài liệu Payouts tại `developer.paypal.com/api/payouts`, xem ngày 2026-12-24. Dùng để chi cho gia sư có tài khoản nhận là email PayPal (`bank_code = PAYPAL`). Tài khoản ngân hàng vẫn chi qua đối tác giả lập. Cũng dùng để hoàn tiền cho học sinh đã khai email PayPal trong Hồ sơ, bất kể ai đã trả hóa đơn; email được chốt vào lệnh lúc tạo lệnh. Địa chỉ API cố định là sandbox nên khóa Live không dùng được.
 
-**Gửi lệnh.** `POST /v1/payments/payouts`, một lệnh một người nhận. `sender_batch_id` là mã lệnh chi: PayPal chỉ nhận mỗi mã một lần trong 30 ngày, gửi lại thì trả về lệnh cũ nên không chi hai lần. PayPal không có VND, số tiền đổi sang USD theo tỷ giá cố định `PAYPAL_VND_PER_USD` (mặc định 25.000), làm tròn 2 chữ số. Sổ cái vẫn ghi VND. Lỗi `401`, `403`, `408`, `429`, `5xx` hoặc mất mạng thì gửi lại sau một phút; lỗi `4xx` khác là lệnh thất bại.
+**Gửi lệnh.** `POST /v1/payments/payouts`, một lệnh một người nhận. `sender_batch_id` là mã lệnh chi hoặc lệnh hoàn: PayPal chỉ nhận mỗi mã một lần trong 30 ngày, gửi lại thì trả về lệnh cũ nên không chi hai lần. PayPal không có VND, số tiền đổi sang USD theo tỷ giá cố định `PAYPAL_VND_PER_USD` (mặc định 25.000), làm tròn 2 chữ số. Sổ cái vẫn ghi VND. Lỗi `401`, `403`, `408`, `429`, `5xx` hoặc mất mạng thì gửi lại sau một phút; lỗi `4xx` khác là lệnh thất bại.
 
 **Kết quả.** Hỏi `GET /v1/payments/payouts/{id}` mỗi phút cho đến khi có kết quả cuối, không dùng webhook:
 
@@ -167,5 +167,7 @@ Nguồn: tài liệu Payouts tại `developer.paypal.com/api/payouts`, xem ngày
 | `UNCLAIMED` | Email không có tài khoản PayPal: Lumi hủy khoản đó, lệnh thất bại, admin chi lại được |
 | `FAILED`, `DENIED`, `BLOCKED`, `RETURNED`, `REFUNDED`, `REVERSED` | Thất bại |
 | Còn lại | Chưa xong, hỏi tiếp |
+
+Lệnh hoàn thất bại vào danh sách chờ admin và học sinh được báo kiểm tra lại tài khoản; admin hoàn lại thì lệnh mới lấy tài khoản hiện tại.
 
 Đối soát hằng ngày chưa so với PayPal.

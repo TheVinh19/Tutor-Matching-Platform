@@ -56,6 +56,7 @@ Breakpoint: dưới 768px một cột, `px-4`; từ 768px `px-6`; từ 1024px hi
 | Component | Nơi | Quy tắc |
 |---|---|---|
 | `PageTitle` | `components/common.tsx` | Tiêu đề trang workspace, hành động chính bên phải. |
+| `ProfileHeader` | `components/profile-header.tsx` | Đầu trang hồ sơ của chính người dùng: chữ cái đầu, tên là `h1`, mô tả, badge. Dùng thay `PageTitle`. |
 | `StatCard` | `components/common.tsx` | Thẻ số liệu pastel; có `href` thì cả thẻ là link. |
 | `StatusBadge` | `components/common.tsx` | Nhận `[nhãn, Tone]` từ `config/labels.ts`. |
 | `ErrorBox` | `components/common.tsx` | Lỗi từ backend; truyền `onRetry` khi lỗi tải dữ liệu để có nút "Thử lại". |

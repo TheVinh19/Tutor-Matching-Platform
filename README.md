@@ -40,7 +40,7 @@ Cập nhật code vừa sửa, giữ nguyên dữ liệu (chỉ build lại và 
 docker compose --env-file .env -f infra/compose.yaml --profile app up -d --build web tutor-service
 ```
 
-Chỉ xóa dữ liệu mới thêm, giữ mọi tài khoản demo (kể cả tutor3–tutor17) cùng hồ sơ, lịch rảnh và kế hoạch seed (không trả lịch rảnh hay hồ sơ demo đã sửa về mặc định): `cd infra; powershell -File postgres/clean-non-demo.ps1`.
+Chỉ xóa dữ liệu mới thêm, giữ mọi tài khoản demo (kể cả tutor3–tutor57) cùng hồ sơ, lịch rảnh và kế hoạch seed (không trả lịch rảnh hay hồ sơ demo đã sửa về mặc định): `cd infra; powershell -File postgres/clean-non-demo.ps1`.
 
 Tài khoản demo đăng nhập bằng email `admin@`, `support@` (nhân viên CSKH), `tutor1@`, `tutor2@`, `learner1@`, `learner2@` + `demo.giasu.vn`, mật khẩu là `DEMO_PASSWORD` (mặc định `Demo@12345`).
 
@@ -65,12 +65,12 @@ Người học thanh toán trên trang VNPAY Sandbox. Thiếu cấu hình thì n
 
 Thẻ thử và mã lỗi: mục VNPAY Sandbox trong [docs/mock-contract.md](docs/mock-contract.md). VNPAY chạy giờ thật: không thanh toán được khi đồng hồ demo đi trước, và không tua được khi còn hóa đơn VNPAY đang chờ.
 
-## Trả lương gia sư qua PayPal Sandbox (không bắt buộc)
+## Trả lương gia sư và hoàn tiền học sinh qua PayPal Sandbox (không bắt buộc)
 
 1. Đăng nhập `https://developer.paypal.com/dashboard`, vào **Apps & Credentials**, chế độ **Sandbox**, tạo app loại Merchant.
 2. Điền `PAYPAL_CLIENT_ID` và `PAYPAL_CLIENT_SECRET` vào `.env`, rồi chạy lại `up -d payment-service`. Không dùng khóa Live.
-3. Gia sư vào trang Thu nhập, chọn PayPal Sandbox và nhập email tài khoản Personal lấy ở **Testing Tools > Sandbox Accounts**.
-4. Đến ngày chi, đăng nhập `https://www.sandbox.paypal.com` bằng tài khoản Personal đó để xem tiền đã nhận.
+3. Lấy email một tài khoản Personal ở **Testing Tools > Sandbox Accounts**, điền vào `PAYPAL_DEMO_EMAIL` trong `.env`: các tài khoản demo gia sư và học sinh có sẵn PayPal này. Tài khoản khác tự nhập ở Hồ sơ.
+4. Đến ngày chi hoặc sau khi hoàn, đăng nhập `https://www.sandbox.paypal.com` bằng tài khoản Personal đó để xem tiền đã nhận.
 
 Chi tiết: mục PayPal Sandbox trong [docs/mock-contract.md](docs/mock-contract.md).
 
@@ -153,6 +153,8 @@ Người dùng mới đăng ký bằng username, email và mật khẩu rồi nh
 | `tutor1@demo.giasu.vn` | TUTOR | Hồ sơ đã duyệt (Toán/Anh, linh hoạt), lịch rảnh T2/T4/T6/T7 08–12, T3/T5 18–22 |
 | `tutor2@demo.giasu.vn` | TUTOR | Hồ sơ chờ duyệt (Văn, online) |
 | `tutor3@` … `tutor17@demo.giasu.vn` | TUTOR | 15 hồ sơ đã duyệt, có video, phủ đủ mọi môn × cấp, hạng 1–3, lịch rảnh sáng/chiều/tối/cuối tuần |
+| `tutor18@` … `tutor52@demo.giasu.vn` | TUTOR | 35 hồ sơ để thử tìm kiếm: trùng tên, một hoặc nhiều môn, đủ hình thức, khu vực, hạng, EXP. Lịch: kín tuần, một khung, đã hết hạn (`tutor46`), chưa bắt đầu (`tutor51`), không có (`tutor52`) |
+| `tutor53@` … `tutor57@demo.giasu.vn` | TUTOR | 5 hồ sơ không được hiện khi tìm: chờ duyệt, bị từ chối, nháp, chưa có video, video chờ duyệt |
 | `learner1@demo.giasu.vn` | LEARNER | Kế hoạch đã chốt với tutor1, T3/T5 18:00–20:00 |
 | `learner2@demo.giasu.vn` | LEARNER | Trống, để demo đặt lịch |
 
