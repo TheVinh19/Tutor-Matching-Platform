@@ -179,6 +179,19 @@ class ProviderControlPostgresTest extends AiPostgresTest {
         myStatus(someone).andExpect(jsonPath("$.consentRequired").value(true));
     }
 
+    /** Only a learner's account may belong to a child. */
+    @Test
+    void aTutorAgreesOnlyForThemselves() throws Exception {
+        openToEveryone(AiProvider.OPENAI);
+        consent(someone, "TUTOR", "GUARDIAN").andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("CONSENT_KIND_NOT_ALLOWED"));
+        call(get("/api/v1/ai/status"), someone, "TUTOR", null).andExpect(jsonPath("$.consentRequired").value(true));
+        consent(someone, "TUTOR", "ADULT").andExpect(status().isOk());
+        consent(someone, "TUTOR", "GUARDIAN").andExpect(status().isBadRequest());
+        call(get("/api/v1/ai/consent"), someone, "TUTOR", null).andExpect(jsonPath("$.kind").value("ADULT")); // the refusal changed nothing
+        consent(someone, "TUTOR", "GUARDIAN", "2025-01").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("CONSENT_TEXT_CHANGED"));
+        for (String kind : List.of("ADULT", "GUARDIAN")) consent(UUID.randomUUID(), "LEARNER", kind).andExpect(status().isOk());
+    }
+
     @Test
     void agreeingTwiceAtTheSameMomentLeavesOneConsent() throws Exception {
         List<Integer> answers = Collections.synchronizedList(new ArrayList<>());

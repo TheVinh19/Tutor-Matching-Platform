@@ -131,6 +131,11 @@ class AiLimits {
                 WHERE u.user_id = uses.user_id AND u.usage_date = uses.usage_date AND u.feature = uses.feature""".formatted(which)).params(params).update();
     }
 
+    /** Operations whose use can still be spent on their next step. */
+    List<UUID> held(UUID user) {
+        return jdbc.sql("SELECT operation_id FROM ai_operations WHERE user_id = ? AND status = 'HELD' ORDER BY held_at").param(user).query(UUID.class).list();
+    }
+
     int usedToday(UUID user) { return used(user, AiFeature.TEST).all(); }
 
     List<State> states(UUID user, String role) {

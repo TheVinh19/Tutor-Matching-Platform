@@ -21,7 +21,7 @@ import vn.giasu.ai.control.AiConsents.Consent;
 import vn.giasu.ai.control.AiConsents.Kind;
 import vn.giasu.common.web.ApiException;
 
-/** The caller reads the AI terms, agrees to them or takes that back. */
+/** The caller reads the AI terms, agrees to them or takes that back. Only a learner's account may belong to a child, so only there a guardian agrees. */
 @RestController
 @RequestMapping("/api/v1/ai/consent")
 @PreAuthorize("hasAnyRole('LEARNER', 'TUTOR')")
@@ -45,6 +45,9 @@ class AiConsentController {
     ConsentView agree(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody ConsentRequest r) {
         if (!r.textVersion().equals(AiConsents.TEXT_VERSION)) {
             throw new ApiException(HttpStatus.CONFLICT, "CONSENT_TEXT_CHANGED", "Điều khoản AI vừa có bản mới. Hãy đọc lại rồi xác nhận.");
+        }
+        if (r.kind() == Kind.GUARDIAN && !"LEARNER".equals(jwt.getClaimAsString("role"))) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "CONSENT_KIND_NOT_ALLOWED", "Gia sư chỉ đồng ý cho chính mình, không thay cho người khác.");
         }
         consents.agree(caller(jwt), r.kind());
         return mine(jwt);

@@ -72,10 +72,10 @@ class AiAdminController {
     record Summary(LocalDate from, LocalDate to, Usage total, List<Usage> byDay, List<Usage> byFeature) {}
     /**
      * The counts are for all features together; features holds the caller's own. simulated: the caller gets the mock provider's answers.
-     * consentRequired: the caller has to agree to the AI terms first.
+     * consentRequired: the caller has to agree to the AI terms first. heldOperations: those with a use that is taken but neither spent nor given back.
      */
     record StatusView(boolean enabled, String message, boolean simulated, boolean consentRequired, int dailyLimit, int usedToday, int remainingToday,
-                      OffsetDateTime resetAt, List<State> features) {}
+                      OffsetDateTime resetAt, List<State> features, List<UUID> heldOperations) {}
 
     private static final String COUNTS = """
              count(l.id) AS total, count(*) FILTER (WHERE l.status = 'OK') AS ok, count(*) FILTER (WHERE l.status IN ('ERROR', 'INVALID')) AS error,
@@ -108,7 +108,8 @@ class AiAdminController {
         List<State> features = limits.states(caller(jwt), jwt.getClaimAsString("role"));
         boolean asked = rollout.needsConsent(c, caller(jwt));
         return new StatusView(c.enabled(), c.enabled() ? null : AiLimits.DISABLED, !asked && rollout.pick(c, caller(jwt)).simulated(),
-                asked && !features.isEmpty(), c.dailyLimitPerUser(), used, Math.max(0, c.dailyLimitPerUser() - used), AiLimits.resetAt(), features);
+                asked && !features.isEmpty(), c.dailyLimitPerUser(), used, Math.max(0, c.dailyLimitPerUser() - used), AiLimits.resetAt(), features,
+                limits.held(caller(jwt)));
     }
 
     @GetMapping("/api/v1/ai/admin/config")

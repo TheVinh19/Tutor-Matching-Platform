@@ -20,6 +20,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import vn.giasu.ai.AiPostgresTest;
@@ -194,6 +195,29 @@ class AiLimitsPostgresTest extends AiPostgresTest {
                 .andExpect(jsonPath("$.features[?(@.feature == 'EDIT')].remainingToday").value(4)); // the account's limit comes first
         call(get("/api/v1/ai/status"), UUID.randomUUID(), "LEARNER", null)
                 .andExpect(jsonPath("$.features[*].feature").value(org.hamcrest.Matchers.containsInAnyOrder("CHAT", "PRACTICE", "EXPLAIN")));
+    }
+
+    ResultActions held() throws Exception { return call(get("/api/v1/ai/status"), tutor, "TUTOR", null); }
+
+    /** What the page asks before it offers the next step: an id alone does not say that its use is still there. */
+    @Test
+    void statusNamesTheOperationsThatStillHoldAUse() throws Exception {
+        rule("GENERATE", "TUTOR", true, 2);
+        UUID read = hold(AiFeature.GENERATE);
+        limits.settle(hold(AiFeature.GENERATE), true);
+        held().andExpect(jsonPath("$.heldOperations", org.hamcrest.Matchers.contains(read.toString())))
+                .andExpect(jsonPath("$.features[?(@.feature == 'GENERATE')].remainingToday").value(0));
+        call(get("/api/v1/ai/status"), UUID.randomUUID(), "TUTOR", null).andExpect(jsonPath("$.heldOperations.length()").value(0));
+
+        jdbc.sql("UPDATE ai_operations SET held_at = now() - interval '11 minutes' WHERE operation_id = ?").param(read).update();
+        limits.releaseStale();
+        held().andExpect(jsonPath("$.heldOperations.length()").value(0)).andExpect(jsonPath("$.features[?(@.feature == 'GENERATE')].remainingToday").value(1));
+        // Another tab takes the use that came back; the step that comes late is refused and costs nothing.
+        limits.settle(hold(AiFeature.GENERATE), true);
+        assertEquals("DAILY_LIMIT", code(() -> limits.hold(read, tutor, "TUTOR", AiFeature.GENERATE, AiStep.TEST)));
+        assertEquals(2, used("GENERATE"));
+        assertEquals("REFUNDED", jdbc.sql("SELECT status FROM ai_operations WHERE operation_id = ?").param(read).query(String.class).single());
+        held().andExpect(jsonPath("$.heldOperations.length()").value(0));
     }
 
     @Test
