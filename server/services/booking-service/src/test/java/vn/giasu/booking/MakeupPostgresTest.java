@@ -265,8 +265,8 @@ class MakeupPostgresTest {
         assertEquals("SCHEDULED", state(s));
         learner("/cancel", s, "{\"reason\":\"Lại bận\",\"expectedKind\":\"LEARNER_REPEAT\"}").andExpect(jsonPath("$.status").value("LOCKED"));
         assertEquals(List.of("LOCKED"), money(s));
-        String signals = call(get("/api/v1/bookings/internal/care/signals"), admin, "SERVICE", null).andReturn().getResponse().getContentAsString();
-        assertEquals(List.of(3), JsonPath.read(signals, "$[?(@.learnerId == '" + learner + "')].cancels30d"));
+        assertEquals(3L, jdbc.sql("SELECT count(*) FROM session_incidents WHERE learner_id = ? AND kind IN ('LEARNER_EARLY', 'LEARNER_LATE', 'LEARNER_REPEAT')")
+                .param(learner).query(Long.class).single());
     }
 
     @Test

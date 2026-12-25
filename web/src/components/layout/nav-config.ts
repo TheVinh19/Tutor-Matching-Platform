@@ -67,7 +67,6 @@ export const NAV: Record<Role, NavGroup[]> = {
   SUPPORT: [
     { title: "Chăm sóc", items: [
       { href: "/support", label: "Tổng quan", icon: LayoutDashboard },
-      { href: "/support/care", label: "Chăm sóc", icon: HeartHandshake },
       { href: "/support/tickets", label: "Phiếu hỗ trợ", icon: Ticket },
     ] },
     { title: "Xử lý", items: [

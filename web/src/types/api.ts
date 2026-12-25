@@ -315,17 +315,6 @@ export type TicketDetail = { ticket: Ticket; messages: TicketMessage[] };
 export type CategoryStats = { category: TicketCategory; tickets: number; resolved: number; avgFirstResponseHours: number | null; avgResolveHours: number | null };
 export type Faq = { id: string; question: string; answer: string; tags: string; status: "PUBLISHED" | "HIDDEN"; sourceTicketId: string | null; createdAt: string };
 export type FaqGap = { id: number; question: string; reason: "NO_ANSWER" | "UNHELPFUL"; accountId: string | null; resolved: boolean; createdAt: string };
-export type TierRow = { learnerId: string; tier: number; reasons: string; computedAt: string };
-export type CareTask = {
-  id: string; learnerId: string; tier: number; reason: string; status: "OPEN" | "DONE"; createdAt: string; doneAt: string | null;
-  doneBy: string | null; doneNote: string | null;
-};
-export type CareContact = { id: number; actorId: string; channel: Channel; reached: boolean; note: string; createdAt: string };
-export type CareLearner = {
-  learnerId: string; current: TierRow | null; history: { tier: number; reasons: string; createdAt: string }[]; tasks: CareTask[];
-  contacts: CareContact[];
-};
-export type CareStats = { tiers: { tier: number; learners: number }[]; openTasks: number; contacts30d: number; reached30d: number };
 export type StrikeProposal = {
   id: number; learnerId: string; kind: "SELF_CANCEL" | "NO_SHOW"; sessionId: string | null; reason: string; proposedBy: string | null;
   status: "PENDING" | "APPROVED" | "REJECTED"; decidedBy: string | null; decisionNote: string | null; createdAt: string; decidedAt: string | null;

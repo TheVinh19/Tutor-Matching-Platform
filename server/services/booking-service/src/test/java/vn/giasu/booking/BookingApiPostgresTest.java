@@ -1005,12 +1005,6 @@ class BookingApiPostgresTest {
                 .andExpect(jsonPath("$.learnerId").value(learner.toString())).andExpect(jsonPath("$.tutorId").value(tutor.toString()))
                 .andExpect(jsonPath("$.subjectCode").value("TOAN")).andExpect(jsonPath("$.status").value("CONFIRMED"));
 
-        call(post("/api/v1/bookings/sessions/" + s.get(3) + "/cancel"), learner, "LEARNER", "{\"reason\":\"Bận thi\"}").andExpect(status().isOk());
-        String signals = call(get("/api/v1/bookings/internal/care/signals"), service, "SERVICE", null).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        List<Integer> cancels = JsonPath.read(signals, "$[?(@.learnerId == '" + learner + "')].cancels30d");
-        assertEquals(List.of(1), cancels);
-
         String ticket = "{\"ticketId\":\"" + UUID.randomUUID() + "\",\"authorId\":\"" + learner + "\",\"sessionId\":\"" + s.get(2) + "\",\"reason\":\"Phiếu hỗ trợ: gia sư dạy thiếu giờ\"}";
         String caseId = JsonPath.read(call(post("/api/v1/bookings/internal/cases/from-ticket"), service, "SERVICE", ticket)
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.caseId");

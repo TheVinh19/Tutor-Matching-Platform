@@ -25,7 +25,7 @@ Các quy tắc đã thống nhất trong tài liệu nghiệp vụ. Cách chia s
 | `server/services/payment-service/` | Giá, QR mô phỏng, giao dịch, sổ tiền, hoàn/thu hồi/chi mô phỏng. |
 | `server/services/notification-service/` | Thông báo web, email và lịch sử gửi. |
 | `server/services/assessment-service/` | Khảo thí mức 2 theo P16 (cổng 8086): ngân hàng câu hỏi, nhập CSV, đề nháp có AI hỗ trợ, bài đầu vào/định kỳ/cuối kỳ, chấm tự động và chấm bài viết môn Văn, bảng điểm nối qua gia hạn, so sánh, báo cáo, tự luyện. |
-| `server/services/care-service/` | Chăm sóc khách hàng theo P18 (cổng 8087): phiếu hỗ trợ, FAQ, tầng chăm sóc 4 tầng, việc cần gọi, nhật ký liên hệ. |
+| `server/services/care-service/` | Chăm sóc khách hàng theo P18 (cổng 8087): yêu cầu hỗ trợ, tệp đính kèm, FAQ, nhật ký tra cứu. |
 | `server/services/ai-service/` | AI theo P17 (cổng 8089): cửa duy nhất gọi mô hình, trợ lý hỏi đáp, sinh nội dung cho khảo thí. Admin chọn provider, mặc định Mock. |
 | `web/src/app/` | Next.js App Router cho giao diện công khai và các vai trò Người thuê, Gia sư, Nhân viên CSKH, Admin. |
 | `mock/` | Giả lập nhà cung cấp thanh toán và callback khi triển khai luồng tiền. |
@@ -107,8 +107,8 @@ Khảo thí là service con phục vụ dạy và học, làm đến mức 2 the
 
 Chăm sóc khách hàng theo P18, dùng vai trò `SUPPORT`.
 
-- Sở hữu phiếu hỗ trợ và tin nhắn trong phiếu, FAQ, tầng chăm sóc 4 tầng, lý do xếp tầng, nhật ký liên hệ và việc cần làm của CSKH.
-- Job hằng ngày đọc tín hiệu từ booking (hủy, vắng, phản đối, vụ việc, gia hạn) và assessment (điểm) qua API nội bộ để xếp tầng.
+- Sở hữu yêu cầu hỗ trợ (hội thoại, trạng thái, người phụ trách), tệp đính kèm, ghi chú nội bộ, đánh giá, FAQ và nhật ký tra cứu của CSKH.
+- Chỉ hỗ trợ người tìm đến. Chăm sóc chủ động 4 tầng đã bỏ từ `V6`; các bảng `care_*` cũ giữ lại để đọc, không ghi nữa.
 - CSKH tiếp nhận vụ việc, liên hệ gia sư mất liên lạc và đề xuất vi phạm người thuê; vụ việc và quyết định vẫn thuộc booking, admin kết luận.
 
 ### AI service
@@ -138,8 +138,7 @@ Các tên sự kiện/API phải được đặc tả khi triển khai; bảng n
 | Vụ việc và hạn chế tài khoản | Booking lưu hồ sơ/quyết định; payment giữ hoặc xử lý tiền liên quan; tutor cập nhật EXP/Hạng nếu quyết định yêu cầu; identity áp dụng hạn chế truy cập. |
 | Thông báo có timer | Service nghiệp vụ yêu cầu thông báo; notification lưu kết quả gửi; service nghiệp vụ sở hữu timer, điều kiện hết hạn và hành động tiếp theo. |
 | Vụ việc qua CSKH | Booking giữ vụ việc, bằng chứng và quyết định; CSKH (vai trò `SUPPORT`) tiếp nhận, liên hệ, ghi nhật ký và đề xuất; chỉ admin kết luận, xử lý kháng nghị và ghi vi phạm. Phiếu ở care được chuyển thành vụ việc ở booking. |
-| Khảo thí theo kỳ | Booking cung cấp kỳ đã chốt và người tham gia; assessment lưu bài, lượt làm, điểm; ai soạn nội dung khi được yêu cầu và không lưu đề hay điểm; care đọc điểm làm tín hiệu chăm sóc. |
-| Chăm sóc 4 tầng | Care đọc tín hiệu booking và assessment, xếp tầng; notification gửi tin hỏi thăm; CSKH gọi và ghi kết quả; đề xuất đổi gia sư/lịch hoặc đẩy vụ việc lên admin. |
+| Khảo thí theo kỳ | Booking cung cấp kỳ đã chốt và người tham gia; assessment lưu bài, lượt làm, điểm; ai soạn nội dung khi được yêu cầu và không lưu đề hay điểm; CSKH không đọc điểm, bài làm hay báo cáo. |
 | Trợ lý AI | AI đọc FAQ từ care và quy định đã duyệt; không đọc dữ liệu riêng của người dùng; câu không trả lời được tạo phiếu ở care và vào danh sách bổ sung FAQ. |
 
 Mỗi service là chủ database riêng. Không giả định transaction chung xuyên database. Khi triển khai các luồng liên quan lịch/tiền/EXP, cần outbox, xử lý lặp an toàn và đối soát. Kafka không thay thế transaction bảo vệ lịch; Redis không phải nguồn quyết định lịch hoặc tiền.
@@ -179,7 +178,7 @@ Mỗi service là chủ database riêng. Không giả định transaction chung 
 | Gia sư | `/tutor/exams`, `/tutor/exams/drafts/[id]`, `/tutor/exams/[id]` | Đề nháp, bài đã giao, chờ chấm; trình soạn đề; kết quả và chấm bài viết. |
 | Người thuê | `/learner/exams`, `/learner/exams/[id]`, `/learner/practice`, `/learner/support` | Làm bài được giao, bảng điểm/tiến bộ, tự luyện, phiếu hỗ trợ. |
 | Gia sư | `/tutor/tests`, `/tutor/support` | Giao bài đầu kỳ/định kỳ/cuối kỳ, xem kết quả học sinh, phiếu hỗ trợ. |
-| CSKH | `/support`, `/support/tickets/[id]`, `/support/care`, `/support/cases` | Phiếu hỗ trợ, FAQ, danh sách tầng chăm sóc và việc trong ngày, tiếp nhận vụ việc (đề xuất, không kết luận). |
+| CSKH | `/support`, `/support/tickets/[id]`, `/support/cases` | Yêu cầu hỗ trợ, FAQ, tiếp nhận vụ việc (đề xuất, không kết luận). |
 | Mọi vai trò | Khung chat trợ lý AI | Hỏi đáp quy định/FAQ; với học sinh và gia sư thêm giải thích bài làm và tóm tắt trình độ. |
 
 Các thao tác xác nhận, checkout, đổi lịch, báo cáo, phản đối, gia hạn, viết nhận xét, nộp bằng chứng và kháng nghị có thể nằm trong trang chi tiết tương ứng. Không bắt buộc tạo page riêng cho từng nút thao tác. Không có vai trò hoặc khu vực giao diện thứ tư cho người học khác tài khoản Người thuê.

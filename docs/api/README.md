@@ -174,7 +174,6 @@ Tạo kế hoạch (cả gia hạn) trả `409 LEARNER_RESTRICTED` khi người 
 | GET | `/api/v1/bookings/internal/plans/{id}/review-eligibility` | SERVICE | dùng cho nhận xét |
 | GET | `/api/v1/bookings/internal/plans/{id}/summary` | SERVICE | `{id,learnerId,tutorId,subjectCode,levelCode,status,renewedFrom}` cho assessment và ai |
 | GET | `/api/v1/bookings/internal/plans/{id}/chain` | SERVICE | Mọi kỳ trong chuỗi gia hạn, kỳ đầu tiên trước, cùng dạng với `summary`. Dùng cho bảng điểm và `chain_id` của bài kiểm tra |
-| GET | `/api/v1/bookings/internal/care/signals` | SERVICE | tín hiệu 30 ngày theo người thuê cho care: hủy, vắng, tranh chấp, vụ mở, bị khóa, sắp hết kỳ chưa gia hạn, vắng 2 buổi gần nhất |
 | POST | `/api/v1/bookings/internal/cases/from-ticket` | SERVICE | `{ticketId,authorId,sessionId,reason}` → `{caseId}`; mở vụ DISPUTE, gộp vào vụ đang mở, hoặc mở lại vụ đã kết luận. Mỗi phiếu một lần; tác giả phải thuộc buổi học (403 `NOT_SESSION_PARTY`) |
 | POST | `/api/v1/bookings/internal/money-outcomes` | SERVICE | `{subjects:[{id,version}]}` → các kết quả tiền mới hơn version đã biết của buổi hoặc khoản phạt. payment đọc trước khi chốt kỳ và trước khi chi |
 | GET | `/api/v1/bookings/internal/tutors/{tutorId}/exp-sources` | SERVICE | sự kiện EXP (+10 buổi CONFIRMED bắt đầu đúng phút, +30 kỳ HOAN_TAT_NGHIA_VU, +50 gia hạn hợp lệ, mỗi sự kiện một `key`), số liệu xét Hạng và `stats.recentLearners` (người học khác nhau có buổi CONFIRMED trong 90 ngày, dùng cho `sort=POPULAR`) |
@@ -298,7 +297,6 @@ Sự kiện topic Kafka `assessment.events`, ghi qua `outbox` trong transaction 
 | GET | `/api/v1/assessments/admin/practice-reports?resolved=` | ADMIN | câu bị báo sai, kèm đáp án và lý do; không cho biết ai báo |
 | POST | `/api/v1/assessments/admin/practice-reports/{id}/resolve` | ADMIN | `{withdraw?}` → `204`; xong mọi báo cáo đang mở về cùng câu, `withdraw: true` gỡ câu khỏi ngân hàng |
 | GET | `/api/v1/assessments/admin/ai-stats?from=&to=` | ADMIN | gia sư giữ lại bao nhiêu đề xuất của AI: `{from,to,total,byKind:[{kind,tasks,failedTasks,accepted,rejected,pending,acceptedPercent}]}`; `acceptedPercent` tính trên số đã quyết định, trống khi chưa có. Mặc định 14 ngày, tối đa 92 ngày |
-| GET | `/api/v1/assessments/internal/learners/signals` | SERVICE | `[{learnerId,placementPercent,previousPercent,latestPercent}]` cho care-service; bài chờ chấm chưa được tính |
 
 AI sửa câu đang có. `questionIds` ≤50 (mỗi lần tối đa 20 câu sửa, 50 câu rà soát theo `ai_features`), `instruction` ≤1000 là lời của gia sư. Kết quả luôn là đề xuất `UPDATE` có `fields`, `after` là cả câu, `warning` là điều cần xem lại. Trường ngoài bảng và câu ngoài danh sách không bao giờ đổi, dù AI trả về gì.
 
@@ -332,17 +330,8 @@ Chăm sóc khách hàng (P18), nhân viên vai trò `SUPPORT`. Phương án B: C
 | POST · PUT | `/api/v1/care/support/faqs` · `/support/faqs/{id}` | SUPPORT | `{question,answer,tags?,status: PUBLISHED\|HIDDEN,sourceTicketId?}` |
 | GET | `/api/v1/care/support/faq-gaps?resolved=false` | SUPPORT, ADMIN | câu trợ lý chưa trả lời được/bị chê |
 | POST | `/api/v1/care/support/faq-gaps/{id}/resolve` | SUPPORT | |
-| GET | `/api/v1/care/support/care/tiers?tier=` | SUPPORT, ADMIN | tầng 1–4 kèm lý do |
-| GET | `/api/v1/care/support/care/learners/{id}` | SUPPORT, ADMIN | tầng hiện tại, lịch sử tầng, việc cần gọi, nhật ký liên hệ |
-| GET | `/api/v1/care/support/care/tasks?status=OPEN` | SUPPORT, ADMIN | |
-| POST | `/api/v1/care/support/care/tasks/{id}/done` | SUPPORT | `{note}`; đã xong → `409 INVALID_STATUS` |
-| POST | `/api/v1/care/support/care/learners/{id}/contacts` | SUPPORT | `{channel: PHONE\|MESSAGE\|EMAIL\|OTHER,reached,note}` |
-| GET | `/api/v1/care/support/care/learners/{id}/phone` | SUPPORT | chỉ học sinh tầng ≥ 2 hoặc có việc mở (`403 NOT_IN_CARE`); mỗi lần xem ghi `contact_views` |
-| POST | `/api/v1/care/support/care/recompute` | SUPPORT | chạy lại xếp tầng ngay → `{learners,byTier,tasksCreated}` |
-| GET | `/api/v1/care/support/care/stats` | SUPPORT, ADMIN | số học sinh mỗi tầng, việc mở, liên hệ 30 ngày |
 | GET | `/api/v1/care/internal/faqs` · POST `/internal/faq-gaps` · POST `/internal/tickets` | SERVICE | cho ai-service |
 
-Xếp tầng (job 06:00 giờ Việt Nam): T4 có vụ việc mở, đang bị khóa đặt đơn, hoặc vắng 2 buổi gần nhất và sắp hết kỳ chưa gia hạn; T3 hủy/vắng ≥ 2 buổi trong 30 ngày, có tranh chấp 30 ngày, điểm gần nhất thấp hơn đầu vào, hoặc phiếu quá 48 giờ chưa giải quyết; T2 hủy/vắng 1 buổi, điểm giảm hơn 10 điểm so với bài trước, hoặc sắp hết kỳ chưa gia hạn (nhận nhắc nhở tự động); T1 học đều. T3–T4 sinh một việc cần gọi mở cho mỗi học sinh.
 
 ## AI
 

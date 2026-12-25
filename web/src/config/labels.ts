@@ -169,9 +169,6 @@ export const TICKET_CATEGORY: Record<TicketCategory, string> = {
 export const TICKET_STATUS: Record<TicketStatus, [string, Tone]> = {
   NEW: ["Mới", "warning"], IN_PROGRESS: ["Đang xử lý", "info"], RESOLVED: ["Đã giải quyết", "success"],
 };
-export const TIER_LABEL: Record<number, [string, Tone]> = {
-  1: ["Tầng 1 · Ổn định", "success"], 2: ["Tầng 2 · Theo dõi", "info"], 3: ["Tầng 3 · Cần liên hệ", "warning"], 4: ["Tầng 4 · Can thiệp", "destructive"],
-};
 export const CHANNEL_LABEL: Record<Channel, string> = { PHONE: "Gọi điện", MESSAGE: "Nhắn tin", EMAIL: "Email", OTHER: "Khác" };
 export const PROPOSAL_STATUS: Record<StrikeProposal["status"], [string, Tone]> = {
   PENDING: ["Chờ admin duyệt", "warning"], APPROVED: ["Đã duyệt", "success"], REJECTED: ["Bị từ chối", "outline"],

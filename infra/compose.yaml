@@ -231,8 +231,6 @@ services:
       JWT_SECRET: ${JWT_SECRET:?Required}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
       BOOKING_SERVICE_URL: http://booking-service:8083
-      ASSESSMENT_SERVICE_URL: http://assessment-service:8086
-      IDENTITY_SERVICE_URL: http://identity-service:8081
       NOTIFICATION_SERVICE_URL: http://notification-service:8085
       DB_URL: jdbc:postgresql://postgres:5432/care_db
       DB_USERNAME: care_app

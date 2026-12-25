@@ -4,15 +4,14 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ErrorBox, PageTitle, ReasonAction, StatusBadge, useAction } from "@/components/common";
-import { STRIKE_LABEL, TICKET_CATEGORY, TIER_LABEL, shortId } from "@/config/labels";
+import { ErrorBox, PageTitle, ReasonAction, useAction } from "@/components/common";
+import { STRIKE_LABEL, TICKET_CATEGORY, shortId } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtDateTime } from "@/lib/api";
-import type { CareStats, CategoryStats, StrikeProposal } from "@/types/api";
+import type { CategoryStats, StrikeProposal } from "@/types/api";
 
-/** /admin/support: create customer care accounts (never self-registered, P18) and watch care and ticket figures. */
+/** /admin/support: create customer care accounts (never self-registered, P18) and watch ticket figures. */
 export function SupportAdmin() {
-  const { data: care } = useLoad<CareStats>("/v1/care/support/care/stats");
   const { data: tickets } = useLoad<CategoryStats[]>("/v1/care/support/tickets/stats");
   return (
     <>
@@ -25,12 +24,6 @@ export function SupportAdmin() {
         <Card className="self-start">
           <CardHeader><CardTitle>Số liệu</CardTitle></CardHeader>
           <CardContent className="grid gap-3 text-sm">
-            <div className="flex flex-wrap gap-2">
-              {[1, 2, 3, 4].map((t) => (
-                <span key={t} className="flex items-center gap-1.5"><StatusBadge value={TIER_LABEL[t]} /> {care?.tiers.find((x) => x.tier === t)?.learners ?? 0}</span>
-              ))}
-            </div>
-            {care && <p className="text-muted-foreground">{care.openTasks} việc đang mở · 30 ngày: {care.contacts30d} liên hệ, {care.reached30d} liên lạc được.</p>}
             <ul className="grid gap-0.5">
               {tickets?.map((c) => (
                 <li key={c.category}>

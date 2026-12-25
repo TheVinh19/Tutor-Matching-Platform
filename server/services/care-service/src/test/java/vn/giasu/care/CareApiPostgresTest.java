@@ -2,7 +2,6 @@ package vn.giasu.care;
 
 import static org.hamcrest.Matchers.hasItem;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
@@ -14,7 +13,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import java.time.Duration;
-import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -36,12 +34,11 @@ import org.springframework.web.context.WebApplicationContext;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
-import vn.giasu.care.Clients.CareSignal;
 import vn.giasu.common.security.JwtIssuer;
 
-/** P18 tickets, FAQ and care tiers on real PostgreSQL. Booking, assessment and identity are mocked. Skipped without Docker. */
+/** P18 tickets and FAQ on real PostgreSQL. Booking is mocked. Skipped without Docker. */
 @Testcontainers(disabledWithoutDocker = true)
-@SpringBootTest(classes = CareApplication.class, properties = {"JWT_SECRET=test-secret-test-secret-test-secret-123", "care.tier.cron=-"})
+@SpringBootTest(classes = CareApplication.class, properties = {"JWT_SECRET=test-secret-test-secret-test-secret-123"})
 class CareApiPostgresTest {
     @Container @ServiceConnection
     static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
@@ -137,41 +134,5 @@ class CareApiPostgresTest {
         }
         assertEquals(1, tickets.size());
         assertEquals(1, jdbc.sql("SELECT count(*) FROM tickets WHERE source_ref = ?").param(answer).query(Integer.class).single());
-    }
-
-    @Test
-    void tiersOpenOneTaskAndGatePhoneLookups() throws Exception {
-        UUID steady = UUID.randomUUID();
-        UUID missing = UUID.randomUUID();
-        UUID openCase = UUID.randomUUID();
-        when(clients.careSignals()).thenReturn(List.of(
-                new CareSignal(steady, 0, 0, 0, 0, false, false, false),
-                new CareSignal(missing, 1, 1, 0, 0, false, false, false),
-                new CareSignal(openCase, 0, 0, 0, 1, false, false, false)));
-        when(clients.scoreSignals()).thenReturn(List.of());
-        when(clients.phone(missing)).thenReturn("0901234567");
-
-        call(post("/api/v1/care/support/care/recompute"), support, "SUPPORT", null)
-                .andExpect(status().isOk()).andExpect(jsonPath("$.tasksCreated").value(2));
-        call(post("/api/v1/care/support/care/recompute"), support, "SUPPORT", null).andExpect(jsonPath("$.tasksCreated").value(0));
-        call(get("/api/v1/care/support/care/tiers?tier=4"), support, "SUPPORT", null)
-                .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].learnerId").value(openCase.toString()));
-        assertEquals(1, jdbc.sql("SELECT count(*) FROM care_tier_history WHERE learner_id = ?").param(missing).query(Long.class).single());
-
-        call(get("/api/v1/care/support/care/learners/" + steady + "/phone"), support, "SUPPORT", null).andExpect(status().isForbidden());
-        call(get("/api/v1/care/support/care/learners/" + missing + "/phone"), support, "SUPPORT", null)
-                .andExpect(jsonPath("$.phone").value("0901234567"));
-        assertEquals(1, jdbc.sql("SELECT count(*) FROM contact_views WHERE account_id = ?").param(missing).query(Long.class).single());
-
-        call(post("/api/v1/care/support/care/learners/" + missing + "/contacts"), support, "SUPPORT",
-                "{\"channel\":\"PHONE\",\"reached\":true,\"note\":\"Học viên ốm, tuần sau học lại\"}").andExpect(status().isCreated());
-        String task = JsonPath.read(call(get("/api/v1/care/support/care/learners/" + missing), support, "SUPPORT", null)
-                .andExpect(jsonPath("$.current.tier").value(3)).andExpect(jsonPath("$.contacts.length()").value(1))
-                .andReturn().getResponse().getContentAsString(), "$.tasks[0].id");
-        call(post("/api/v1/care/support/care/tasks/" + task + "/done"), support, "SUPPORT", "{\"note\":\"Đã gọi\"}")
-                .andExpect(jsonPath("$.status").value("DONE"));
-        call(post("/api/v1/care/support/care/tasks/" + task + "/done"), support, "SUPPORT", "{\"note\":\"Đã gọi\"}").andExpect(status().isConflict());
-        call(get("/api/v1/care/support/care/stats"), UUID.randomUUID(), "ADMIN", null).andExpect(jsonPath("$.openTasks").value(1));
-        verify(notifier, org.mockito.Mockito.never()).send(eq(steady), any(), any(), any(), any(), any());
     }
 }

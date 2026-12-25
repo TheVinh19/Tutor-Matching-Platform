@@ -103,7 +103,6 @@ class PracticePostgresTest extends TakenExamsPostgresTest {
         call(get(PRACTICE + "/" + id), admin, "ADMIN", null).andExpect(status().isForbidden());
 
         call(get(API + "/plans/" + plan + "/gradebook"), tutor, "TUTOR", null).andExpect(jsonPath("$.exams", hasSize(0)));
-        assertFalse(body(call(get(API + "/internal/learners/signals"), admin, "SERVICE", null)).contains(learner.toString()));
     }
 
     @Test
