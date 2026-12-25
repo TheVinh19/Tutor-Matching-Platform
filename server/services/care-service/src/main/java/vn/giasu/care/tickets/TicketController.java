@@ -1,6 +1,10 @@
 package vn.giasu.care.tickets;
 
+import static java.lang.Boolean.TRUE;
+
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -13,190 +17,197 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import vn.giasu.care.Caller;
+import vn.giasu.care.Category;
 import vn.giasu.care.Clients;
-import vn.giasu.care.Notifier;
+import vn.giasu.care.Clients.Links;
+import vn.giasu.care.tickets.TicketDesk.NewTicket;
+import vn.giasu.care.tickets.TicketViews.AuthorThread;
+import vn.giasu.care.tickets.TicketViews.AuthorTicket;
+import vn.giasu.care.tickets.TicketViews.Rating;
+import vn.giasu.care.tickets.TicketViews.StaffThread;
+import vn.giasu.care.tickets.TicketViews.StaffTicket;
+import vn.giasu.care.tickets.Tickets.Message;
+import vn.giasu.care.tickets.Tickets.Row;
+import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
 
-/**
- * P18 support tickets: learners and tutors write in; customer care staff (SUPPORT) answer in the same thread, resolve, or turn a
- * complaint about a session into a booking case. The AI assistant opens tickets for questions it cannot answer.
- */
+/** P18 support requests as learners and tutors use them, and the conversation both sides read and write. */
 @RestController
 class TicketController {
-    enum Category { SCHEDULE, TUTOR, PAYMENT, TECHNICAL, FEEDBACK, OTHER }
+    /** CHATBOT is not here: only ai-service opens those, through the internal API. */
+    enum Source { WEB, CHAT }
     enum AuthorRole { LEARNER, TUTOR }
 
-    record CreateRequest(@NotNull Category category, @NotBlank @Size(max = 200) String subject, @NotBlank @Size(max = 4000) String body,
-                         UUID planId, UUID sessionId) {}
-    record MessageRequest(@NotBlank @Size(max = 4000) String body) {}
+    record CreateRequest(@NotNull UUID clientId, @NotNull Source source, Category category, @Size(max = 200) String subject,
+                         @NotBlank @Size(max = 4000) String body, UUID planId, UUID sessionId, UUID chargeId, UUID previousId, Boolean force) {}
+    record MessageRequest(@NotNull UUID clientId, @NotBlank @Size(max = 4000) String body, Boolean waitForUser) {}
+    record ReadRequest(long lastId) {}
+    record VersionRequest(@NotNull Integer version) {}
+    record ReopenRequest(@NotBlank @Size(max = 2000) String reason) {}
+    record RatingRequest(@Min(1) @Max(5) int stars, @Size(max = 1000) String comment, Boolean badAttitude, Boolean unresolved) {}
     record InternalTicketRequest(@NotNull UUID authorId, @NotNull AuthorRole authorRole, @NotBlank @Size(max = 200) String subject,
                                  @NotBlank @Size(max = 4000) String body, UUID sourceRef) {}
-    record Ticket(UUID id, UUID authorId, String authorRole, String category, String subject, UUID planId, UUID sessionId, String status,
-                  String source, UUID assigneeId, UUID caseId, OffsetDateTime createdAt, OffsetDateTime firstResponseAt, OffsetDateTime resolvedAt,
-                  OffsetDateTime updatedAt) {}
-    record Message(long id, UUID authorId, String authorRole, String body, OffsetDateTime createdAt) {}
-    record Detail(Ticket ticket, List<Message> messages) {}
-    record CategoryStats(String category, long tickets, long resolved, Double avgFirstResponseHours, Double avgResolveHours) {}
     record TicketRef(UUID id) {}
+    /** replyBy: when a request sent now is answered at the latest. */
+    record SupportStatus(boolean online, boolean inHours, OffsetDateTime nextOpenAt, OffsetDateTime replyBy) {}
 
-    static final String SELECT = """
-            SELECT id, author_id, author_role, category, subject, plan_id, session_id, status, source, assignee_id, case_id, created_at,
-                   first_response_at, resolved_at, updated_at FROM tickets""";
-
-    private final JdbcClient jdbc;
+    private final Tickets tickets;
+    private final TicketDesk desk;
+    private final CaseSync cases;
     private final Clients clients;
-    private final Notifier notifier;
+    private final JdbcClient jdbc;
 
-    TicketController(JdbcClient jdbc, Clients clients, Notifier notifier) {
-        this.jdbc = jdbc;
+    TicketController(Tickets tickets, TicketDesk desk, CaseSync cases, Clients clients, JdbcClient jdbc) {
+        this.tickets = tickets;
+        this.desk = desk;
+        this.cases = cases;
         this.clients = clients;
-        this.notifier = notifier;
+        this.jdbc = jdbc;
     }
 
+    @GetMapping("/api/v1/care/support-status")
+    SupportStatus status() {
+        OffsetDateTime now = AppTime.now();
+        return new SupportStatus(staffReady(), SupportHours.isOpen(now), SupportHours.nextOpen(now), SupportHours.deadline(now));
+    }
+
+    /** The author's name and what the request is about come from other services before the transaction starts. */
     @PostMapping("/api/v1/care/tickets")
     @PreAuthorize("hasAnyRole('LEARNER', 'TUTOR')")
     @ResponseStatus(HttpStatus.CREATED)
-    @Transactional
-    Detail create(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody CreateRequest r) {
-        UUID id = insert(caller(jwt), role(jwt), r.category().name(), r.subject().strip(), r.planId(), r.sessionId(), "WEB", r.body().strip());
-        return detailOf(id);
+    AuthorTicket create(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody CreateRequest r) {
+        Caller author = Caller.of(jwt);
+        Optional<UUID> made = desk.created(author.id(), r.clientId());
+        if (made.isPresent()) return AuthorTicket.of(tickets.get(made.get()));
+        Category category = r.category() == null ? Category.OTHER : r.category();
+        if (category.tutorOnly() && !"TUTOR".equals(author.role())) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "CATEGORY_NOT_FOUND", "Không tìm thấy nhóm vấn đề này");
+        }
+        Links links = links(author.id(), r.planId(), r.sessionId(), r.chargeId());
+        String body = r.body().strip();
+        String subject = r.subject() == null || r.subject().isBlank() ? firstLine(body) : r.subject().strip();
+        UUID id = desk.create(author.id(), author.role(), clients.accountName(author.id()),
+                new NewTicket(r.clientId(), r.source().name(), category, subject, body, links, r.previousId(), null, TRUE.equals(r.force())));
+        return AuthorTicket.of(tickets.get(id));
     }
 
+    /** 20 a page, newest first; before: the number of the last one shown. */
     @GetMapping("/api/v1/care/tickets/me")
     @PreAuthorize("hasAnyRole('LEARNER', 'TUTOR')")
-    List<Ticket> mine(@AuthenticationPrincipal Jwt jwt) {
-        return jdbc.sql(SELECT + " WHERE author_id = ? ORDER BY updated_at DESC LIMIT 100").param(caller(jwt)).query(Ticket.class).list();
+    List<AuthorTicket> mine(@AuthenticationPrincipal Jwt jwt, @RequestParam(required = false) Long before) {
+        return tickets.ofAuthor(Caller.of(jwt).id(), before).stream().map(AuthorTicket::of).toList();
     }
 
     @GetMapping("/api/v1/care/tickets/{id}")
-    Detail detail(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
-        Ticket t = get(id, false);
-        requireReader(jwt, t);
-        return detailOf(id);
+    @PreAuthorize("hasAnyRole('LEARNER', 'TUTOR')")
+    AuthorTicket one(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) { return AuthorTicket.of(TicketDesk.own(tickets.get(id), Caller.of(jwt))); }
+
+    /** The conversation and its state, asked for every few seconds. The answer has another type for staff, with notes and events. */
+    @GetMapping("/api/v1/care/tickets/{id}/messages")
+    @PreAuthorize("hasAnyRole('LEARNER', 'TUTOR', 'SUPPORT', 'ADMIN')")
+    Object thread(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @RequestParam(required = false) Long after, @RequestParam(required = false) Long before) {
+        Caller caller = Caller.of(jwt);
+        Row t = tickets.get(id);
+        if (caller.admin() || caller.support()) {
+            TicketDesk.readable(t, caller);
+            return new StaffThread(StaffTicket.of(t), tickets.messages(id, after, before), tickets.events(id));
+        }
+        TicketDesk.own(t, caller);
+        // Every 15 seconds at most, so that asking for messages does not queue behind sending them.
+        jdbc.sql("UPDATE tickets SET author_seen_at = real_now() WHERE id = ? AND (author_seen_at IS NULL OR author_seen_at < real_now() - interval '15 seconds')").param(id).update();
+        boolean waiting = "NEW".equals(t.status());
+        return new AuthorThread(AuthorTicket.of(t), tickets.messages(id, after, before), waiting ? staffReady() : t.staffOnline(), waiting ? tickets.ahead(t) : null,
+                t.caseDraft(), t.confirming(), rating(id));
     }
 
-    /** Staff's first reply starts the response clock (P14/P18); a reply from the author reopens a resolved ticket. */
     @PostMapping("/api/v1/care/tickets/{id}/messages")
     @PreAuthorize("hasAnyRole('LEARNER', 'TUTOR', 'SUPPORT')")
-    @Transactional
-    Detail reply(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody MessageRequest r) {
-        Ticket t = get(id, true);
-        boolean staff = "SUPPORT".equals(role(jwt));
-        if (!staff && !t.authorId().equals(caller(jwt))) throw forbidden();
-        jdbc.sql("INSERT INTO ticket_messages (ticket_id, author_id, author_role, body) VALUES (?, ?, ?, ?)")
-                .params(id, caller(jwt), role(jwt), r.body().strip()).update();
-        if (staff) {
-            jdbc.sql("""
-                    UPDATE tickets SET first_response_at = coalesce(first_response_at, app_now()), assignee_id = coalesce(assignee_id, ?),
-                        status = CASE WHEN status = 'NEW' THEN 'IN_PROGRESS' ELSE status END, updated_at = app_now() WHERE id = ?""")
-                    .params(caller(jwt), id).update();
-            notifier.send(t.authorId(), "TICKET_REPLIED", "CSKH đã trả lời phiếu hỗ trợ", t.subject(), "TICKET", id);
-        } else {
-            jdbc.sql("UPDATE tickets SET status = CASE WHEN status = 'RESOLVED' THEN 'IN_PROGRESS' ELSE status END, resolved_at = NULL, "
-                    + "updated_at = app_now() WHERE id = ?").param(id).update();
-        }
-        return detailOf(id);
+    Message send(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody MessageRequest r) {
+        Caller caller = Caller.of(jwt);
+        String body = r.body().strip();
+        return tickets.message(caller.support() ? desk.answer(id, caller, r.clientId(), body, TRUE.equals(r.waitForUser()), m -> {}) : desk.say(id, caller, r.clientId(), body, m -> {}));
     }
 
-    @GetMapping("/api/v1/care/support/tickets")
-    @PreAuthorize("hasAnyRole('SUPPORT', 'ADMIN')")
-    List<Ticket> queue(@RequestParam(required = false) String status) {
-        return jdbc.sql(SELECT + " WHERE cast(:status AS varchar) IS NULL OR status = :status ORDER BY created_at LIMIT 200")
-                .param("status", status).query(Ticket.class).list();
+    /** Only forward, and never past the last message there is. */
+    @PostMapping("/api/v1/care/tickets/{id}/read")
+    @PreAuthorize("hasAnyRole('LEARNER', 'TUTOR', 'SUPPORT')")
+    void read(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @RequestBody ReadRequest r) {
+        Caller caller = Caller.of(jwt);
+        Row t = tickets.get(id);
+        if (caller.support()) TicketDesk.inCharge(t, caller);
+        else TicketDesk.own(t, caller);
+        String column = caller.support() ? "staff_read_id" : "author_read_id";
+        jdbc.sql("UPDATE tickets SET " + column + " = greatest(" + column + ", least(?, (SELECT coalesce(max(id), 0) FROM ticket_messages WHERE ticket_id = ?))) WHERE id = ?")
+                .params(r.lastId(), id, id).update();
     }
 
-    @PostMapping("/api/v1/care/support/tickets/{id}/resolve")
-    @PreAuthorize("hasRole('SUPPORT')")
-    @Transactional
-    Detail resolve(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
-        Ticket t = get(id, true);
-        if ("RESOLVED".equals(t.status())) throw new ApiException(HttpStatus.CONFLICT, "INVALID_STATUS", "Phiếu đã giải quyết");
-        jdbc.sql("UPDATE tickets SET status = 'RESOLVED', resolved_at = app_now(), assignee_id = coalesce(assignee_id, ?), updated_at = app_now() WHERE id = ?")
-                .params(caller(jwt), id).update();
-        notifier.send(t.authorId(), "TICKET_RESOLVED", "Phiếu hỗ trợ đã giải quyết", t.subject(), "TICKET", id);
-        return detailOf(id);
+    /** The case is opened while the caller waits; if booking does not answer, the request stays confirming and CaseSync tries again. */
+    @PostMapping("/api/v1/care/tickets/{id}/case/confirm")
+    @PreAuthorize("hasAnyRole('LEARNER', 'TUTOR')")
+    AuthorTicket confirm(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody VersionRequest r) {
+        desk.startConfirm(id, Caller.of(jwt), r.version());
+        cases.open(id);
+        return AuthorTicket.of(tickets.get(id));
     }
 
-    /** P18: a ticket that is really a complaint about a session becomes that session's case in booking; the admin concludes it. */
-    @PostMapping("/api/v1/care/support/tickets/{id}/case")
-    @PreAuthorize("hasRole('SUPPORT')")
-    @Transactional
-    Detail toCase(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
-        Ticket t = get(id, true);
-        if (t.sessionId() == null) throw new ApiException(HttpStatus.CONFLICT, "NO_SESSION", "Phiếu chưa gắn buổi học nên không mở được vụ việc");
-        if (t.caseId() != null) throw new ApiException(HttpStatus.CONFLICT, "ALREADY_CASE", "Phiếu đã được chuyển thành vụ việc");
-        String firstMessage = jdbc.sql("SELECT body FROM ticket_messages WHERE ticket_id = ? ORDER BY id LIMIT 1").param(id).query(String.class)
-                .optional().orElse("");
-        UUID caseId = clients.caseFromTicket(id, t.authorId(), t.sessionId(), "Từ phiếu hỗ trợ: " + t.subject() + ". " + firstMessage);
-        jdbc.sql("UPDATE tickets SET case_id = ?, status = 'IN_PROGRESS', assignee_id = coalesce(assignee_id, ?), updated_at = app_now() WHERE id = ?")
-                .params(caseId, caller(jwt), id).update();
-        jdbc.sql("INSERT INTO ticket_messages (ticket_id, author_id, author_role, body) VALUES (?, ?, 'SUPPORT', ?)")
-                .params(id, caller(jwt), "Đã chuyển thành vụ việc của buổi học; admin sẽ kết luận sau khi đối chiếu hai bên.").update();
-        return detailOf(id);
+    @PostMapping("/api/v1/care/tickets/{id}/case/decline")
+    @PreAuthorize("hasAnyRole('LEARNER', 'TUTOR')")
+    AuthorTicket decline(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody VersionRequest r) {
+        desk.declineCase(id, Caller.of(jwt), r.version());
+        return AuthorTicket.of(tickets.get(id));
     }
 
-    /** Response times per category for the P18 metrics. */
-    @GetMapping("/api/v1/care/support/tickets/stats")
-    @PreAuthorize("hasAnyRole('SUPPORT', 'ADMIN')")
-    List<CategoryStats> stats() {
-        return jdbc.sql("""
-                SELECT category, count(*) AS tickets, count(resolved_at) AS resolved,
-                       (avg(extract(epoch FROM first_response_at - created_at)) / 3600)::float8 AS avg_first_response_hours,
-                       (avg(extract(epoch FROM resolved_at - created_at)) / 3600)::float8 AS avg_resolve_hours
-                FROM tickets GROUP BY category ORDER BY category""").query(CategoryStats.class).list();
+    @PostMapping("/api/v1/care/tickets/{id}/close")
+    @PreAuthorize("hasAnyRole('LEARNER', 'TUTOR')")
+    AuthorTicket close(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+        desk.close(id, Caller.of(jwt));
+        return AuthorTicket.of(tickets.get(id));
     }
 
-    /** From the AI assistant: a question it could not answer, with the conversation, becomes a ticket for staff (P17). */
+    @PostMapping("/api/v1/care/tickets/{id}/reopen")
+    @PreAuthorize("hasAnyRole('LEARNER', 'TUTOR')")
+    AuthorTicket reopen(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody ReopenRequest r) {
+        desk.reopen(id, Caller.of(jwt), r.reason().strip());
+        return AuthorTicket.of(tickets.get(id));
+    }
+
+    @PutMapping("/api/v1/care/tickets/{id}/rating")
+    @PreAuthorize("hasAnyRole('LEARNER', 'TUTOR')")
+    Rating rate(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody RatingRequest r) {
+        desk.rate(id, Caller.of(jwt), new Rating(r.stars(), r.comment(), TRUE.equals(r.badAttitude()), TRUE.equals(r.unresolved())));
+        return rating(id);
+    }
+
+    /** From the AI assistant: a question it could not answer becomes a request for staff (P17). The same sourceRef gives the same request. */
     @PostMapping("/api/v1/care/internal/tickets")
-    @Transactional
     TicketRef fromAssistant(@Valid @RequestBody InternalTicketRequest r) {
-        if (r.sourceRef() != null) {
-            // One at a time for the same answer, so the second request finds the ticket of the first.
-            jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))").param(r.sourceRef().toString()).query((rs, i) -> 0).single();
-            Optional<UUID> made = jdbc.sql("SELECT id FROM tickets WHERE source_ref = ?").param(r.sourceRef()).query(UUID.class).optional();
-            if (made.isPresent()) return new TicketRef(made.get());
-        }
-        UUID id = insert(r.authorId(), r.authorRole().name(), "OTHER", r.subject().strip(), null, null, "CHATBOT", r.body().strip());
-        jdbc.sql("UPDATE tickets SET source_ref = ? WHERE id = ?").params(r.sourceRef(), id).update();
-        return new TicketRef(id);
+        return new TicketRef(desk.create(r.authorId(), r.authorRole().name(), clients.accountName(r.authorId()),
+                new NewTicket(null, "CHATBOT", Category.OTHER, r.subject().strip(), r.body().strip(), new Links(null, null, null), null, r.sourceRef(), true)));
     }
 
-    private UUID insert(UUID author, String role, String category, String subject, UUID planId, UUID sessionId, String source, String body) {
-        UUID id = UUID.randomUUID();
-        jdbc.sql("INSERT INTO tickets (id, author_id, author_role, category, subject, plan_id, session_id, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-                .params(id, author, role, category, subject, planId, sessionId, source).update();
-        jdbc.sql("INSERT INTO ticket_messages (ticket_id, author_id, author_role, body) VALUES (?, ?, ?, ?)").params(id, author, role, body).update();
-        return id;
+    private Links links(UUID author, UUID plan, UUID session, UUID charge) {
+        return plan == null && session == null && charge == null ? new Links(null, null, null) : clients.links(author, plan, session, charge);
     }
 
-    private Detail detailOf(UUID id) {
-        return new Detail(get(id, false), jdbc.sql("SELECT id, author_id, author_role, body, created_at FROM ticket_messages WHERE ticket_id = ? ORDER BY id")
-                .param(id).query(Message.class).list());
+    private boolean staffReady() {
+        return jdbc.sql("SELECT EXISTS (SELECT 1 FROM support_staff WHERE accepting AND last_seen_at > real_now() - interval '90 seconds')").query(Boolean.class).single();
     }
 
-    private Ticket get(UUID id, boolean forUpdate) {
-        return jdbc.sql(SELECT + " WHERE id = ?" + (forUpdate ? " FOR UPDATE" : "")).param(id).query(Ticket.class).optional()
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "TICKET_NOT_FOUND", "Không tìm thấy phiếu"));
+    private Rating rating(UUID id) {
+        return jdbc.sql("SELECT stars, comment, bad_attitude, unresolved FROM ticket_ratings WHERE ticket_id = ?").param(id).query(Rating.class).optional().orElse(null);
     }
 
-    private static void requireReader(Jwt jwt, Ticket t) {
-        String role = role(jwt);
-        if (!"SUPPORT".equals(role) && !"ADMIN".equals(role) && !t.authorId().equals(caller(jwt))) throw forbidden();
+    static String firstLine(String body) {
+        String line = body.lines().findFirst().orElse(body).strip();
+        return line.codePointCount(0, line.length()) <= 80 ? line : line.substring(0, line.offsetByCodePoints(0, 80));
     }
-
-    private static ApiException forbidden() {
-        return new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "Không có quyền với phiếu này");
-    }
-
-    private static String role(Jwt jwt) { return jwt.getClaimAsString("role"); }
-
-    private static UUID caller(Jwt jwt) { return UUID.fromString(jwt.getSubject()); }
 }

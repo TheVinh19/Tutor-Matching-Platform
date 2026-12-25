@@ -9,6 +9,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import vn.giasu.common.security.InternalClients;
@@ -55,6 +56,8 @@ public class Clients {
             TicketRef ref = care.post().uri("/api/v1/care/internal/tickets").body(new TicketRequest(authorId, authorRole, subject, body, sourceRef))
                     .retrieve().body(TicketRef.class);
             return ref == null ? null : ref.id();
+        } catch (HttpClientErrorException.TooManyRequests e) {
+            throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "TOO_MANY_REQUESTS", "Bạn đang có nhiều yêu cầu hỗ trợ chưa xong, vui lòng nhắn tiếp trong các yêu cầu đó");
         } catch (RestClientException e) {
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "CARE_UNAVAILABLE", "Bộ phận hỗ trợ tạm thời không nhận phiếu, vui lòng thử lại");
         }

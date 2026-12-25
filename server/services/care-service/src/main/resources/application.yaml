@@ -15,6 +15,15 @@ spring:
       hibernate.jdbc.time_zone: UTC
   flyway:
     enabled: true
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 11MB
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: care-service
+      auto-offset-reset: earliest
 management:
   endpoints:
     web:
@@ -27,3 +36,10 @@ management:
 demo:
   clock:
     base: /api/v1/care
+# Listens to booking.events and sends none, so there is no outbox to relay.
+events:
+  relay:
+    enabled: false
+care:
+  files:
+    max-total-bytes: ${CARE_FILES_MAX_TOTAL_BYTES:2147483648}
