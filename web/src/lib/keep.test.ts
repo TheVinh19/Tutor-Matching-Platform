@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { forget, keep, kept, unsaved } from "./keep.ts";
 
 const store = new Map<string, string>();
-Object.defineProperty(globalThis, "localStorage", { value: {
+Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
   get length() { return store.size; },
   key: (i: number) => [...store.keys()][i] ?? null,
   getItem: (k: string) => store.get(k) ?? null,
