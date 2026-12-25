@@ -2,6 +2,7 @@ package vn.giasu.identity.demo;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -42,7 +43,7 @@ class DemoClockJumpTest {
         services.start();
         String url = "http://localhost:" + services.getAddress().getPort();
         InternalClients clients = mock(InternalClients.class);
-        when(clients.create(anyString())).thenAnswer(i -> RestClient.create(i.getArgument(0, String.class)));
+        when(clients.create(anyString(), any())).thenAnswer(i -> RestClient.create(i.getArgument(0, String.class)));
         controller = new DemoClockAdminController(clients, null, url, url, url, url, url, url);
     }
 

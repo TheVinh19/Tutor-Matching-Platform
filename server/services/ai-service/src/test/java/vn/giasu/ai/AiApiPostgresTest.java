@@ -16,72 +16,20 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
-import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
-import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
-import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.context.WebApplicationContext;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 import vn.giasu.ai.Clients.Exam;
-import vn.giasu.ai.Clients.Faq;
 import vn.giasu.ai.Clients.Gradebook;
 import vn.giasu.ai.Clients.GradebookEntry;
 import vn.giasu.ai.Clients.PlanSummary;
 import vn.giasu.ai.Clients.Progress;
-import vn.giasu.ai.Clients.Result;
-import vn.giasu.ai.Clients.ResultItem;
-import vn.giasu.ai.Clients.TopicScore;
-import vn.giasu.ai.control.AiClient;
-import vn.giasu.common.security.JwtIssuer;
+import vn.giasu.ai.control.AiClient.Reply;
+import vn.giasu.ai.control.AiClient.Stop;
 
-/** P17 assistant on real PostgreSQL; care, assessment and booking are mocked. Skipped without Docker. */
-@Testcontainers(disabledWithoutDocker = true)
-@SpringBootTest(classes = AiApplication.class, properties = "JWT_SECRET=test-secret-test-secret-test-secret-123")
-class AiApiPostgresTest {
-    @Container @ServiceConnection
-    static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
-
-    static final UUID ADMIN = UUID.randomUUID();
-    static final UUID MEET_FAQ = UUID.fromString("10000000-0000-0000-0000-000000000003");
-
-    @Autowired WebApplicationContext context;
-    @Autowired JwtIssuer issuer;
-    @Autowired JdbcClient jdbc;
-    @MockitoBean Clients clients;
-    @MockitoBean AiClient model;
-    MockMvc mvc;
-
-    @BeforeEach
-    void setUp() {
-        for (String table : List.of("ai_config", "ai_logs", "ai_usage")) jdbc.sql("DELETE FROM " + table).update();
-        when(model.complete(anyString(), any())).thenReturn(new AiClient.Reply("câu trả lời của AI", 10, 5));
-        mvc = MockMvcBuilders.webAppContextSetup(context)
-                .addFilters(context.getBean("springSecurityFilterChain", jakarta.servlet.Filter.class)).build();
-        when(clients.faqs()).thenReturn(List.of(new Faq(MEET_FAQ, "Tôi xem link học online ở đâu?",
-                "Link Google Meet nằm ở thẻ buổi học trong Lịch học (nút Vào lớp học).", "meet, link học, online, vào lớp"),
-                // The word a hidden phone number is replaced with must not find this entry.
-                new Faq(UUID.randomUUID(), "Cập nhật phone ở đâu?", "Ô Liên hệ có mục nhập phone của bạn.", "phone, id, email")));
-    }
-
-    ResultActions call(MockHttpServletRequestBuilder req, UUID id, String role, String json) throws Exception {
-        if (id != null) req.header("Authorization", "Bearer " + issuer.issue(id, role, "x@t.vn", Duration.ofHours(1)).getTokenValue());
-        if (json != null) req.contentType(MediaType.APPLICATION_JSON).content(json);
-        return mvc.perform(req);
-    }
-
+/** P17 assistant on real PostgreSQL; care, assessment and booking are mocked. */
+class AiApiPostgresTest extends AiPostgresTest {
     String ask(UUID who, String question) throws Exception {
         return call(post("/api/v1/ai/chat"), who, "LEARNER", "{\"question\":\"" + question + "\"}").andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
@@ -119,39 +67,42 @@ class AiApiPostgresTest {
         call(get("/api/v1/ai/admin/stats"), learner, "LEARNER", null).andExpect(status().isForbidden());
     }
 
-    ResultActions admin(MockHttpServletRequestBuilder req, String json) throws Exception { return call(req, ADMIN, "ADMIN", json); }
-
-    ResultActions configure(int limit, boolean enabled) throws Exception {
-        return admin(put("/api/v1/ai/admin/config"), "{\"provider\":\"MOCK\",\"model\":\"\",\"temperature\":0.7,\"maxTokens\":200,\"dailyLimitPerUser\":"
-                + limit + ",\"enabled\":" + enabled + "}");
-    }
-
     ResultActions tryPrompt(String prompt) throws Exception { return admin(post("/api/v1/ai/admin/config/test-prompt"), "{\"prompt\":\"" + prompt + "\"}"); }
 
-    ResultActions chat(UUID who) throws Exception {
-        return call(post("/api/v1/ai/chat"), who, "LEARNER", "{\"question\":\"Gia sư vào lớp trễ 15 phút thì sao?\"}");
-    }
+    ResultActions chat(UUID who) throws Exception { return chat(who, "LEARNER"); }
 
     @Test
     void modelAnswersFromTheSourceFoundAndTheStoredTextReplacesAFailedModel() throws Exception {
         UUID learner = UUID.randomUUID();
         chat(learner).andExpect(jsonPath("$.answer").value("câu trả lời của AI")).andExpect(jsonPath("$.sources[0].ref").value("POL-START"));
-        verify(model).complete(argThat(p -> p.contains("Nguồn: ") && p.endsWith("Câu hỏi: Gia sư vào lớp trễ 15 phút thì sao?")), any());
+        verify(model).complete(argThat(p -> p.user().contains("Nguồn: ") && p.user().endsWith("Câu hỏi: Gia sư vào lớp trễ 15 phút thì sao?")), any());
 
-        when(model.complete(anyString(), any())).thenThrow(new IllegalStateException("401 invalid key"));
+        when(model.complete(any(), any())).thenThrow(new IllegalStateException("401 invalid key"));
         chat(learner).andExpect(status().isOk()).andExpect(jsonPath("$.answer").value(containsString("15 phút trước giờ học")));
         admin(get("/api/v1/ai/admin/logs?status=ERROR"), null).andExpect(jsonPath("$.total").value(1)).andExpect(jsonPath("$.items[0].feature").value("CHAT"))
                 .andExpect(jsonPath("$.items[0].errorMessage").value(containsString("401 invalid key")));
         tryPrompt("hi").andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("AI_UNAVAILABLE"));
     }
 
+    /** Half an answer reads well and may say the opposite of the whole one. */
+    @Test
+    void anAnswerThatWasNotFinishedIsNotShown() throws Exception {
+        for (Reply r : List.of(new Reply("Gia sư được trễ", Stop.TRUNCATED, "length", 10, 5, null), new Reply("Gia sư được", Stop.BLOCKED, "SAFETY", 10, 5, null),
+                new Reply(" ", Stop.DONE, "stop", 10, 5, null))) {
+            when(model.complete(any(), any())).thenReturn(r);
+            chat(UUID.randomUUID()).andExpect(status().isOk()).andExpect(jsonPath("$.answer").value(containsString("15 phút trước giờ học")));
+        }
+        admin(get("/api/v1/ai/admin/logs?status=ERROR"), null).andExpect(jsonPath("$.total").value(3));
+    }
+
     @Test
     void personalDataIsHiddenFromTheModelAndTheLog() throws Exception {
         String kept = "Liên hệ [EMAIL], [PHONE], CCCD [ID]";
+        when(model.complete(any(), any())).thenReturn(reply("Gọi 0912345678 nhé"));
         tryPrompt("Liên hệ a@b.com, 0912345678, CCCD 001203004567").andExpect(status().isOk()).andExpect(jsonPath("$.maskedPrompt").value(kept));
-        verify(model).complete(eq(kept), any());
+        verify(model).complete(argThat(p -> p.user().equals(kept)), any());
         admin(get("/api/v1/ai/admin/logs"), null).andExpect(jsonPath("$.items[0].promptMasked").value(kept)).andExpect(jsonPath("$.items[0].status").value("OK"))
-                .andExpect(jsonPath("$.items[0].tokensIn").value(10)).andExpect(jsonPath("$.items[0].latencyMs").isNumber());
+                .andExpect(jsonPath("$.items[0].response").value("Gọi [PHONE] nhé")).andExpect(jsonPath("$.items[0].tokensIn").value(10)).andExpect(jsonPath("$.items[0].latencyMs").isNumber());
     }
 
     @Test
@@ -163,7 +114,7 @@ class AiApiPostgresTest {
         chat(learner).andExpect(status().isTooManyRequests()).andExpect(jsonPath("$.code").value("DAILY_LIMIT"));
         call(get("/api/v1/ai/status"), learner, "LEARNER", null).andExpect(jsonPath("$.usedToday").value(2)).andExpect(jsonPath("$.remainingToday").value(0));
         admin(get("/api/v1/ai/admin/logs?status=BLOCKED"), null).andExpect(jsonPath("$.total").value(1))
-                .andExpect(jsonPath("$.items[0].errorMessage").value("Vượt hạn mức 2 lượt/ngày"));
+                .andExpect(jsonPath("$.items[0].errorMessage").value(containsString("đã dùng hết 2 lượt AI hôm nay")));
         configure(3, true).andExpect(status().isOk());
         chat(learner).andExpect(status().isOk());
     }
@@ -175,25 +126,27 @@ class AiApiPostgresTest {
         configure(30, false).andExpect(status().isOk());
         chat(learner).andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("AI_DISABLED"));
         tryPrompt("hi").andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("AI_DISABLED"));
-        verify(model).complete(anyString(), any());
-        verify(model, never()).complete(eq("hi"), any());
+        verify(model).complete(any(), any());
+        verify(model, never()).complete(argThat(p -> p.user().equals("hi")), any());
         call(get("/api/v1/ai/status"), learner, "LEARNER", null).andExpect(jsonPath("$.enabled").value(false)).andExpect(jsonPath("$.usedToday").value(1))
                 .andExpect(jsonPath("$.message").value("AI đang tạm tắt, vui lòng thử lại sau."));
         call(get("/api/v1/ai/chat/history"), learner, "LEARNER", null).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1));
         admin(get("/api/v1/ai/admin/logs?status=BLOCKED"), null).andExpect(jsonPath("$.total").value(2))
-                .andExpect(jsonPath("$.items[0].errorMessage").value("AI đang tắt"));
+                .andExpect(jsonPath("$.items[0].errorMessage").value("AI đang tạm tắt, vui lòng thử lại sau."));
     }
 
     @Test
     void settingsApplyToTheNextCallAndAreValidated() throws Exception {
-        admin(get("/api/v1/ai/admin/config"), null).andExpect(jsonPath("$.provider").value("MOCK")).andExpect(jsonPath("$.dailyLimitPerUser").value(30))
+        admin(get("/api/v1/ai/admin/config"), null).andExpect(jsonPath("$.provider").value("MOCK")).andExpect(jsonPath("$.dailyLimitPerUser").value(100))
                 .andExpect(jsonPath("$.enabled").value(true)).andExpect(jsonPath("$.providers.length()").value(4))
                 .andExpect(jsonPath("$.providers[3].keyConfigured").value(true));
         configure(7, true).andExpect(jsonPath("$.model").value("mock")).andExpect(jsonPath("$.updatedBy").value(ADMIN.toString()));
         tryPrompt("hi").andExpect(status().isOk());
-        verify(model).complete(eq("hi"), argThat(o -> o.model().equals("mock") && o.maxTokens() == 200 && o.temperature().doubleValue() == 0.7));
-        admin(put("/api/v1/ai/admin/config"), "{\"provider\":\"MOCK\",\"temperature\":3,\"maxTokens\":0,\"dailyLimitPerUser\":0,\"enabled\":true}")
-                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.details.length()").value(3));
+        verify(model).complete(argThat(p -> p.user().equals("hi")), argThat(o -> o.model().equals("mock") && o.maxTokens() == 200 && o.temperature().doubleValue() == 0.7));
+        configure("temperature", 3, "maxTokens", 0, "dailyLimitPerUser", 0, "dailyCostLimitUsd", -1).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.details.length()").value(4));
+        configure("temperature", null).andExpect(jsonPath("$.temperature").value(org.hamcrest.Matchers.nullValue()));
+        configure(7, true).andExpect(status().isOk());
         admin(get("/api/v1/ai/admin/config"), null).andExpect(jsonPath("$.dailyLimitPerUser").value(7));
     }
 
@@ -226,28 +179,21 @@ class AiApiPostgresTest {
             for (String path : List.of("config", "logs", "usage/summary")) {
                 call(get("/api/v1/ai/admin/" + path), UUID.randomUUID(), role, null).andExpect(status().isForbidden());
             }
-            call(put("/api/v1/ai/admin/config"), UUID.randomUUID(), role,
-                    "{\"provider\":\"MOCK\",\"temperature\":0.5,\"maxTokens\":100,\"dailyLimitPerUser\":5,\"enabled\":false}").andExpect(status().isForbidden());
+            call(put("/api/v1/ai/admin/config"), UUID.randomUUID(), role, "{\"provider\":\"MOCK\",\"temperature\":0.5,\"maxTokens\":100,\"dailyLimitPerUser\":5,"
+                    + "\"enabled\":false,\"rollout\":\"EVERYONE\",\"hasMinors\":false}").andExpect(status().isForbidden());
             call(post("/api/v1/ai/admin/config/test-prompt"), UUID.randomUUID(), role, "{\"prompt\":\"hi\"}").andExpect(status().isForbidden());
         }
         call(get("/api/v1/ai/admin/config"), null, null, null).andExpect(status().isUnauthorized());
     }
 
     @Test
-    void explainsWrongAnswersAndSummarisesThePlan() throws Exception {
+    void summarisesThePlanAndNeverShowsExamAnswers() throws Exception {
         UUID learner = UUID.randomUUID();
         UUID tutor = UUID.randomUUID();
         UUID plan = UUID.randomUUID();
-        UUID examId = UUID.randomUUID();
-        Exam exam = new Exam(examId, plan, tutor, learner, "PERIODIC", "Bài định kỳ 1");
-        when(clients.examResult(examId)).thenReturn(new Result(exam, 50,
-                List.of(new TopicScore("Đại số", 1, 1, 100), new TopicScore("Hình học", 0, 1, 0)),
-                List.of(new ResultItem(1, "Đại số", "2 + 2 = ?", List.of("4", "5", "6", "7"), "A", "A", true, "Cộng hai số"),
-                        new ResultItem(2, "Hình học", "Tam giác có mấy cạnh?", List.of("4", "3", "5", "6"), "A", "B", false, "Tam giác có 3 cạnh"))));
-        call(get("/api/v1/ai/learning/exams/" + examId + "/explain"), learner, "LEARNER", null)
-                .andExpect(jsonPath("$.wrong.length()").value(1)).andExpect(jsonPath("$.wrong[0].correctText").value("3"))
-                .andExpect(jsonPath("$.review[0].topic").value("Hình học"));
-        call(get("/api/v1/ai/learning/exams/" + examId + "/explain"), UUID.randomUUID(), "LEARNER", null).andExpect(status().isForbidden());
+        Exam exam = new Exam(UUID.randomUUID(), plan, tutor, learner, "PERIODIC", "Bài định kỳ 1");
+        // the old "explain" API had no idea whether the tutor had opened the answers
+        call(get("/api/v1/ai/learning/exams/" + exam.id() + "/explain"), learner, "LEARNER", null).andExpect(status().isNotFound());
 
         when(clients.plan(plan)).thenReturn(new PlanSummary(plan, learner, tutor, "TOAN", "THCS", "CONFIRMED"));
         when(clients.gradebook(plan)).thenReturn(new Gradebook(List.of(plan), List.of(

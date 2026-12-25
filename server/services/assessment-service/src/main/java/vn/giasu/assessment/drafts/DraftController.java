@@ -1,0 +1,439 @@
+package vn.giasu.assessment.drafts;
+
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+import vn.giasu.assessment.BookingClient;
+import vn.giasu.assessment.BookingClient.PlanSummary;
+import vn.giasu.assessment.drafts.DraftRules.Issue;
+import vn.giasu.assessment.drafts.Drafts.Draft;
+import vn.giasu.assessment.drafts.Drafts.Version;
+import vn.giasu.assessment.exams.Exams;
+import vn.giasu.assessment.questions.QuestionBank;
+import vn.giasu.assessment.questions.QuestionBank.Candidate;
+import vn.giasu.assessment.topics.Topics;
+import vn.giasu.assessment.topics.Topics.Topic;
+import vn.giasu.common.events.Outbox;
+import vn.giasu.common.web.ApiException;
+
+/**
+ * A tutor writes an exam here before assigning it. Each question is saved on its own and carries a version, so two tabs only meet when
+ * they change the same question. Everything that depends on the whole draft asks for the revision the tutor sees.
+ */
+@RestController
+@RequestMapping("/api/v1/assessments/drafts")
+@PreAuthorize("hasRole('TUTOR')")
+class DraftController {
+    enum Kind { PLACEMENT, PERIODIC, MIDTERM, FINAL, CUSTOM }
+    enum Status { ACTIVE, ARCHIVED }
+    /** What a change can empty. */
+    enum Clear { TOPIC, CORRECT }
+    enum Action { DELETE, DUPLICATE, LOCK, UNLOCK, SET_DIFFICULTY, SET_TOPIC }
+
+    record CreateRequest(UUID planId, @Pattern(regexp = "[A-Z0-9_]{2,32}") String subjectCode, @Pattern(regexp = "[A-Z0-9_]{2,32}") String levelCode,
+                         @Size(max = 200) String title, Kind kind, @Min(1) @Max(12) Integer grade, UUID fromDraftId, UUID fromExamId) {}
+    /** A field left out keeps its value. */
+    record UpdateRequest(@NotNull Integer revision, UUID planId, @Size(max = 200) @Pattern(regexp = ".*\\S.*", message = "không được để trống") String title, Kind kind, @Min(1) @Max(12) Integer grade,
+                         @Size(max = 2000) String instructions, @Min(5) @Max(180) Integer durationMinutes, @Valid DraftConfig config, Status status) {}
+    /**
+     * A field left out keeps its value; clear names those to empty. version: the one the tutor started from, for a change. reviewed = false when
+     * adding: text written by AI that is still to be read.
+     */
+    record QuestionRequest(Integer version, UUID topicId, @Min(1) @Max(3) Integer difficulty, @Size(max = 4000) String content,
+                           @Size(min = 4, max = 4) List<@NotNull @Size(max = 1000) String> options, @Pattern(regexp = "[ABCD]") String correct,
+                           @Size(max = 4000) String explanation, Boolean reviewed, Set<Clear> clear) {}
+    /** sourceQuestionId: the bank question this text was copied from, for undoing a delete. */
+    record AddRequest(@Valid QuestionRequest question, @Min(1) @Max(50) Integer position, @Size(min = 1, max = 50) List<@NotNull UUID> fromQuestionIds,
+                      UUID sourceQuestionId) {}
+    record BulkRequest(@NotNull Integer revision, @NotNull Action action, @NotNull @Size(min = 1, max = 50) List<@NotNull UUID> ids, @Size(max = 64) String value) {}
+    record OrderRequest(@NotNull Integer revision, @NotNull List<@NotNull UUID> questionIds) {}
+    record PickRequest(@NotNull @Min(1) @Max(50) Integer count, @Size(max = 20) List<@NotNull UUID> topicIds) {}
+    record VersionRequest(@Size(max = 200) String note) {}
+    enum AnswerPolicy { AFTER_SUBMIT, WHEN_RELEASED }
+    /**
+     * clientRequestId: made by the browser, the same click sent twice is one exam. openAt, dueAt: open at once and never due when left out. answerPolicy: when the learner sees the right answers, AFTER_SUBMIT by default.
+     * acceptMock: the tutor knows that some questions are sample text.
+     */
+    record AssignRequest(@NotNull UUID clientRequestId, @NotNull UUID planId, @NotNull Integer revision, @NotNull Boolean shuffleOptions,
+                         OffsetDateTime openAt, OffsetDateTime dueAt, AnswerPolicy answerPolicy, Boolean acceptMock) {
+        AnswerPolicy policy() { return answerPolicy == null ? AnswerPolicy.AFTER_SUBMIT : answerPolicy; }
+        /** What was asked for, the same text for the same content however it is written. acceptMock is not in it: it changes nothing in the exam. */
+        String content(UUID draft) {
+            return "draft=%s plan=%s revision=%d shuffle=%b open=%s due=%s policy=%s".formatted(draft, planId, revision, shuffleOptions,
+                    openAt == null ? null : openAt.toInstant(), dueAt == null ? null : dueAt.toInstant(), policy());
+        }
+    }
+    record Assigned(UUID examId) {}
+    private record Done(UUID id, String clientRequest) {}
+    record RestoreRequest(@NotNull Integer revision) {}
+    record DraftView(Draft draft, List<DraftQuestion> questions) {}
+    record QuestionView(DraftQuestion question, int revision) {}
+    record DraftSummary(UUID id, UUID planId, String title, String kind, String subjectCode, String levelCode, Integer grade, int durationMinutes, String status,
+                        int revision, int questionCount, OffsetDateTime updatedAt) {}
+    record DraftPage(List<DraftSummary> items, int page, int size, long total) {}
+    record Validation(boolean ready, List<Issue> issues) {}
+
+    private static final Set<String> RUNNING = Set.of("CONFIRMED");
+    private static final Set<String> RUNNING_OR_ENDED = Set.of("CONFIRMED", "HOAN_TAT_NGHIA_VU", "KET_THUC_CO_HOAN_MOT_PHAN", "HET_KY_CON_NGHIA_VU");
+    private static final DraftQuestion BLANK = new DraftQuestion(null, 0, "MULTIPLE_CHOICE", null, null, null, 2, "", List.of("", "", "", ""), null, "",
+            0, false, true, "MANUAL", "TUTOR", null, null, false);
+
+    private final JdbcClient jdbc;
+    private final Drafts drafts;
+    private final Topics topics;
+    private final QuestionBank bank;
+    private final BookingClient booking;
+    private final Outbox outbox;
+
+    DraftController(JdbcClient jdbc, Drafts drafts, Topics topics, QuestionBank bank, BookingClient booking, Outbox outbox) {
+        this.jdbc = jdbc;
+        this.drafts = drafts;
+        this.topics = topics;
+        this.bank = bank;
+        this.booking = booking;
+        this.outbox = outbox;
+    }
+
+    /** Empty, for one of my periods, or a copy of another draft or exam of mine. */
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    @Transactional
+    DraftView create(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody CreateRequest r) {
+        UUID tutor = caller(jwt);
+        UUID id = UUID.randomUUID();
+        List<UUID> source = List.of();
+        if (r.fromDraftId() != null) {
+            source = drafts.questions(drafts.get(r.fromDraftId(), tutor).id()).stream().map(DraftQuestion::id).toList();
+            jdbc.sql("""
+                    INSERT INTO exam_drafts (id, tutor_id, plan_id, title, kind, subject_code, level_code, grade, instructions, duration_minutes, config)
+                    SELECT ?, tutor_id, plan_id, left(title, 190) || ' (bản sao)', kind, subject_code, level_code, grade, instructions, duration_minutes, config
+                    FROM exam_drafts WHERE id = ?""").params(id, r.fromDraftId()).update();
+        } else if (r.fromExamId() != null) {
+            int copied = jdbc.sql("""
+                    INSERT INTO exam_drafts (id, tutor_id, title, kind, subject_code, level_code, instructions, duration_minutes)
+                    SELECT ?, tutor_id, left(title, 190) || ' (bản sao)', kind, subject_code, level_code, instructions, duration_minutes
+                    FROM exams WHERE id = ? AND tutor_id = ?""").params(id, r.fromExamId(), tutor).update();
+            if (copied == 0) throw new ApiException(HttpStatus.NOT_FOUND, "EXAM_NOT_FOUND", "Không tìm thấy bài kiểm tra");
+            source = jdbc.sql("SELECT id FROM exam_questions WHERE exam_id = ? ORDER BY position").param(r.fromExamId()).query(UUID.class).list();
+        } else {
+            PlanSummary plan = r.planId() == null ? null : myPlan(tutor, r.planId());
+            String subject = plan == null ? r.subjectCode() : plan.subjectCode();
+            String level = plan == null ? r.levelCode() : plan.levelCode();
+            if (subject == null || level == null) throw new ApiException(HttpStatus.BAD_REQUEST, "SUBJECT_REQUIRED", "Chọn kỳ học, hoặc môn và cấp");
+            jdbc.sql("INSERT INTO exam_drafts (id, tutor_id, plan_id, title, kind, subject_code, level_code, grade, duration_minutes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 45)")
+                    .params(id, tutor, r.planId(), r.title() == null || r.title().isBlank() ? "Đề mới" : r.title().strip(),
+                            (r.kind() == null ? Kind.PERIODIC : r.kind()).name(), subject, level, r.grade()).update();
+        }
+        Draft d = drafts.get(id, tutor);
+        drafts.copy(d, source, d.revision());
+        return view(id, tutor);
+    }
+
+    @GetMapping
+    DraftPage list(@AuthenticationPrincipal Jwt jwt, @RequestParam(defaultValue = "ACTIVE") Status status,
+                   @RequestParam(defaultValue = "0") @Min(0) int page, @RequestParam(defaultValue = "20") @Min(1) @Max(50) int size) {
+        long total = jdbc.sql("SELECT count(*) FROM exam_drafts WHERE tutor_id = ? AND status = ?").params(caller(jwt), status.name()).query(Long.class).single();
+        List<DraftSummary> items = jdbc.sql("""
+                SELECT d.*, (SELECT count(*) FROM draft_questions q WHERE q.draft_id = d.id) AS question_count FROM exam_drafts d
+                WHERE d.tutor_id = ? AND d.status = ? ORDER BY d.updated_at DESC, d.id LIMIT ? OFFSET ?""")
+                .params(caller(jwt), status.name(), size, (long) page * size).query(DraftSummary.class).list();
+        return new DraftPage(items, page, size, total);
+    }
+
+    @GetMapping("/{id}")
+    DraftView get(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) { return view(id, caller(jwt)); }
+
+    /** Settings of the draft. Subject and level never change, because the topics depend on them. */
+    @PatchMapping("/{id}")
+    @Transactional
+    DraftView update(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody UpdateRequest r) {
+        UUID tutor = caller(jwt);
+        Draft d = r.status() == Status.ACTIVE ? drafts.find(id, tutor, " FOR UPDATE") : drafts.lock(id, tutor);
+        Drafts.sameRevision(d, r.revision());
+        if (r.planId() != null) {
+            requireSameSubject(d, myPlan(tutor, r.planId()));
+        }
+        if (r.config() != null && r.config().topics() != null) r.config().topics().forEach(t -> topics.require(t.topicId(), d.subjectCode(), d.levelCode()));
+        drafts.settings(id, r.planId() == null ? d.planId() : r.planId(), r.title() == null ? d.title() : r.title().strip(),
+                r.kind() == null ? d.kind() : r.kind().name(), r.grade() == null ? d.grade() : r.grade(),
+                r.instructions() == null ? d.instructions() : r.instructions().strip(), r.durationMinutes() == null ? d.durationMinutes() : r.durationMinutes(),
+                r.config() == null ? d.config() : r.config(), r.status() == null ? d.status() : r.status().name());
+        drafts.bump(id);
+        return view(id, tutor);
+    }
+
+    /** One question, blank or filled in, or copies of questions from the bank and from my other drafts and exams. */
+    @PostMapping("/{id}/questions")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Transactional
+    DraftView add(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody AddRequest r) {
+        Draft d = drafts.lock(id, caller(jwt));
+        int version = drafts.bump(id);
+        List<UUID> before = drafts.questions(id).stream().map(DraftQuestion::id).toList();
+        if (r.fromQuestionIds() != null) {
+            drafts.copy(d, r.fromQuestionIds(), version);
+        } else {
+            drafts.requireRoom(id, 1);
+            QuestionRequest q = r.question() == null ? new QuestionRequest(null, null, null, null, null, null, null, null, null) : r.question();
+            boolean unread = Boolean.FALSE.equals(q.reviewed());
+            UUID source = r.sourceQuestionId() != null && bank.usable(r.sourceQuestionId(), d.subjectCode(), d.levelCode(), d.tutorId()) ? r.sourceQuestionId() : null;
+            DraftQuestion filled = edited(d, BLANK, q);
+            drafts.save(id, new DraftQuestion(UUID.randomUUID(), 0, filled.type(), filled.maxPoints(), filled.topicId(), filled.topic(), filled.difficulty(),
+                    filled.content(), filled.options(), filled.correct(), filled.explanation(), version, false, !unread, unread ? "AI" : source == null ? "MANUAL" : "BANK",
+                    unread ? "AI" : "TUTOR", source, null, false), version);
+        }
+        if (r.position() != null && r.position() <= before.size()) {
+            List<UUID> order = new ArrayList<>(before);
+            order.addAll(r.position() - 1, drafts.questions(id).stream().map(DraftQuestion::id).filter(q -> !before.contains(q)).toList());
+            drafts.arrange(id, order);
+        }
+        return view(id, d.tutorId());
+    }
+
+    @PatchMapping("/{id}/questions/{questionId}")
+    @Transactional
+    QuestionView edit(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @PathVariable UUID questionId, @Valid @RequestBody QuestionRequest r) {
+        Draft d = drafts.lock(id, caller(jwt));
+        DraftQuestion now = drafts.question(id, questionId);
+        DraftQuestion wanted = edited(d, now, r);
+        boolean sameText = wanted.sameText(now);
+        // The browser sends a change again when the reply was lost: the text is already there, so there is nothing to refuse.
+        if (sameText && wanted.reviewed() == now.reviewed()) return new QuestionView(now, d.revision());
+        if (!Objects.equals(r.version(), now.version())) {
+            throw new ApiException(HttpStatus.CONFLICT, "QUESTION_CHANGED", "Câu này vừa được sửa ở nơi khác", now);
+        }
+        int version = drafts.bump(id);
+        drafts.save(id, sameText ? wanted : wanted.byTutor(), version);
+        return new QuestionView(drafts.question(id, questionId), version);
+    }
+
+    @PostMapping("/{id}/questions/bulk")
+    @Transactional
+    DraftView bulk(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody BulkRequest r) {
+        Draft d = drafts.lock(id, caller(jwt), r.revision());
+        List<DraftQuestion> all = drafts.questions(id);
+        List<DraftQuestion> chosen = all.stream().filter(q -> r.ids().contains(q.id())).toList();
+        if (chosen.size() != new HashSet<>(r.ids()).size()) throw Drafts.noQuestion();
+        int version = drafts.bump(id);
+        switch (r.action()) {
+            case DELETE -> {
+                drafts.delete(id, r.ids());
+                drafts.arrange(id, all.stream().map(DraftQuestion::id).filter(q -> !r.ids().contains(q)).toList());
+            }
+            case DUPLICATE -> {
+                drafts.requireRoom(id, chosen.size());
+                List<UUID> order = new ArrayList<>();
+                for (DraftQuestion q : all) {
+                    order.add(q.id());
+                    if (!chosen.contains(q)) continue;
+                    UUID copy = UUID.randomUUID();
+                    drafts.save(id, q.copy(copy), version);
+                    order.add(copy);
+                }
+                drafts.arrange(id, order);
+            }
+            case LOCK, UNLOCK -> jdbc.sql("UPDATE draft_questions SET locked = :locked WHERE draft_id = :draft AND id IN (:ids)")
+                    .param("locked", r.action() == Action.LOCK).param("draft", id).param("ids", r.ids()).update();
+            case SET_DIFFICULTY -> {
+                if (r.value() == null || !r.value().matches("[123]")) throw invalidValue("Độ khó phải là 1, 2 hoặc 3");
+                chosen.forEach(q -> drafts.save(id, edited(d, q, new QuestionRequest(null, null, Integer.valueOf(r.value()), null, null, null, null, null, null)).byTutor(), version));
+            }
+            case SET_TOPIC -> {
+                UUID topic;
+                try {
+                    topic = UUID.fromString(String.valueOf(r.value()));
+                } catch (IllegalArgumentException e) {
+                    throw invalidValue("Chủ đề không hợp lệ");
+                }
+                topics.require(topic, d.subjectCode(), d.levelCode());
+                chosen.forEach(q -> drafts.save(id, edited(d, q, new QuestionRequest(null, topic, null, null, null, null, null, null, null)).byTutor(), version));
+            }
+        }
+        return view(id, d.tutorId());
+    }
+
+    @PutMapping("/{id}/order")
+    @Transactional
+    DraftView order(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody OrderRequest r) {
+        Draft d = drafts.lock(id, caller(jwt), r.revision());
+        List<UUID> now = drafts.questions(id).stream().map(DraftQuestion::id).toList();
+        if (now.size() != r.questionIds().size() || !new HashSet<>(now).equals(new HashSet<>(r.questionIds()))) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_ORDER", "Thứ tự mới phải có đủ các câu của đề");
+        }
+        drafts.arrange(id, r.questionIds());
+        drafts.bump(id);
+        return view(id, d.tutorId());
+    }
+
+    /** Random questions, 30/50/20 easy/medium/hard, never one the draft already has. */
+    @PostMapping("/{id}/pick-from-bank")
+    @Transactional
+    DraftView pick(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody PickRequest r) {
+        Draft d = drafts.lock(id, caller(jwt));
+        List<UUID> used = drafts.questions(id).stream().map(DraftQuestion::sourceQuestionId).filter(Objects::nonNull).toList();
+        List<Candidate> candidates = bank.candidates(d.subjectCode(), d.levelCode(), d.tutorId(), r.topicIds() == null ? List.of() : r.topicIds(), used);
+        if (candidates.size() < r.count()) {
+            throw new ApiException(HttpStatus.CONFLICT, "NOT_ENOUGH_QUESTIONS",
+                    "Ngân hàng chỉ còn " + candidates.size() + " câu phù hợp, cần " + r.count(), Map.of("available", candidates.size()));
+        }
+        drafts.copy(d, QuestionBank.pick(candidates, r.count(), ThreadLocalRandom.current()), drafts.bump(id));
+        return view(id, d.tutorId());
+    }
+
+    /** shuffle: check for an exam whose options are shown in another order. */
+    @GetMapping("/{id}/validation")
+    Validation validation(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @RequestParam(defaultValue = "false") boolean shuffle) {
+        List<Issue> issues = DraftRules.check(drafts.questions(drafts.get(id, caller(jwt)).id()), shuffle);
+        return new Validation(DraftRules.ready(issues), issues);
+    }
+
+    @GetMapping("/{id}/versions")
+    List<Version> versions(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) { return drafts.versions(drafts.get(id, caller(jwt)).id()); }
+
+    @PostMapping("/{id}/versions")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Transactional
+    Version saveVersion(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody VersionRequest r) {
+        drafts.saveVersion(drafts.lock(id, caller(jwt)), "MANUAL", r.note() == null || r.note().isBlank() ? null : r.note().strip());
+        return drafts.versions(id).getFirst();
+    }
+
+    @PostMapping("/{id}/versions/{no}/restore")
+    @Transactional
+    DraftView restore(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @PathVariable int no, @Valid @RequestBody RestoreRequest r) {
+        Draft d = drafts.lock(id, caller(jwt), r.revision());
+        drafts.restore(d, no);
+        return view(id, d.tutorId());
+    }
+
+    /**
+     * Gives the draft to the learner of one of my periods. The exam gets its own copy of the questions, so later edits never reach it.
+     * The draft stays and can be assigned again. A request that was done gets its answer before anything else is checked, because time, the
+     * period and the draft may have moved on since; the lock on the draft makes a second one wait for the first.
+     */
+    @PostMapping("/{id}/assign")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Transactional
+    Assigned assign(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody AssignRequest r) {
+        UUID tutor = caller(jwt);
+        drafts.find(id, tutor, " FOR UPDATE");
+        Optional<Assigned> done = assigned(tutor, id, r);
+        if (done.isPresent()) return done.get();
+        Draft d = drafts.lock(id, tutor, r.revision());
+        PlanSummary plan = myPlan(tutor, r.planId());
+        Exams.requireWindow(r.openAt(), r.dueAt());
+        UUID chain = booking.chain(plan.id()).getFirst().id();
+        requireSameSubject(d, plan);
+        if (!(d.kind().equals("FINAL") ? RUNNING_OR_ENDED : RUNNING).contains(plan.status())) {
+            throw new ApiException(HttpStatus.CONFLICT, "PLAN_NOT_ACTIVE", "Chỉ giao bài cho kỳ học đã chốt; kỳ đã kết thúc chỉ nhận bài cuối kỳ");
+        }
+        List<DraftQuestion> questions = drafts.questions(id);
+        List<Issue> errors = DraftRules.check(questions, r.shuffleOptions()).stream().filter(i -> i.level() == DraftRules.Level.ERROR).toList();
+        if (!errors.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "DRAFT_INVALID", "Đề còn " + errors.size() + " lỗi, chưa giao được", errors);
+        if (!Boolean.TRUE.equals(r.acceptMock()) && questions.stream().anyMatch(DraftRules::sample)) {
+            throw new ApiException(HttpStatus.CONFLICT, "MOCK_QUESTIONS", "Đề có câu mô phỏng. Xác nhận vẫn giao, hoặc viết lại các câu đó");
+        }
+
+        UUID version = drafts.saveVersion(d, "ASSIGNED", null);
+        UUID exam = UUID.randomUUID();
+        int added = jdbc.sql("""
+                INSERT INTO exams (id, plan_id, tutor_id, learner_id, kind, subject_code, level_code, title, question_count, duration_minutes, instructions,
+                    shuffle_options, open_at, due_at, answer_policy, snapshot_at, chain_id, draft_version_id, client_request_id, client_request)
+                SELECT :exam, :plan, tutor_id, :learner, kind, subject_code, level_code, title, (SELECT count(*) FROM draft_questions WHERE draft_id = :draft),
+                    duration_minutes, instructions, :shuffle, cast(:open AS timestamptz), cast(:due AS timestamptz), :policy, app_now(), :chain, :version, :request,
+                    :content
+                FROM exam_drafts WHERE id = :draft ON CONFLICT (tutor_id, client_request_id) DO NOTHING""")
+                .param("exam", exam).param("plan", plan.id()).param("learner", plan.learnerId()).param("draft", id).param("shuffle", r.shuffleOptions())
+                .param("open", r.openAt()).param("due", r.dueAt()).param("policy", r.policy().name())
+                .param("chain", chain).param("version", version).param("request", r.clientRequestId()).param("content", r.content(id)).update();
+        if (added == 0) throw idReused(); // the same id came for another draft at the same moment
+        jdbc.sql("""
+                INSERT INTO exam_questions (id, exam_id, position, source_question_id, topic_id, topic, difficulty, type, max_points, content,
+                    option_a, option_b, option_c, option_d, correct, explanation)
+                SELECT gen_random_uuid(), :exam, q.position, q.source_question_id, t.id, t.name, q.difficulty, q.type, q.max_points, q.content,
+                    nullif(q.option_a, ''), nullif(q.option_b, ''), nullif(q.option_c, ''), nullif(q.option_d, ''), q.correct, q.explanation
+                FROM draft_questions q JOIN topics t ON t.id = q.topic_id WHERE q.draft_id = :draft""").param("exam", exam).param("draft", id).update();
+        Map<String, Object> event = new HashMap<>(Map.of("examId", exam, "planId", plan.id(), "learnerId", plan.learnerId(), "tutorId", tutor,
+                "kind", d.kind(), "title", d.title()));
+        if (r.openAt() != null) event.put("openAt", r.openAt().toInstant());
+        if (r.dueAt() != null) event.put("dueAt", r.dueAt().toInstant());
+        outbox.add("assessment.events", exam.toString(), "EXAM_ASSIGNED", event);
+        return new Assigned(exam);
+    }
+
+    /** The exam this request made before, if any. */
+    private Optional<Assigned> assigned(UUID tutor, UUID draft, AssignRequest r) {
+        return jdbc.sql("SELECT id, client_request FROM exams WHERE tutor_id = ? AND client_request_id = ?").params(tutor, r.clientRequestId()).query(Done.class)
+                .optional().map(done -> {
+                    if (done.clientRequest() != null && !done.clientRequest().equals(r.content(draft))) throw idReused();
+                    return new Assigned(done.id());
+                });
+    }
+
+    private static ApiException idReused() {
+        return new ApiException(HttpStatus.CONFLICT, "REQUEST_ID_REUSED", "Yêu cầu này trùng mã với một lần giao bài khác. Tải lại trang rồi giao lại");
+    }
+
+    /** The question with the fields of the request put over it. */
+    private DraftQuestion edited(Draft d, DraftQuestion q, QuestionRequest r) {
+        boolean newTopic = r.topicId() != null && !r.topicId().equals(q.topicId()); // the present one may be hidden by now, and may stay
+        Topic topic = newTopic ? topics.require(r.topicId(), d.subjectCode(), d.levelCode()) : null;
+        Set<Clear> clear = r.clear() == null ? Set.of() : r.clear();
+        boolean noTopic = clear.contains(Clear.TOPIC);
+        return new DraftQuestion(q.id(), q.position(), q.type(), q.maxPoints(), newTopic ? topic.id() : noTopic ? null : q.topicId(),
+                newTopic ? topic.name() : noTopic ? null : q.topic(),
+                r.difficulty() == null ? q.difficulty() : r.difficulty(), r.content() == null ? q.content() : r.content(),
+                r.options() == null ? q.options() : r.options(), r.correct() != null ? r.correct() : clear.contains(Clear.CORRECT) ? null : q.correct(),
+                r.explanation() == null ? q.explanation() : r.explanation(), q.version(), q.locked(), r.reviewed() == null ? q.reviewed() : r.reviewed(),
+                q.origin(), q.lastChangedBy(), q.sourceQuestionId(), q.aiTaskId(), q.editedByTutor());
+    }
+
+    private PlanSummary myPlan(UUID tutor, UUID planId) {
+        PlanSummary plan = booking.plan(planId);
+        if (!plan.tutorId().equals(tutor)) throw BookingClient.notFound();
+        return plan;
+    }
+
+    private static void requireSameSubject(Draft d, PlanSummary plan) {
+        if (!plan.subjectCode().equals(d.subjectCode()) || !plan.levelCode().equals(d.levelCode())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "PLAN_MISMATCH", "Kỳ học này khác môn hoặc cấp với đề");
+        }
+    }
+
+    private DraftView view(UUID id, UUID tutor) { return new DraftView(drafts.get(id, tutor), drafts.questions(id)); }
+
+    private static ApiException invalidValue(String message) { return new ApiException(HttpStatus.BAD_REQUEST, "INVALID_VALUE", message); }
+
+    private static UUID caller(Jwt jwt) { return UUID.fromString(jwt.getSubject()); }
+}

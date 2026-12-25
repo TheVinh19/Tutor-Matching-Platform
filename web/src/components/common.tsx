@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -17,6 +17,17 @@ export function PageTitle({ title, description, children }: { title: string; des
         {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
       </div>
       {children}
+    </div>
+  );
+}
+
+/** Row of tabs; the caller renders the panel of the chosen one. */
+export function TabBar<T extends string>({ tabs, value, onChange }: { tabs: readonly (readonly [T, string])[]; value: T; onChange: (tab: T) => void }) {
+  return (
+    <div className="mb-4 flex flex-wrap gap-1.5" role="tablist">
+      {tabs.map(([key, label]) => (
+        <Button key={key} role="tab" aria-selected={value === key} size="sm" variant={value === key ? "default" : "outline"} onClick={() => onChange(key)}>{label}</Button>
+      ))}
     </div>
   );
 }
@@ -116,7 +127,7 @@ export function Field({ label, optional, hint, children }: { label: string; opti
 export function useAction() {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<Error | null>(null);
-  async function run(fn: () => Promise<unknown>) {
+  const run = useCallback(async (fn: () => Promise<unknown>) => {
     setPending(true);
     setError(null);
     try {
@@ -128,7 +139,7 @@ export function useAction() {
     } finally {
       setPending(false);
     }
-  }
+  }, []);
   return { pending, error, run };
 }
 

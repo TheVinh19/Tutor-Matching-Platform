@@ -1,7 +1,6 @@
 package vn.giasu.ai.learning;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -16,46 +15,23 @@ import vn.giasu.ai.Clients.Gradebook;
 import vn.giasu.ai.Clients.GradebookEntry;
 import vn.giasu.ai.Clients.PlanSummary;
 import vn.giasu.ai.Clients.Progress;
-import vn.giasu.ai.Clients.Result;
-import vn.giasu.ai.Clients.ResultItem;
-import vn.giasu.ai.Clients.TopicScore;
 import vn.giasu.common.web.ApiException;
 
 /**
- * P17 learning assistant on top of P16 results: explains wrong answers from the question bank's explanations, points to topics to
- * review, and sums up a learner's level for the tutor. Retrieval mode: the text comes from stored explanations and scores, no model.
+ * P17 learning assistant on top of P16 results: sums up a learner's level for the tutor. Retrieval mode: the text comes from stored
+ * scores, no model.
  */
 @RestController
 class LearningController {
     static final double STRONG = 80;
     static final double WEAK = 50;
 
-    record WrongItem(int position, String topic, String content, String chosen, String correctOption, String correctText, String explanation) {}
-    record Review(String topic, double percent, String advice) {}
-    record Explain(UUID examId, String title, double percent, List<WrongItem> wrong, List<Review> review) {}
     record Summary(UUID planId, int examsTaken, Double placementPercent, Double latestPercent, List<String> strengths, List<String> weaknesses,
                    List<String> improved, List<String> declined, String text) {}
 
     private final Clients clients;
 
     LearningController(Clients clients) { this.clients = clients; }
-
-    @GetMapping("/api/v1/ai/learning/exams/{examId}/explain")
-    @PreAuthorize("hasAnyRole('LEARNER', 'TUTOR')")
-    Explain explain(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID examId) {
-        Result r = clients.examResult(examId);
-        UUID me = UUID.fromString(jwt.getSubject());
-        if (!me.equals(r.exam().learnerId()) && !me.equals(r.exam().tutorId())) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "Không phải bài kiểm tra của bạn");
-        }
-        List<WrongItem> wrong = r.items().stream().filter(i -> !i.correct()).map(i -> new WrongItem(i.position(), i.topic(), i.content(), i.chosen(),
-                i.correctOption(), optionText(i), i.explanation() == null || i.explanation().isBlank() ? "Câu này chưa có lời giải thích." : i.explanation()))
-                .toList();
-        List<Review> review = r.byTopic().stream().filter(t -> t.percent() < STRONG).sorted(Comparator.comparingDouble(TopicScore::percent))
-                .map(t -> new Review(t.topic(), t.percent(), t.percent() < WEAK ? "Cần ôn lại từ kiến thức nền của chủ đề này"
-                        : "Nắm được cơ bản, nên luyện thêm bài tập")).toList();
-        return new Explain(examId, r.exam().title(), r.percent(), wrong, review);
-    }
 
     /** For the plan's tutor (and the learner): strengths, weak topics and change since the placement test, across renewed periods. */
     @GetMapping("/api/v1/ai/learning/plans/{planId}/summary")
@@ -84,10 +60,5 @@ class LearningController {
         if (!improved.isEmpty()) text.add("Tiến bộ so với đầu vào: " + String.join(", ", improved) + ".");
         if (!declined.isEmpty()) text.add("Giảm so với đầu vào: " + String.join(", ", declined) + ".");
         return new Summary(planId, done.size(), placement, latest, strengths, weaknesses, improved, declined, String.join(" ", text));
-    }
-
-    private static String optionText(ResultItem i) {
-        int index = i.correctOption() == null ? -1 : "ABCD".indexOf(i.correctOption());
-        return index < 0 || i.options() == null || index >= i.options().size() ? null : i.options().get(index);
     }
 }

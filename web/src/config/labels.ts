@@ -1,6 +1,6 @@
 import type { ChargeKind, ChargeStatus, EvidenceKind, FundKind, FundStatus, LedgerState, OrderStatus, PayoutLineResult, PayoutStatus, ReceiptStatus, ReconcileKind, ReconcileSource, ReconcileStatus, RecoveryView, Refund, RefundReason, WaitingReceipt,
-  AiCallStatus, AiFeature, AiProvider, CaseInfo, CaseOutcome, Channel, ExamKind, ExpEntry, Mode, PlanStatus, ProfileStatus, QuestionStatus, RankFlag, ReviewStatus, SessionStatus, Strike,
-  StrikeProposal, TicketCategory, TicketStatus,
+  AiCallStatus, AiFeature, AiMinorsRule, AiProvider, AnswerPolicy, CaseInfo, CaseOutcome, Channel, DraftVersion, ExamKind, ExamState, ExpEntry, Mode, PlanStatus, ProfileStatus, QuestionStatus, RankFlag, ReviewStatus, SessionStatus, Strike,
+  StrikeProposal, TicketCategory, TicketStatus, Topic, Trend,
 } from "@/types/api";
 
 export type Tone = "default" | "secondary" | "outline" | "destructive" | "success" | "warning" | "info";
@@ -131,11 +131,28 @@ export const PARTY_LABEL = { LEARNER: "Học sinh", TUTOR: "Gia sư" } as const;
 export const CLOSED_PLAN: PlanStatus[] = ["HOAN_TAT_NGHIA_VU", "KET_THUC_CO_HOAN_MOT_PHAN"];
 
 // ---- P16 / P18 ----
-export const EXAM_KIND: Record<ExamKind, string> = { PLACEMENT: "Đầu kỳ", PERIODIC: "Định kỳ", FINAL: "Cuối kỳ" };
+export const EXAM_KIND: Record<ExamKind, string> = {
+  PLACEMENT: "Đầu kỳ", PERIODIC: "Định kỳ", MIDTERM: "Giữa kỳ", FINAL: "Cuối kỳ", CUSTOM: "Tùy chọn",
+};
+export const EXAM_STATE: Record<ExamState, [string, Tone]> = {
+  SCHEDULED: ["Chưa mở", "secondary"], OPEN: ["Chưa làm", "secondary"], IN_PROGRESS: ["Đang làm", "info"], SUBMITTED: ["Đã nộp", "success"],
+  MISSED: ["Quá hạn, chưa làm", "destructive"], CANCELLED: ["Đã thu hồi", "outline"],
+};
+/** What the server's comparison rules say about a topic or a whole exam. */
+export const TREND: Record<Trend, string> = {
+  IMPROVED: "Tiến bộ", DECLINED: "Giảm", UNCLEAR: "Chưa rõ thay đổi", NOT_ENOUGH_DATA: "Chưa đủ dữ liệu", NOT_COMPARABLE: "Không so được",
+};
+export const ANSWER_POLICY: Record<AnswerPolicy, string> = { AFTER_SUBMIT: "Ngay sau khi nộp", WHEN_RELEASED: "Khi tôi mở đáp án" };
+export const VERSION_REASON: Record<DraftVersion["reason"], string> = {
+  MANUAL: "Bạn tự lưu", BEFORE_AI: "Trước khi dùng đề xuất của AI", BEFORE_RESTORE: "Trước khi quay lại bản cũ", ASSIGNED: "Bản đã giao",
+};
 export const DIFFICULTY_LABEL = ["", "Dễ", "Trung bình", "Khó"];
 export const QUESTION_STATUS: Record<QuestionStatus, [string, Tone]> = {
   PENDING: ["Chờ duyệt", "warning"], APPROVED: ["Đã duyệt", "success"], REJECTED: ["Bị từ chối", "destructive"],
 };
+export const TOPIC_STATUS: Record<Topic["status"], [string, Tone]> = { ACTIVE: ["Đang dùng", "success"], HIDDEN: ["Đã ẩn", "outline"] };
+/** School grades of each level. */
+export const GRADES: Record<string, number[]> = { TIEU_HOC: [1, 2, 3, 4, 5], THCS: [6, 7, 8, 9], THPT: [10, 11, 12], LUYEN_THI: [12] };
 export const QUESTION_ORIGIN: Record<string, string> = { MANUAL: "Admin soạn", IMPORT: "Nhập CSV", TUTOR: "Gia sư", AI: "AI nháp" };
 export const TICKET_CATEGORY: Record<TicketCategory, string> = {
   SCHEDULE: "Lịch học", TUTOR: "Gia sư", PAYMENT: "Thanh toán", TECHNICAL: "Lỗi kỹ thuật", FEEDBACK: "Góp ý", OTHER: "Khác",
@@ -160,6 +177,11 @@ export const AI_PROVIDER: Record<AiProvider, string> = {
   OPENAI: "OpenAI", GEMINI: "Google Gemini", CLAUDE: "Anthropic Claude", MOCK: "Mock (không gọi mạng)",
 };
 export const AI_FEATURE: Record<AiFeature, string> = {
-  CHAT: "Hỏi đáp", EXPLAIN: "Giải thích câu sai", SUMMARY: "Tóm tắt trình độ", QUESTION_DRAFT: "Soạn nháp câu hỏi", TEST: "Thử prompt",
+  CHAT: "Hỏi đáp", GENERATE: "Tạo đề", EDIT: "Sửa đề", REVIEW: "Rà soát đề", REPORT: "Báo cáo", PRACTICE: "Tự luyện", EXPLAIN: "Hỏi thêm, giải thích",
+  TEST: "Thử prompt",
 };
-export const AI_STATUS: Record<AiCallStatus, string> = { OK: "Thành công", ERROR: "Lỗi", BLOCKED: "Bị chặn" };
+export const AI_MINORS_RULE: Record<AiMinorsRule, string> = {
+  NOT_ALLOWED: "Không cho người dưới 18 tuổi dùng", GUARDIAN_CONSENT: "Cần cha mẹ hoặc người giám hộ đồng ý", SAFEGUARDS: "Cần biện pháp bảo vệ người dưới 18 tuổi",
+  NONE: "Không có điều kiện về tuổi",
+};
+export const AI_STATUS: Record<AiCallStatus, string> = { OK: "Thành công", ERROR: "Lỗi", INVALID: "Sai định dạng", BLOCKED: "Bị chặn" };

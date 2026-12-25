@@ -32,11 +32,6 @@ public class Clients {
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record TopicScore(String topic, int correct, int total, double percent) {}
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record ResultItem(int position, String topic, String content, List<String> options, String chosen, String correctOption,
-                             boolean correct, String explanation) {}
-    @JsonIgnoreProperties(ignoreUnknown = true)
-    public record Result(Exam exam, double percent, List<TopicScore> byTopic, List<ResultItem> items) {}
-    @JsonIgnoreProperties(ignoreUnknown = true)
     public record GradebookEntry(Exam exam, Double percent, List<TopicScore> byTopic) {}
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record Progress(String topic, Double placementPercent, Double latestPercent, Double change) {}
@@ -83,18 +78,6 @@ public class Clients {
             return ref == null ? null : ref.id();
         } catch (RestClientException e) {
             throw unavailable("CARE_UNAVAILABLE", "Bộ phận hỗ trợ tạm thời không nhận phiếu, vui lòng thử lại");
-        }
-    }
-
-    public Result examResult(UUID examId) {
-        try {
-            return assessment.get().uri("/api/v1/assessments/internal/exams/{id}/result", examId).retrieve().body(Result.class);
-        } catch (HttpClientErrorException.NotFound e) {
-            throw new ApiException(HttpStatus.NOT_FOUND, "EXAM_NOT_FOUND", "Không tìm thấy bài kiểm tra");
-        } catch (HttpClientErrorException.Conflict e) {
-            throw new ApiException(HttpStatus.CONFLICT, "NOT_SUBMITTED", "Bài chưa nộp nên chưa có lời giải thích");
-        } catch (RestClientException e) {
-            throw unavailable("ASSESSMENT_UNAVAILABLE", "Dịch vụ khảo thí tạm thời không phản hồi");
         }
     }
 

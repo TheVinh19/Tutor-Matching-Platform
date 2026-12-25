@@ -1,10 +1,11 @@
 package vn.giasu.common.security;
 
+import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.UUID;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.client.ClientHttpRequestFactory;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 
 /**
@@ -13,6 +14,8 @@ import org.springframework.web.client.RestClient;
  */
 public class InternalClients {
     public static final String SERVICE_ROLE = "SERVICE";
+    private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
+    private static final Duration READ_TIMEOUT = Duration.ofSeconds(30);
     private final JwtIssuer issuer;
     private final String serviceName;
 
@@ -21,20 +24,24 @@ public class InternalClients {
         this.serviceName = serviceName;
     }
 
+    /** Waits at most 30 seconds for an answer: with no limit one stuck service would hold the threads of all that call it. */
     public RestClient create(String baseUrl) {
-        return create(baseUrl, null);
+        return create(baseUrl, READ_TIMEOUT);
     }
 
-    public RestClient create(String baseUrl, ClientHttpRequestFactory requestFactory) {
+    /** For work known to take longer, or a caller that cannot wait that long. */
+    public RestClient create(String baseUrl, Duration readTimeout) {
+        var requests = new JdkClientHttpRequestFactory(HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build());
+        requests.setReadTimeout(readTimeout);
         UUID serviceId = UUID.nameUUIDFromBytes(serviceName.getBytes(StandardCharsets.UTF_8));
-        var builder = RestClient.builder()
+        return RestClient.builder()
                 .baseUrl(baseUrl)
+                .requestFactory(requests)
                 .requestInterceptor((request, body, execution) -> {
                     String token = issuer.issue(serviceId, SERVICE_ROLE, serviceName, Duration.ofMinutes(5)).getTokenValue();
                     request.getHeaders().set(HttpHeaders.AUTHORIZATION, "Bearer " + token);
                     return execution.execute(request, body);
-                });
-        if (requestFactory != null) builder.requestFactory(requestFactory);
-        return builder.build();
+                })
+                .build();
     }
 }

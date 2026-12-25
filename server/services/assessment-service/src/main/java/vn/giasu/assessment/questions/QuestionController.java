@@ -11,9 +11,12 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -27,6 +30,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import vn.giasu.assessment.topics.Topics;
+import vn.giasu.assessment.topics.Topics.Topic;
 import vn.giasu.common.web.ApiException;
 
 /**
@@ -38,7 +43,7 @@ class QuestionController {
     record QuestionRequest(
             @NotBlank @Pattern(regexp = "[A-Z0-9_]{2,32}") String subjectCode,
             @NotBlank @Pattern(regexp = "[A-Z0-9_]{2,32}") String levelCode,
-            @NotBlank @Size(max = 100) String topic,
+            @NotNull UUID topicId,
             @NotNull @Min(1) @Max(3) Integer difficulty,
             @NotBlank @Size(min = 5, max = 4000) String content,
             @NotNull @Size(min = 4, max = 4) List<@NotBlank @Size(max = 1000) String> options,
@@ -49,22 +54,26 @@ class QuestionController {
     record ImportResult(int imported) {}
     record LineError(int line, String message) {}
     record NoteRequest(@Size(max = 1000) String note) {}
-    public record Question(UUID id, String subjectCode, String levelCode, String topic, int difficulty, String content, String optionA,
-                           String optionB, String optionC, String optionD, String correct, String explanation, String source, String origin,
-                           String status, UUID ownerTutorId, UUID createdBy, UUID reviewedBy, String reviewNote, OffsetDateTime createdAt,
-                           OffsetDateTime reviewedAt) {}
+    public record Question(UUID id, String subjectCode, String levelCode, Integer grade, UUID topicId, String topic, int difficulty,
+                           String content, String optionA, String optionB, String optionC, String optionD, String correct, String explanation,
+                           String source, String origin, String status, UUID ownerTutorId, UUID createdBy, UUID reviewedBy, String reviewNote,
+                           OffsetDateTime createdAt, OffsetDateTime reviewedAt) {}
+
+    record QuestionPage(List<Question> items, int page, int size, long total) {}
 
     static final String SELECT = """
-            SELECT id, subject_code, level_code, topic, difficulty, content, option_a, option_b, option_c, option_d, correct, explanation,
+            SELECT id, subject_code, level_code, grade, topic_id, topic, difficulty, content, option_a, option_b, option_c, option_d, correct, explanation,
                    source, origin, status, owner_tutor_id, created_by, reviewed_by, review_note, created_at, reviewed_at FROM questions""";
     static final int MAX_IMPORT_ROWS = 1000;
 
     private final JdbcClient jdbc;
     private final Validator validator;
+    private final Topics topics;
 
-    QuestionController(JdbcClient jdbc, Validator validator) {
+    QuestionController(JdbcClient jdbc, Validator validator, Topics topics) {
         this.jdbc = jdbc;
         this.validator = validator;
+        this.topics = topics;
     }
 
     @PostMapping("/api/v1/assessments/admin/questions")
@@ -88,6 +97,7 @@ class QuestionController {
         if (rows.size() - 1 > MAX_IMPORT_ROWS) throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_CSV", "Tối đa 1000 câu mỗi lần nhập");
         List<QuestionRequest> requests = new ArrayList<>();
         List<LineError> errors = new ArrayList<>();
+        Map<List<String>, List<Topic>> known = new HashMap<>();
         for (int i = 1; i < rows.size(); i++) {
             List<String> c = rows.get(i);
             if (c.size() == 1 && c.get(0).isBlank()) continue;
@@ -101,16 +111,25 @@ class QuestionController {
             } catch (NumberFormatException e) {
                 difficulty = null;
             }
-            QuestionRequest q = new QuestionRequest(c.get(0).strip().toUpperCase(), c.get(1).strip().toUpperCase(), c.get(2).strip(), difficulty,
+            int line = i + 1;
+            String subject = c.get(0).strip().toUpperCase();
+            String level = c.get(1).strip().toUpperCase();
+            String topicName = c.get(2).strip();
+            List<Topic> named = known.computeIfAbsent(List.of(subject, level, topicName), k -> topics.byName(subject, level, topicName));
+            Topic topic = named.isEmpty() ? null : named.getFirst();
+            if (named.isEmpty()) errors.add(new LineError(line, "topic: \"" + topicName + "\" không có trong danh mục " + subject + " " + level));
+            if (named.size() > 1) {
+                errors.add(new LineError(line, "topic: \"" + topicName + "\" có ở nhiều lớp ("
+                        + named.stream().map(t -> t.grade() == null ? "mọi lớp" : "lớp " + t.grade()).collect(Collectors.joining(", "))
+                        + "). Đổi tên các chủ đề cho khác nhau, hoặc nhập câu này bằng biểu mẫu"));
+            }
+            QuestionRequest q = new QuestionRequest(subject, level, topic == null ? null : topic.id(), difficulty,
                     c.get(4).strip(), List.of(c.get(5).strip(), c.get(6).strip(), c.get(7).strip(), c.get(8).strip()), c.get(9).strip().toUpperCase(),
                     c.size() > 10 ? c.get(10).strip() : "", c.size() > 11 ? c.get(11).strip() : "");
             Set<ConstraintViolation<QuestionRequest>> violations = validator.validate(q);
-            if (violations.isEmpty()) {
-                requests.add(q);
-            } else {
-                int line = i + 1;
-                violations.forEach(v -> errors.add(new LineError(line, v.getPropertyPath() + ": " + v.getMessage())));
-            }
+            violations.stream().filter(v -> !v.getPropertyPath().toString().equals("topicId")) // reported by name above
+                    .forEach(v -> errors.add(new LineError(line, v.getPropertyPath() + ": " + v.getMessage())));
+            if (violations.isEmpty()) requests.add(q);
         }
         if (!errors.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_CSV", "Tệp có dòng không hợp lệ", errors);
         UUID admin = UUID.fromString(jwt.getSubject());
@@ -160,6 +179,23 @@ class QuestionController {
                 .query(Question.class).list();
     }
 
+    /** What a tutor may put into a draft: the shared bank and their own questions. */
+    @GetMapping("/api/v1/assessments/questions/bank")
+    @PreAuthorize("hasRole('TUTOR')")
+    QuestionPage bank(@AuthenticationPrincipal Jwt jwt, @RequestParam String subject, @RequestParam String level, @RequestParam(required = false) UUID topicId,
+                      @RequestParam(required = false) Integer difficulty, @RequestParam(required = false) String q,
+                      @RequestParam(defaultValue = "0") @Min(0) int page, @RequestParam(defaultValue = "20") @Min(1) @Max(50) int size) {
+        Map<String, Object> params = new HashMap<>(Map.of("subject", subject, "level", level, "tutor", UUID.fromString(jwt.getSubject())));
+        StringBuilder where = new StringBuilder(" WHERE " + QuestionBank.USABLE);
+        if (topicId != null) { where.append(" AND topic_id = :topic"); params.put("topic", topicId); }
+        if (difficulty != null) { where.append(" AND difficulty = :difficulty"); params.put("difficulty", difficulty); }
+        if (q != null && !q.isBlank()) { where.append(" AND strpos(lower(content), lower(:q)) > 0"); params.put("q", q.strip()); }
+        long total = jdbc.sql("SELECT count(*) FROM questions" + where).params(params).query(Long.class).single();
+        List<Question> items = jdbc.sql(SELECT + where + " ORDER BY topic, difficulty, created_at, id LIMIT :limit OFFSET :offset").params(params)
+                .param("limit", size).param("offset", (long) page * size).query(Question.class).list();
+        return new QuestionPage(items, page, size, total);
+    }
+
     private Question review(Jwt jwt, UUID id, String to, String note) {
         int updated = jdbc.sql("UPDATE questions SET status = ?, reviewed_by = ?, review_note = ?, reviewed_at = app_now() WHERE id = ? AND status = 'PENDING'")
                 .params(to, UUID.fromString(jwt.getSubject()), note == null || note.isBlank() ? null : note.strip(), id).update();
@@ -172,12 +208,14 @@ class QuestionController {
 
     UUID insert(QuestionRequest r, String origin, String status, UUID owner, UUID createdBy, UUID reviewedBy) {
         UUID id = UUID.randomUUID();
+        Topic topic = topics.require(r.topicId(), r.subjectCode(), r.levelCode());
         jdbc.sql("""
-                INSERT INTO questions (id, subject_code, level_code, topic, difficulty, content, option_a, option_b, option_c, option_d, correct,
+                INSERT INTO questions (id, subject_code, level_code, grade, topic_id, topic, difficulty, content, option_a, option_b, option_c, option_d, correct,
                     explanation, source, origin, status, owner_tutor_id, created_by, reviewed_by, reviewed_at)
-                VALUES (:id, :subject, :level, :topic, :difficulty, :content, :a, :b, :c, :d, :correct, :explanation, :source, :origin, :status,
+                VALUES (:id, :subject, :level, :grade, :topicId, :topic, :difficulty, :content, :a, :b, :c, :d, :correct, :explanation, :source, :origin, :status,
                     cast(:owner AS uuid), :createdBy, cast(:reviewedBy AS uuid), CASE WHEN cast(:reviewedBy AS uuid) IS NULL THEN NULL ELSE app_now() END)""")
-                .param("id", id).param("subject", r.subjectCode()).param("level", r.levelCode()).param("topic", r.topic().strip())
+                .param("id", id).param("subject", r.subjectCode()).param("level", r.levelCode()).param("grade", topic.grade())
+                .param("topicId", topic.id()).param("topic", topic.name())
                 .param("difficulty", r.difficulty()).param("content", r.content().strip())
                 .param("a", r.options().get(0).strip()).param("b", r.options().get(1).strip())
                 .param("c", r.options().get(2).strip()).param("d", r.options().get(3).strip()).param("correct", r.correct())

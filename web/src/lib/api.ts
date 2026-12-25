@@ -1,19 +1,35 @@
 /** Error body from the backend: {code,message,details,requestId}. */
 export class ApiError extends Error {
-  constructor(public status: number, public code: string, message: string, public details?: unknown) {
+  status: number;
+  code: string;
+  details?: unknown;
+  constructor(status: number, code: string, message: string, details?: unknown) {
     super(message);
+    this.status = status;
+    this.code = code;
+    this.details = details;
   }
 }
 
+function parsed(text: string): unknown {
+  try { return JSON.parse(text); } catch { return null; }
+}
+
 /** Calls the gateway through the /bff proxy. path starts with /v1/... */
-export async function api<T = unknown>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
+export async function api<T = unknown>(path: string, init?: { method?: string; body?: unknown; signal?: AbortSignal }): Promise<T> {
   const response = await fetch(`/bff${path}`, {
     method: init?.method ?? "GET",
+    signal: init?.signal,
     headers: init?.body !== undefined ? { "Content-Type": "application/json" } : undefined,
     body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
   });
   if (response.status === 204) return undefined as T;
-  const data = await response.json().catch(() => null);
+  // Breaking off on the way is a lost connection, not an empty answer. An error is known by its status even so.
+  const text = await response.text().catch((e) => {
+    if (response.ok) throw e;
+    return "";
+  });
+  const data = parsed(text) as { code?: string; message?: string; details?: unknown } | null;
   if (!response.ok) {
     if (response.status === 401 && typeof window !== "undefined" && !window.location.pathname.startsWith("/login")) {
       window.location.href = `/login?next=${encodeURIComponent(window.location.pathname)}`;
@@ -35,6 +51,8 @@ const clock = new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", h
 /** "10:00" from an ISO instant, in Vietnam time. */
 export const fmtClock = (iso: string) => clock.format(new Date(iso));
 const money = new Intl.NumberFormat("vi-VN");
+/** A score out of 10 or a percentage: "8,33" */
+export const fmtScore = (n?: number | null) => (n === null || n === undefined ? "—" : money.format(n));
 /** "1.200.000đ" */
 export const fmtMoney = (n?: number | null) => (n === null || n === undefined ? "—" : `${money.format(n)}đ`);
 /** " (27,20 USD)" after an amount paid through PayPal, else nothing. */

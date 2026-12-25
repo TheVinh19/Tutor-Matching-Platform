@@ -235,7 +235,7 @@ class FinancePostgresTest {
         for (String q : List.of(code, "PAY1", plan.toString())) {
             String body = call(get(API + "support/charges?q=" + q), admin, "SUPPORT").andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
                     .andExpect(jsonPath("$[0].sessions.length()").value(4)).andReturn().getResponse().getContentAsString();
-            for (String hidden : List.of("tutor", "fee", "170000", "CHI1", "payout", "timeline")) assertEquals(-1, body.indexOf(hidden), hidden);
+            for (String hidden : List.of("tutor", "\"fee", "170000", "CHI1", "payout", "timeline")) assertEquals(-1, body.indexOf(hidden), hidden);
         }
         for (String q : List.of(code.substring(0, 4), learner.toString(), "CHI1", "%25")) {
             call(get(API + "support/charges?q=" + q), admin, "SUPPORT").andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));

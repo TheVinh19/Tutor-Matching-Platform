@@ -149,36 +149,114 @@ export type Me = { accountId: string; username: string | null; email: string | n
 export type Notice = { id: string; type: string; title: string; body: string; refType: string | null; refId: string | null; createdAt: string; readAt: string | null };
 
 // ---- Assessment (P16) ----
-export type ExamKind = "PLACEMENT" | "PERIODIC" | "FINAL";
+export type ExamKind = "PLACEMENT" | "PERIODIC" | "MIDTERM" | "FINAL" | "CUSTOM";
 export type Exam = {
   id: string; planId: string; tutorId: string; learnerId: string; kind: ExamKind; subjectCode: string; levelCode: string; title: string;
   /** Newline-separated; null = every topic. */
-  topics: string | null; questionCount: number; durationMinutes: number; createdAt: string;
+  topics: string | null; questionCount: number; durationMinutes: number; instructions: string; shuffleOptions: boolean;
+  /** null: open at once / no due time. */
+  openAt: string | null; dueAt: string | null; answerPolicy: AnswerPolicy; answersReleasedAt: string | null; cancelledAt: string | null;
+  tutorComment: string | null; createdAt: string;
 };
+/** When the learner may see the right answers and explanations: right after submitting, or once the tutor opens them. */
+export type AnswerPolicy = "AFTER_SUBMIT" | "WHEN_RELEASED";
+export type ExamState = "SCHEDULED" | "OPEN" | "IN_PROGRESS" | "SUBMITTED" | "MISSED" | "CANCELLED";
 export type AttemptSummary = {
   id: string; startedAt: string; deadlineAt: string; submittedAt: string | null; late: boolean; correctCount: number | null; total: number;
+  submitKind: "LEARNER" | "AUTO" | null; /** Out of 10; null until submitted. */ score: number | null;
 };
-export type ExamView = { exam: Exam; attempt: AttemptSummary | null };
-export type AttemptView = { attemptId: string; examId: string; deadlineAt: string; items: { position: number; topic: string; content: string; options: string[] }[] };
+export type ExamView = { exam: Exam; attempt: AttemptSummary | null; state: ExamState };
+export type AttemptItem = { position: number; topic: string; content: string; options: string[]; chosen: Choice | null; version: number; answerId: string | null };
+/** now: the server's business time, because the clock of this device may be wrong. */
+export type AttemptView = { attemptId: string; examId: string; deadlineAt: string; now: string; items: AttemptItem[] };
 export type Choice = "A" | "B" | "C" | "D";
 export type TopicScore = { topic: string; correct: number; total: number; percent: number };
 export type ResultItem = {
   position: number; topic: string; content: string; options: string[]; chosen: Choice | null; correctOption: Choice; correct: boolean;
   explanation: string | null;
 };
-export type ExamResult = { exam: Exam; attempt: AttemptSummary; percent: number; byTopic: TopicScore[]; items: ResultItem[] };
+/** items is empty while answersVisible is false. */
+export type ExamResult = { exam: Exam; attempt: AttemptSummary; percent: number; byTopic: TopicScore[]; answersVisible: boolean; items: ResultItem[] };
 export type Gradebook = {
   planChain: string[];
   exams: { exam: Exam; attempt: AttemptSummary | null; percent: number | null; byTopic: TopicScore[] }[];
   progress: { topic: string; placementPercent: number | null; latestPercent: number | null; change: number | null }[];
 };
+export type Trend = "IMPROVED" | "DECLINED" | "UNCLEAR" | "NOT_ENOUGH_DATA" | "NOT_COMPARABLE";
+/** cells: one per exam, null where it has no question of the topic. change: percentage points from the first exam to the last. */
+export type TopicLine = { topic: string; grade: number | null; cells: (TopicCell | null)[]; change: number | null; trend: Trend };
+export type TopicCell = { correct: number; total: number; percent: number };
+/** Exams in the order they were submitted. warnings[].exam is an index into it, null when all of them are meant. */
+export type ExamComparison = {
+  exams: { exam: Exam; attempt: AttemptSummary; percent: number; averageDifficulty: number }[];
+  overall: { change: number | null; trend: Trend };
+  topics: TopicLine[];
+  warnings: { code: "DIFFERENT_TOPICS" | "HARDER" | "EASIER"; exam: number | null }[];
+};
+/** questionCount: approved questions of the shared bank. mergedInto: this name now belongs to another topic. */
+export type Topic = {
+  id: string; subjectCode: string; levelCode: string; grade: number | null; name: string; status: "ACTIVE" | "HIDDEN";
+  mergedInto: string | null; questionCount: number;
+};
 export type QuestionStatus = "PENDING" | "APPROVED" | "REJECTED";
 export type Question = {
-  id: string; subjectCode: string; levelCode: string; topic: string; difficulty: number; content: string;
+  id: string; subjectCode: string; levelCode: string; grade: number | null; topicId: string | null; topic: string; difficulty: number; content: string;
   optionA: string; optionB: string; optionC: string; optionD: string; correct: Choice; explanation: string | null; source: string | null;
   origin: string; status: QuestionStatus; ownerTutorId: string | null; createdBy: string;
   reviewedBy: string | null; reviewNote: string | null; createdAt: string; reviewedAt: string | null;
 };
+/** version: the draft revision of its last change. reviewed is false for text written by AI that the tutor has not read. */
+export type DraftQuestion = {
+  id: string; position: number; type: "MULTIPLE_CHOICE" | "ESSAY"; maxPoints: number | null; topicId: string | null; topic: string | null;
+  difficulty: number; content: string; options: string[]; correct: Choice | null; explanation: string; version: number; locked: boolean;
+  reviewed: boolean; origin: "MANUAL" | "AI" | "BANK" | "REUSED"; lastChangedBy: "TUTOR" | "AI"; sourceQuestionId: string | null;
+};
+export type DraftStatus = "ACTIVE" | "ARCHIVED";
+/** revision grows with every change of the draft. */
+export type Draft = {
+  id: string; planId: string | null; title: string; kind: ExamKind; subjectCode: string; levelCode: string; grade: number | null;
+  instructions: string; durationMinutes: number; config: DraftConfig; revision: number; status: DraftStatus; createdAt: string; updatedAt: string;
+};
+/** What to ask AI for; null: not chosen. easy, medium and hard are percentages. */
+export type DraftConfig = {
+  questionCount: number | null; easy: number | null; medium: number | null; hard: number | null; topics: { topicId: string; weight: number }[] | null; note: string | null;
+};
+export type DraftView = { draft: Draft; questions: DraftQuestion[] };
+export type DraftSummary = Omit<Draft, "instructions" | "config" | "createdAt"> & { questionCount: number };
+export type Page<T> = { items: T[]; page: number; size: number; total: number };
+/** questionId and position are null for a problem of the whole draft. */
+export type DraftIssue = { questionId: string | null; position: number | null; level: "ERROR" | "WARNING"; code: string; message: string };
+export type DraftVersion = {
+  no: number; reason: "MANUAL" | "BEFORE_AI" | "BEFORE_RESTORE" | "ASSIGNED"; note: string | null; questionCount: number; createdAt: string;
+};
+
+/** Settings read from a sentence. operationId goes with the task that follows, so both are one use. */
+export type AiPlan = { operationId: string; durationMinutes: number | null; config: DraftConfig; simulated: boolean };
+/** GENERATE adds questions, REVIEW only remarks on them, the others change the questions the tutor named. */
+export type AiAction = "GENERATE" | "REPLACE" | "ADJUST" | "DISTRACTORS" | "EXPLANATION" | "METADATA" | "REVIEW";
+/** What a sentence asks for; questionIds is empty when it names no question. operationId as above, null when the task is a use of its own. */
+export type AiIntent = { operationId: string | null; action: AiAction; questionIds: string[]; simulated: boolean };
+/** Work AI does for a draft while the tutor goes on. untouched: questions it left as they were. simulated: sample text, no real model. */
+export type AiTask = {
+  id: string; draftId: string | null; kind: AiAction; status: "RUNNING" | "SUCCEEDED" | "PARTIAL" | "FAILED" | "CANCELLED"; requested: number; produced: number;
+  result: {
+    missing?: { topicId: string; difficulty: number; count: number }[]; untouched?: string[]; remarks?: { questionId: string; text: string }[]; resetAt?: string;
+  };
+  errorCode: string | null; message: string | null; simulated: boolean; createdAt: string; finishedAt: string | null;
+};
+export type AiField = "CONTENT" | "OPTIONS" | "CORRECT" | "EXPLANATION" | "TOPIC" | "DIFFICULTY";
+/**
+ * ADD: a new question. UPDATE: fields of the question become those of after, which is the whole question. STALE: the question has changed since AI
+ * was asked. action and instruction are those of the task. warning: what to look at after accepting.
+ */
+export type AiProposal = {
+  id: string; taskId: string; no: number; op: "ADD" | "UPDATE"; questionId: string | null; fields: AiField[]; action: AiAction; instruction: string | null;
+  after: Pick<DraftQuestion, "content" | "options" | "correct" | "explanation" | "topicId" | "topic" | "difficulty">;
+  status: "PENDING" | "ACCEPTED" | "REJECTED" | "STALE"; warning: string | null;
+};
+export type AiDecision = Pick<AiProposal, "id" | "status">;
+/** The last task of a draft, its last review and every proposal still waiting. */
+export type AiWork = { task: AiTask | null; review: AiTask | null; proposals: AiProposal[] };
 
 // ---- Customer care (P18) ----
 export type TicketCategory = "SCHEDULE" | "TUTOR" | "PAYMENT" | "TECHNICAL" | "FEEDBACK" | "OTHER";
@@ -211,20 +289,49 @@ export type StrikeProposal = {
 
 // ---- P17 ----
 export type AiProvider = "OPENAI" | "GEMINI" | "CLAUDE" | "MOCK";
-export type AiFeature = "CHAT" | "EXPLAIN" | "SUMMARY" | "QUESTION_DRAFT" | "TEST";
-export type AiCallStatus = "OK" | "ERROR" | "BLOCKED";
+export type AiFeature = "CHAT" | "GENERATE" | "EDIT" | "REVIEW" | "REPORT" | "PRACTICE" | "EXPLAIN" | "TEST";
+/** INVALID: the model answered in the wrong form. */
+export type AiCallStatus = "OK" | "ERROR" | "INVALID" | "BLOCKED";
+/** TEST_ACCOUNTS: only the accounts an admin named reach the real provider, all others get the mock. */
+export type AiScope = "TEST_ACCOUNTS" | "EVERYONE";
 export type AiConfig = {
-  provider: AiProvider; model: string; temperature: number; maxTokens: number; dailyLimitPerUser: number; enabled: boolean;
+  /** temperature null: the model uses its own. dailyCostLimitUsd null: no limit. */
+  provider: AiProvider; model: string; temperature: number | null; maxTokens: number; dailyLimitPerUser: number; enabled: boolean;
+  rollout: AiScope; hasMinors: boolean; dailyCostLimitUsd: number | null; costTodayUsd: number;
   updatedBy: string | null; updatedAt: string; providers: { provider: AiProvider; defaultModel: string; keyConfigured: boolean }[];
 };
 export type AiLog = {
-  id: number; userId: string; feature: AiFeature; provider: string; model: string; promptMasked: string; response: string | null;
-  tokensIn: number | null; tokensOut: number | null; latencyMs: number | null; status: AiCallStatus; errorMessage: string | null; createdAt: string;
+  id: number; userId: string; accountRole: string | null; feature: AiFeature; step: string | null; operationId: string | null; provider: string; model: string;
+  promptMasked: string; response: string | null; tokensIn: number | null; tokensOut: number | null; tokensThinking: number | null;
+  /** An estimate; null without a price or without tokens. */
+  costUsd: number | null; latencyMs: number | null; status: AiCallStatus; errorMessage: string | null; createdAt: string;
 };
 export type AiLogPage = { items: AiLog[]; page: number; size: number; total: number };
-/** key: the day in byDay, the feature in byFeature. */
-export type AiUsage = { key: string; total: number; ok: number; error: number; blocked: number; tokensIn: number; tokensOut: number };
+/** key: the day in byDay, the feature in byFeature. error counts INVALID calls too. unpriced: calls that costUsd leaves out. */
+export type AiUsage = { key: string; total: number; ok: number; error: number; blocked: number; tokensIn: number; tokensOut: number; costUsd: number; unpriced: number };
 export type AiUsageSummary = { from: string; to: string; total: AiUsage; byDay: AiUsage[]; byFeature: AiUsage[] };
+export type AiFeatureRule = {
+  feature: AiFeature; role: "LEARNER" | "TUTOR"; enabled: boolean; dailyLimit: number; maxItems: number | null; maxOutputTokens: number | null;
+};
+/** What a provider's terms say about people under 18. */
+export type AiMinorsRule = "NOT_ALLOWED" | "GUARDIAN_CONSENT" | "SAFEGUARDS" | "NONE";
+export type AiProviderRule = {
+  provider: AiProvider; minorsRule: AiMinorsRule; termsUrl: string | null; reviewedOn: string | null; note: string | null;
+  confirmedBy: string | null; confirmedAt: string | null;
+};
+export type AiTestAccount = { accountId: string; addedBy: string; addedAt: string };
+export type AiPrice = { provider: AiProvider; model: string; inputUsdPerMillion: number; outputUsdPerMillion: number; effectiveFrom: string };
+/** What AI the signed-in person may use today. simulated: answers come from the mock provider. */
+export type AiStatus = {
+  enabled: boolean; message: string | null; simulated: boolean; consentRequired: boolean; dailyLimit: number; usedToday: number; remainingToday: number; resetAt: string;
+  features: { feature: AiFeature; enabled: boolean; dailyLimit: number; usedToday: number; remainingToday: number; maxItems: number | null }[];
+  /** Operations that have taken a use and not spent it yet. After ten minutes the use goes back. */
+  heldOperations: string[];
+};
+/** kind and agreedAt are null when this text has not been agreed to. */
+export type AiConsent = { textVersion: string; text: string[]; kind: "ADULT" | "GUARDIAN" | null; agreedAt: string | null };
+/** One line of the admin's list of accounts. */
+export type AdminAccount = { id: string; username: string | null; email: string | null; role: "LEARNER" | "TUTOR" | "SUPPORT" | "ADMIN"; status: "ACTIVE" | "RESTRICTED" };
 
 /** Demo clock (profile demo): business time = real time + shiftSeconds; nextDue = the next deadline a jump stops at. */
 export type DemoClock = { now: string; shiftSeconds: number; nextDue: string | null };

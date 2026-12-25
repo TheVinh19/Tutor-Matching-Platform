@@ -1,6 +1,7 @@
 "use client";
 import { ErrorBox, Skeleton } from "@/components/common";
 import { ProfileHeader } from "@/components/profile-header";
+import { AiConsentCard } from "@/features/ai/ai-consent";
 import { AccountInfo } from "@/features/identity/account-info";
 import { RefundAccount } from "@/features/payments/refund-account";
 import { useLoad } from "@/hooks/use-load";
@@ -18,6 +19,7 @@ export function LearnerProfile() {
           <ProfileHeader name={me.fullName ?? me.username ?? me.email} title="Tài khoản của bạn" description="Hồ sơ học sinh" />
           <AccountInfo me={me} reload={reload} />
           <RefundAccount />
+          <AiConsentCard role="LEARNER" />
         </>
       )}
     </div>

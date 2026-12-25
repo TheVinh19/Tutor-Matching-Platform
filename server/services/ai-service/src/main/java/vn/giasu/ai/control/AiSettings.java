@@ -6,17 +6,36 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
+import vn.giasu.ai.control.AiRollout.Scope;
+import vn.giasu.common.web.ApiException;
 
 /** Settings in ai_config, read on every call so a change applies at once; API keys come from environment variables only. */
 @Component
 class AiSettings {
-    record Config(AiProvider provider, String model, BigDecimal temperature, int maxTokens, int dailyLimitPerUser, boolean enabled, UUID updatedBy,
-                  OffsetDateTime updatedAt) {}
+    /**
+     * temperature null: the model's own. dailyLimitPerUser: over all features. rollout: who reaches the real provider. hasMinors: some users are
+     * under 18. dailyCostLimitUsd null: no limit.
+     */
+    record Config(AiProvider provider, String model, BigDecimal temperature, int maxTokens, int dailyLimitPerUser, boolean enabled, Scope rollout,
+                  boolean hasMinors, BigDecimal dailyCostLimitUsd, UUID updatedBy, OffsetDateTime updatedAt) {
+        Config {
+            model = model == null || model.isBlank() ? provider.defaultModel() : model.strip();
+        }
+
+        /** The same settings with another provider; model null: its default one. */
+        Config with(AiProvider provider, String model, BigDecimal temperature, int maxTokens) {
+            return new Config(provider, model, temperature, maxTokens, dailyLimitPerUser, enabled, rollout, hasMinors, dailyCostLimitUsd, updatedBy, updatedAt);
+        }
+
+        boolean simulated() { return provider == AiProvider.MOCK; }
+    }
 
     private static final String SELECT = """
-            SELECT provider, model, temperature, max_tokens, daily_limit_per_user, enabled, updated_by, updated_at FROM ai_config""";
+            SELECT provider, model, temperature, max_tokens, daily_limit_per_user, enabled, rollout, has_minors, daily_cost_limit_usd, updated_by, updated_at
+            FROM ai_config""";
 
     private final JdbcClient jdbc;
     private final AiProvider firstProvider;
@@ -39,26 +58,39 @@ class AiSettings {
 
     boolean ready(AiProvider provider) { return provider == AiProvider.MOCK || apiKey(provider) != null; }
 
+    void requireKey(AiProvider provider) {
+        if (!ready(provider)) {
+            throw new ApiException(HttpStatus.CONFLICT, "AI_KEY_MISSING", "Chưa có API key cho " + provider + " trong biến môi trường của ai-service.");
+        }
+    }
+
     Config current() {
-        return find().orElseGet(() -> {
+        return find("").orElseGet(() -> {
             jdbc.sql("""
                     INSERT INTO ai_config (id, provider, model, temperature, max_tokens, daily_limit_per_user, enabled)
-                    VALUES (1, ?, ?, 0.3, 1024, 30, true) ON CONFLICT DO NOTHING""")
-                    .params(firstProvider.name(), model(firstProvider, firstModel)).update();
-            return find().orElseThrow();
+                    VALUES (1, ?, ?, NULL, 1024, 100, true) ON CONFLICT DO NOTHING""")
+                    .params(firstProvider.name(), firstModel == null || firstModel.isBlank() ? firstProvider.defaultModel() : firstModel.strip()).update();
+            return find("").orElseThrow();
         });
     }
 
-    Config update(AiProvider provider, String model, BigDecimal temperature, int maxTokens, int dailyLimitPerUser, boolean enabled, UUID by) {
+    /** Holds the row until the transaction ends, so the settings and the terms they rest on do not change past each other. */
+    Config lock() {
         current();
+        return find(" FOR UPDATE").orElseThrow();
+    }
+
+    /** Goes through {@link AiRollout#save}, which checks that the provider may be used that way. */
+    Config update(Config c, UUID by) {
         jdbc.sql("""
-                UPDATE ai_config SET provider = ?, model = ?, temperature = ?, max_tokens = ?, daily_limit_per_user = ?, enabled = ?, updated_by = ?,
-                       updated_at = now()""")
-                .params(provider.name(), model(provider, model), temperature, maxTokens, dailyLimitPerUser, enabled, by).update();
+                UPDATE ai_config SET provider = ?, model = ?, temperature = ?, max_tokens = ?, daily_limit_per_user = ?, enabled = ?, rollout = ?,
+                       has_minors = ?, daily_cost_limit_usd = ?, updated_by = ?, updated_at = now()""")
+                .params(c.provider().name(), c.model(), c.temperature(), c.maxTokens(), c.dailyLimitPerUser(), c.enabled(), c.rollout().name(), c.hasMinors(),
+                        c.dailyCostLimitUsd(), by).update();
+        jdbc.sql("INSERT INTO ai_config_history (snapshot, changed_by) SELECT to_jsonb(c) - '{id,updated_by,updated_at}'::text[], ? FROM ai_config c")
+                .param(by).update();
         return current();
     }
 
-    private Optional<Config> find() { return jdbc.sql(SELECT).query(Config.class).optional(); }
-
-    private static String model(AiProvider provider, String model) { return model == null || model.isBlank() ? provider.defaultModel() : model.strip(); }
+    private Optional<Config> find(String lock) { return jdbc.sql(SELECT + lock).query(Config.class).optional(); }
 }

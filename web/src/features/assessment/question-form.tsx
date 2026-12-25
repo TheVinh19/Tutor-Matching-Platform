@@ -7,11 +7,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { ErrorBox, NativeSelect, useAction } from "@/components/common";
 import { DIFFICULTY_LABEL } from "@/config/labels";
 import { api } from "@/lib/api";
+import { topicLabel, useTopics } from "@/features/assessment/topics";
 import { useCatalog } from "@/features/tutors/catalog";
 import type { Choice, Question } from "@/types/api";
 
 const LETTERS: Choice[] = ["A", "B", "C", "D"];
-const EMPTY = { subjectCode: "", levelCode: "", topic: "", difficulty: 2, content: "", options: ["", "", "", ""], correct: "A" as Choice, explanation: "", source: "" };
+const EMPTY = { subjectCode: "", levelCode: "", topicId: "", difficulty: 2, content: "", options: ["", "", "", ""], correct: "A" as Choice, explanation: "", source: "" };
 
 /**
  * One multiple-choice question (P16): 4 options, topic, difficulty 1–3, explanation and source.
@@ -20,6 +21,7 @@ const EMPTY = { subjectCode: "", levelCode: "", topic: "", difficulty: 2, conten
 export function QuestionForm({ endpoint, onSaved }: { endpoint: string; onSaved: (q: Question) => void }) {
   const { catalog } = useCatalog();
   const [f, setF] = useState(EMPTY);
+  const { data: topics, error } = useTopics(f.subjectCode, f.levelCode);
   const act = useAction();
   const set = (patch: Partial<typeof EMPTY>) => setF({ ...f, ...patch });
   return (
@@ -28,28 +30,31 @@ export function QuestionForm({ endpoint, onSaved }: { endpoint: string; onSaved:
       await act.run(async () => {
         const q = await api<Question>(endpoint, { method: "POST", body: { ...f, explanation: f.explanation || null, source: f.source || null } });
         // keep subject/level/topic for the next question of the same set
-        setF({ ...EMPTY, subjectCode: f.subjectCode, levelCode: f.levelCode, topic: f.topic, difficulty: f.difficulty });
+        setF({ ...EMPTY, subjectCode: f.subjectCode, levelCode: f.levelCode, topicId: f.topicId, difficulty: f.difficulty });
         onSaved(q);
       });
     }}>
       <div className="grid gap-3 sm:grid-cols-4">
         <div className="grid gap-1">
           <Label htmlFor="q-subject">Môn</Label>
-          <NativeSelect id="q-subject" required value={f.subjectCode} onChange={(e) => set({ subjectCode: e.target.value })}>
+          <NativeSelect id="q-subject" required value={f.subjectCode} onChange={(e) => set({ subjectCode: e.target.value, topicId: "" })}>
             <option value="">Chọn môn</option>
             {catalog?.subjects.map((s) => <option key={s.code} value={s.code}>{s.name}</option>)}
           </NativeSelect>
         </div>
         <div className="grid gap-1">
           <Label htmlFor="q-level">Cấp</Label>
-          <NativeSelect id="q-level" required value={f.levelCode} onChange={(e) => set({ levelCode: e.target.value })}>
+          <NativeSelect id="q-level" required value={f.levelCode} onChange={(e) => set({ levelCode: e.target.value, topicId: "" })}>
             <option value="">Chọn cấp</option>
             {catalog?.levels.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
           </NativeSelect>
         </div>
         <div className="grid gap-1">
           <Label htmlFor="q-topic">Chủ đề</Label>
-          <Input id="q-topic" required maxLength={100} placeholder="VD: Phương trình bậc hai" value={f.topic} onChange={(e) => set({ topic: e.target.value })} />
+          <NativeSelect id="q-topic" required disabled={!f.subjectCode || !f.levelCode || !topics} value={f.topicId} onChange={(e) => set({ topicId: e.target.value })}>
+            <option value="">{f.subjectCode && f.levelCode ? "Chọn chủ đề" : "Chọn môn và cấp trước"}</option>
+            {topics?.map((t) => <option key={t.id} value={t.id}>{topicLabel(t)}</option>)}
+          </NativeSelect>
         </div>
         <div className="grid gap-1">
           <Label htmlFor="q-diff">Độ khó</Label>
@@ -84,7 +89,8 @@ export function QuestionForm({ endpoint, onSaved }: { endpoint: string; onSaved:
           <p className="text-xs text-muted-foreground">Không chép câu hỏi từ sách tham khảo hoặc trang luyện thi có bản quyền.</p>
         </div>
       </div>
-      <ErrorBox error={act.error} />
+      {topics?.length === 0 && <p className="text-sm text-muted-foreground">Môn và cấp này chưa có chủ đề nào. Quản trị viên thêm chủ đề ở trang Câu hỏi.</p>}
+      <ErrorBox error={act.error ?? error} />
       <Button type="submit" className="w-fit" disabled={act.pending}>Lưu câu hỏi</Button>
     </form>
   );

@@ -981,6 +981,35 @@ class BookingApiPostgresTest {
                 .params(UUID.randomUUID(), tutor, day, from, to, mode, start, end).update();
     }
 
+    UUID renewal(UUID tutor, UUID learner, String status, UUID renewedFrom) {
+        UUID plan = UUID.randomUUID();
+        jdbc.sql("INSERT INTO plans (id, learner_id, tutor_id, subject_code, level_code, mode, status, renewed_from) VALUES (?, ?, ?, 'TOAN', 'THPT', 'ONLINE', ?, ?)")
+                .params(plan, learner, tutor, status, renewedFrom).update();
+        return plan;
+    }
+
+    /** Exams of a chain share their results, so the chain must be the same list whichever period one starts from. */
+    @Test
+    void internalChainListsEveryPeriodOldestFirst() throws Exception {
+        UUID tutor = UUID.randomUUID();
+        UUID learner = UUID.randomUUID();
+        UUID service = UUID.randomUUID();
+        UUID first = renewal(tutor, learner, "HOAN_TAT_NGHIA_VU", null);
+        UUID second = renewal(tutor, learner, "CONFIRMED", first);
+        UUID third = renewal(tutor, learner, "REQUESTED", second);
+        renewal(tutor, learner, "CONFIRMED", null); // another chain of the same two people
+        jdbc.sql("UPDATE plans SET created_at = created_at + interval '1 day' WHERE id = ?").param(first).update(); // the demo clock can go back
+        String url = "/api/v1/bookings/internal/plans/%s/chain";
+        call(get(url.formatted(second)), tutor, "TUTOR", null).andExpect(status().isForbidden());
+        for (UUID from : List.of(first, second, third)) {
+            call(get(url.formatted(from)), service, "SERVICE", null).andExpect(status().isOk()).andExpect(jsonPath("$", hasSize(3)))
+                    .andExpect(jsonPath("$[0].id").value(first.toString())).andExpect(jsonPath("$[1].id").value(second.toString()))
+                    .andExpect(jsonPath("$[2].id").value(third.toString())).andExpect(jsonPath("$[2].status").value("REQUESTED"))
+                    .andExpect(jsonPath("$[1].renewedFrom").value(first.toString()));
+        }
+        call(get(url.formatted(UUID.randomUUID())), service, "SERVICE", null).andExpect(status().isNotFound());
+    }
+
     void session(UUID tutor, LocalDate date, String from, String status) {
         UUID plan = UUID.randomUUID();
         jdbc.sql("INSERT INTO plans (id, learner_id, tutor_id, subject_code, level_code, mode, status) VALUES (?, gen_random_uuid(), ?, 'TOAN', 'THPT', 'ONLINE', 'REQUESTED')")

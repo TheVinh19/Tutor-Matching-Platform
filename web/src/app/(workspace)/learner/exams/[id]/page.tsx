@@ -1,5 +1,6 @@
 import { TakeExam } from "@/features/assessment/take-exam";
+import { getSession } from "@/lib/server-session";
 
-export default async function Page({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ plan?: string }> }) {
-  return <TakeExam id={(await params).id} planId={(await searchParams).plan} />;
+export default async function Page({ params }: { params: Promise<{ id: string }> }) {
+  return <TakeExam id={(await params).id} accountId={(await getSession())?.accountId ?? ""} />;
 }

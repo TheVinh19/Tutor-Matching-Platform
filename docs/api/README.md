@@ -173,6 +173,7 @@ Tạo kế hoạch (cả gia hạn) trả `409 LEARNER_RESTRICTED` khi người 
 | POST | `/api/v1/bookings/internal/availability/match` | SERVICE | `{tutorIds[],fromDate,weeks,slots:[{dayOfWeek,startTime}]}` → `[{tutorId,mode,slots[]}]`: các buổi 120 phút gia sư dạy được ở mọi tuần, theo từng hình thức; đã trừ buổi giữ/chốt và khoảng cách 60 phút. Không rảnh buổi nào thì không có dòng. Dùng cho gợi ý |
 | GET | `/api/v1/bookings/internal/plans/{id}/review-eligibility` | SERVICE | dùng cho nhận xét |
 | GET | `/api/v1/bookings/internal/plans/{id}/summary` | SERVICE | `{id,learnerId,tutorId,subjectCode,levelCode,status,renewedFrom}` cho assessment và ai |
+| GET | `/api/v1/bookings/internal/plans/{id}/chain` | SERVICE | Mọi kỳ trong chuỗi gia hạn, kỳ đầu tiên trước, cùng dạng với `summary`. Dùng cho bảng điểm và `chain_id` của bài kiểm tra |
 | GET | `/api/v1/bookings/internal/care/signals` | SERVICE | tín hiệu 30 ngày theo người thuê cho care: hủy, vắng, tranh chấp, vụ mở, bị khóa, sắp hết kỳ chưa gia hạn, vắng 2 buổi gần nhất |
 | POST | `/api/v1/bookings/internal/cases/from-ticket` | SERVICE | `{ticketId,authorId,sessionId,reason}` → `{caseId}`; mở vụ DISPUTE, gộp vào vụ đang mở, hoặc mở lại vụ đã kết luận. Mỗi phiếu một lần; tác giả phải thuộc buổi học (403 `NOT_SESSION_PARTY`) |
 | POST | `/api/v1/bookings/internal/money-outcomes` | SERVICE | `{subjects:[{id,version}]}` → các kết quả tiền mới hơn version đã biết của buổi hoặc khoản phạt. payment đọc trước khi chốt kỳ và trước khi chi |
@@ -228,24 +229,67 @@ Tiền đến muộn, sai số tiền, trả trùng hoặc kế hoạch không c
 
 ## Assessment
 
-Khảo thí mức 2 (P16). Kỳ học và hai bên đọc từ booking (`/internal/plans/{id}/summary`).
+Khảo thí mức 2 (P16). Kỳ học, hai bên và chuỗi gia hạn đọc từ booking (`/internal/plans/{id}/summary`, `/chain`). Đề nháp của người khác trả `404`, không trả `403`. CSKH (`SUPPORT`) không đọc được bài làm, điểm và bảng điểm.
+
+Sự kiện topic Kafka `assessment.events`, ghi qua `outbox` trong transaction của thay đổi: `EXAM_ASSIGNED {examId,planId,learnerId,tutorId,kind,title,openAt?,dueAt?}`, `EXAM_CANCELLED {examId,planId,learnerId,tutorId,kind,title}`, `EXAM_SUBMITTED` thêm `{correctCount,total,submitKind: LEARNER\|AUTO}`. notification-service đọc và tạo thông báo cho học sinh hoặc gia sư.
 
 | Method | Path | Quyền | Ghi chú |
 |---|---|---|---|
-| POST | `/api/v1/assessments/admin/questions` | ADMIN | `{subjectCode,levelCode,topic,difficulty 1-3,content,options[4],correct A-D,explanation?,source?}` → câu APPROVED |
-| POST | `/api/v1/assessments/admin/questions/import` | ADMIN | `{csv}` cột `subject,level,topic,difficulty,content,a,b,c,d,correct,explanation,source`, tối đa 1000 dòng; lỗi bất kỳ dòng nào → `400 INVALID_CSV` (`details` = `[{line,message}]`), không nhập dòng nào |
+| GET | `/api/v1/assessments/topics?subject&level&grade` | đã đăng nhập | chủ đề đang dùng, kèm `questionCount` (số câu đã duyệt trong ngân hàng chung); chủ đề không ghi lớp hợp với mọi lớp |
+| GET, POST | `/api/v1/assessments/admin/topics` | ADMIN | GET `?subject&level` gồm cả chủ đề đã ẩn. POST `{subjectCode,levelCode,grade?,name}`; trùng tên (không phân biệt hoa thường, khoảng trắng) → `409 TOPIC_EXISTS` |
+| PATCH | `/api/v1/assessments/admin/topics/{id}` | ADMIN | `{name?,status?: ACTIVE\|HIDDEN}`; đổi tên thì tên hiển thị của câu hỏi đổi theo; chủ đề đã gộp → `409 TOPIC_MERGED` |
+| POST | `/api/v1/assessments/admin/topics/{id}/merge` | ADMIN | `{intoId}`: chuyển câu hỏi sang chủ đề đích cùng môn và cấp, câu hỏi lấy lớp của chủ đề đích, không hoàn tác được; bài đã làm giữ tên cũ |
+| POST | `/api/v1/assessments/admin/questions` | ADMIN | `{subjectCode,levelCode,topicId,difficulty 1-3,content,options[4],correct A-D,explanation?,source?}` → câu APPROVED; chủ đề sai môn hoặc cấp → `400 INVALID_TOPIC` |
+| POST | `/api/v1/assessments/admin/questions/import` | ADMIN | `{csv}` cột `subject,level,topic,difficulty,content,a,b,c,d,correct,explanation,source`, tối đa 1000 dòng; `topic` là tên trong danh mục (tên đã gộp tính vào chủ đề đích), tên lạ hoặc tên có ở nhiều lớp là lỗi dòng; lỗi bất kỳ dòng nào → `400 INVALID_CSV` (`details` = `[{line,message}]`), không nhập dòng nào |
 | GET | `/api/v1/assessments/admin/questions?status&subject&level` | ADMIN | |
 | POST | `/api/v1/assessments/admin/questions/{id}/approve` · `/reject` | ADMIN | reject cần `{note}` |
-| POST | `/api/v1/assessments/questions` | TUTOR | câu riêng của gia sư, PENDING tới khi admin duyệt |
+| POST | `/api/v1/assessments/questions` | TUTOR | câu riêng của gia sư, cùng nội dung như trên; dùng được ngay nhưng chỉ trong bài của gia sư đó |
 | GET | `/api/v1/assessments/questions/mine` | TUTOR | |
-| POST | `/api/v1/assessments/exams` | TUTOR của kỳ | `{planId,kind: PLACEMENT\|PERIODIC\|FINAL,title,questionCount 5-50,durationMinutes 5-180,topics?}`; kỳ CONFIRMED (FINAL cho cả kỳ đã đóng) nếu không `409 PLAN_NOT_ACTIVE`; mỗi kỳ một PLACEMENT và một FINAL (`409 EXAM_EXISTS`); thiếu câu đã duyệt → `409 NOT_ENOUGH_QUESTIONS`. Đề bốc dễ/vừa/khó 30/50/20, báo học sinh |
-| GET | `/api/v1/assessments/exams?planId=` | 2 bên, ADMIN, SUPPORT | |
-| POST | `/api/v1/assessments/exams/{id}/start` | LEARNER của bài | tạo hoặc tiếp tục lượt làm, đáp án đã đảo thứ tự, không lộ đáp án đúng; đã nộp → `409 ALREADY_SUBMITTED` |
-| POST | `/api/v1/assessments/exams/{id}/submit` | LEARNER của bài | `{answers:[{position,choice?}]}`; quá giờ vẫn chấm, đánh dấu `late`; báo gia sư |
-| GET | `/api/v1/assessments/exams/{id}/result` | học sinh, gia sư, ADMIN, SUPPORT | điểm, điểm theo chủ đề, từng câu kèm đáp án đúng và lời giải thích; chưa nộp → `409 NOT_SUBMITTED` |
-| GET | `/api/v1/assessments/plans/{planId}/gradebook` | 2 bên, ADMIN, SUPPORT | `{planChain,exams,progress}`: nối các kỳ gia hạn (tối đa 12), tiến bộ theo chủ đề = bài gần nhất − đầu vào |
-| GET | `/api/v1/assessments/internal/exams/{id}/result` · `/internal/plans/{planId}/gradebook` | SERVICE | cho ai-service |
+| GET | `/api/v1/assessments/questions/bank?subject&level&topicId&difficulty&q&page&size` | TUTOR | câu đã duyệt của ngân hàng chung và câu riêng của mình; `{items,page,size,total}` |
+| GET, POST | `/api/v1/assessments/drafts` | TUTOR | GET `?status=ACTIVE\|ARCHIVED&page&size`, chỉ đề của mình, mỗi dòng có `revision` để lưu trữ ngay từ danh sách. POST tạo đề trống `{planId}` hoặc `{subjectCode,levelCode}` (thêm `title?,kind?,grade?`), hoặc bản sao `{fromDraftId}`, `{fromExamId}` → `{draft,questions}` |
+| GET, PATCH | `/api/v1/assessments/drafts/{id}` | TUTOR của đề | PATCH `{revision,title?,kind?,grade?,instructions?,durationMinutes?,planId?,config?,status?}`; môn và cấp không đổi được. Lệch `revision` → `409 DRAFT_CHANGED` (`details.revision`); đề đã lưu trữ chỉ nhận `status: ACTIVE`, còn lại `409 DRAFT_ARCHIVED` |
+| POST | `/api/v1/assessments/drafts/{id}/questions` | TUTOR của đề | `{question,position?,sourceQuestionId?}` thêm một câu (được để trống; `sourceQuestionId` giữ liên kết với câu ngân hàng khi hoàn tác một lần xóa), hoặc `{fromQuestionIds}` chép câu từ ngân hàng, đề và bài của mình cùng môn, cấp. Quá 50 câu → `409 DRAFT_FULL` |
+| PATCH | `/api/v1/assessments/drafts/{id}/questions/{qid}` | TUTOR của đề | `{version, ...}` chỉ các trường thay đổi: `topicId,difficulty,content,options[4],correct,explanation,reviewed` → `{question,revision}`. `null` nghĩa là không gửi; muốn bỏ trống chủ đề hoặc đáp án thì gửi `clear: [TOPIC, CORRECT]`. Lệch `version` → `409 QUESTION_CHANGED`, `details` là câu hiện tại; gửi lại đúng nội dung đã lưu thì thành công |
+| POST | `/api/v1/assessments/drafts/{id}/questions/bulk` | TUTOR của đề | `{revision,action: DELETE\|DUPLICATE\|LOCK\|UNLOCK\|SET_DIFFICULTY\|SET_TOPIC,ids,value?}`. Khóa chỉ chặn AI, gia sư vẫn sửa được. Không có đánh dấu đã xem hàng loạt |
+| PUT | `/api/v1/assessments/drafts/{id}/order` | TUTOR của đề | `{revision,questionIds}`, phải đủ và đúng tập câu |
+| POST | `/api/v1/assessments/drafts/{id}/pick-from-bank` | TUTOR của đề | `{count,topicIds?}`: bốc ngẫu nhiên dễ/vừa/khó 30/50/20, bỏ câu đã có trong đề; thiếu → `409 NOT_ENOUGH_QUESTIONS` |
+| GET | `/api/v1/assessments/drafts/{id}/validation?shuffle` | TUTOR của đề | `{ready,issues:[{questionId,position,level: ERROR\|WARNING,code,message}]}`; `shuffle=true` thì câu nhắc chữ cái phương án là lỗi |
+| GET, POST | `/api/v1/assessments/drafts/{id}/versions` | TUTOR của đề | POST `{note?}`; giữ 30 bản gần nhất, bản đã giao không bị xóa |
+| POST | `/api/v1/assessments/drafts/{id}/versions/{no}/restore` | TUTOR của đề | `{revision}`; tự lưu bản hiện tại trước, giữ nguyên ID câu |
+| POST | `/api/v1/assessments/drafts/{id}/ai-plan` | TUTOR của đề | `{message ≤1000}` câu tự do → `{operationId,durationMinutes,config,simulated}`; trường `null` hoặc `topics` rỗng là câu không nói tới. Không đổi đề. Gửi kèm `operationId` khi tạo câu hỏi thì cả hai bước chỉ tính một lượt AI. Lỗi của AI trả thẳng: `403 AI_CONSENT_REQUIRED`, `409 NO_TOPICS`, `422 OUT_OF_SCOPE`, `429 DAILY_LIMIT` (`details.resetAt`), `503 AI_DISABLED\|FEATURE_DISABLED\|AI_UNAVAILABLE\|AI_BAD_FORMAT` |
+| POST | `/api/v1/assessments/drafts/{id}/ai-intent` | TUTOR của đề | `{message ≤1000,questionIds?}` → `{operationId\|null,action,questionIds,simulated}`: câu tự do muốn làm gì, với câu nào. Không đổi đề, gia sư xác nhận rồi web mới tạo tác vụ. Có `questionIds` thì giữ nguyên danh sách đó. Lỗi như `ai-plan`; đề trống → `400 EMPTY_DRAFT` |
+| POST | `/api/v1/assessments/drafts/{id}/ai-tasks` | TUTOR của đề | `{clientRequestId,action,operationId?,missingOf?,questionIds?,instruction?}` → `202 {taskId}`, chạy nền. Gửi lại cùng `clientRequestId` nhận cùng tác vụ; đề đang có tác vụ khác → `409 TASK_RUNNING`. `action: GENERATE` tạo câu theo `config` đã lưu trong đề, `missingOf` là tác vụ trước còn thiếu câu; thiếu số câu hoặc chủ đề → `400 CONFIG_INCOMPLETE`. Các `action` khác sửa câu đang có, xem bảng cuối mục này |
+| GET | `/api/v1/assessments/drafts/{id}/ai-tasks` | TUTOR của đề | `{task\|null,review\|null,proposals}`: tác vụ gần nhất, lần rà soát gần nhất có kết quả và mọi đề xuất đang chờ; web hỏi lại mỗi 2 giây khi tác vụ còn chạy |
+| GET | `/api/v1/assessments/ai-tasks/{id}` | TUTOR tạo tác vụ | `{task,proposals}`. `task.status`: `RUNNING`, `SUCCEEDED`, `PARTIAL` (thiếu câu, xem `result.missing`; câu AI để nguyên hoặc chưa đọc được, xem `result.untouched`), `FAILED` (`errorCode`,`message`; quá 5 phút là `AI_TIMEOUT`, kể cả khi AI trả lời ngay sau mốc đó: câu trả lời bị bỏ, không có câu hay đề xuất nào), `CANCELLED`. Lỗi của AI nằm ở đây vì lời gọi đã nhận `202`. Đề trống nhận câu hỏi ngay, chưa đánh dấu đã xem; đề đã có câu thì các câu mới là đề xuất chờ duyệt |
+| POST | `/api/v1/assessments/ai-tasks/{id}/cancel` | TUTOR tạo tác vụ | bỏ kết quả sắp về, yêu cầu đã gửi cho AI vẫn tính một lượt; tác vụ đã xong thì giữ nguyên |
+| POST | `/api/v1/assessments/ai-tasks/{id}/proposals/decide` | TUTOR tạo tác vụ | `{accept?:[id],reject?:[id],overwrite?}` → `{draft,questions,results:[{id,status}]}`. Chấp nhận đúng một câu thì câu đó tính là đã xem; từ hai câu thì phải xem từng câu. Mục đã quyết định giữ nguyên kết quả. Câu đang khóa thì đề xuất vẫn `PENDING`. Câu đã đổi từ lúc nhờ AI thì đề xuất là `STALE` và không được áp dụng, trừ khi `overwrite: {questionId: version}` có đúng `version` hiện tại của câu, tức là gia sư đã thấy bản sắp mất: lúc đó cả câu thành bản của AI. Chấp nhận từ hai câu hoặc ghi đè thì lưu phiên bản `BEFORE_AI` trước. `404 PROPOSAL_NOT_FOUND`, `409 DRAFT_FULL` (không mục nào được áp dụng) |
+| POST | `/api/v1/assessments/drafts/{id}/assign` | TUTOR của đề | `{clientRequestId,planId,revision,shuffleOptions,openAt?,dueAt?,answerPolicy?: AFTER_SUBMIT\|WHEN_RELEASED,acceptMock?}` → `{examId}`. `clientRequestId` là UUID do trình duyệt tạo cho mỗi lần giao; gửi lại cùng mã và cùng nội dung thì nhận lại đúng bài đã giao, không tạo bài thứ hai; việc này được xét trước mọi điều kiện khác, nên vẫn đúng khi đã qua hạn nộp, kỳ đã đóng hoặc đề đã sửa. Cùng mã nhưng khác đề, kỳ, `revision` hoặc thiết lập → `409 REQUEST_ID_REUSED`. Đề còn câu có chữ `[Mock]` (cảnh báo `MOCK`) thì phải gửi `acceptMock: true`, không thì `409 MOCK_QUESTIONS`. Không có `openAt` thì mở ngay; `dueAt` phải sau `openAt` và sau hiện tại (`400 INVALID_WINDOW`). Đề phải hết lỗi (`400 DRAFT_INVALID`, `details` = các `issues` mức ERROR), đúng môn và cấp của kỳ (`400 PLAN_MISMATCH`), kỳ CONFIRMED, riêng bài FINAL cho cả kỳ đã đóng (`409 PLAN_NOT_ACTIVE`), đúng `revision` (`409 DRAFT_CHANGED`). Bài nhận bản chụp câu hỏi, sửa đề sau đó không đổi bài; báo học sinh |
+| GET | `/api/v1/assessments/exams?planId=` | 2 bên, ADMIN | `[{exam,attempt,state}]`; `state`: `SCHEDULED` (chưa tới giờ mở), `OPEN`, `IN_PROGRESS`, `SUBMITTED`, `MISSED` (quá hạn, chưa làm), `CANCELLED` |
+| GET | `/api/v1/assessments/exams/me` | LEARNER | mọi bài được giao cho mình, mọi kỳ, mới nhất trước |
+| GET | `/api/v1/assessments/exams/{id}` | 2 bên, ADMIN | `{exam,attempt,state}`; người khác → `404 EXAM_NOT_FOUND` |
+| PATCH | `/api/v1/assessments/exams/{id}` | TUTOR của bài | `{dueAt?,answersReleased?,tutorComment? ≤2000}`, bỏ trống trường nào thì giữ nguyên. Dời `dueAt` của bài `MISSED` là mở lại bài; học sinh đã bắt đầu → `409 ALREADY_STARTED`. `answersReleased` mở hoặc đóng đáp án của bài `WHEN_RELEASED` |
+| POST | `/api/v1/assessments/exams/{id}/cancel` | TUTOR của bài | thu hồi bài chưa ai làm, báo học sinh; đã bắt đầu → `409 ALREADY_STARTED` |
+| POST | `/api/v1/assessments/exams/{id}/start` | LEARNER của bài | tạo hoặc tiếp tục lượt làm trên mọi thiết bị → `{attemptId,examId,deadlineAt,now,items:[{position,topic,content,options,chosen,version,answerId}]}`; `now` là giờ máy chủ, `deadlineAt` = sớm hơn giữa lúc bắt đầu + thời lượng và `dueAt`. Đáp án đã đảo thứ tự, không lộ đáp án đúng; câu hỏi lấy từ bản chụp của bài. Chưa mở → `409 EXAM_NOT_OPEN`; quá hạn hoặc đã thu hồi → `409 EXAM_CLOSED`; đã nộp → `409 ALREADY_SUBMITTED`; hết giờ → `409 TIME_OVER` |
+| PUT | `/api/v1/assessments/exams/{id}/answers` | LEARNER của bài | `{answers:[{position,choice\|null,version,answerId?}]}`, chỉ gửi câu vừa đổi → `{saved:[{position,version}],conflicts:[{position,choice,version,answerId}]}`. `answerId` (tối đa 40 ký tự) do trình duyệt tạo mới cho mỗi lần chọn; `answerId` trong `conflicts` là của đáp án máy chủ đang giữ, trùng mã mình đã gửi thì đó là đáp án trước của chính mình. Hai máy trả lời hai câu khác nhau đều được giữ; cùng một câu thì máy có `version` cũ nhận `conflicts`. Gửi đúng `version` hiện tại thì luôn tăng `version`, kể cả khi chọn lại đúng chữ đang lưu, nên yêu cầu cũ đến muộn không ghi đè được. Nhận tới 60 giây sau `deadlineAt`, sau đó `409 TIME_OVER`. Bài của người khác → `404 EXAM_NOT_FOUND` |
+| POST | `/api/v1/assessments/exams/{id}/submit` | LEARNER của bài | `{answers:[{position,choice?,version?,answerId?,sent?}]}`: phần chưa lưu, được để trống → kết quả như `/result`. `sent`: `answerId` của các lần chọn mà trình duyệt này đã gửi lưu nhưng chưa nhận phản hồi; máy chủ đang giữ đúng một trong số đó thì đáp án cuối vẫn được nhận, còn đáp án do máy khác lưu thì giữ nguyên, dù trùng chữ. Chỉ có tác dụng khi nộp. Gọi lại thì nhận kết quả cũ. Bài không nộp thì hệ thống tự nộp phần đã lưu trong vòng một phút sau khi hết giờ (`submitKind: AUTO`); câu gửi sau 60 giây kể từ `deadlineAt` bị bỏ qua. Báo gia sư |
+| GET | `/api/v1/assessments/exams/{id}/result` | học sinh, gia sư, ADMIN | `attempt.score` thang 10 (mỗi câu trắc nghiệm được `10 / số câu`, chỉ làm tròn tổng), `percent`, điểm theo chủ đề, `answersVisible`, từng câu kèm đáp án đúng và lời giải thích; chưa nộp → `409 NOT_SUBMITTED`. Bài `WHEN_RELEASED` mà gia sư chưa mở đáp án thì học sinh nhận `answersVisible: false` và `items: []` |
+| GET | `/api/v1/assessments/plans/{planId}/gradebook` | 2 bên, ADMIN | `{planChain,exams,progress}`: mọi kỳ trong chuỗi gia hạn, mở từ kỳ nào cũng như nhau; tiến bộ theo chủ đề = bài gần nhất − đầu vào |
+| GET | `/api/v1/assessments/plans/{planId}/compare?examIds=a,b` | 2 bên, ADMIN | 2–6 bài đã nộp trong cùng chuỗi kỳ, xếp theo giờ nộp → `{exams:[{exam,attempt,percent,averageDifficulty}],overall:{change,trend},topics:[{topic,grade,cells:[{correct,total,percent}\|null],change,trend}],warnings:[{code,exam}]}`. `change` = bài cuối − bài đầu. `trend`: `IMPROVED`/`DECLINED` khi lệch từ 20 điểm phần trăm, `UNCLEAR` khi nhỏ hơn (xét trên số chưa làm tròn; `change` khi đó tối đa là ±19,9, không làm tròn thành 20), `NOT_ENOUGH_DATA` khi có bài dưới 4 câu của chủ đề, `NOT_COMPARABLE` (chỉ cho cả bài) khi chủ đề chung dưới 60% số câu. `warnings`: `DIFFERENT_TOPICS`, `HARDER`/`EASIER` (độ khó trung bình lệch bài đầu quá 0,4; `exam` là số thứ tự bài, từ 0). Chủ đề đã gộp tính vào chủ đề đích. Sai số bài hoặc trùng bài → `400 INVALID_EXAMS`; một bài không thuộc chuỗi hoặc chưa nộp → `404 EXAM_NOT_FOUND` cho cả yêu cầu; người ngoài → `404 PLAN_NOT_FOUND` |
+| GET | `/api/v1/assessments/internal/plans/{planId}/gradebook` | SERVICE | cho ai-service |
 | GET | `/api/v1/assessments/internal/learners/signals` | SERVICE | `[{learnerId,placementPercent,previousPercent,latestPercent}]` cho care-service |
+
+AI sửa câu đang có. `questionIds` ≤50 (mỗi lần tối đa 20 câu sửa, 50 câu rà soát theo `ai_features`), `instruction` ≤1000 là lời của gia sư. Kết quả luôn là đề xuất `UPDATE` có `fields`, `after` là cả câu, `warning` là điều cần xem lại. Trường ngoài bảng và câu ngoài danh sách không bao giờ đổi, dù AI trả về gì.
+
+| `action` | Được đổi | Ghi chú |
+|---|---|---|
+| `REPLACE` | nội dung, phương án, đáp án, lời giải, chủ đề, độ khó | dùng được cho câu chưa viết xong |
+| `ADJUST` | như trên, trừ chủ đề | đổi độ khó, số liệu, cách hỏi |
+| `DISTRACTORS` | ba phương án sai | phương án đúng giữ từng ký tự và giữ vị trí |
+| `EXPLANATION` | lời giải | |
+| `METADATA` | chủ đề, độ khó | |
+| `REVIEW` | không gì | nhận xét nằm ở `result.remarks: [{questionId,text}]`, đọc cả câu đang khóa |
+
+Lỗi: `400 QUESTIONS_REQUIRED`, `400 QUESTION_INCOMPLETE` và `409 QUESTION_LOCKED` (kèm `details.questionIds`), `404 QUESTION_NOT_FOUND`, `409 NO_TOPICS`. Nhờ AI làm lại cùng một câu thì đề xuất cũ của câu đó thành `REJECTED`.
 
 ## Care
 
@@ -280,7 +324,23 @@ Xếp tầng (job 06:00 giờ Việt Nam): T4 có vụ việc mở, đang bị k
 
 ## AI
 
-Trợ lý mức 2 (P17), mô hình Google Gemini; tìm trong bộ quy định có sẵn và FAQ của care rồi nhờ mô hình diễn đạt lại, kèm nguồn; mô hình lỗi thì trả nguyên văn nguồn; không tra dữ liệu riêng, không thao tác thay người dùng.
+Trợ lý mức 2 (P17), mô hình do admin chọn; tìm trong bộ quy định có sẵn và FAQ của care rồi nhờ mô hình diễn đạt lại, kèm nguồn; mô hình lỗi thì trả nguyên văn nguồn; không tra dữ liệu riêng, không thao tác thay người dùng.
+
+**Lượt dùng.** Một lượt là một thao tác của người dùng, dù bên trong gọi mô hình nhiều lần. Có hai giới hạn mỗi ngày: riêng từng chức năng (`ai_features`) và chung cho cả tài khoản (`dailyLimitPerUser`, mặc định 100). Ngày tính theo giờ thật Việt Nam. Thao tác không có kết quả dùng được thì hoàn lượt; riêng chat và thử prompt luôn tính.
+
+| Chức năng (`feature`) | Vai trò | Lượt/ngày | Tối đa mỗi lần |
+|---|---|---|---|
+| `CHAT` hỏi đáp | LEARNER, TUTOR | 30 | 1000 ký tự |
+| `GENERATE` tạo đề | TUTOR | 10 | 40 câu |
+| `EDIT` sửa đề | TUTOR | 40 | 20 câu |
+| `REVIEW` rà soát đề | TUTOR | 10 | 50 câu |
+| `REPORT` báo cáo | TUTOR | 10 | 6 bài |
+| `PRACTICE` tự luyện | LEARNER | 3 | 20 câu |
+| `EXPLAIN` hỏi thêm, giải thích | LEARNER, TUTOR | 20 | 500 ký tự |
+
+**Ai dùng provider thật.** Phạm vi `TEST_ACCOUNTS` (mặc định): chỉ các tài khoản admin chọn, tài khoản khác nhận bản mô phỏng (`simulated: true`). Phạm vi `EVERYONE`: mọi tài khoản đã đồng ý điều khoản AI. Provider thật lỗi thì báo lỗi, không tự chuyển sang bản mô phỏng.
+
+Mọi chức năng AI có thể trả, theo thứ tự kiểm tra: `503 AI_DISABLED` (admin tắt AI) hoặc `503 FEATURE_DISABLED` (tắt riêng chức năng); `403 AI_CONSENT_REQUIRED` (chưa đồng ý điều khoản AI); `503 AI_DISABLED` với lời báo hết ngân sách (chạm trần chi phí ngày của provider thật); `429 DAILY_LIMIT` (`details.resetAt` là lúc có lượt mới). Bị chặn thì không mất lượt. Mô hình lỗi hoặc quá hạn: `503 AI_UNAVAILABLE`.
 
 | Method | Path | Quyền | Ghi chú |
 |---|---|---|---|
@@ -288,14 +348,31 @@ Trợ lý mức 2 (P17), mô hình Google Gemini; tìm trong bộ quy định c�
 | POST | `/api/v1/ai/chat/turns/{id}/feedback` | người hỏi | `{helpful}`; không hữu ích → báo khoảng trống FAQ |
 | POST | `/api/v1/ai/chat/turns/{id}/escalate` | người hỏi | tạo phiếu care (nguồn CHATBOT) với câu hỏi và câu trả lời → `{ticketId}`; lần hai → `409 ALREADY_ESCALATED` |
 | GET | `/api/v1/ai/chat/history?conversationId=` | LEARNER/TUTOR | 50 lượt gần nhất của chính mình |
-| GET | `/api/v1/ai/learning/exams/{examId}/explain` | học sinh hoặc gia sư của bài | câu sai kèm đáp án đúng và lời giải thích, chủ đề cần ôn (< 80%) |
 | GET | `/api/v1/ai/learning/plans/{planId}/summary` | 2 bên của kỳ | số bài, điểm đầu vào/gần nhất, chủ đề vững (≥ 80%), cần ôn (< 50%), tiến bộ/giảm so với đầu vào, đoạn tóm tắt |
 | GET | `/api/v1/ai/admin/stats` | ADMIN, SUPPORT | 30 ngày: số lượt, tỉ lệ trả lời được, hữu ích/không, số chuyển CSKH |
-| GET | `/api/v1/ai/status` | đã đăng nhập | `{enabled,message,dailyLimit,usedToday,remainingToday}` |
-| GET/PUT | `/api/v1/ai/admin/config` | ADMIN | `{provider: OPENAI\|GEMINI\|CLAUDE\|MOCK, model, temperature 0–2, maxTokens 1–8192, dailyLimitPerUser 1–10000, enabled}`; có hiệu lực ngay. Trả thêm `updatedBy,updatedAt,providers[].keyConfigured` |
-| POST | `/api/v1/ai/admin/config/test-prompt` | ADMIN | `{prompt ≤4000}` → `{maskedPrompt,response}`; tính lượt và ghi nhật ký `TEST`. `429 DAILY_LIMIT`, `503 AI_DISABLED`, `503 AI_UNAVAILABLE` (mô hình lỗi) |
-| GET | `/api/v1/ai/admin/logs?feature=&userId=&status=&from=&to=&page=0&size=20` | ADMIN | `{items,page,size,total}`, mới nhất trước; `status`: `OK`, `ERROR`, `BLOCKED`; ngày theo giờ Việt Nam, gồm cả hai đầu. Câu hỏi không tìm thấy nguồn không gọi mô hình nên không có trong nhật ký |
-| GET | `/api/v1/ai/admin/usage/summary?from=&to=` | ADMIN | `{from,to,total,byDay[],byFeature[]}`; mặc định 14 ngày, tối đa 92 ngày |
+| GET | `/api/v1/ai/status` | đã đăng nhập | `{enabled,message,simulated,consentRequired,dailyLimit,usedToday,remainingToday,resetAt,features:[{feature,enabled,dailyLimit,usedToday,remainingToday,maxItems}],heldOperations:[operationId]}`. Các số ngoài `features` tính chung mọi chức năng; `features` chỉ gồm chức năng của vai trò người gọi, `remainingToday` ở đó đã tính cả giới hạn chung. `simulated`: người gọi nhận bản mô phỏng; `consentRequired`: phải đồng ý điều khoản AI trước; `heldOperations`: các thao tác của chính mình còn đang giữ lượt, làm tiếp được dù `remainingToday` là 0 |
+| GET/PUT/DELETE | `/api/v1/ai/consent` | LEARNER/TUTOR | sự đồng ý của chính mình: `{textVersion,text[],kind,agreedAt}`; PUT `{kind: ADULT\|GUARDIAN, textVersion}` (`GUARDIAN`: cha mẹ, người giám hộ đồng ý cho con dùng, chỉ dành cho LEARNER, vai trò khác → `400 CONSENT_KIND_NOT_ALLOWED`; `textVersion` là bản vừa đọc, khác bản hiện hành → `409 CONSENT_TEXT_CHANGED`); DELETE rút lại → `204`. Điều khoản đổi thì phải đồng ý lại |
+| GET/PUT | `/api/v1/ai/admin/config` | ADMIN | `{provider: OPENAI\|GEMINI\|CLAUDE\|MOCK, model, temperature? 0–2, maxTokens 1–8192, dailyLimitPerUser 1–10000, enabled, rollout: TEST_ACCOUNTS\|EVERYONE, hasMinors, dailyCostLimitUsd?}`; PUT thay toàn bộ, có hiệu lực ngay, mỗi lần lưu ghi lịch sử. `temperature` trống: mô hình tự chọn; Claude không nhận trường này nên không được gửi. `maxTokens` dùng cho chat và thử prompt, chức năng khác có mức riêng. `hasMinors`: hệ thống có người dưới 18 tuổi. `dailyCostLimitUsd` trống: không giới hạn. Trả thêm `costTodayUsd,updatedBy,updatedAt,providers[].keyConfigured`. Khi bật AI: `409 AI_KEY_MISSING`, `409 PRICE_MISSING` (đặt trần mà model chưa có giá), `409 PROVIDER_NOT_ALLOWED` (`details.missing`: `RULES_NOT_CONFIRMED`, `MINORS_NOT_ALLOWED`); cấu hình cũ giữ nguyên |
+| GET | `/api/v1/ai/admin/provider-rules` | ADMIN | điều kiện của từng provider: `{provider,minorsRule: NOT_ALLOWED\|GUARDIAN_CONSENT\|SAFEGUARDS\|NONE,termsUrl,reviewedOn,note,confirmedBy,confirmedAt}` |
+| PUT | `/api/v1/ai/admin/provider-rules/{provider}` | ADMIN | `{minorsRule,termsUrl?,reviewedOn?,note?,confirmed}`. Provider đang mở cho mọi người mà điều kiện không còn đạt → `409 PROVIDER_NOT_ALLOWED` |
+| GET/POST | `/api/v1/ai/admin/test-accounts` · DELETE `/{accountId}` | ADMIN | tài khoản thử. POST `{accountId,adult: true}`: admin xác nhận người dùng tài khoản từ 18 tuổi và chỉ nhập dữ liệu giả |
+| GET/POST | `/api/v1/ai/admin/prices` | ADMIN | giá model: `{provider,model,inputUsdPerMillion,outputUsdPerMillion,effectiveFrom?}`, trống ngày thì từ hôm nay; cùng model và ngày thì sửa giá. Trả cả bảng |
+| GET/PUT | `/api/v1/ai/admin/features` | ADMIN | mảng `{feature,role,enabled,dailyLimit 1–10000,maxItems?,maxOutputTokens?}`. PUT nhận một hoặc nhiều dòng, trường tùy chọn để trống thì giữ nguyên, trả đủ mọi dòng; vai trò không có chức năng đó → `400 UNKNOWN_FEATURE` |
+| POST | `/api/v1/ai/admin/config/test-prompt` | ADMIN | `{prompt ≤4000,provider?,model?,temperature?,maxTokens?}` → `{maskedPrompt,response}`; có `provider` thì thử cấu hình chưa lưu, không thì dùng cấu hình đã lưu. Không xét phạm vi và sự đồng ý; vẫn tính lượt, trần chi phí và ghi nhật ký `TEST`. `409 AI_KEY_MISSING`, `409 PRICE_MISSING` (đang đặt trần chi phí mà model thử chưa có giá), `429 DAILY_LIMIT`, `503 AI_DISABLED`, `503 AI_UNAVAILABLE` (`details.reason` là lời báo của provider) |
+| GET | `/api/v1/ai/admin/logs?feature=&userId=&status=&provider=&from=&to=&page=0&size=20` | ADMIN | `{items,page,size,total}`, mới nhất trước; `status`: `OK`, `ERROR`, `INVALID` (trả lời sai định dạng), `BLOCKED`; ngày theo giờ Việt Nam, gồm cả hai đầu. Mỗi dòng là một lần gọi mô hình; các lần của cùng một thao tác dùng chung `operationId`. `tokensOut` đã gồm `tokensThinking`. `costUsd` ước tính theo giá có hiệu lực vào ngày gọi, trống khi model chưa có giá. Câu hỏi không tìm thấy nguồn không gọi mô hình nên không có trong nhật ký |
+| GET | `/api/v1/ai/admin/usage/summary?from=&to=` | ADMIN | `{from,to,total,byDay[],byFeature[]}`; mặc định 14 ngày, tối đa 92 ngày. `error` gồm cả `INVALID`; `costUsd` không gồm `unpriced` lượt chưa có giá |
+
+**Nội bộ (role SERVICE, cho assessment-service):**
+
+| Method | Path | Ghi chú |
+|---|---|---|
+| POST | `/api/v1/ai/internal/questions/plan` | `{operationId,userId,role: TUTOR,subject,level,grade?,topics:[{code,name,grade?}] ≤100,message ≤1000}` → `{questionCount,durationMinutes,easy,medium,hard,topics:[{code,weight}],note,simulated}`, `null` là câu không nói tới. Giá trị được đưa về trong giới hạn, mã chủ đề lạ bị bỏ. Lượt dùng được giữ cho lần sinh câu hỏi cùng `operationId`; không có lần nào thì hoàn sau 10 phút |
+| POST | `/api/v1/ai/internal/questions/generate` | `{operationId,userId,role: TUTOR,spec:{subject,level,grade,topics:[{code,name}],cells:[{topic,difficulty 1–3,count}],message?},avoid?}` → `{items:[{content,options,correct A–D,explanation,topic,difficulty}],missing:[{topic,difficulty,count}],provider,model,simulated}`. Chạy tối đa 150 giây; thiếu câu thì báo trong `missing`. `400 TOO_MANY_ITEMS`, `400 UNKNOWN_TOPIC`, `409 OPERATION_REPEATED`, `422 OUT_OF_SCOPE`, `503 AI_BAD_FORMAT` |
+| POST | `/api/v1/ai/internal/questions/intent` | `{operationId,userId,role: TUTOR,subject,level,grade?,questions:[{ref,topic?,difficulty?}] ≤50,message}` → `{action,refs,simulated}`. Lượt dùng được giữ cho lần sửa cùng `operationId`; `GENERATE` và `REVIEW` là thao tác riêng nên hoàn ngay |
+| POST | `/api/v1/ai/internal/questions/edit` | `{operationId,userId,role: TUTOR,subject,level,grade?,topics,action,allowedFields,instruction?,targets:[{ref,content,options,correct,explanation?,topic?,difficulty?}],avoid?}` → `{changes:[target],untouched:[ref],provider,model,simulated}`. `changes` là cả câu, chỉ khác `targets` ở `allowedFields`; mã lạ và thay đổi không dùng được bị bỏ, hỏi lại một lần rồi báo ở `untouched`. Lỗi như `generate`, thêm `400 QUESTION_INCOMPLETE` |
+| POST | `/api/v1/ai/internal/questions/review` | như trên, `questions` thay cho `targets`, không có `allowedFields` → `{remarks:[{ref,text}],untouched:[ref],provider,model,simulated}` |
+
+`operationId` do bên gọi tạo. Mỗi bước của một thao tác chỉ chạy một lần, gửi lại nhận `409 OPERATION_REPEATED`. ai-service chỉ kiểm tra hình thức của câu hỏi; câu gần trùng, công thức lỗi và lời giải nhắc chữ cái do assessment-service cảnh báo khi hiện đề. Cách gọi từng provider: [2026-12-25-ai-provider-check.md](../superpowers/specs/2026-12-25-ai-provider-check.md).
 
 ## Notification
 

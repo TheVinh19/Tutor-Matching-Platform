@@ -1,7 +1,9 @@
 package vn.giasu.assessment;
 
+import java.util.List;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
@@ -22,10 +24,19 @@ public class BookingClient {
     }
 
     public PlanSummary plan(UUID planId) {
+        return read("/api/v1/bookings/internal/plans/{id}/summary", planId, new ParameterizedTypeReference<>() {});
+    }
+
+    /** The period and every period before and after it by renewal, oldest first. All have the same learner, tutor, subject and level. */
+    public List<PlanSummary> chain(UUID planId) {
+        return read("/api/v1/bookings/internal/plans/{id}/chain", planId, new ParameterizedTypeReference<>() {});
+    }
+
+    private <T> T read(String uri, UUID planId, ParameterizedTypeReference<T> type) {
         try {
-            PlanSummary plan = client.get().uri("/api/v1/bookings/internal/plans/{id}/summary", planId).retrieve().body(PlanSummary.class);
-            if (plan == null) throw notFound();
-            return plan;
+            T body = client.get().uri(uri, planId).retrieve().body(type);
+            if (body == null) throw notFound();
+            return body;
         } catch (HttpClientErrorException.NotFound e) {
             throw notFound();
         } catch (RestClientException e) {
@@ -33,7 +44,7 @@ public class BookingClient {
         }
     }
 
-    private static ApiException notFound() {
+    public static ApiException notFound() {
         return new ApiException(HttpStatus.NOT_FOUND, "PLAN_NOT_FOUND", "Không tìm thấy kỳ học");
     }
 }

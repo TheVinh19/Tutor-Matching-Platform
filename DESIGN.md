@@ -27,6 +27,7 @@
 | `warning` | `#92400E` trên `#FEF5E4` | Đang chờ |
 | `info` | `#066AC9` trên `#E6F0FA` | Đang diễn ra |
 | `destructive` | `#C42032` | Lỗi, thao tác phá huỷ |
+| `chart-1..6` | `#F2A27C` → `#5C1A04` | Biểu đồ có thứ tự thời gian: cũ nhạt, mới đậm. Lấy bằng `chartColor(i, n)` trong `features/assessment/comparing.ts`. Không dùng cho chữ |
 
 Màu trạng thái lấy từ `web/src/config/labels.ts` (`Tone`): chờ là `warning`, đang diễn ra là `info`, xong là `success`, trung tính là `outline`, xấu là `destructive`. Badge luôn có chữ.
 
@@ -57,7 +58,15 @@ Breakpoint: dưới 768px một cột, `px-4`; từ 768px `px-6`; từ 1024px hi
 |---|---|---|
 | `PageTitle` | `components/common.tsx` | Tiêu đề trang workspace, hành động chính bên phải. |
 | `ProfileHeader` | `components/profile-header.tsx` | Đầu trang hồ sơ của chính người dùng: chữ cái đầu, tên là `h1`, mô tả, badge. Dùng thay `PageTitle`. |
+| `AccountMenu` | `components/layout/account-menu.tsx` | Menu tài khoản ở góc phải. Đăng xuất xóa phần chưa gửi được lên máy chủ của tài khoản đó khỏi trình duyệt (`lib/keep.ts`), nên hỏi lại khi còn phần như vậy. Chỉ xóa và rời trang khi máy chủ xác nhận đã đăng xuất (`lib/logout.ts`); chưa được thì ở lại trang và báo lỗi. |
 | `StatCard` | `components/common.tsx` | Thẻ số liệu pastel; có `href` thì cả thẻ là link. |
+| `TabBar` | `components/common.tsx` | Hàng tab trong một trang; tab đang chọn là nút đặc. Nơi dùng tự dựng phần nội dung. |
+| `Modal` | `components/modal.tsx` | Hộp thoại có tiêu đề, nội dung cuộn bên trong, `wide` cho danh sách dài. Nội dung chỉ được dựng khi mở. Đóng thì trả focus về nút đã mở, hoặc về phần tử `focusAfter` chỉ ra. |
+| `MathText` | `components/math-text.tsx` | Mọi chỗ hiện nội dung câu hỏi, phương án, lời giải. Vẽ công thức giữa hai dấu `$`, giữ xuống dòng; công thức dài cuộn trong khung của nó, không kéo rộng trang. Không tự dựng HTML từ nội dung. |
+| `QuestionText` | `features/assessment/composer/question-text.tsx` | Một câu hỏi với bốn phương án; `answers` thêm dấu đáp án đúng và lời giải, chỉ dùng cho gia sư và quản trị. Phương án xếp hai cột theo bề rộng của khung chứa, không theo màn hình. |
+| `Compare` | `features/assessment/composer/compare.tsx` | Câu hiện tại cạnh bản AI đề xuất, đặt ngay trong thẻ câu; khung hẹp thì xếp dọc. Phần giữ nguyên chỉ hiện một lần. Chữ bỏ đi có nền đỏ nhạt và gạch ngang, chữ mới có nền xanh dương nhạt và gạch chân, kèm nhãn "Bỏ", "Mới" cho trình đọc màn hình; xanh lá chỉ dành cho đáp án đúng. |
+| `AssistantPanel` | `features/assessment/composer/assistant.tsx` | Khu vực AI của trình soạn đề: cột bên phải từ 1024px, `Modal` ở màn hình nhỏ hơn. AI chỉ chạy sau một bước xác nhận nêu rõ việc sẽ làm và số câu. Không dùng được thì `AiClosed` nêu lý do và nhắc phần soạn tay vẫn chạy. Mọi nơi hiện nội dung của AI giả lập phải có badge "Mô phỏng". |
+| `ScoreLine`, `TopicBars`, `TopicRadar`, `ExamKey` | `features/assessment/progress-charts.tsx` | Biểu đồ so các bài kiểm tra, không dùng thư viện. Chữ vẽ bằng HTML nên không co theo bề rộng. Luôn có chú giải và bảng số liệu đi kèm; chỉ vẽ chủ đề đủ dữ liệu. Nhận xét "Tiến bộ", "Giảm" lấy từ API, giao diện không tự suy ra. |
 | `StatusBadge` | `components/common.tsx` | Nhận `[nhãn, Tone]` từ `config/labels.ts`. |
 | `ErrorBox` | `components/common.tsx` | Lỗi từ backend; truyền `onRetry` khi lỗi tải dữ liệu để có nút "Thử lại". |
 | `Skeleton` | `components/common.tsx` | Khung chờ; đi kèm một chữ `role="status"` cho trình đọc màn hình. |
