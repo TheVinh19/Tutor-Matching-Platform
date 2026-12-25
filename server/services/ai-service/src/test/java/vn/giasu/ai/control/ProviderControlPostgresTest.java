@@ -50,7 +50,11 @@ class ProviderControlPostgresTest extends AiPostgresTest {
                 + "\",\"termsUrl\":\"https://example.com/terms\",\"reviewedOn\":\"2026-12-25\",\"note\":\"đã đọc\",\"confirmed\":" + confirmed + "}");
     }
 
-    ResultActions consent(UUID who, String role, String kind) throws Exception { return call(put("/api/v1/ai/consent"), who, role, "{\"kind\":\"" + kind + "\"}"); }
+    ResultActions consent(UUID who, String role, String kind) throws Exception { return consent(who, role, kind, AiConsents.TEXT_VERSION); }
+
+    ResultActions consent(UUID who, String role, String kind, String textVersion) throws Exception {
+        return call(put("/api/v1/ai/consent"), who, role, "{\"kind\":\"" + kind + "\",\"textVersion\":\"" + textVersion + "\"}");
+    }
 
     /** Five questions of an exam, as assessment-service asks for them. */
     ResultActions generate(UUID tutor) throws Exception {
@@ -164,6 +168,15 @@ class ProviderControlPostgresTest extends AiPostgresTest {
 
         for (String bad : List.of("PARENT", "")) consent(someone, "LEARNER", bad).andExpect(status().isBadRequest());
         for (String role : List.of("ADMIN", "SUPPORT")) consent(UUID.randomUUID(), role, "ADULT").andExpect(status().isForbidden());
+    }
+
+    /** The page was open while a new text came into force. */
+    @Test
+    void nobodyAgreesToATextTheyHaveNotSeen() throws Exception {
+        openToEveryone(AiProvider.OPENAI);
+        consent(someone, "LEARNER", "ADULT", "2025-01").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("CONSENT_TEXT_CHANGED"));
+        call(put("/api/v1/ai/consent"), someone, "LEARNER", "{\"kind\":\"ADULT\"}").andExpect(status().isBadRequest());
+        myStatus(someone).andExpect(jsonPath("$.consentRequired").value(true));
     }
 
     @Test

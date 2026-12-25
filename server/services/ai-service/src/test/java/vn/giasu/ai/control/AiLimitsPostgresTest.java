@@ -16,14 +16,19 @@ import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import vn.giasu.ai.AiPostgresTest;
 import vn.giasu.common.web.ApiException;
 
 /** Limits per feature and per account, and uses held for an operation of several calls. */
 class AiLimitsPostgresTest extends AiPostgresTest {
     @Autowired AiLimits limits;
+    @Autowired PlatformTransactionManager transactions;
 
     final UUID tutor = UUID.randomUUID();
 
@@ -127,6 +132,35 @@ class AiLimitsPostgresTest extends AiPostgresTest {
         limits.settle(running, true);
         assertEquals(2, used("GENERATE"));
         assertEquals(List.of("COUNTED", "COUNTED", "COUNTED"), jdbc.sql("SELECT status FROM ai_operations").query(String.class).list());
+    }
+
+    /** The tutor read the settings for nine minutes, then asked for the questions, which take a while. */
+    @Test
+    void theNextStepStartsTheTenMinutesAnew() {
+        UUID operation = hold(AiFeature.GENERATE);
+        jdbc.sql("UPDATE ai_operations SET held_at = now() - interval '9 minutes 50 seconds'").update();
+        limits.hold(operation, tutor, "TUTOR", AiFeature.GENERATE, AiStep.TEST);
+        jdbc.sql("UPDATE ai_operations SET held_at = held_at - interval '9 minutes'").update();
+        limits.releaseStale();
+        limits.settle(operation, true);
+        assertEquals(1, used("GENERATE"));
+    }
+
+    @Test
+    void aStepThatMeetsTheRefundTakesANewUse() throws Exception {
+        UUID operation = hold(AiFeature.GENERATE);
+        jdbc.sql("UPDATE ai_operations SET held_at = now() - interval '11 minutes'").update();
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            Future<?> step = new TransactionTemplate(transactions).execute(tx -> {
+                limits.releaseStale();
+                Future<?> waiting = pool.submit(() -> limits.hold(operation, tutor, "TUTOR", AiFeature.GENERATE, AiStep.TEST));
+                assertThrows(TimeoutException.class, () -> waiting.get(500, TimeUnit.MILLISECONDS));
+                return waiting;
+            });
+            step.get(10, TimeUnit.SECONDS);
+        }
+        limits.settle(operation, true);
+        assertEquals(1, used("GENERATE"));
     }
 
     @Test

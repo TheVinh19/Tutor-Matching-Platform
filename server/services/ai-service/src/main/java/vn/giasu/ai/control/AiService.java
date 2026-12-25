@@ -101,6 +101,7 @@ public class AiService {
         Prompt p = plain(AiFeature.TEST, prompt);
         try {
             limits.requireOn(AiFeature.TEST, "ADMIN");
+            costs.requirePrice(c);
             costs.requireBudget(c);
             limits.take(admin, "ADMIN", AiFeature.TEST);
         } catch (ApiException e) {

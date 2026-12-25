@@ -98,10 +98,7 @@ class AiRollout {
         if (c.simulated()) return;
         settings.requireKey(c.provider());
         requireTerms(c);
-        if (c.dailyCostLimitUsd() != null && !costs.priced(c.provider(), c.model())) {
-            throw new ApiException(HttpStatus.CONFLICT, "PRICE_MISSING",
-                    "Model " + c.model() + " chưa có giá nên không tính được trần chi phí. Nhập giá trước, hoặc bỏ trần chi phí.");
-        }
+        costs.requirePrice(c);
     }
 
     private void requireTerms(Config c) {

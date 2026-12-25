@@ -1,6 +1,7 @@
 package vn.giasu.ai.control;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -18,6 +19,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import vn.giasu.ai.control.AiConsents.Consent;
 import vn.giasu.ai.control.AiConsents.Kind;
+import vn.giasu.common.web.ApiException;
 
 /** The caller reads the AI terms, agrees to them or takes that back. */
 @RestController
@@ -26,7 +28,8 @@ import vn.giasu.ai.control.AiConsents.Kind;
 class AiConsentController {
     /** kind and agreedAt are null when the caller has not agreed to this text. */
     record ConsentView(String textVersion, List<String> text, Kind kind, OffsetDateTime agreedAt) {}
-    record ConsentRequest(@NotNull Kind kind) {}
+    /** textVersion: of the text the caller has read. */
+    record ConsentRequest(@NotNull Kind kind, @NotBlank String textVersion) {}
 
     private final AiConsents consents;
 
@@ -40,6 +43,9 @@ class AiConsentController {
 
     @PutMapping
     ConsentView agree(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody ConsentRequest r) {
+        if (!r.textVersion().equals(AiConsents.TEXT_VERSION)) {
+            throw new ApiException(HttpStatus.CONFLICT, "CONSENT_TEXT_CHANGED", "Điều khoản AI vừa có bản mới. Hãy đọc lại rồi xác nhận.");
+        }
         consents.agree(caller(jwt), r.kind());
         return mine(jwt);
     }

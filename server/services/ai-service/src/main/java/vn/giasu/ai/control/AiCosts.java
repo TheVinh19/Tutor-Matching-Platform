@@ -50,7 +50,7 @@ class AiCosts {
                 .params(p.provider().name(), p.model(), p.inputUsdPerMillion(), p.outputUsdPerMillion(), p.effectiveFrom()).update();
     }
 
-    boolean priced(AiProvider provider, String model) {
+    private boolean priced(AiProvider provider, String model) {
         return jdbc.sql("SELECT 1" + IN_FORCE).params(provider.name(), model, AiLimits.today()).query(Integer.class).optional().isPresent();
     }
 
@@ -68,6 +68,13 @@ class AiCosts {
 
     BigDecimal today() {
         return jdbc.sql("SELECT coalesce((SELECT cost_usd FROM ai_daily_cost WHERE usage_date = ?), 0)").param(AiLimits.today()).query(BigDecimal.class).single();
+    }
+
+    /** 409 PRICE_MISSING: without a price the calls of this model would not count towards the limit. */
+    void requirePrice(Config c) {
+        if (c.simulated() || c.dailyCostLimitUsd() == null || priced(c.provider(), c.model())) return;
+        throw new ApiException(HttpStatus.CONFLICT, "PRICE_MISSING",
+                "Model " + c.model() + " chưa có giá nên không tính được trần chi phí. Nhập giá trước, hoặc bỏ trần chi phí.");
     }
 
     /** A soft limit: calls under way when it is reached still finish. The mock provider costs nothing and goes on. */

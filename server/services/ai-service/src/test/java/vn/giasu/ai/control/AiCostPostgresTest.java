@@ -134,6 +134,10 @@ class AiCostPostgresTest extends AiPostgresTest {
         configure("provider", "OPENAI", "dailyCostLimitUsd", 5).andExpect(status().isOk());
         configure("provider", "OPENAI", "model", "gpt-6.1-terra", "dailyCostLimitUsd", 5).andExpect(status().isConflict());
         configure("dailyCostLimitUsd", 5).andExpect(status().isOk());
+        // Nor may an admin try a model whose calls would not count.
+        admin(post("/api/v1/ai/admin/config/test-prompt"), "{\"prompt\":\"hi\",\"provider\":\"OPENAI\",\"model\":\"gpt-6.1-terra\"}")
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PRICE_MISSING"));
+        assertEquals(0, used("TEST"));
     }
 
     @Test

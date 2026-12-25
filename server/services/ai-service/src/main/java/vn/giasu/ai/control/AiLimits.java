@@ -86,12 +86,12 @@ class AiLimits {
 
     /**
      * Holds one use for an operation of several calls. Each step of an operation runs once: 409 OPERATION_REPEATED for one sent again. Another
-     * step costs nothing more, unless the use has been given back in the meantime.
+     * step costs nothing more, unless the use has been given back in the meantime, and starts the time after which it would be.
      */
     @Transactional
     void hold(UUID operation, UUID user, String role, AiFeature feature, AiStep step) {
         jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended(?, 1))").param(operation.toString()).query((rs, i) -> 0).single();
-        Operation before = jdbc.sql("SELECT user_id, feature, status, steps FROM ai_operations WHERE operation_id = ?").param(operation)
+        Operation before = jdbc.sql("SELECT user_id, feature, status, steps FROM ai_operations WHERE operation_id = ? FOR UPDATE").param(operation)
                 .query((rs, i) -> new Operation(rs.getObject("user_id", UUID.class), AiFeature.valueOf(rs.getString("feature")), rs.getString("status"),
                         (String[]) rs.getArray("steps").getArray())).optional().orElse(null);
         if (before == null) {
@@ -104,10 +104,10 @@ class AiLimits {
             throw new ApiException(HttpStatus.CONFLICT, "OPERATION_REPEATED", "Yêu cầu này đã được xử lý");
         }
         requireOn(feature, role);
-        jdbc.sql("UPDATE ai_operations SET steps = steps || ?::text WHERE operation_id = ?").params(step.name(), operation).update();
+        jdbc.sql("UPDATE ai_operations SET steps = steps || ?::text, held_at = now() WHERE operation_id = ?").params(step.name(), operation).update();
         if (before.status().equals("REFUNDED")) {
             take(user, role, feature);
-            jdbc.sql("UPDATE ai_operations SET status = 'HELD', usage_date = ?, held_at = now() WHERE operation_id = ?").params(today(), operation).update();
+            jdbc.sql("UPDATE ai_operations SET status = 'HELD', usage_date = ? WHERE operation_id = ?").params(today(), operation).update();
         }
     }
 
@@ -118,7 +118,7 @@ class AiLimits {
         else refund("operation_id = ?", operation);
     }
 
-    /** An operation runs for 150 seconds at most, so one still held after ten minutes was lost, for example by a restart. */
+    /** A step runs for 150 seconds at most, so an operation still held ten minutes after its last one was lost, for example by a restart. */
     @Scheduled(fixedDelayString = "${ai.jobs.delay:60000}")
     @Transactional
     void releaseStale() { refund("held_at < now() - interval '10 minutes'"); }
