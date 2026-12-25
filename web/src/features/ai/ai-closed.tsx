@@ -3,9 +3,9 @@ import { fmtDateTime } from "@/lib/api";
 import { blocked } from "./uses";
 import type { AiFeature, AiStatus } from "@/types/api";
 
-/** Why AI cannot do this now; nothing when it can. children: what still works without it. */
-export function AiClosed({ status, feature, children }: { status: AiStatus; feature: AiFeature; children: React.ReactNode }) {
-  const reason = blocked(status, feature);
+/** Why AI cannot do this now; nothing when it can. held: as in blocked. children: what still works without it. */
+export function AiClosed({ status, feature, held, children }: { status: AiStatus; feature: AiFeature; held?: boolean; children: React.ReactNode }) {
+  const reason = blocked(status, feature, held);
   if (!reason) return null;
   return (
     <p className="rounded-lg bg-muted px-3 py-2 text-sm">

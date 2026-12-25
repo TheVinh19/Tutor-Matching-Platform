@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { change, rebase, reopen, saved, withEdit, type Edits } from "./edits.ts";
+import { change, patchOf, rebase, reopen, saved, sending, withEdit, type Edits } from "./edits.ts";
 import type { DraftQuestion } from "@/types/api";
 
 const q = (id: string, version: number, extra: Partial<DraftQuestion> = {}): DraftQuestion => ({
@@ -25,6 +25,25 @@ test("what is typed while a save is on its way is saved next, on the new version
   const typed = change({ a: sent }, q("a", 3), { content: "Tính 1 + 1" });
   assert.deepEqual(saved(typed, sent, q("a", 4, { content: "Tính 1", correct: "A" })), { a: { version: 4, fields: { content: "Tính 1 + 1" } } });
   assert.deepEqual(saved({ a: sent }, sent, q("a", 4, { content: "Tính 1", correct: "A" })), {});
+});
+
+test("typed back to the saved value while another one is on its way still has to be saved", () => {
+  const typed = change({}, q("a", 3, { content: "A" }), { content: "B" });
+  const onTheWay = sending(typed, "a");
+  const back = change(onTheWay, q("a", 3, { content: "A" }), { content: "A" });
+  assert.equal(withEdit(q("a", 3, { content: "A" }), back.a).content, "A");
+  const after = saved(back, onTheWay.a, q("a", 4, { content: "B" }));
+  assert.deepEqual(after, { a: { version: 4, fields: { content: "A" } } });
+  // The reply never came: whatever was sent before may be what the server has now.
+  const again = change(sending(change(sending(back, "a"), q("a", 3, { content: "A" }), { correct: "C" }), "a"), q("a", 3, { content: "A" }), { content: "A" });
+  assert.deepEqual(again.a.fields, { content: "A", correct: "C" });
+  assert.deepEqual(rebase(again, [q("a", 5, { content: "A", correct: "C" })]), {}); // the server was asked: nothing to save
+  assert.deepEqual(reopen(JSON.parse(JSON.stringify(back)), [q("a", 4, { content: "B" })]).edits, { a: { version: 3, fields: { content: "A" } } });
+});
+
+test("a topic or a right answer that was emptied is named, because null means not sent", () => {
+  assert.deepEqual(patchOf({ version: 3, fields: { topicId: null, content: "x" } }), { version: 3, topicId: null, content: "x", clear: ["TOPIC"] });
+  assert.deepEqual(patchOf({ version: 3, fields: { topicId: "t", correct: null }, sent: ["correct"] }), { version: 3, topicId: "t", correct: null, clear: ["CORRECT"] });
 });
 
 test("my own bulk change moves what I am typing to the new version instead of making a conflict", () => {

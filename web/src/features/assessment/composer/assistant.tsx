@@ -94,7 +94,7 @@ export function useAssistant(draft: Draft, store: DraftStore) {
 
   const cancel = useCallback((id: string) => api(`/v1/assessments/ai-tasks/${id}/cancel`, { method: "POST" }).finally(reload), [reload]);
   /** Returns what became of each: a proposal that turned stale meanwhile, or whose question is locked, goes on waiting. */
-  const decide = useCallback(async (task: string, accept: string[], reject: string[], overwrite?: boolean) => {
+  const decide = useCallback(async (task: string, accept: string[], reject: string[], overwrite?: Record<string, number>) => {
     try {
       const results = await send(task, accept, reject, overwrite);
       setDecided((ids) => [...ids, ...results.filter((r) => r.status === "ACCEPTED" || r.status === "REJECTED").map((r) => r.id)]);
@@ -127,10 +127,13 @@ export function AssistantPanel({ ai, draft, questions, chosen, topics, onSave, o
   const added = proposals.filter((p) => p.op === "ADD");
   // With AI off, or no use left at all, one reason is enough for everything.
   const nothing = !status.enabled || status.remainingToday === 0;
+  // A sentence AI has read holds the use for the step that follows, even when it was the last one.
+  const wishHeld = ai.form.operationId !== undefined;
+  const editHeld = status.enabled && ai.edit.ask?.operationId !== undefined;
   const create = (
     <>
-      <AiClosed status={status} feature="GENERATE">Bạn vẫn tự soạn và giao đề như thường.</AiClosed>
-      {!blocked(status, "GENERATE") && (topics.length === 0
+      <AiClosed status={status} feature="GENERATE" held={wishHeld}>Bạn vẫn tự soạn và giao đề như thường.</AiClosed>
+      {!blocked(status, "GENERATE", wishHeld) && (topics.length === 0
         ? <p className="rounded-lg bg-muted px-3 py-2">Môn và cấp này chưa có chủ đề nào nên chưa tạo được câu hỏi.</p>
         : <WishForm ai={ai} draft={draft} topics={topics} max={status.features.find((f) => f.feature === "GENERATE")?.maxItems ?? 50} onSave={onSave} />)}
     </>
@@ -149,7 +152,7 @@ export function AssistantPanel({ ai, draft, questions, chosen, topics, onSave, o
           <p>Đọc và đồng ý điều khoản AI trước khi dùng lần đầu. Phần soạn đề còn lại vẫn dùng bình thường.</p>
           <Button className="w-fit" onClick={() => setConsent(true)}>Đọc điều khoản</Button>
         </div>
-      ) : nothing || questions.length === 0 ? create : (
+      ) : (nothing && !editHeld) || questions.length === 0 ? create : (
         <>
           <EditSection ai={ai} status={status} questions={questions} chosen={chosen} />
           <details open={ai.adding} onToggle={(e) => ai.setAdding(e.currentTarget.open)} className="border-t pt-2">
@@ -251,8 +254,8 @@ function WishForm({ ai: { form, setForm, running, plan, start }, draft, topics, 
           const wrong = problem(wish);
           if (wrong) throw new Error(wrong);
           await onSave({ config: toConfig(wish), durationMinutes: Number(wish.minutes) });
-          setForm({ sentence: "", changed: {} });
           await start({ action: "GENERATE", operationId: form.operationId });
+          setForm({ sentence: "", changed: {} });
         });
       }}>
         <div className="grid grid-cols-2 gap-3">

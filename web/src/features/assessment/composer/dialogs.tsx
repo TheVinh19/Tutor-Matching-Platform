@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ErrorBox, Field, NativeSelect, useAction } from "@/components/common";
 import { Modal } from "@/components/modal";
-import { ANSWER_POLICY, EXAM_KIND, GRADES, PLAN_STATUS, STARTED_PLAN, VERSION_REASON } from "@/config/labels";
+import { ANSWER_POLICY, EXAM_KIND, GRADES, PLAN_STATUS, STARTED_PLAN, VERSION_REASON, shortId } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { fmtDate, fmtDateTime } from "@/lib/api";
 import { appNow, fromInputTime, toInputTime } from "@/lib/app-time";
@@ -17,7 +17,7 @@ import type { AnswerPolicy, Draft, DraftIssue, DraftQuestion, DraftVersion, Exam
 
 type DialogProps = { open: boolean; onClose: () => void; draft: Draft };
 
-const periodLabel = (p: Plan) => `${fmtDate(p.startDate)} → ${fmtDate(p.endDate)} · ${PLAN_STATUS[p.status][0]}`;
+const periodLabel = (p: Plan) => `Học sinh #${shortId(p.learnerId)} · ${fmtDate(p.startDate)} → ${fmtDate(p.endDate)} · ${PLAN_STATUS[p.status][0]}`;
 
 /** My started periods of the draft's subject and level. */
 function usePeriods(draft: Draft) {
@@ -150,7 +150,8 @@ function AssignForm({ draft, onClose, issues, shuffle, onShuffle, onAssign, onSh
   const { periods, error } = usePeriods(draft);
   const open = periods?.filter((p) => p.status === "CONFIRMED" || draft.kind === "FINAL");
   const [chosen, setChosen] = useState(draft.planId ?? "");
-  const plan = open?.find((p) => p.id === chosen) ?? open?.[0];
+  const plan = open?.find((p) => p.id === chosen); // never another one than the tutor chose: it decides who gets the exam
+  const lost = draft.planId !== null && !open?.some((p) => p.id === draft.planId);
   const [openAt, setOpenAt] = useState("");
   const [dueAt, setDueAt] = useState("");
   const [policy, setPolicy] = useState<AnswerPolicy>("AFTER_SUBMIT");
@@ -175,7 +176,7 @@ function AssignForm({ draft, onClose, issues, shuffle, onShuffle, onAssign, onSh
     );
   }
   if (!open) return error ? <ErrorBox error={error} /> : <p role="status" className="text-sm text-muted-foreground">Đang tải kỳ học…</p>;
-  if (!plan) {
+  if (open.length === 0) {
     return (
       <p className="text-sm">
         Chưa có kỳ học nào để giao đề này. Kỳ học phải cùng môn, cùng cấp với đề và đang diễn ra; kỳ đã kết thúc chỉ nhận bài cuối kỳ.
@@ -185,13 +186,14 @@ function AssignForm({ draft, onClose, issues, shuffle, onShuffle, onAssign, onSh
   return (
     <form className="grid gap-4 text-sm" onSubmit={(e) => {
       e.preventDefault();
-      void assign.run(async () => {
+      if (plan) void assign.run(async () => {
         await onAssign({ planId: plan.id, shuffleOptions: shuffle, openAt: fromInputTime(openAt), dueAt: fromInputTime(dueAt), answerPolicy: policy, acceptMock });
         setDone(true);
       });
     }}>
-      <Field label="Kỳ học">
-        <NativeSelect value={plan.id} onChange={(e) => setChosen(e.target.value)}>
+      <Field label="Kỳ học" hint={lost ? "Kỳ học của đề không còn nhận bài này. Chọn kỳ khác nếu vẫn muốn giao." : undefined}>
+        <NativeSelect required value={plan?.id ?? ""} onChange={(e) => setChosen(e.target.value)}>
+          <option value="" disabled>Chọn kỳ học</option>
           {open.map((p) => <option key={p.id} value={p.id}>{periodLabel(p)}</option>)}
         </NativeSelect>
       </Field>

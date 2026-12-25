@@ -6,9 +6,9 @@ export function usesLeft(status: AiStatus, feature: AiFeature): number {
   return own ? Math.min(own.remainingToday, status.remainingToday) : 0;
 }
 
-/** Why the feature cannot be used now; null when it can. */
-export function blocked(status: AiStatus, feature: AiFeature): "OFF" | "FEATURE_OFF" | "NO_USES" | null {
+/** Why the feature cannot be used now; null when it can. held: an operation under way has its use already. */
+export function blocked(status: AiStatus, feature: AiFeature, held = false): "OFF" | "FEATURE_OFF" | "NO_USES" | null {
   if (!status.enabled) return "OFF";
   if (!status.features.some((f) => f.feature === feature && f.enabled)) return "FEATURE_OFF";
-  return usesLeft(status, feature) === 0 ? "NO_USES" : null;
+  return !held && usesLeft(status, feature) === 0 ? "NO_USES" : null;
 }

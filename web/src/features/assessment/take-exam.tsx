@@ -25,7 +25,7 @@ const clock = (ms: number) => {
 };
 
 /** /learner/exams/[id]: intro, then the one timed attempt, then the result. An attempt under way opens again at once, on any device. */
-export function TakeExam({ id }: { id: string }) {
+export function TakeExam({ id, accountId }: { id: string; accountId: string }) {
   const { data: view, error, reload } = useLoad<ExamView>(`/v1/assessments/exams/${id}`);
   const loaded = useLoad<ExamResult>(view?.state === "SUBMITTED" ? `/v1/assessments/exams/${id}/result` : null);
   const [result, setResult] = useState<ExamResult | null>(null);
@@ -46,7 +46,7 @@ export function TakeExam({ id }: { id: string }) {
   const back = <Link href="/learner/exams" className="mb-4 inline-block text-sm text-primary hover:underline">← Bài kiểm tra</Link>;
   const shown = result ?? loaded.data;
   if (shown) return <>{back}<ResultView result={shown} /></>;
-  if (view && attempt) return <>{back}<AttemptForm exam={view.exam} attempt={attempt} onDone={setResult} /></>;
+  if (view && attempt) return <>{back}<AttemptForm accountId={accountId} exam={view.exam} attempt={attempt} onDone={setResult} /></>;
   const failed = error ?? loaded.error ?? (resuming ? startError : null);
   if (failed) return <>{back}<ErrorBox error={failed} onRetry={() => void (error ? reload() : loaded.error ? loaded.reload() : begin())} /></>;
   if (!view || view.state === "SUBMITTED" || resuming) return <>{back}<p role="status" className="text-sm text-muted-foreground">Đang tải…</p></>;
@@ -89,8 +89,8 @@ export function TakeExam({ id }: { id: string }) {
   );
 }
 
-function AttemptForm({ exam, attempt, onDone }: { exam: Exam; attempt: AttemptView; onDone: (r: ExamResult) => void }) {
-  const { sheet, saving, skew, over, overError, pick, submit, timeUp } = useAttempt(attempt, onDone);
+function AttemptForm({ accountId, exam, attempt, onDone }: { accountId: string; exam: Exam; attempt: AttemptView; onDone: (r: ExamResult) => void }) {
+  const { sheet, saving, skew, over, overError, pick, submit, timeUp } = useAttempt(accountId, attempt, onDone);
   const [confirming, setConfirming] = useState(false);
   const { run, pending, error } = useAction();
   const unanswered = attempt.items.filter((i) => !chosen(sheet, i.position)).length;

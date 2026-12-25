@@ -32,7 +32,7 @@ function SideNav({ role, label, onNavigate }: { role: Role; label: string; onNav
   );
 }
 
-export function WorkspaceShell({ email, role, children }: Pick<Session, "email" | "role"> & { children: React.ReactNode }) {
+export function WorkspaceShell({ accountId, email, role, children }: Pick<Session, "accountId" | "email" | "role"> & { children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const notifications = NOTIFICATIONS_HREF[role];
   return (
@@ -56,7 +56,7 @@ export function WorkspaceShell({ email, role, children }: Pick<Session, "email" 
                 <Bell className="size-5" aria-hidden />
               </Link>
             )}
-            <AccountMenu email={email} role={role} />
+            <AccountMenu accountId={accountId} email={email} role={role} />
           </div>
         </header>
         <DemoClockBar />

@@ -50,14 +50,18 @@ export function Compare({ q, topic, p, busy, onDecide, onAgain, onOpen }: {
   q: DraftQuestion; topic: string; p: AiProposal; busy: boolean; onDecide: Assistant["decide"]; onAgain: Assistant["again"]; onOpen: (id: string) => void;
 }) {
   const { run, pending, error } = useAction();
-  const [sure, setSure] = useState(false);
+  const [given, setGiven] = useState<number | null>(null); // the version of the question the tutor agrees to lose
   const stale = p.status === "STALE";
   const differs = (f: AiField) => (stale || p.fields.includes(f)) && JSON.stringify(q[PROPERTY[f]]) !== JSON.stringify(p.after[PROPERTY[f]]);
   const content = differs("CONTENT");
   const options = differs("OPTIONS") || differs("CORRECT");
   const explanation = differs("EXPLANATION");
   const same = !FIELDS.some(differs);
-  const accept = (overwrite?: boolean) => onDecide(p.taskId, [p.id], [], overwrite);
+  const accept = () => onDecide(p.taskId, [p.id], []);
+  const overwrite = async () => {
+    const [result] = await onDecide(p.taskId, [p.id], [], { [q.id]: q.version });
+    if (result?.status === "STALE") throw new Error("Câu này vừa thay đổi thêm. Xem lại bản hiện tại rồi chọn");
+  };
 
   const column = (side: Side) => {
     const [mine, other] = side === "del" ? [q, p.after] : [p.after, q];
@@ -106,9 +110,9 @@ export function Compare({ q, topic, p, busy, onDecide, onAgain, onOpen }: {
         {stale && !q.locked && !same && (
           <>
             <Button variant="outline" disabled={pending || busy} onClick={() => void run(() => onAgain(p))}>Nhờ AI làm lại từ bản hiện tại</Button>
-            <Button variant="outline" disabled={pending || !sure} onClick={() => void run(() => accept(true))}>Dùng bản AI</Button>
+            <Button variant="outline" disabled={pending || given !== q.version} onClick={() => void run(overwrite)}>Dùng bản AI</Button>
             <label className="flex min-h-9 items-center gap-2">
-              <input type="checkbox" className="size-4 shrink-0" checked={sure} onChange={(e) => setSure(e.target.checked)} /> Đồng ý bỏ bản hiện tại của câu này
+              <input type="checkbox" className="size-4 shrink-0" checked={given === q.version} onChange={(e) => setGiven(e.target.checked ? q.version : null)} /> Đồng ý bỏ bản hiện tại của câu này
             </label>
           </>
         )}

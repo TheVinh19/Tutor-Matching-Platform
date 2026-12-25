@@ -8,6 +8,8 @@ import type { Saving } from "./composer/use-draft";
 import type { AttemptView, Choice, ExamResult } from "@/types/api";
 
 const RETRY_AFTER_MS = 5000;
+/** How long the last answers may take before the attempt is closed without them; the server waits a minute after the end. */
+const LAST_ANSWERS_MS = 10_000;
 
 /** The attempt is closed on the server. Submitting again then returns its result. */
 export const isOver = (e: unknown) => e instanceof ApiError && ["TIME_OVER", "ALREADY_SUBMITTED"].includes(e.code);
@@ -18,9 +20,9 @@ const isRefused = (e: unknown) => e instanceof ApiError && e.status < 500;
  * kept in localStorage. Whether the learner, the clock or the server ends the attempt, onDone gets the result.
  */
 // shortcut: answers given on another device show up here after a reload, refresh on focus if learners often switch devices mid-exam.
-export function useAttempt(attempt: AttemptView, onDone: (result: ExamResult) => void) {
+export function useAttempt(accountId: string, attempt: AttemptView, onDone: (result: ExamResult) => void) {
   const base = `/v1/assessments/exams/${attempt.examId}`;
-  const key = `exam:${attempt.attemptId}`;
+  const key = `exam:${accountId}:${attempt.attemptId}`;
   /** Added to appNow(), gives the time of the server. */
   const [skew] = useState(() => Date.parse(attempt.now) - appNow());
   const [sheet, setSheet] = useState(() => openSheet(attempt.items, kept(key)));
@@ -91,20 +93,24 @@ export function useAttempt(attempt: AttemptView, onDone: (result: ExamResult) =>
   useEffect(() => {
     if (!over) return;
     let again: ReturnType<typeof setTimeout>;
-    const go = () => {
+    let left = false;
+    const go = async () => {
       clearTimeout(again);
-      finish().catch((e: Error) => {
+      // An answer on its way reaches the server before or after the newer one in the submission; only one after the other keeps the newer.
+      await Promise.race([send(), new Promise((done) => setTimeout(done, LAST_ANSWERS_MS))]);
+      await finish().catch((e: Error) => {
         setOverError(e);
-        if (!isRefused(e)) again = setTimeout(go, RETRY_AFTER_MS);
+        if (!isRefused(e) && !left) again = setTimeout(go, RETRY_AFTER_MS);
       });
     };
-    go();
+    void go();
     window.addEventListener("online", go);
     return () => {
+      left = true;
       clearTimeout(again);
       window.removeEventListener("online", go);
     };
-  }, [over, finish]);
+  }, [over, finish, send]);
 
   const pick = useCallback((position: number, choice: Choice | null) => {
     update(choose(now.current, position, choice));

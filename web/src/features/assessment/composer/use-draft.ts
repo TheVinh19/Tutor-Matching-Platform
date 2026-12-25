@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { keep, kept } from "@/lib/keep";
-import { change, rebase, reopen, saved, withEdit, without, type Edits, type QuestionFields } from "./edits";
+import { change, patchOf, rebase, reopen, saved, sending, withEdit, without, type Edits, type QuestionFields } from "./edits";
 import { changeOf, completeOrder, EMPTY_HISTORY, fieldsOf, moved, push, remap, takeRedo, takeUndo, type History, type Op, type Step } from "./history";
 import type { AiDecision, AnswerPolicy, Draft, DraftQuestion, DraftView } from "@/types/api";
 
@@ -74,9 +74,10 @@ export function useDraft(id: string, accountId: string) {
       const qid = Object.keys(edits).find((q) => !conflicts[q]);
       if (!view || !qid) return true;
       const sent = edits[qid];
+      update({ edits: sending(edits, qid) });
       setSaving({ kind: "saving" });
       try {
-        const answer = await api<{ question: DraftQuestion; revision: number }>(`${base}/questions/${qid}`, { method: "PATCH", body: { version: sent.version, ...sent.fields } });
+        const answer = await api<{ question: DraftQuestion; revision: number }>(`${base}/questions/${qid}`, { method: "PATCH", body: patchOf(sent) });
         const { draft, questions } = now.current.view!;
         update({
           view: { draft: { ...draft, revision: answer.revision }, questions: questions.map((q) => (q.id === qid ? answer.question : q)) },
@@ -197,8 +198,11 @@ export function useDraft(id: string, accountId: string) {
   const copyFrom = useCallback((ids: string[]) => adding(() => api(`${base}/questions`, { method: "POST", body: { fromQuestionIds: ids } })), [adding, base]);
   const pick = useCallback((count: number, topicIds: string[]) =>
     adding(() => api(`${base}/pick-from-bank`, { method: "POST", body: { count, topicIds } })), [adding, base]);
-  /** What AI proposed in this task: accepted questions come at the end of the draft, accepted changes in their question. Returns what became of each. */
-  const decide = useCallback(async (task: string, accept: string[], reject: string[], overwrite = false) => {
+  /**
+   * What AI proposed in this task: accepted questions come at the end of the draft, accepted changes in their question. overwrite: the version of a
+   * question changed since that the tutor gives up. Returns what became of each.
+   */
+  const decide = useCallback(async (task: string, accept: string[], reject: string[], overwrite?: Record<string, number>) => {
     let results: AiDecision[] = [];
     await adding(async () => {
       const answer = await api<DraftView & { results: AiDecision[] }>(`/v1/assessments/ai-tasks/${task}/proposals/decide`, { method: "POST", body: { accept, reject, overwrite } });
@@ -300,8 +304,15 @@ export function useDraft(id: string, accountId: string) {
     await act((draft) => api(`${base}/versions/${no}/restore`, { method: "POST", body: { revision: draft.revision } }), true);
     update({ history: EMPTY_HISTORY });
   }, [act, base, update]);
-  const assign = useCallback((options: AssignOptions) =>
-    request((draft) => api<{ examId: string }>(`${base}/assign`, { method: "POST", body: { revision: draft.revision, ...options } }), true), [base, request]);
+  /** The button pressed again after a lost reply sends the same id, so the learner gets one exam. */
+  const assigning = useRef<{ what: string; id: string } | null>(null);
+  const assign = useCallback((options: AssignOptions) => request(async (draft) => {
+    const body = { revision: draft.revision, ...options };
+    const what = JSON.stringify(body);
+    if (assigning.current?.what !== what) assigning.current = { what, id: crypto.randomUUID() };
+    await api<{ examId: string }>(`${base}/assign`, { method: "POST", body: { clientRequestId: assigning.current.id, ...body } });
+    assigning.current = null;
+  }, true), [base, request]);
 
   const { view, edits, conflicts, history } = state;
   return useMemo(() => ({

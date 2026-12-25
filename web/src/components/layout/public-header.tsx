@@ -11,7 +11,7 @@ import { Logo } from "@/components/layout/logo";
 import { HOME_BY_ROLE, type Session } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
-type Account = Pick<Session, "email" | "role"> | null;
+type Account = Pick<Session, "accountId" | "email" | "role"> | null;
 
 /** loginLink: plain /login link instead of the popup (on /login and /register the popup would sit on top of the same form). */
 export function PublicHeader({ account, demoPassword = null, googleClientId, loginLink }: { account: Account; demoPassword?: string | null; googleClientId?: string; loginLink?: boolean }) {
@@ -31,7 +31,7 @@ export function PublicHeader({ account, demoPassword = null, googleClientId, log
   const actions = account ? (
     <>
       <Link href={HOME_BY_ROLE[account.role]} onClick={close} className={buttonVariants()}>Vào trang của tôi</Link>
-      <AccountMenu email={account.email} role={account.role} />
+      <AccountMenu {...account} />
     </>
   ) : (
     <>

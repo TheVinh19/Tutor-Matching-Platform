@@ -7,7 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Empty, ErrorBox, NativeSelect, PageTitle, StatusBadge, TabBar } from "@/components/common";
 import { MathText } from "@/components/math-text";
-import { DIFFICULTY_LABEL, EXAM_KIND, PLAN_STATUS, STARTED_PLAN } from "@/config/labels";
+import { DIFFICULTY_LABEL, EXAM_KIND, PLAN_STATUS, STARTED_PLAN, shortId } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { fmtDate } from "@/lib/api";
 import { useCatalog } from "@/features/tutors/catalog";
@@ -47,7 +47,7 @@ function AssignedExams() {
         <Label htmlFor="ex-plan">Kỳ học</Label>
         <NativeSelect id="ex-plan" className="w-auto max-w-full" value={plan.id} onChange={(e) => setChosen(e.target.value)}>
           {started.map((p) => (
-            <option key={p.id} value={p.id}>{subject(p.subjectCode)} {level(p.levelCode)} · {fmtDate(p.startDate)} → {fmtDate(p.endDate)}</option>
+            <option key={p.id} value={p.id}>{subject(p.subjectCode)} {level(p.levelCode)} · {fmtDate(p.startDate)} → {fmtDate(p.endDate)} · Học sinh #{shortId(p.learnerId)}</option>
           ))}
         </NativeSelect>
         <StatusBadge value={PLAN_STATUS[plan.status]} />

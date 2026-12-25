@@ -22,3 +22,9 @@ test("says why a feature cannot be used", () => {
   assert.equal(blocked(status({}, { remainingToday: 0 }), "GENERATE"), "NO_USES");
   assert.equal(blocked(status({ remainingToday: 0 }), "GENERATE"), "NO_USES");
 });
+
+test("a use that is held already can be finished when none is left", () => {
+  assert.equal(blocked(status({ remainingToday: 0 }, { remainingToday: 0 }), "GENERATE", true), null);
+  assert.equal(blocked(status({ enabled: false }), "GENERATE", true), "OFF");
+  assert.equal(blocked(status({}, { enabled: false }), "GENERATE", true), "FEATURE_OFF");
+});

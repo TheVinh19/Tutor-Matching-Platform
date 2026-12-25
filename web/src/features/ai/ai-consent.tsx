@@ -5,7 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ErrorBox, Skeleton, useAction } from "@/components/common";
 import { Modal } from "@/components/modal";
 import { useLoad } from "@/hooks/use-load";
-import { api, fmtDateTime } from "@/lib/api";
+import { api, ApiError, fmtDateTime } from "@/lib/api";
 import type { AiConsent, AiStatus } from "@/types/api";
 
 const PATH = "/v1/ai/consent";
@@ -28,7 +28,18 @@ function Terms({ role, onAgreed, onClose }: { role: "LEARNER" | "TUTOR"; onAgree
   return (
     <form className="grid gap-4 text-sm" onSubmit={(e) => {
       e.preventDefault();
-      void act.run(async () => { await api(PATH, { method: "PUT", body: { kind } }); onAgreed(); });
+      void act.run(async () => {
+        try {
+          await api(PATH, { method: "PUT", body: { kind, textVersion: data?.textVersion } });
+        } catch (e) {
+          if (e instanceof ApiError && e.code === "CONSENT_TEXT_CHANGED") {
+            setKind(null);
+            await reload();
+          }
+          throw e;
+        }
+        onAgreed();
+      });
     }}>
       <ErrorBox error={error} onRetry={() => void reload()} />
       {!data && !error && <div role="status"><span className="sr-only">Đang tải</span><Skeleton className="h-32" /></div>}
