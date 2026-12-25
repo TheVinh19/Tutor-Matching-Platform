@@ -31,8 +31,10 @@ class MockAiTest {
 
     @Test
     void answersChatFromItsSource() {
-        Reply r = mock.reply(chat("Bạn là...\n\nNguồn: Tiêu đề\nDòng 1\nDòng 2\n\nCâu hỏi: gì?"));
-        assertEquals("Dòng 1\nDòng 2", r.text());
+        JsonNode data = JSON.valueToTree(Map.of("sources", List.of(Map.of("ref", "s1", "title", "Tiêu đề", "text", "Dòng 1"), Map.of("ref", "s2", "title", "", "text", "x"))));
+        Reply r = mock.reply(new Prompt(AiStep.CHAT, "luật", data + "\n\n<<<gì?>>>", Map.of(), data));
+        assertEquals("Dòng 1", JSON.readTree(r.text()).path("answer").asString());
+        assertEquals("s1", JSON.readTree(r.text()).path("sources").path(0).asString());
         assertEquals(Stop.DONE, r.stop());
         assertTrue(r.tokensIn() > 0 && r.tokensOut() > 0);
         assertEquals(MockAi.REPLY, mock.reply(chat("hi")).text());

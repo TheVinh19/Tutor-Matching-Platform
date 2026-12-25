@@ -9,6 +9,7 @@ import { activeHref } from "@/components/layout/active-href";
 import { Logo } from "@/components/layout/logo";
 import { NAV, NOTIFICATIONS_HREF, ROLE_LABEL } from "@/components/layout/nav-config";
 import type { Role, Session } from "@/lib/session";
+import { AssistantChat } from "@/features/ai/assistant-chat";
 import { cn } from "@/lib/utils";
 
 function SideNav({ role, label, onNavigate }: { role: Role; label: string; onNavigate?: () => void }) {
@@ -35,6 +36,7 @@ function SideNav({ role, label, onNavigate }: { role: Role; label: string; onNav
 export function WorkspaceShell({ accountId, email, role, children }: Pick<Session, "accountId" | "email" | "role"> & { children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const notifications = NOTIFICATIONS_HREF[role];
+  const asks = role === "LEARNER" || role === "TUTOR";
   return (
     <div className="min-h-screen bg-page lg:grid lg:grid-cols-[240px_1fr]">
       <aside className="sticky top-0 hidden h-screen flex-col border-r bg-white lg:flex">
@@ -65,8 +67,9 @@ export function WorkspaceShell({ accountId, email, role, children }: Pick<Sessio
             <SideNav role={role} label="Điều hướng chính (di động)" onNavigate={() => setOpen(false)} />
           </div>
         )}
-        <main className="min-w-0 flex-1 px-4 py-6 md:px-6 lg:px-8"><div className="mx-auto max-w-6xl">{children}</div></main>
+        <main className={cn("min-w-0 flex-1 px-4 py-6 md:px-6 lg:px-8", asks && "pb-24")}><div className="mx-auto max-w-6xl">{children}</div></main>
       </div>
+      {asks && <AssistantChat role={role} />}
     </div>
   );
 }

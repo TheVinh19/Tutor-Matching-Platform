@@ -24,7 +24,7 @@ Các quy tắc đã thống nhất trong tài liệu nghiệp vụ. Cách chia s
 | `server/services/booking-service/` | Kết nối/trao đổi, lịch trống, kế hoạch, giữ lịch, kỳ học, buổi học và vụ việc. |
 | `server/services/payment-service/` | Giá, QR mô phỏng, giao dịch, sổ tiền, hoàn/thu hồi/chi mô phỏng. |
 | `server/services/notification-service/` | Thông báo web, email và lịch sử gửi. |
-| `server/services/assessment-service/` | Khảo thí mức 2 theo P16 (cổng 8086): ngân hàng câu hỏi, nhập CSV, bài đầu vào/định kỳ/cuối kỳ, chấm tự động, bảng điểm nối qua gia hạn. |
+| `server/services/assessment-service/` | Khảo thí mức 2 theo P16 (cổng 8086): ngân hàng câu hỏi, nhập CSV, đề nháp có AI hỗ trợ, bài đầu vào/định kỳ/cuối kỳ, chấm tự động và chấm bài viết môn Văn, bảng điểm nối qua gia hạn, so sánh, báo cáo, tự luyện. |
 | `server/services/care-service/` | Chăm sóc khách hàng theo P18 (cổng 8087): phiếu hỗ trợ, FAQ, tầng chăm sóc 4 tầng, việc cần gọi, nhật ký liên hệ. |
 | `server/services/ai-service/` | AI theo P17 (cổng 8089): cửa duy nhất gọi mô hình, trợ lý hỏi đáp, sinh nội dung cho khảo thí. Admin chọn provider, mặc định Mock. |
 | `web/src/app/` | Next.js App Router cho giao diện công khai và các vai trò Người thuê, Gia sư, Nhân viên CSKH, Admin. |
@@ -94,9 +94,12 @@ Module trong khung: `inbox`, `email`, `templates`, `delivery`, `consumers`.
 
 Khảo thí là service con phục vụ dạy và học, làm đến mức 2 theo P16.
 
-- Sở hữu danh mục chủ đề (admin quản lý) và ngân hàng câu hỏi theo môn/cấp/chủ đề/độ khó, nguồn, người soạn/duyệt và phiên bản; câu AI sinh nháp chỉ dùng sau khi duyệt.
+- Sở hữu danh mục chủ đề (admin quản lý) và ngân hàng câu hỏi theo môn/cấp/chủ đề/độ khó, nguồn, người soạn/duyệt và phiên bản; câu gia sư đề xuất (kể cả câu AI soạn) chỉ vào ngân hàng sau khi admin duyệt.
 - Sở hữu đề nháp của gia sư, việc nền giao cho AI và đề xuất của AI. AI chỉ thêm câu vào đề còn trống hoặc đề xuất thay đổi; gia sư chấp nhận thì đề mới đổi. Ai-service lỗi hoặc tắt thì soạn tay, giao bài và chấm bài vẫn chạy.
 - Sở hữu bài kiểm tra đầu kỳ, định kỳ, cuối kỳ do gia sư giao, lượt làm, điểm theo chủ đề và bảng điểm theo kỳ; nối lịch sử điểm khi gia hạn.
+- Đề môn Văn có thêm bài viết do gia sư của bài chấm. Còn bài viết chưa chấm thì bài chưa có điểm và chưa được tính ở bảng điểm, so sánh, tín hiệu chăm sóc. AI không đọc bài viết.
+- Sở hữu báo cáo học tập: số liệu do assessment tính, AI viết nháp, gia sư sửa rồi công bố. Học sinh chỉ đọc bản đã công bố; CSKH không đọc báo cáo.
+- Sở hữu phiên tự luyện của học sinh và câu bị báo sai. Chỉ học sinh đó đọc được phiên; gia sư, CSKH và admin không thấy, admin chỉ nhận nội dung câu bị báo.
 - Đọc kỳ học và người tham gia từ booking qua API nội bộ để kiểm tra quyền giao bài/xem kết quả; không ghi database của booking.
 - Đề xuất (chưa áp dụng): điểm không ảnh hưởng nghiệm thu, tiền, EXP hay Hạng.
 
@@ -112,10 +115,11 @@ Chăm sóc khách hàng theo P18, dùng vai trò `SUPPORT`.
 
 Trợ lý AI mức 2 theo P17; mô tả trong `server/services/ai-service/README.md`.
 
-- Hỏi đáp dựa trên FAQ (từ care) và quy định đã duyệt, có dẫn nguồn; không chắc thì tạo phiếu ở care.
+- Không gọi ngược sang assessment hay booking: bên cần nội dung gửi đủ dữ liệu trong yêu cầu.
+- Hỏi đáp dựa trên FAQ (từ care) và quy định đã duyệt, có dẫn nguồn; chưa có dữ liệu thì cho tạo phiếu ở care, ngoài phạm vi thì từ chối và không tạo phiếu.
 - Sinh nội dung cho assessment qua API nội bộ: đề, sửa câu, báo cáo, tự luyện. Kết quả đúng cấu trúc JSON và được kiểm tra; con người duyệt trước khi dùng cho bài chính thức.
 - So khớp câu hỏi với bộ quy định có sẵn và FAQ, dưới ngưỡng thì không đoán; tìm thấy thì mô hình diễn đạt lại, mô hình lỗi thì trả nguyên văn. Giới hạn lượt/người/ngày theo từng chức năng và chung cho tài khoản; che số điện thoại/email/CCCD trước khi gửi mô hình và trước khi lưu.
-- Admin đổi provider, model, hạn mức, bật/tắt, giá và trần chi phí ở `/admin/ai-config`, xem nhật ký và chi phí ở `/admin/ai-logs`. Mặc định provider Mock, không gọi mạng.
+- Admin đổi provider, model, hạn mức, bật/tắt, giá và trần chi phí, hướng dẫn nội dung có phiên bản ở `/admin/ai-config`; xem nhật ký, chi phí, lỗi, tài khoản bị từ chối nhiều và khóa AI từng tài khoản ở `/admin/ai-logs`. Quy tắc an toàn nằm trong code, admin không sửa được. Mặc định provider Mock, không gọi mạng.
 - Provider thật chỉ phục vụ tài khoản thử cho tới khi admin xác nhận điều khoản và mở cho mọi người; khi đó từng người phải đồng ý điều khoản AI. Ai-service giữ sự đồng ý này.
 - Không tra dữ liệu riêng, không thao tác thay người dùng, không gửi liên hệ/thanh toán/bằng chứng sang nhà cung cấp mô hình. Provider do admin chọn, chỉ gọi từ backend.
 - Không gợi ý hay xếp hạng gia sư; việc đó thuộc tutor-service. LMS/đăng ký khóa học, SSO và cổng tuyển dụng vẫn ngoài phạm vi.
@@ -170,8 +174,10 @@ Mỗi service là chủ database riêng. Không giả định transaction chung 
 | Admin | `/admin/cases`, `/admin/cases/[id]` | Tiếp nhận, xác minh, bằng chứng, thay gia sư, quyết định và kháng nghị. |
 | Admin | `/admin/finance`, `/admin/payments`, `/admin/payouts`, `/admin/fee` | Tổng hợp giao dịch và đối soát, giao dịch chờ xử lý, chi trả và thu hồi mô phỏng, phí hệ thống. |
 | Admin | `/admin/reviews`, `/admin/reports`, `/admin/audit` | Ẩn/khôi phục nhận xét vi phạm, chỉ số và nhật ký truy vết. |
-| Admin | `/admin/question-bank` | Ngân hàng câu hỏi: soạn, nhập CSV/Excel, duyệt câu AI sinh nháp. |
-| Người thuê | `/learner/tests`, `/learner/tests/[id]`, `/learner/support` | Làm bài được giao, bảng điểm/tiến bộ, phiếu hỗ trợ. |
+| Admin | `/admin/questions` | Ngân hàng câu hỏi: soạn, nhập CSV, chủ đề, duyệt câu gia sư đề xuất, câu bị báo sai. |
+| Admin | `/admin/ai-config`, `/admin/ai-logs` | Provider, hạn mức, prompt, tài khoản được dùng AI; nhật ký và chi phí. |
+| Gia sư | `/tutor/exams`, `/tutor/exams/drafts/[id]`, `/tutor/exams/[id]` | Đề nháp, bài đã giao, chờ chấm; trình soạn đề; kết quả và chấm bài viết. |
+| Người thuê | `/learner/exams`, `/learner/exams/[id]`, `/learner/practice`, `/learner/support` | Làm bài được giao, bảng điểm/tiến bộ, tự luyện, phiếu hỗ trợ. |
 | Gia sư | `/tutor/tests`, `/tutor/support` | Giao bài đầu kỳ/định kỳ/cuối kỳ, xem kết quả học sinh, phiếu hỗ trợ. |
 | CSKH | `/support`, `/support/tickets/[id]`, `/support/care`, `/support/cases` | Phiếu hỗ trợ, FAQ, danh sách tầng chăm sóc và việc trong ngày, tiếp nhận vụ việc (đề xuất, không kết luận). |
 | Mọi vai trò | Khung chat trợ lý AI | Hỏi đáp quy định/FAQ; với học sinh và gia sư thêm giải thích bài làm và tóm tắt trình độ. |

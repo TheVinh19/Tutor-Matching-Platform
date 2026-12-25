@@ -19,6 +19,7 @@ import vn.giasu.assessment.ai.AiClient.Item;
 import vn.giasu.assessment.ai.AiClient.ReviewRequest;
 import vn.giasu.assessment.ai.AiClient.Target;
 import vn.giasu.assessment.ai.AiTasks;
+import vn.giasu.assessment.ai.AiTasks.On;
 import vn.giasu.assessment.ai.AiTasks.Outcome;
 import vn.giasu.assessment.drafts.AiAction.Field;
 import vn.giasu.assessment.drafts.Drafts.Draft;
@@ -55,8 +56,8 @@ class DraftEdits {
 
     /** What a sentence asks for. questionIds: those the tutor named already; AI only finds the ones in the sentence when there are none. */
     IntentView intent(Draft d, String message, List<UUID> questionIds) {
-        List<DraftQuestion> all = drafts.questions(d.id());
-        if (all.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "EMPTY_DRAFT", "Đề chưa có câu nào");
+        List<DraftQuestion> all = drafts.questions(d.id()).stream().filter(q -> !q.essay()).toList();
+        if (all.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "EMPTY_DRAFT", "Đề chưa có câu trắc nghiệm nào");
         UUID operation = UUID.randomUUID();
         Intent i = ai.intent(new IntentRequest(operation, d.tutorId(), "TUTOR", d.subjectCode(), d.levelCode(), d.grade(),
                 all.stream().map(q -> new Item(ref(q), q.topic(), q.difficulty())).toList(), message));
@@ -71,13 +72,14 @@ class DraftEdits {
         List<DraftQuestion> all = drafts.questions(d.id());
         List<DraftQuestion> chosen = all.stream().filter(q -> ids.contains(q.id())).toList();
         if (chosen.size() != new HashSet<>(ids).size()) throw Drafts.noQuestion();
+        refuse(chosen.stream().filter(DraftQuestion::essay), HttpStatus.BAD_REQUEST, "ESSAY_NOT_FOR_AI", "là bài viết. AI chỉ làm việc với câu trắc nghiệm");
         Order order = new Order(operation, instruction, chosen.stream().map(DraftQuestion::id).toList());
         List<Topic> known = topics(d, action, chosen);
         List<Target> targets = chosen.stream().map(q -> target(q, known)).toList();
         if (!action.edits()) {
             ReviewRequest request = new ReviewRequest(operation, d.tutorId(), "TUTOR", d.subjectCode(), d.levelCode(), d.grade(), DraftAiController.coded(known),
                     instruction, targets);
-            return tasks.start(d.tutorId(), clientRequestId, d.id(), action.name(), order, chosen.size(), () -> ai.review(request), (task, r) -> {
+            return tasks.start(d.tutorId(), clientRequestId, On.DRAFT, d.id(), action.name(), order, chosen.size(), () -> ai.review(request), (task, r) -> {
                 Map<String, UUID> byRef = chosen.stream().collect(Collectors.toMap(DraftEdits::ref, DraftQuestion::id));
                 List<UUID> untouched = r.untouched().stream().map(byRef::get).toList();
                 return new Outcome(chosen.size() - untouched.size(), Map.of("untouched", untouched, "remarks", r.remarks().stream()
@@ -88,12 +90,12 @@ class DraftEdits {
         refuse(chosen.stream().filter(q -> !ready(action, q)), HttpStatus.BAD_REQUEST, "QUESTION_INCOMPLETE", "chưa đủ nội dung, phương án hoặc đáp án đúng");
         if (action.fields.contains(Field.TOPIC) && known.isEmpty()) throw DraftAiController.noTopics();
         // The other questions, and the new ones that may still join them.
-        List<String> avoid = Stream.concat(all.stream().filter(q -> !chosen.contains(q)).map(DraftQuestion::content),
+        List<String> avoid = Stream.concat(all.stream().filter(q -> !chosen.contains(q) && !q.essay()).map(DraftQuestion::content),
                 proposals.pending(d.id()).stream().filter(p -> !ids.contains(p.questionId())).map(p -> p.after().content()))
                 .filter(c -> !c.isBlank()).distinct().limit(DraftAiController.MAX_AVOID).toList();
         EditRequest request = new EditRequest(operation, d.tutorId(), "TUTOR", d.subjectCode(), d.levelCode(), d.grade(), DraftAiController.coded(known), action.name(),
                 action.fields.stream().map(Field::name).toList(), instruction, targets, avoid);
-        return tasks.start(d.tutorId(), clientRequestId, d.id(), action.name(), order, chosen.size(), () -> ai.edit(request),
+        return tasks.start(d.tutorId(), clientRequestId, On.DRAFT, d.id(), action.name(), order, chosen.size(), () -> ai.edit(request),
                 (task, edited) -> write(d, task, action, chosen, known, edited));
     }
 

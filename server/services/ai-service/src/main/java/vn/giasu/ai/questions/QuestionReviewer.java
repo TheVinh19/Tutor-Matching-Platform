@@ -87,7 +87,7 @@ class QuestionReviewer {
     }
 
     private static List<Remark> about(Target q, List<Remark> remarks) {
-        return remarks.stream().filter(m -> m != null && q.ref().equals(m.ref()) && QuestionCheck.text(m.text()) != null).map(m -> QuestionCheck.text(m.text()))
-                .map(text -> new Remark(q.ref(), text.length() > MAX_REMARK ? text.substring(0, MAX_REMARK) : text)).toList();
+        return remarks.stream().filter(m -> m != null && q.ref().equals(m.ref()) && QuestionCheck.text(m.text()) != null)
+                .map(m -> new Remark(q.ref(), QuestionCheck.prose(m.text(), MAX_REMARK))).toList();
     }
 }

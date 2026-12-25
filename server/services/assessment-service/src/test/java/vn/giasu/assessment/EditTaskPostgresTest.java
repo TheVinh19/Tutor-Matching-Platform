@@ -1,6 +1,7 @@
 package vn.giasu.assessment;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
+import static org.hamcrest.Matchers.closeTo;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.containsString;
@@ -11,6 +12,7 @@ import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
@@ -30,14 +32,18 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import vn.giasu.assessment.ai.AiClient.EditRequest;
 import vn.giasu.assessment.ai.AiClient.Edited;
 import vn.giasu.assessment.ai.AiClient.Intent;
@@ -48,10 +54,13 @@ import vn.giasu.assessment.ai.AiClient.ReviewRequest;
 import vn.giasu.assessment.ai.AiClient.Reviewed;
 import vn.giasu.assessment.ai.AiClient.Target;
 import vn.giasu.assessment.ai.AiClient.Topic;
+import vn.giasu.assessment.ai.AiTasks;
+import vn.giasu.assessment.questions.QuestionBank;
 import vn.giasu.common.web.ApiException;
 
 /** T-08: AI changes only what the tutor named, and only after the tutor accepted it. ai-service is played by one that sends more than it may. */
 class EditTaskPostgresTest extends ApiPostgresTest {
+    @Autowired AiTasks aiTasks;
     final UUID tutor = UUID.randomUUID();
     final List<EditRequest> asked = Collections.synchronizedList(new ArrayList<>());
     final CountDownLatch asking = new CountDownLatch(1);
@@ -512,5 +521,80 @@ class EditTaskPostgresTest extends ApiPostgresTest {
         aiChangesEverything();
         String task = done(draft, "EXPLANATION", ids(draft).subList(0, 2));
         decide(task, proposals(task), List.of(), "").andExpect(jsonPath("$.results[*].status", contains("ACCEPTED", "ACCEPTED"))).andExpect(jsonPath("$.questions", hasSize(50)));
+    }
+
+    /** Two drafts are two locks, so the bank itself has to let one in at a time. */
+    @Test
+    void theSameQuestionOfTwoDraftsReachesTheBankOnce(@Autowired PlatformTransactionManager tx,
+                                                      @Autowired QuestionBank bank) throws Exception {
+        String one = draft("ED30", 1), question = ids(one).getFirst();
+        question(one, question, "\"content\":\"Câu có ở hai đề\"");
+        String two = read(call(post(API + "/drafts"), tutor, "TUTOR", "{\"fromDraftId\":\"" + one + "\"}").andExpect(status().isCreated()), "$.draft.id");
+        String copy = ids(two).getFirst();
+        var second = new TransactionTemplate(tx).execute(t -> {
+            assertNotNull(bank.suggest(UUID.fromString(question), tutor));
+            var other = CompletableFuture.supplyAsync(() -> {
+                try { return suggest(two, copy).andReturn().getResponse().getStatus(); } catch (Exception e) { throw new IllegalStateException(e); }
+            });
+            try { Thread.sleep(500); } catch (InterruptedException e) { throw new IllegalStateException(e); } // the other one is on its way by now
+            return other;
+        });
+        assertEquals(409, second.get());
+    }
+
+    ResultActions suggest(String draft, String question) throws Exception {
+        return call(post(API + "/drafts/" + draft + "/questions/" + question + "/suggest-to-bank"), tutor, "TUTOR", null);
+    }
+
+    @Test
+    void aSuggestedQuestionWaitsForAnAdminBeforeOthersCanUseIt() throws Exception {
+        String draft = draft("ED20", 2);
+        List<String> ids = ids(draft);
+        suggest(draft, ids.getFirst()).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ALREADY_IN_BANK")); // it came from there
+        question(draft, ids.getFirst(), "\"content\":\"Câu do gia sư viết lại\"");
+        String suggested = read(suggest(draft, ids.getFirst()).andExpect(status().isCreated()), "$.questionId");
+        suggest(draft, ids.getFirst()).andExpect(status().isConflict());
+        String bank = API + "/questions/bank?subject=ED20&level=THCS";
+        call(get(bank), UUID.randomUUID(), "TUTOR", null).andExpect(jsonPath("$.total").value(2));
+        call(get(API + "/admin/questions?status=PENDING&subject=ED20"), admin, "ADMIN", null).andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].id").value(suggested)).andExpect(jsonPath("$[0].content").value("Câu do gia sư viết lại"))
+                .andExpect(jsonPath("$[0].createdBy").value(tutor.toString())).andExpect(jsonPath("$[0].ownerTutorId").value(nullValue()));
+        call(post(API + "/admin/questions/" + suggested + "/approve"), admin, "ADMIN", null).andExpect(status().isOk());
+        call(get(bank), UUID.randomUUID(), "TUTOR", null).andExpect(jsonPath("$.total").value(3));
+
+        question(draft, ids.getLast(), "\"clear\":[\"CORRECT\"]");
+        suggest(draft, ids.getLast()).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.message", containsString("Chưa chọn đáp án đúng")));
+        question(draft, ids.getLast(), "\"correct\":\"A\",\"content\":\"[Mock] Câu mẫu của AI\"");
+        suggest(draft, ids.getLast()).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("QUESTION_NOT_READY"));
+        call(post(API + "/drafts/" + draft + "/questions/" + ids.getLast() + "/suggest-to-bank"), UUID.randomUUID(), "TUTOR", null).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void theAdminSeesHowManyProposalsAreKeptAndOldTextsGo() throws Exception {
+        String draft = draft("ED21", 4);
+        List<String> ids = ids(draft);
+        aiChangesEverything();
+        String decided = done(draft, "EXPLANATION", ids.subList(0, 3)), waiting = done(draft, "REPLACE", ids.subList(3, 4));
+        List<String> p = proposals(decided);
+        decide(decided, p.subList(0, 1), p.subList(1, 3), "").andExpect(status().isOk());
+        jdbc.sql("UPDATE ai_tasks SET created_at = '2020-03-05T10:00:00+07', finished_at = '2020-03-05T10:01:00+07' WHERE draft_id = ?::uuid").param(draft).update();
+
+        String stats = API + "/admin/ai-stats?from=2020-03-05&to=2020-03-05";
+        call(get(stats), admin, "ADMIN", null).andExpect(status().isOk()).andExpect(jsonPath("$.total.tasks").value(2)).andExpect(jsonPath("$.total.accepted").value(1))
+                .andExpect(jsonPath("$.total.rejected").value(2)).andExpect(jsonPath("$.total.pending").value(1))
+                .andExpect(jsonPath("$.total.acceptedPercent", closeTo(33.3, 0.1))).andExpect(jsonPath("$.byKind[*].kind", contains("EXPLANATION", "REPLACE")))
+                .andExpect(jsonPath("$.byKind[1].acceptedPercent").value(nullValue()));
+        call(get(API + "/admin/ai-stats?from=2020-03-04&to=2020-03-04"), admin, "ADMIN", null).andExpect(jsonPath("$.total.tasks").value(0)).andExpect(jsonPath("$.byKind", hasSize(0)));
+        call(get(API + "/admin/ai-stats?from=2020-01-01&to=2020-12-31"), admin, "ADMIN", null).andExpect(status().isBadRequest());
+        call(get(API + "/admin/ai-stats"), tutor, "TUTOR", null).andExpect(status().isForbidden());
+
+        aiTasks.removeOldTexts();
+        assertEquals(3, proposals(decided).size(), "decided a moment ago");
+        jdbc.sql("UPDATE ai_proposals SET decided_at = decided_at - interval '91 days' WHERE task_id = ?::uuid").param(decided).update();
+        aiTasks.removeOldTexts();
+        assertEquals(List.of("{}", "đổi số"), jdbc.sql("SELECT coalesce(request ->> 'instruction', request::text) FROM ai_tasks WHERE id IN (?::uuid, ?::uuid) ORDER BY kind")
+                .params(decided, waiting).query(String.class).list());
+        task(decided).andExpect(jsonPath("$.proposals", hasSize(0))).andExpect(jsonPath("$.task.produced").value(3));
+        task(waiting).andExpect(jsonPath("$.proposals[0].status").value("PENDING"));
     }
 }

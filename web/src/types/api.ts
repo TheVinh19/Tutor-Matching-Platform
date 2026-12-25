@@ -160,38 +160,80 @@ export type Exam = {
 };
 /** When the learner may see the right answers and explanations: right after submitting, or once the tutor opens them. */
 export type AnswerPolicy = "AFTER_SUBMIT" | "WHEN_RELEASED";
-export type ExamState = "SCHEDULED" | "OPEN" | "IN_PROGRESS" | "SUBMITTED" | "MISSED" | "CANCELLED";
+export type ExamState = "SCHEDULED" | "OPEN" | "IN_PROGRESS" | "GRADING" | "SUBMITTED" | "MISSED" | "CANCELLED";
+/** correctCount, total: multiple-choice questions only. */
 export type AttemptSummary = {
   id: string; startedAt: string; deadlineAt: string; submittedAt: string | null; late: boolean; correctCount: number | null; total: number;
-  submitKind: "LEARNER" | "AUTO" | null; /** Out of 10; null until submitted. */ score: number | null;
+  submitKind: "LEARNER" | "AUTO" | null; /** Out of 10; null until submitted and every essay is graded. */ score: number | null;
 };
 export type ExamView = { exam: Exam; attempt: AttemptSummary | null; state: ExamState };
-export type AttemptItem = { position: number; topic: string; content: string; options: string[]; chosen: Choice | null; version: number; answerId: string | null };
+export type QuestionType = "MULTIPLE_CHOICE" | "ESSAY";
+/** An essay has maxPoints and text, a multiple-choice question options and chosen. */
+export type AttemptItem = {
+  position: number; topic: string; type: QuestionType; maxPoints: number | null; content: string; options: string[]; chosen: Choice | null; text: string | null;
+  version: number; answerId: string | null;
+};
 /** now: the server's business time, because the clock of this device may be wrong. */
 export type AttemptView = { attemptId: string; examId: string; deadlineAt: string; now: string; items: AttemptItem[] };
 export type Choice = "A" | "B" | "C" | "D";
-export type TopicScore = { topic: string; correct: number; total: number; percent: number };
+/** correct, total: multiple-choice questions. points and percent count all questions of the topic; null while an essay is not graded. */
+export type TopicScore = { topic: string; correct: number; total: number; points: number | null; maxPoints: number; percent: number | null };
 export type ResultItem = {
-  position: number; topic: string; content: string; options: string[]; chosen: Choice | null; correctOption: Choice; correct: boolean;
-  explanation: string | null;
+  position: number; topic: string; type: QuestionType; content: string; options: string[]; chosen: Choice | null; correctOption: Choice | null;
+  correct: boolean | null; explanation: string | null; maxPoints: number | null; text: string | null; points: number | null; comment: string | null;
 };
-/** items is empty while answersVisible is false. */
-export type ExamResult = { exam: Exam; attempt: AttemptSummary; percent: number; byTopic: TopicScore[]; answersVisible: boolean; items: ResultItem[] };
+/** items is empty while answersVisible is false. percent is null while an essay is not graded. */
+export type ExamResult = { exam: Exam; attempt: AttemptSummary; percent: number | null; byTopic: TopicScore[]; answersVisible: boolean; items: ResultItem[] };
 export type Gradebook = {
   planChain: string[];
-  exams: { exam: Exam; attempt: AttemptSummary | null; percent: number | null; byTopic: TopicScore[] }[];
-  progress: { topic: string; placementPercent: number | null; latestPercent: number | null; change: number | null }[];
+  exams: { exam: Exam; attempt: AttemptSummary | null; percent: number | null }[];
 };
 export type Trend = "IMPROVED" | "DECLINED" | "UNCLEAR" | "NOT_ENOUGH_DATA" | "NOT_COMPARABLE";
 /** cells: one per exam, null where it has no question of the topic. change: percentage points from the first exam to the last. */
 export type TopicLine = { topic: string; grade: number | null; cells: (TopicCell | null)[]; change: number | null; trend: Trend };
-export type TopicCell = { correct: number; total: number; percent: number };
+/** correct: null when an essay is among the questions. */
+export type TopicCell = { correct: number | null; total: number; percent: number };
 /** Exams in the order they were submitted. warnings[].exam is an index into it, null when all of them are meant. */
 export type ExamComparison = {
   exams: { exam: Exam; attempt: AttemptSummary; percent: number; averageDifficulty: number }[];
   overall: { change: number | null; trend: Trend };
   topics: TopicLine[];
   warnings: { code: "DIFFERENT_TOPICS" | "HARDER" | "EASIER"; exam: number | null }[];
+};
+export type ReportSection = "SUMMARY" | "STRENGTHS" | "WEAKNESSES" | "ADVICE" | "NOTE";
+export type ReportFinding = { topic: string; text: string; evidence: string[] };
+/** What AI wrote about the results; only the tutor gets it. evidence: names of topics and places of questions. */
+export type ReportDraft = { strengths: ReportFinding[]; weaknesses: ReportFinding[]; advice: string[]; summary: string; simulated: boolean };
+/** content: what is published. The fields after publishedAt are null for everyone but the tutor. enoughData: AI has something to go on. */
+export type LearningReport = {
+  id: string; planId: string; examIds: string[]; status: "DRAFT" | "PUBLISHED"; metrics: ExamComparison; content: Partial<Record<ReportSection, string>> | null;
+  publishedAt: string | null; sections: ReportSection[] | null; aiContent: ReportDraft | null; tutorContent: Partial<Record<ReportSection, string>> | null;
+  enoughData: boolean | null; task: Omit<AiTask, "kind"> | null; updatedAt: string | null;
+};
+export type AnswerExplanation = { text: string; simulated: boolean };
+export type PracticeMode = "PRACTICE" | "MOCK_EXAM";
+/** note: why there are fewer questions than asked for, or none. correctCount and score: once it is done. */
+export type PracticeSession = {
+  id: string; mode: PracticeMode; subjectCode: string; levelCode: string; grade: number | null;
+  config: { questionCount: number; topicIds: string[]; difficulty: number | null; minutes: number | null };
+  status: "GENERATING" | "IN_PROGRESS" | "DONE" | "FAILED"; note: string | null; deadlineAt: string | null; total: number; answered: number;
+  correctCount: number | null; score: number | null; sourceSessionId: string | null; createdAt: string; finishedAt: string | null;
+};
+export type PracticeTurn = { question: string; answer: string; simulated: boolean };
+/** correct, correctOption and explanation stay empty until the learner may see them. */
+export type PracticeQuestion = {
+  id: string; position: number; source: "BANK" | "AI"; topic: string; difficulty: number; content: string; options: string[]; chosen: Choice | null;
+  correct: boolean | null; correctOption: Choice | null; explanation: string | null; turns: PracticeTurn[]; reported: boolean;
+};
+export type PracticeView = { session: PracticeSession; now: string; questions: PracticeQuestion[] };
+export type PracticeProgress = {
+  topics: { topicId: string; topic: string; correct: number; total: number; percent: number; weak: boolean }[]; sessions: PracticeSession[];
+};
+/** A question some learner says is wrong; bankQuestionId is empty for one written by AI. */
+export type PracticeReport = {
+  id: string; source: "BANK" | "AI"; bankQuestionId: string | null; subjectCode: string; levelCode: string; grade: number | null; topic: string;
+  difficulty: number; content: string; optionA: string; optionB: string; optionC: string; optionD: string; correct: Choice; explanation: string;
+  reason: string; reportedAt: string; resolvedAt: string | null;
 };
 /** questionCount: approved questions of the shared bank. mergedInto: this name now belongs to another topic. */
 export type Topic = {
@@ -207,7 +249,7 @@ export type Question = {
 };
 /** version: the draft revision of its last change. reviewed is false for text written by AI that the tutor has not read. */
 export type DraftQuestion = {
-  id: string; position: number; type: "MULTIPLE_CHOICE" | "ESSAY"; maxPoints: number | null; topicId: string | null; topic: string | null;
+  id: string; position: number; type: QuestionType; maxPoints: number | null; topicId: string | null; topic: string | null;
   difficulty: number; content: string; options: string[]; correct: Choice | null; explanation: string; version: number; locked: boolean;
   reviewed: boolean; origin: "MANUAL" | "AI" | "BANK" | "REUSED"; lastChangedBy: "TUTOR" | "AI"; sourceQuestionId: string | null;
 };
@@ -231,7 +273,9 @@ export type DraftVersion = {
 };
 
 /** Settings read from a sentence. operationId goes with the task that follows, so both are one use. */
-export type AiPlan = { operationId: string; durationMinutes: number | null; config: DraftConfig; simulated: boolean };
+export type AiPlan = { operationId: string; durationMinutes: number | null; config: DraftConfig; simulated: boolean; basis: Standing[] };
+/** How the learner last did in a topic. weak and trend come from the server. */
+export type Standing = { topicId: string; topic: string; percent: number; trend: Trend; weak: boolean };
 /** GENERATE adds questions, REVIEW only remarks on them, the others change the questions the tutor named. */
 export type AiAction = "GENERATE" | "REPLACE" | "ADJUST" | "DISTRACTORS" | "EXPLANATION" | "METADATA" | "REVIEW";
 /** What a sentence asks for; questionIds is empty when it names no question. operationId as above, null when the task is a use of its own. */
@@ -304,8 +348,21 @@ export type AiLog = {
   id: number; userId: string; accountRole: string | null; feature: AiFeature; step: string | null; operationId: string | null; provider: string; model: string;
   promptMasked: string; response: string | null; tokensIn: number | null; tokensOut: number | null; tokensThinking: number | null;
   /** An estimate; null without a price or without tokens. */
-  costUsd: number | null; latencyMs: number | null; status: AiCallStatus; errorMessage: string | null; createdAt: string;
+  costUsd: number | null; latencyMs: number | null; status: AiCallStatus; errorMessage: string | null;
+  /** Of the admin's guidance; null for a prompt test and for old calls. */
+  promptVersion: number | null; outOfScope: boolean; createdAt: string;
 };
+/** Content guidance of one feature. Exactly one version of each is ACTIVE. */
+export type AiPrompt = {
+  id: string; feature: AiFeature; version: number; guidance: string; status: "DRAFT" | "ACTIVE" | "ARCHIVED"; note: string | null; createdBy: string | null; createdAt: string;
+};
+export type AiFailure = { feature: AiFeature; step: string | null; provider: string; status: AiCallStatus; total: number; lastReason: string | null; lastAt: string };
+export type AiAccountUsage = { accountId: string; total: number; blocked: number; outOfScope: number; blockedByAdmin: boolean };
+export type AiBlockedAccount = { accountId: string; reason: string; blockedBy: string; blockedAt: string };
+export type AiTaskKind = Exclude<AiAction, "REVIEW"> | "ADD" | "TOTAL";
+/** acceptedPercent: of the decided proposals, null when there are none. */
+export type AiProposalLine = { kind: AiTaskKind; tasks: number; failedTasks: number; accepted: number; rejected: number; pending: number; acceptedPercent: number | null };
+export type AiProposalStats = { from: string; to: string; total: AiProposalLine; byKind: AiProposalLine[] };
 export type AiLogPage = { items: AiLog[]; page: number; size: number; total: number };
 /** key: the day in byDay, the feature in byFeature. error counts INVALID calls too. unpriced: calls that costUsd leaves out. */
 export type AiUsage = { key: string; total: number; ok: number; error: number; blocked: number; tokensIn: number; tokensOut: number; costUsd: number; unpriced: number };
@@ -327,6 +384,18 @@ export type AiStatus = {
   features: { feature: AiFeature; enabled: boolean; dailyLimit: number; usedToday: number; remainingToday: number; maxItems: number | null }[];
   /** Operations that have taken a use and not spent it yet. After ten minutes the use goes back. */
   heldOperations: string[];
+};
+/** ANSWERED: from the sources. NO_DATA: about Lumi, but nothing to answer from. UNSURE: AI could not tell what it is about. */
+export type ChatScope = "ANSWERED" | "NO_DATA" | "OUT_OF_SCOPE" | "UNSURE";
+export type ChatSource = { type: "FAQ" | "POLICY"; ref: string; title: string };
+export type ChatTurn = {
+  id: string; conversationId: string; question: string; answer: string; scope: ChatScope; sources: ChatSource[]; helpful: boolean | null; ticketId: string | null;
+  createdAt: string;
+};
+/** note: why AI took no part, the stored text of the source then answers. */
+export type ChatReply = {
+  turnId: string; conversationId: string; scope: ChatScope; answer: string; sources: ChatSource[]; related: string[]; note: { code: string; message: string } | null;
+  remainingToday: number;
 };
 /** kind and agreedAt are null when this text has not been agreed to. */
 export type AiConsent = { textVersion: string; text: string[]; kind: "ADULT" | "GUARDIAN" | null; agreedAt: string | null };

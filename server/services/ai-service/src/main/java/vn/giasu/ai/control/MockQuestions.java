@@ -31,6 +31,12 @@ final class MockQuestions {
             {"draw", "draws", "drew", "drawn", "a picture"}, {"sing", "sings", "sang", "sung", "a song"}};
     private static final String[] NAMES = {"Lan", "Minh", "My sister", "Her brother", "Peter", "The teacher", "Nam", "His friend"};
 
+    /** What the latest questions are, by content, with their right option: the mock is asked to solve what it has just written. */
+    private static final Map<String, String> WRITTEN = Collections.synchronizedMap(new LinkedHashMap<>() {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, String> eldest) { return size() > 2000; }
+    });
+
     /** By a word in the topic's name; the first match wins. */
     private static final Map<String, Template> MATHS = new LinkedHashMap<>();
 
@@ -123,6 +129,13 @@ final class MockQuestions {
         return JsonMapper.shared().writeValueAsString(Map.of("refusal", "NONE", "questions", questions));
     }
 
+    /** -1 for a question that is not its own. */
+    static String solve(JsonNode data) {
+        List<Map<String, Object>> answers = data.path("questions").valueStream().<Map<String, Object>>map(q -> Map.of("ref", q.path("ref").stringValue(),
+                "correct", q.path("options").valueStream().map(JsonNode::stringValue).toList().indexOf(WRITTEN.get(q.path("content").stringValue())))).toList();
+        return JsonMapper.shared().writeValueAsString(Map.of("refusal", "NONE", "answers", answers));
+    }
+
     /** topic: its code. used: contents that must not come again; the new one is added. */
     static Map<String, Object> question(Random r, JsonNode data, String topic, int difficulty, Set<String> used) {
         String subject = data.path("subject").asString("");
@@ -132,6 +145,7 @@ final class MockQuestions {
         used.add(s.content());
         List<String> options = new ArrayList<>(s.options());
         Collections.shuffle(options, r);
+        WRITTEN.put(MARK + s.content(), s.options().getFirst());
         return Map.of("content", MARK + s.content(), "options", options, "correct", options.indexOf(s.options().getFirst()),
                 "explanation", s.explanation(), "topic", topic, "difficulty", difficulty);
     }

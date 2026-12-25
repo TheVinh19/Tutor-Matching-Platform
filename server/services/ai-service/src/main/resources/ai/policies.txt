@@ -1,8 +1,8 @@
 # Built-in platform rules the assistant answers from, next to the FAQ kept by customer care (P17).
 # Format: "## ID | question | tags" starts an entry; the lines below it are the answer. Keep numbers in sync with booking's Schedule and Cases.
 
-## POL-HOLD | Đặt học xong bao lâu thì gia sư xác nhận? | đặt học, giữ lịch, xác nhận, chờ, hết hạn, yêu cầu
-Khi bạn gửi yêu cầu đặt học, lịch của gia sư được giữ 24 giờ. Gia sư cần xác nhận trong 24 giờ; quá hạn thì yêu cầu hết hạn và lịch được nhả. Đề xuất phải được chốt ít nhất 12 giờ trước buổi học đầu tiên.
+## POL-HOLD | Đặt học xong thì khi nào lịch được chốt? | đặt học, giữ lịch, xác nhận, chờ, hết hạn, yêu cầu
+Bạn gửi yêu cầu học, gia sư lập kế hoạch với lịch từng buổi hoặc từ chối kèm lý do. Từ lúc gia sư gửi kế hoạch, lịch được giữ 24 giờ và phải chốt ít nhất 12 giờ trước buổi học đầu tiên. Bạn thanh toán đủ trong thời gian đó thì lịch được chốt; quá hạn thì kế hoạch hết hiệu lực và lịch được nhả.
 
 ## POL-SESSION | Một buổi học dài bao lâu và học vào giờ nào? | buổi học, thời lượng, kéo dài, mấy phút, khung giờ, giờ học
 Mỗi buổi học dài 120 phút, nằm trong khung 08:00 đến 22:00. Hai buổi liên tiếp của cùng một gia sư cách nhau ít nhất 60 phút.
@@ -17,7 +17,7 @@ Gia sư bấm bắt đầu buổi sớm nhất 15 phút trước giờ học. B�
 Sau 15 phút kể từ giờ bắt đầu mà bên kia chưa vào lớp, bạn có thể báo vắng mặt ngay trên thẻ buổi học. Vắng mặt của học viên đã xác minh được tính là vi phạm.
 
 ## POL-CANCEL | Muốn hủy hoặc báo bận một buổi học thì làm sao? | hủy buổi, báo bận, nghỉ, hoãn, đổi lịch buổi, dời buổi
-Bấm báo bận/hủy trên thẻ buổi học. Buổi đó chuyển sang đổi lịch: hai bên có 24 giờ (hoặc tới giờ học, tùy mốc nào đến trước) để chọn giờ mới, có thể chọn ngày trong vòng 56 ngày. Không chọn được giờ mới thì buổi bị hủy.
+Bấm báo bận/hủy trên thẻ buổi học. Học viên hủy trước giờ học từ 12 giờ thì được xếp lịch bù, không mất phí, tối đa 2 lần cho mỗi buổi; hủy muộn hơn hoặc từ lần thứ 3 thì phải đóng phạt mới được học bù. Gia sư hủy thì hai bên có 24 giờ (hoặc tới giờ học, tùy mốc nào đến trước) để chọn giờ mới; không chọn được thì buổi bị hủy và học viên được hoàn tiền buổi đó.
 
 ## POL-SLOT | Đổi khung giờ học cố định trong kỳ được không? | đổi khung giờ, đổi giờ cố định, đổi lịch cố định, đổi giờ học
 Được. Gửi yêu cầu đổi khung giờ hằng tuần trong trang kỳ học; bên kia có 24 giờ (hoặc tới buổi đầu tiên bị ảnh hưởng) để đồng ý. Khi gia hạn cũng có thể chọn khung giờ mới.
@@ -41,4 +41,25 @@ Bảng điểm nằm trong trang kỳ học: liệt kê bài đầu vào, địn
 Gia sư dán đường dẫn video YouTube vào hồ sơ; video hiện trên trang hồ sơ sau khi được duyệt.
 
 ## POL-ASSISTANT | Trợ lý AI làm được gì? | trợ lý, chatbot, ai, hỏi đáp, bot
-Trợ lý trả lời câu hỏi về quy định và cách dùng hệ thống, kèm nguồn; giải thích câu làm sai trong bài kiểm tra và gợi ý chủ đề cần ôn. Trợ lý không tra cứu lịch, thanh toán hay dữ liệu riêng của bạn và không thao tác thay bạn. Câu nào trợ lý chưa trả lời được sẽ chuyển thành phiếu cho nhân viên CSKH.
+Trợ lý trả lời câu hỏi về quy định và cách dùng hệ thống, kèm nguồn. Trợ lý không tra cứu lịch, thanh toán hay dữ liệu riêng của bạn, không thao tác thay bạn và không giải bài tập. Câu về hệ thống mà trợ lý chưa trả lời được thì bạn có thể chuyển cho nhân viên CSKH. Muốn AI giải thích một câu hỏi, hãy mở kết quả bài kiểm tra hoặc phần Tự luyện.
+
+## POL-PAY | Thanh toán học phí như thế nào? | thanh toán, học phí, trả tiền, đóng tiền, hóa đơn, mã qr, chuyển khoản
+Khi gia sư đã gửi kế hoạch, mở kế hoạch đó và bấm thanh toán. Hóa đơn có hiệu lực 10 phút và có số tiền cố định; hết hạn thì tạo hóa đơn mới. Tiền chuyển sai số, chuyển trễ hoặc chuyển hai lần được hoàn lại toàn bộ. Lumi giữ học phí và chỉ chi cho gia sư sau khi buổi học được xác nhận.
+
+## POL-REFUND | Khi nào được hoàn tiền và tiền về đâu? | hoàn tiền, trả lại tiền, hoàn học phí, nhận lại tiền, tiền hoàn
+Buổi bị hủy do gia sư, hoặc admin kết luận gia sư có lỗi, thì học viên được hoàn tiền buổi đó. Tiền chuyển sai số, chuyển trễ hoặc trả trùng cũng được hoàn. Tiền về tài khoản ngân hàng hoặc PayPal bạn đã khai; chưa khai thì về giao dịch gốc.
+
+## POL-PENALTY | Hủy sát giờ bị phạt bao nhiêu? | phạt, tiền phạt, đóng phạt, phí hủy, sát giờ, hủy muộn
+Học viên hủy khi còn dưới 12 giờ, hủy một buổi từ lần thứ 3 hoặc vắng mặt đã xác nhận thì buổi học bị khóa. Đóng phạt 50% học phí buổi đó trong 7 ngày để được xếp lịch bù. Không đóng hoặc bỏ buổi thì mất buổi và gia sư vẫn được trả.
+
+## POL-CONFIRM | Xác nhận buổi học đã dạy xong thế nào? | xác nhận buổi học, nghiệm thu, đã dạy, phản đối, tự xác nhận
+Sau buổi học, gia sư báo đã dạy và học viên có 24 giờ để xác nhận hoặc phản đối kèm lý do. Quá 24 giờ không phản hồi thì buổi học tự được xác nhận. Phản đối thì mở vụ việc để hai bên nộp bằng chứng.
+
+## POL-PAYOUT | Gia sư nhận tiền dạy khi nào? | chi trả, nhận tiền, nhận lương, tiền dạy, thu nhập, ngày chi, rút tiền, phí hệ thống
+Lumi chốt sổ lúc 23:59 ngày 8 và chi vào ngày 10 hằng tháng cho các buổi dạy trước tháng đó, đã xác nhận được ít nhất 72 giờ và không có vụ việc. Số tiền đã trừ phí hệ thống. Gia sư khai tài khoản nhận tiền và xem từng khoản ở trang Thu nhập.
+
+## POL-PRACTICE | Tự luyện và thi thử ở đâu? | tự luyện, luyện tập, thi thử, luyện đề, ôn tập, làm thêm bài
+Vào mục Tự luyện trên thanh menu, chọn môn, chủ đề và số câu. Luyện tập cho biết đúng sai ngay sau từng câu; thi thử có giờ và chỉ hiện đáp án khi nộp. Kết quả chỉ bạn thấy, không vào bảng điểm. Không mở được khi đang làm bài kiểm tra chính thức. Gặp câu sai thì bấm Báo câu sai.
+
+## POL-AUTHORING | Gia sư soạn đề kiểm tra bằng AI thế nào? | soạn đề, tạo đề, ra đề, giao bài, ngân hàng câu hỏi, sửa đề
+Gia sư vào mục Khảo thí, tạo đề rồi tự soạn, lấy câu từ ngân hàng hoặc nhờ AI viết theo cấu hình. AI chỉ đề xuất, gia sư xem lại từng câu rồi mới giao cho học sinh, chọn giờ mở, hạn nộp và lúc được xem đáp án.

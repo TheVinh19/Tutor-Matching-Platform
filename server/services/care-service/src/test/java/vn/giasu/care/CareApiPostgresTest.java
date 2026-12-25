@@ -15,7 +15,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -122,6 +126,17 @@ class CareApiPostgresTest {
                 {"authorId":"%s","authorRole":"LEARNER","subject":"Trợ lý chưa trả lời được","body":"Có học thử miễn phí không?"}""".formatted(asker))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.id");
         assertEquals("CHATBOT", jdbc.sql("SELECT source FROM tickets WHERE id = ?").param(UUID.fromString(ticket)).query(String.class).single());
+
+        // the button pressed on two devices at once
+        UUID answer = UUID.randomUUID();
+        Set<String> tickets = ConcurrentHashMap.newKeySet();
+        try (ExecutorService both = Executors.newFixedThreadPool(2)) {
+            for (int i = 0; i < 2; i++) both.submit(() -> tickets.add(JsonPath.read(call(post("/api/v1/care/internal/tickets"), UUID.randomUUID(), "SERVICE", """
+                    {"authorId":"%s","authorRole":"LEARNER","subject":"Câu hỏi","body":"Nội dung","sourceRef":"%s"}""".formatted(asker, answer))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.id")));
+        }
+        assertEquals(1, tickets.size());
+        assertEquals(1, jdbc.sql("SELECT count(*) FROM tickets WHERE source_ref = ?").param(answer).query(Integer.class).single());
     }
 
     @Test

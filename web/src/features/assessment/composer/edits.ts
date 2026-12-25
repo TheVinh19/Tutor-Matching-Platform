@@ -1,7 +1,7 @@
 import type { DraftQuestion } from "@/types/api";
 
 /** What a tutor can change in a question; sent as it is in the PATCH. */
-export type QuestionFields = Partial<Pick<DraftQuestion, "topicId" | "difficulty" | "content" | "options" | "correct" | "explanation" | "reviewed">>;
+export type QuestionFields = Partial<Pick<DraftQuestion, "topicId" | "difficulty" | "content" | "options" | "correct" | "explanation" | "reviewed" | "maxPoints">>;
 /**
  * Changes of one question that are not saved yet, and the version of the question they were made on. sent: fields the server may have by now in
  * the wording of a request that is not answered; these are sent again even when they are back at the saved value.
@@ -31,10 +31,10 @@ export function change(edits: Edits, q: DraftQuestion, fields: QuestionFields): 
 export const sending = (edits: Edits, id: string): Edits =>
   ({ ...edits, [id]: { ...edits[id], sent: [...new Set([...(edits[id].sent ?? []), ...Object.keys(edits[id].fields)])] } });
 
-const CLEAR = { topicId: "TOPIC", correct: "CORRECT" } as const;
+const CLEAR = { topicId: "TOPIC", correct: "CORRECT", maxPoints: "POINTS" } as const;
 /** The body of the PATCH. There null means "not sent", so what the tutor emptied goes by name. */
 export const patchOf = ({ version, fields }: Edit) =>
-  ({ version, ...fields, clear: (["topicId", "correct"] as const).filter((f) => fields[f] === null).map((f) => CLEAR[f]) });
+  ({ version, ...fields, clear: (["topicId", "correct", "maxPoints"] as const).filter((f) => fields[f] === null).map((f) => CLEAR[f]) });
 
 /** After a save that returned q: only what was typed while it was on its way is left, on the new version. */
 export function saved(edits: Edits, sent: Edit, q: DraftQuestion): Edits {

@@ -1,5 +1,5 @@
-import type { ChargeKind, ChargeStatus, EvidenceKind, FundKind, FundStatus, LedgerState, OrderStatus, PayoutLineResult, PayoutStatus, ReceiptStatus, ReconcileKind, ReconcileSource, ReconcileStatus, RecoveryView, Refund, RefundReason, WaitingReceipt,
-  AiCallStatus, AiFeature, AiMinorsRule, AiProvider, AnswerPolicy, CaseInfo, CaseOutcome, Channel, DraftVersion, ExamKind, ExamState, ExpEntry, Mode, PlanStatus, ProfileStatus, QuestionStatus, RankFlag, ReviewStatus, SessionStatus, Strike,
+import type { ChargeKind, ChargeStatus, EvidenceKind, FundKind, FundStatus, LedgerState, OrderStatus, PayoutLineResult, PayoutStatus, PracticeMode, PracticeSession, ReceiptStatus, ReconcileKind, ReconcileSource, ReconcileStatus, RecoveryView, Refund, RefundReason, WaitingReceipt,
+  AiCallStatus, AiFeature, AiMinorsRule, AiPrompt, AiProvider, AiTaskKind, AnswerPolicy, CaseInfo, CaseOutcome, Channel, DraftVersion, ExamKind, ExamState, ExpEntry, LearningReport, Mode, PlanStatus, ProfileStatus, QuestionStatus, RankFlag, ReportSection, ReviewStatus, SessionStatus, Strike,
   StrikeProposal, TicketCategory, TicketStatus, Topic, Trend,
 } from "@/types/api";
 
@@ -135,12 +135,17 @@ export const EXAM_KIND: Record<ExamKind, string> = {
   PLACEMENT: "Đầu kỳ", PERIODIC: "Định kỳ", MIDTERM: "Giữa kỳ", FINAL: "Cuối kỳ", CUSTOM: "Tùy chọn",
 };
 export const EXAM_STATE: Record<ExamState, [string, Tone]> = {
-  SCHEDULED: ["Chưa mở", "secondary"], OPEN: ["Chưa làm", "secondary"], IN_PROGRESS: ["Đang làm", "info"], SUBMITTED: ["Đã nộp", "success"],
+  SCHEDULED: ["Chưa mở", "secondary"], OPEN: ["Chưa làm", "secondary"], IN_PROGRESS: ["Đang làm", "info"], GRADING: ["Chờ chấm bài viết", "warning"], SUBMITTED: ["Đã nộp", "success"],
   MISSED: ["Quá hạn, chưa làm", "destructive"], CANCELLED: ["Đã thu hồi", "outline"],
 };
 /** What the server's comparison rules say about a topic or a whole exam. */
 export const TREND: Record<Trend, string> = {
   IMPROVED: "Tiến bộ", DECLINED: "Giảm", UNCLEAR: "Chưa rõ thay đổi", NOT_ENOUGH_DATA: "Chưa đủ dữ liệu", NOT_COMPARABLE: "Không so được",
+};
+export const REPORT_STATUS: Record<LearningReport["status"], [string, Tone]> = { DRAFT: ["Bản nháp", "outline"], PUBLISHED: ["Đã công bố", "success"] };
+/** In the order they are read. */
+export const REPORT_SECTION: Record<ReportSection, string> = {
+  SUMMARY: "Nhận xét chung", STRENGTHS: "Điểm mạnh", WEAKNESSES: "Cần ôn", ADVICE: "Việc nên làm", NOTE: "Ghi chú",
 };
 export const ANSWER_POLICY: Record<AnswerPolicy, string> = { AFTER_SUBMIT: "Ngay sau khi nộp", WHEN_RELEASED: "Khi tôi mở đáp án" };
 export const VERSION_REASON: Record<DraftVersion["reason"], string> = {
@@ -151,6 +156,10 @@ export const QUESTION_STATUS: Record<QuestionStatus, [string, Tone]> = {
   PENDING: ["Chờ duyệt", "warning"], APPROVED: ["Đã duyệt", "success"], REJECTED: ["Bị từ chối", "destructive"],
 };
 export const TOPIC_STATUS: Record<Topic["status"], [string, Tone]> = { ACTIVE: ["Đang dùng", "success"], HIDDEN: ["Đã ẩn", "outline"] };
+export const PRACTICE_MODE: Record<PracticeMode, string> = { PRACTICE: "Luyện tập", MOCK_EXAM: "Thi thử" };
+export const PRACTICE_STATUS: Record<PracticeSession["status"], [string, Tone]> = {
+  GENERATING: ["Đang tạo đề", "info"], IN_PROGRESS: ["Đang làm", "warning"], DONE: ["Đã xong", "success"], FAILED: ["Không tạo được", "destructive"],
+};
 /** School grades of each level. */
 export const GRADES: Record<string, number[]> = { TIEU_HOC: [1, 2, 3, 4, 5], THCS: [6, 7, 8, 9], THPT: [10, 11, 12], LUYEN_THI: [12] };
 export const QUESTION_ORIGIN: Record<string, string> = { MANUAL: "Admin soạn", IMPORT: "Nhập CSV", TUTOR: "Gia sư", AI: "AI nháp" };
@@ -183,5 +192,11 @@ export const AI_FEATURE: Record<AiFeature, string> = {
 export const AI_MINORS_RULE: Record<AiMinorsRule, string> = {
   NOT_ALLOWED: "Không cho người dưới 18 tuổi dùng", GUARDIAN_CONSENT: "Cần cha mẹ hoặc người giám hộ đồng ý", SAFEGUARDS: "Cần biện pháp bảo vệ người dưới 18 tuổi",
   NONE: "Không có điều kiện về tuổi",
+};
+export const AI_PROMPT_STATUS: Record<AiPrompt["status"], [string, Tone]> = {
+  DRAFT: ["Nháp", "warning"], ACTIVE: ["Đang dùng", "success"], ARCHIVED: ["Đã thay", "outline"],
+};
+export const AI_TASK_KIND: Record<AiTaskKind, string> = {
+  GENERATE: "Tạo câu mới", ADD: "Thêm câu", REPLACE: "Thay câu", ADJUST: "Chỉnh câu", DISTRACTORS: "Đáp án nhiễu", EXPLANATION: "Lời giải", METADATA: "Chủ đề, độ khó", TOTAL: "Tất cả",
 };
 export const AI_STATUS: Record<AiCallStatus, string> = { OK: "Thành công", ERROR: "Lỗi", INVALID: "Sai định dạng", BLOCKED: "Bị chặn" };

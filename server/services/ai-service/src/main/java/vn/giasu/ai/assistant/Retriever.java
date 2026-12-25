@@ -17,6 +17,8 @@ import java.util.Set;
  */
 final class Retriever {
     static final double THRESHOLD = 0.5;
+    /** Share of the question's words an entry must know. One pair such as "tài khoản" is in many questions about something else. */
+    private static final double WORDS = 0.35;
 
     enum SourceType { FAQ, POLICY }
 
@@ -58,12 +60,15 @@ final class Retriever {
         if (total == 0) return List.of();
         List<Hit> hits = new ArrayList<>();
         for (Doc d : docs) {
-            double got = 0;
+            double words = 0;
+            double pairs = 0;
             for (String t : query) {
                 double field = d.title().contains(t) || d.tags().contains(t) ? 1.0 : d.body().contains(t) ? 0.5 : 0;
-                got += field * idf.getOrDefault(t, 0.0) * (t.indexOf(' ') > 0 ? 2 : 1);
+                if (t.indexOf(' ') > 0) pairs += field * idf.getOrDefault(t, 0.0) * 2;
+                else words += field * idf.getOrDefault(t, 0.0);
             }
-            if (got > 0) hits.add(new Hit(d.entry(), got / total));
+            double score = (words + pairs) / total;
+            if (score > 0) hits.add(new Hit(d.entry(), words / total < WORDS ? Math.min(score, THRESHOLD * 0.99) : score)); // still good for "related"
         }
         hits.sort(Comparator.comparingDouble(Hit::score).reversed());
         return hits.subList(0, Math.min(limit, hits.size()));

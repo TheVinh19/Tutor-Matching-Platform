@@ -12,6 +12,7 @@ import { ROLE_LABEL } from "@/components/layout/nav-config";
 import { AI_PROVIDER } from "@/config/labels";
 import { AiFeatures } from "@/features/ai/ai-features";
 import { AiPrices } from "@/features/ai/ai-prices";
+import { AiPrompts } from "@/features/ai/ai-prompts";
 import { AiProviderRules } from "@/features/ai/ai-provider-rules";
 import { fmtCost } from "@/features/ai/cost";
 import { useLoad } from "@/hooks/use-load";
@@ -27,7 +28,7 @@ const SCOPES: [AiScope, string, string][] = [
   ["TEST_ACCOUNTS", "Chỉ tài khoản thử", "Tài khoản khác nhận nội dung mô phỏng, có nhãn."],
   ["EVERYONE", "Mọi tài khoản đã đồng ý điều khoản AI", "Cần xác nhận trước ở tab Điều kiện provider."],
 ];
-const TABS = [["general", "Chung"], ["features", "Chức năng và hạn mức"], ["rules", "Điều kiện provider"], ["prices", "Giá"]] as const;
+const TABS = [["general", "Chung"], ["features", "Chức năng và hạn mức"], ["prompts", "Hướng dẫn cho AI"], ["rules", "Điều kiện provider"], ["prices", "Giá"]] as const;
 type Tab = (typeof TABS)[number][0];
 
 /** /admin/ai-config?tab=: everything an admin decides about AI (P17). */
@@ -40,6 +41,7 @@ export function AiConfigPage({ tab: asked }: { tab: string | undefined }) {
       {/* Stays mounted: a price or a confirmation is often missing half way through this form. */}
       <div hidden={tab !== "general"}><General /></div>
       {tab === "features" && <AiFeatures />}
+      {tab === "prompts" && <AiPrompts />}
       {tab === "rules" && <AiProviderRules />}
       {tab === "prices" && <AiPrices />}
     </>

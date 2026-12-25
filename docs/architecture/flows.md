@@ -200,3 +200,55 @@ stateDiagram-v2
     CANCELLED --> [*]
     DISPUTED --> [*]: theo kết luận vụ việc
 ```
+
+## 8. Khảo thí và AI: soạn đề, làm bài, chấm, báo cáo
+
+```mermaid
+flowchart TD
+    A[Gia sư tạo đề nháp cho kỳ đã chốt] --> B{Nguồn câu hỏi}
+    B -->|tự soạn, ngân hàng, đề cũ| D[Đề nháp]
+    B -->|nhờ AI| C[Tác vụ AI chạy nền]
+    C -->|đề trống| D
+    C -->|đề đã có câu: đề xuất| R{Gia sư duyệt từng đề xuất}
+    R -->|nhận| D
+    R -->|bỏ| D
+    D --> V{Kiểm tra: đủ nội dung, câu AI viết đã đọc}
+    V -->|còn lỗi| D
+    V -->|đạt| E[Giao bài: chụp bản riêng của đề]
+    E --> F[Học sinh làm bài, máy chủ lưu từng câu]
+    F -->|nộp| G[Chấm trắc nghiệm]
+    F -->|hết giờ: job tự nộp| G
+    G -->|có bài viết| H[Gia sư chấm bài viết]
+    G -->|chỉ trắc nghiệm| I[Có điểm]
+    H --> I
+    I --> J[Bảng điểm và so sánh qua các kỳ gia hạn]
+    J --> K[Báo cáo: máy tính số liệu, AI viết nháp]
+    K --> L[Gia sư sửa rồi công bố]
+    L --> M[Học sinh đọc báo cáo]
+    J -->|gợi ý đề tiếp theo| A
+```
+
+- Đề đã giao là bản chụp: sửa đề nháp sau đó không đổi bài của học sinh.
+- AI không tự sửa đề, không chấm bài viết và không công bố báo cáo. Câu đang khóa thì AI không đổi được.
+- Lỗi của AI nằm ở tác vụ, đề giữ nguyên. Lượt AI được trả lại khi không có kết quả dùng được.
+- Học sinh thấy đáp án sau khi nộp, hoặc khi gia sư mở (`WHEN_RELEASED`). Trước đó đáp án không có trong phản hồi của API.
+- Tự luyện là luồng riêng của học sinh, không vào bảng điểm và bị chặn khi đang làm bài chính thức.
+
+## 9. Trạng thái bài kiểm tra (`state`, tính khi đọc)
+
+```mermaid
+stateDiagram-v2
+    [*] --> SCHEDULED: giao, chưa tới giờ mở
+    [*] --> OPEN: giao, mở ngay
+    SCHEDULED --> OPEN: tới openAt
+    SCHEDULED --> CANCELLED: gia sư thu hồi
+    OPEN --> CANCELLED: gia sư thu hồi
+    OPEN --> MISSED: quá dueAt, chưa làm
+    MISSED --> OPEN: gia sư dời dueAt
+    OPEN --> IN_PROGRESS: học sinh bắt đầu
+    IN_PROGRESS --> SUBMITTED: nộp hoặc tự nộp, chỉ trắc nghiệm
+    IN_PROGRESS --> GRADING: nộp hoặc tự nộp, còn bài viết
+    GRADING --> SUBMITTED: chấm xong bài viết cuối
+    SUBMITTED --> [*]
+    CANCELLED --> [*]
+```

@@ -7,7 +7,7 @@ Năm file trong `Tai lieu/` là nguồn nghiệp vụ và kiến trúc. P01–P1
 ## Backend
 
 - Java 21, Spring Boot, Spring Cloud và Maven; parent POM tại `server/pom.xml`.
-- Năm service chính là identity, tutor, booking, payment và notification. `ai-service` chỉ có README, chờ đặc tả riêng; API Gateway là ứng dụng riêng.
+- Năm service chính là identity, tutor, booking, payment và notification; thêm `assessment`, `care` và `ai` cho khảo thí, chăm sóc khách hàng và AI (P16–P18); API Gateway là ứng dụng riêng.
 - Package theo feature: `vn.giasu.<service>.<feature>`. README trong package là placeholder. Chỉ thêm controller, DTO, service, repository và entity khi có logic tương ứng.
 - Gateway kiểm tra truy cập đầu vào; khi triển khai, từng service vẫn phải kiểm tra JWT, vai trò và quyền đối với đơn/buổi/vụ việc.
 - Không chia sẻ entity hoặc truy cập database của service khác. `server/libs` dành cho nhu cầu dùng chung thực sự, hiện chưa là Maven module.

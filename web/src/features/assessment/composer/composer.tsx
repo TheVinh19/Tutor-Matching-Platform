@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Copy, Eye, History, Library, Lock, LockOpen, Plus, Redo2, Repeat2, Send, Settings2, Sparkles, Trash2, Undo2 } from "lucide-react";
+import { Copy, Eye, History, Library, Lock, LockOpen, PenLine, Plus, Redo2, Repeat2, Send, Settings2, Sparkles, Trash2, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Empty, ErrorBox, NativeSelect, Skeleton, useAction } from "@/components/common";
 import { Modal } from "@/components/modal";
@@ -58,7 +58,10 @@ function Workbench({ store, draft, questions }: { store: DraftStore; draft: Draf
     return map;
   }, [issues]);
   const essay = questions.reduce((sum, q) => sum + (q.maxPoints ?? 0), 0);
-  const choiceCount = questions.filter((q) => q.type === "MULTIPLE_CHOICE").length;
+  const choices = useMemo(() => questions.filter((q) => q.type === "MULTIPLE_CHOICE"), [questions]);
+  /** An essay without points yet, or essays that leave nothing for the rest, are among the problems of the draft. */
+  const worth = (q: DraftQuestion) => (q.type === "ESSAY" && q.maxPoints === null ? "chưa đặt điểm"
+    : `${fmtScore(Math.round((q.maxPoints ?? Math.max(0, 10 - essay) / choices.length) * 100) / 100)}đ`);
 
   const { move } = store;
   const select = useCallback((qid: string, on: boolean) => setSelected((now) => (on ? [...now, qid] : now.filter((x) => x !== qid))), []);
@@ -89,7 +92,7 @@ function Workbench({ store, draft, questions }: { store: DraftStore; draft: Draf
   const changes = useMemo(() => new Map(proposals.filter((p) => p.op === "UPDATE").map((p) => [p.questionId, p])), [proposals]);
   const assistantLabel = assistant.running ? "Trợ lý AI · đang làm" : proposals.length > 0 ? `Trợ lý AI · ${proposals.length} đề xuất` : "Trợ lý AI";
   const assistantPanel = (
-    <AssistantPanel ai={assistant} draft={draft} questions={questions} chosen={chosen} topics={topics} onSave={store.settings}
+    <AssistantPanel ai={assistant} draft={draft} questions={choices} chosen={chosen} topics={topics} onSave={store.settings}
       onShow={(qid) => goTo(`q-${qid}`)} onShowNew={() => goTo("new-questions")} />
   );
 
@@ -165,10 +168,10 @@ function Workbench({ store, draft, questions }: { store: DraftStore; draft: Draf
           )}
           <ol className="grid gap-3">
             {questions.map((q) => (
-              <QuestionCard key={q.id} q={q} points={`${fmtScore(Math.round((q.maxPoints ?? (10 - essay) / choiceCount) * 100) / 100)}đ`} count={questions.length} topics={topics}
+              <QuestionCard key={q.id} q={q} points={worth(q)} count={questions.length} topics={topics}
                 issues={byQuestion[q.id] ?? NO_ISSUES} theirs={store.conflicts[q.id]} proposal={changes.get(q.id)} busy={assistant.running !== null}
                 open={open === q.id && !readOnly} selected={chosen.includes(q.id)} readOnly={readOnly}
-                onEdit={store.edit} onResolve={store.resolve} onDecide={assistant.decide} onAgain={assistant.again} onOpen={setOpen} onSelect={select} onMove={onMove} />
+                onEdit={store.edit} onSuggest={store.suggest} onResolve={store.resolve} onDecide={assistant.decide} onAgain={assistant.again} onOpen={setOpen} onSelect={select} onMove={onMove} />
             ))}
           </ol>
           {!readOnly && byTask.length > 0 && (
@@ -178,7 +181,10 @@ function Workbench({ store, draft, questions }: { store: DraftStore; draft: Draf
           )}
           {!readOnly && (
             <div className="flex flex-wrap gap-2">
-              <Button variant="outline" disabled={pending} onClick={() => void run(async () => setOpen((await store.addBlank())[0]))}><Plus aria-hidden /> Thêm câu</Button>
+              <Button variant="outline" disabled={pending} onClick={() => void run(async () => setOpen((await store.addBlank("MULTIPLE_CHOICE"))[0]))}><Plus aria-hidden /> Thêm câu</Button>
+              {draft.subjectCode === "VAN" && (
+                <Button variant="outline" disabled={pending} onClick={() => void run(async () => setOpen((await store.addBlank("ESSAY"))[0]))}><PenLine aria-hidden /> Thêm bài viết</Button>
+              )}
               <Button variant="outline" onClick={() => setPanel("bank")}><Library aria-hidden /> Lấy từ ngân hàng</Button>
               <Button variant="outline" onClick={() => setPanel("reuse")}><Repeat2 aria-hidden /> Dùng lại câu</Button>
             </div>

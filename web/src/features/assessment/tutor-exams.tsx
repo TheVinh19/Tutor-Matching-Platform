@@ -2,14 +2,14 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Plus } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Empty, ErrorBox, NativeSelect, PageTitle, StatusBadge, TabBar } from "@/components/common";
 import { MathText } from "@/components/math-text";
 import { DIFFICULTY_LABEL, EXAM_KIND, PLAN_STATUS, STARTED_PLAN, shortId } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
-import { fmtDate } from "@/lib/api";
+import { fmtDate, fmtDateTime } from "@/lib/api";
 import { useCatalog } from "@/features/tutors/catalog";
 import { DraftList, useCreateDraft } from "@/features/assessment/composer/draft-list";
 import { Gradebook } from "@/features/assessment/gradebook";
@@ -38,11 +38,31 @@ function AssignedExams() {
   const started = plans?.filter((p) => STARTED_PLAN.includes(p.status)) ?? [];
   const [chosen, setChosen] = useState<string>("");
   const plan = started.find((p) => p.id === chosen) ?? started[0];
+  const toGrade = useLoad<ExamView[]>("/v1/assessments/exams/to-grade");
   if (error) return <ErrorBox error={error} />;
   if (!plans) return <p className="text-sm text-muted-foreground">Đang tải…</p>;
   if (!plan) return <Empty>Chưa có kỳ học nào đã chốt để giao bài.</Empty>;
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
+      <ErrorBox error={toGrade.error} />
+      {!!toGrade.data?.length && (
+        <Card>
+          <CardHeader><CardTitle>Chờ chấm ({toGrade.data.length})</CardTitle></CardHeader>
+          <CardContent>
+            <ul className="grid gap-2">
+              {toGrade.data.map(({ exam: e, attempt }) => (
+                <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm">
+                  <span className="grid min-w-0 gap-0.5">
+                    <span className="font-medium wrap-anywhere">{EXAM_KIND[e.kind]} · {e.title}</span>
+                    <span className="text-muted-foreground">Học sinh #{shortId(e.learnerId)} · nộp {fmtDateTime(attempt?.submittedAt)}</span>
+                  </span>
+                  <Link href={`/tutor/exams/${e.id}`} aria-label={`Chấm bài ${e.title}`} className={buttonVariants()}>Chấm bài</Link>
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <Label htmlFor="ex-plan">Kỳ học</Label>
         <NativeSelect id="ex-plan" className="w-auto max-w-full" value={plan.id} onChange={(e) => setChosen(e.target.value)}>

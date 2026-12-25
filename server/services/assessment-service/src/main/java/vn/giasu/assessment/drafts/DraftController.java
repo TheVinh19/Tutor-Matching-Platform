@@ -1,12 +1,16 @@
 package vn.giasu.assessment.drafts;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -58,7 +62,8 @@ class DraftController {
     enum Kind { PLACEMENT, PERIODIC, MIDTERM, FINAL, CUSTOM }
     enum Status { ACTIVE, ARCHIVED }
     /** What a change can empty. */
-    enum Clear { TOPIC, CORRECT }
+    enum Clear { TOPIC, CORRECT, POINTS }
+    enum Type { MULTIPLE_CHOICE, ESSAY }
     enum Action { DELETE, DUPLICATE, LOCK, UNLOCK, SET_DIFFICULTY, SET_TOPIC }
 
     record CreateRequest(UUID planId, @Pattern(regexp = "[A-Z0-9_]{2,32}") String subjectCode, @Pattern(regexp = "[A-Z0-9_]{2,32}") String levelCode,
@@ -68,11 +73,14 @@ class DraftController {
                          @Size(max = 2000) String instructions, @Min(5) @Max(180) Integer durationMinutes, @Valid DraftConfig config, Status status) {}
     /**
      * A field left out keeps its value; clear names those to empty. version: the one the tutor started from, for a change. reviewed = false when
-     * adding: text written by AI that is still to be read.
+     * adding: text written by AI that is still to be read. type: only looked at when adding, multiple choice when left out. maxPoints: of an essay.
      */
     record QuestionRequest(Integer version, UUID topicId, @Min(1) @Max(3) Integer difficulty, @Size(max = 4000) String content,
                            @Size(min = 4, max = 4) List<@NotNull @Size(max = 1000) String> options, @Pattern(regexp = "[ABCD]") String correct,
-                           @Size(max = 4000) String explanation, Boolean reviewed, Set<Clear> clear) {}
+                           @Size(max = 4000) String explanation, Boolean reviewed, Set<Clear> clear, Type type,
+                           @DecimalMin("0.01") @DecimalMax("10") @Digits(integer = 2, fraction = 2) BigDecimal maxPoints) {
+        static QuestionRequest of(UUID topicId, Integer difficulty) { return new QuestionRequest(null, topicId, difficulty, null, null, null, null, null, null, null, null); }
+    }
     /** sourceQuestionId: the bank question this text was copied from, for undoing a delete. */
     record AddRequest(@Valid QuestionRequest question, @Min(1) @Max(50) Integer position, @Size(min = 1, max = 50) List<@NotNull UUID> fromQuestionIds,
                       UUID sourceQuestionId) {}
@@ -95,6 +103,7 @@ class DraftController {
         }
     }
     record Assigned(UUID examId) {}
+    record Suggested(UUID questionId) {}
     private record Done(UUID id, String clientRequest) {}
     record RestoreRequest(@NotNull Integer revision) {}
     record DraftView(Draft draft, List<DraftQuestion> questions) {}
@@ -108,6 +117,10 @@ class DraftController {
     private static final Set<String> RUNNING_OR_ENDED = Set.of("CONFIRMED", "HOAN_TAT_NGHIA_VU", "KET_THUC_CO_HOAN_MOT_PHAN", "HET_KY_CON_NGHIA_VU");
     private static final DraftQuestion BLANK = new DraftQuestion(null, 0, "MULTIPLE_CHOICE", null, null, null, 2, "", List.of("", "", "", ""), null, "",
             0, false, true, "MANUAL", "TUTOR", null, null, false);
+    private static final DraftQuestion BLANK_ESSAY = new DraftQuestion(null, 0, "ESSAY", null, null, null, 2, "", List.of(), null, "",
+            0, false, true, "MANUAL", "TUTOR", null, null, false);
+    /** Literature: the only subject with essays. */
+    private static final String ESSAY_SUBJECT = "VAN";
 
     private final JdbcClient jdbc;
     private final Drafts drafts;
@@ -205,10 +218,13 @@ class DraftController {
             drafts.copy(d, r.fromQuestionIds(), version);
         } else {
             drafts.requireRoom(id, 1);
-            QuestionRequest q = r.question() == null ? new QuestionRequest(null, null, null, null, null, null, null, null, null) : r.question();
+            QuestionRequest q = r.question() == null ? QuestionRequest.of(null, null) : r.question();
+            if (q.type() == Type.ESSAY && !d.subjectCode().equals(ESSAY_SUBJECT)) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "ESSAY_NOT_ALLOWED", "Chỉ môn Văn có bài viết");
+            }
             boolean unread = Boolean.FALSE.equals(q.reviewed());
             UUID source = r.sourceQuestionId() != null && bank.usable(r.sourceQuestionId(), d.subjectCode(), d.levelCode(), d.tutorId()) ? r.sourceQuestionId() : null;
-            DraftQuestion filled = edited(d, BLANK, q);
+            DraftQuestion filled = edited(d, q.type() == Type.ESSAY ? BLANK_ESSAY : BLANK, q);
             drafts.save(id, new DraftQuestion(UUID.randomUUID(), 0, filled.type(), filled.maxPoints(), filled.topicId(), filled.topic(), filled.difficulty(),
                     filled.content(), filled.options(), filled.correct(), filled.explanation(), version, false, !unread, unread ? "AI" : source == null ? "MANUAL" : "BANK",
                     unread ? "AI" : "TUTOR", source, null, false), version);
@@ -236,6 +252,24 @@ class DraftController {
         int version = drafts.bump(id);
         drafts.save(id, sameText ? wanted : wanted.byTutor(), version);
         return new QuestionView(drafts.question(id, questionId), version);
+    }
+
+    /** The text of now goes to the admins, who decide whether every tutor may use it. The draft stays as it is. */
+    @PostMapping("/{id}/questions/{questionId}/suggest-to-bank")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Transactional
+    Suggested suggest(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @PathVariable UUID questionId) {
+        Draft d = drafts.lock(id, caller(jwt)); // pressed twice: the second one finds the first
+        DraftQuestion q = drafts.question(id, questionId);
+        if (q.essay()) throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "QUESTION_NOT_READY", "Ngân hàng chỉ nhận câu trắc nghiệm");
+        List<Issue> issues = DraftRules.check(List.of(q), true); // the bank's options are shown in any order
+        if (!DraftRules.ready(issues) || DraftRules.sample(q) || q.content().strip().length() < 5) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "QUESTION_NOT_READY", "Câu này chưa đề xuất được: "
+                    + issues.stream().filter(i -> i.level() == DraftRules.Level.ERROR || i.code().equals("MOCK")).map(Issue::message).findFirst().orElse("nội dung quá ngắn"));
+        }
+        UUID suggested = bank.suggest(questionId, d.tutorId());
+        if (suggested == null) throw new ApiException(HttpStatus.CONFLICT, "ALREADY_IN_BANK", "Câu này đã có trong ngân hàng chung hoặc đang chờ duyệt");
+        return new Suggested(suggested);
     }
 
     @PostMapping("/{id}/questions/bulk")
@@ -267,7 +301,7 @@ class DraftController {
                     .param("locked", r.action() == Action.LOCK).param("draft", id).param("ids", r.ids()).update();
             case SET_DIFFICULTY -> {
                 if (r.value() == null || !r.value().matches("[123]")) throw invalidValue("Độ khó phải là 1, 2 hoặc 3");
-                chosen.forEach(q -> drafts.save(id, edited(d, q, new QuestionRequest(null, null, Integer.valueOf(r.value()), null, null, null, null, null, null)).byTutor(), version));
+                chosen.forEach(q -> drafts.save(id, edited(d, q, QuestionRequest.of(null, Integer.valueOf(r.value()))).byTutor(), version));
             }
             case SET_TOPIC -> {
                 UUID topic;
@@ -277,7 +311,7 @@ class DraftController {
                     throw invalidValue("Chủ đề không hợp lệ");
                 }
                 topics.require(topic, d.subjectCode(), d.levelCode());
-                chosen.forEach(q -> drafts.save(id, edited(d, q, new QuestionRequest(null, topic, null, null, null, null, null, null, null)).byTutor(), version));
+                chosen.forEach(q -> drafts.save(id, edited(d, q, QuestionRequest.of(topic, null)).byTutor(), version));
             }
         }
         return view(id, d.tutorId());
@@ -411,10 +445,11 @@ class DraftController {
         Topic topic = newTopic ? topics.require(r.topicId(), d.subjectCode(), d.levelCode()) : null;
         Set<Clear> clear = r.clear() == null ? Set.of() : r.clear();
         boolean noTopic = clear.contains(Clear.TOPIC);
-        return new DraftQuestion(q.id(), q.position(), q.type(), q.maxPoints(), newTopic ? topic.id() : noTopic ? null : q.topicId(),
+        Double points = r.maxPoints() != null ? Double.valueOf(r.maxPoints().doubleValue()) : clear.contains(Clear.POINTS) ? null : q.maxPoints();
+        return new DraftQuestion(q.id(), q.position(), q.type(), q.essay() ? points : null, newTopic ? topic.id() : noTopic ? null : q.topicId(),
                 newTopic ? topic.name() : noTopic ? null : q.topic(),
                 r.difficulty() == null ? q.difficulty() : r.difficulty(), r.content() == null ? q.content() : r.content(),
-                r.options() == null ? q.options() : r.options(), r.correct() != null ? r.correct() : clear.contains(Clear.CORRECT) ? null : q.correct(),
+                q.essay() || r.options() == null ? q.options() : r.options(), q.essay() ? null : r.correct() != null ? r.correct() : clear.contains(Clear.CORRECT) ? null : q.correct(),
                 r.explanation() == null ? q.explanation() : r.explanation(), q.version(), q.locked(), r.reviewed() == null ? q.reviewed() : r.reviewed(),
                 q.origin(), q.lastChangedBy(), q.sourceQuestionId(), q.aiTaskId(), q.editedByTutor());
     }

@@ -3,22 +3,27 @@ import { memo, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Timer } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ErrorBox, StatusBadge, useAction } from "@/components/common";
 import { MathText } from "@/components/math-text";
 import { EXAM_KIND, EXAM_STATE } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
-import { api, fmtDateTime } from "@/lib/api";
+import { api, fmtDateTime, fmtScore } from "@/lib/api";
 import { appNow } from "@/lib/app-time";
 import { cn } from "@/lib/utils";
-import { chosen, type Answer } from "@/features/assessment/answers";
+import { chosen, type Answer, type Sheet } from "@/features/assessment/answers";
 import { ResultView } from "@/features/assessment/result-view";
 import { isOver } from "@/features/assessment/attempt-sync";
 import { useAttempt } from "@/features/assessment/use-attempt";
 import type { Saving } from "@/features/assessment/composer/use-draft";
-import type { AttemptItem, AttemptView, Choice, Exam, ExamResult, ExamView } from "@/types/api";
+import type { AttemptItem, AttemptView, Choice, Exam, ExamResult, ExamState, ExamView } from "@/types/api";
 
 const LETTERS: Choice[] = ["A", "B", "C", "D"];
+export const HANDED_IN: ExamState[] = ["GRADING", "SUBMITTED"];
+/** The server takes no longer essay. */
+const MAX_TEXT = 20_000;
+const answered = (sheet: Sheet, position: number) => !!chosen(sheet, position)?.trim();
 const saveTime = new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 const clock = (ms: number) => {
   const s = Math.max(0, Math.ceil(ms / 1000));
@@ -28,7 +33,7 @@ const clock = (ms: number) => {
 /** /learner/exams/[id]: intro, then the one timed attempt, then the result. An attempt under way opens again at once, on any device. */
 export function TakeExam({ id, accountId }: { id: string; accountId: string }) {
   const { data: view, error, reload } = useLoad<ExamView>(`/v1/assessments/exams/${id}`);
-  const loaded = useLoad<ExamResult>(view?.state === "SUBMITTED" ? `/v1/assessments/exams/${id}/result` : null);
+  const loaded = useLoad<ExamResult>(view && HANDED_IN.includes(view.state) ? `/v1/assessments/exams/${id}/result` : null);
   const [result, setResult] = useState<ExamResult | null>(null);
   const [attempt, setAttempt] = useState<AttemptView | null>(null);
   const { run, pending, error: startError } = useAction();
@@ -50,7 +55,7 @@ export function TakeExam({ id, accountId }: { id: string; accountId: string }) {
   if (view && attempt) return <>{back}<AttemptForm accountId={accountId} exam={view.exam} attempt={attempt} onDone={setResult} /></>;
   const failed = error ?? loaded.error ?? (resuming ? startError : null);
   if (failed) return <>{back}<ErrorBox error={failed} onRetry={() => void (error ? reload() : loaded.error ? loaded.reload() : begin())} /></>;
-  if (!view || view.state === "SUBMITTED" || resuming) return <>{back}<p role="status" className="text-sm text-muted-foreground">Đang tải…</p></>;
+  if (!view || HANDED_IN.includes(view.state) || resuming) return <>{back}<p role="status" className="text-sm text-muted-foreground">Đang tải…</p></>;
 
   const e = view.exam;
   return (
@@ -59,14 +64,14 @@ export function TakeExam({ id, accountId }: { id: string; accountId: string }) {
       <Card className="max-w-xl">
         <CardHeader><CardTitle className="wrap-anywhere">{EXAM_KIND[e.kind]} · {e.title}</CardTitle></CardHeader>
         <CardContent className="grid gap-3 text-sm">
-          <p>{e.questionCount} câu trắc nghiệm, {e.durationMinutes} phút{e.topics && <> · chủ đề: {e.topics.split("\n").join(", ")}</>}.</p>
+          <p>{e.questionCount} câu, {e.durationMinutes} phút{e.topics && <> · chủ đề: {e.topics.split("\n").join(", ")}</>}.</p>
           {e.instructions && <p className="rounded-lg bg-muted px-3 py-2 whitespace-pre-line wrap-anywhere">{e.instructions}</p>}
           {view.state === "OPEN" ? (
             <>
               <ul className="list-disc pl-5 text-muted-foreground">
                 <li>Chỉ làm một lượt. Đồng hồ chạy từ lúc bấm bắt đầu, kể cả khi bạn đóng trang.</li>
-                <li>Câu trả lời được lưu ngay khi bạn chọn. Tải lại trang hoặc đổi máy thì làm tiếp được.</li>
-                <li>Hết giờ, bài tự nộp với những câu đã lưu.</li>
+                <li>Câu trả lời và bài viết được tự lưu. Tải lại trang hoặc đổi máy thì làm tiếp được.</li>
+                <li>Hết giờ, bài tự nộp với những gì đã lưu.</li>
                 {e.dueAt && <li className="font-medium text-foreground">Hạn nộp {fmtDateTime(e.dueAt)}. Bắt đầu muộn thì thời gian làm bài ngắn lại.</li>}
                 <li>Điểm chỉ để theo dõi tiến bộ, không ảnh hưởng nghiệm thu hay thanh toán.</li>
               </ul>
@@ -94,7 +99,7 @@ function AttemptForm({ accountId, exam, attempt, onDone }: { accountId: string; 
   const { sheet, saving, skew, over, overError, pick, submit, timeUp } = useAttempt(accountId, attempt, onDone);
   const [confirming, setConfirming] = useState(false);
   const { run, pending, error } = useAction();
-  const unanswered = attempt.items.filter((i) => !chosen(sheet, i.position)).length;
+  const unanswered = attempt.items.filter((i) => !answered(sheet, i.position)).length;
   const frozen = over || pending;
 
   return (
@@ -115,7 +120,7 @@ function AttemptForm({ accountId, exam, attempt, onDone }: { accountId: string; 
         <nav aria-label="Chuyển tới câu" className="-mx-1 flex gap-1 overflow-x-auto p-1 lg:flex-wrap">
           {attempt.items.map(({ position }) => {
             const theirs = position in sheet.conflicts;
-            const done = !!chosen(sheet, position);
+            const done = answered(sheet, position);
             return (
               <a key={position} href={`#q${position}`} aria-label={`Câu ${position}${theirs ? ", chờ bạn chọn" : done ? ", đã làm" : ", chưa làm"}`}
                 className={cn("flex size-9 shrink-0 items-center justify-center rounded-md border text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
@@ -127,9 +132,10 @@ function AttemptForm({ accountId, exam, attempt, onDone }: { accountId: string; 
         </nav>
       </div>
       <ol className="grid grid-cols-[minmax(0,1fr)] gap-3">
-        {attempt.items.map((item) => (
-          <Question key={item.position} item={item} mine={chosen(sheet, item.position)} theirs={sheet.conflicts[item.position]} frozen={frozen} onPick={pick} />
-        ))}
+        {attempt.items.map((item) => {
+          const Shown = item.type === "ESSAY" ? Essay : Question;
+          return <Shown key={item.position} item={item} mine={chosen(sheet, item.position)} theirs={sheet.conflicts[item.position]} frozen={frozen} onPick={pick} />;
+        })}
       </ol>
       <ErrorBox error={error} />
       {confirming && !over ? (
@@ -146,7 +152,7 @@ function AttemptForm({ accountId, exam, attempt, onDone }: { accountId: string; 
 }
 
 /** Ticks alone, so the questions are not drawn again every second. */
-function Clock({ deadline, skew, onTimeUp }: { deadline: number; skew: number; onTimeUp: () => void }) {
+export function Clock({ deadline, skew, onTimeUp }: { deadline: number; skew: number; onTimeUp: () => void }) {
   const [now, setNow] = useState(() => appNow() + skew);
   useEffect(() => {
     const timer = setInterval(() => setNow(appNow() + skew), 1000);
@@ -175,12 +181,44 @@ function SaveState({ saving, conflicts, over, overError }: { saving: Saving; con
   return <span role="status" className={cn(bad ? "font-medium text-destructive" : "text-muted-foreground")}>{text}</span>;
 }
 
-const Question = memo(function Question({ item, mine, theirs, frozen, onPick }: {
-  item: AttemptItem; mine: Choice | null;
+type QuestionProps = {
+  item: AttemptItem; mine: string | null;
   /** Answered on another device while I was answering here. */
   theirs: Answer | undefined;
-  frozen: boolean; onPick: (position: number, choice: Choice | null) => void;
-}) {
+  frozen: boolean; onPick: (position: number, choice: string | null, writing?: boolean) => void;
+};
+
+const Essay = memo(function Essay({ item, mine, theirs, frozen, onPick }: QuestionProps) {
+  const { position } = item;
+  const words = mine?.trim() ? mine.trim().split(/\s+/).length : 0;
+  return (
+    <li id={`q${position}`} className={cn("grid scroll-mt-44 gap-2 rounded-lg border bg-white p-3 text-sm", theirs && "border-warning")}>
+      <div className="grid gap-1">
+        <span className="font-medium">Câu {position} · Bài viết <span className="font-normal text-muted-foreground">({fmtScore(item.maxPoints)} điểm, gia sư chấm)</span></span>
+        <MathText text={item.content} />
+      </div>
+      {theirs && !frozen && (
+        <div role="alert" className="grid gap-2 rounded-lg border border-warning/40 bg-warning-soft p-3">
+          <span>Bài viết này vừa được sửa trên thiết bị khác. Bạn giữ bản nào? Bản kia sẽ mất.</span>
+          <p className="max-h-60 overflow-y-auto rounded-md bg-white px-3 py-2 whitespace-pre-line wrap-anywhere">
+            <span className="block text-xs text-muted-foreground">Bản trên thiết bị khác</span>{theirs.choice ?? "(bỏ trống)"}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => onPick(position, mine)}>Giữ bản ở đây</Button>
+            <Button variant="outline" onClick={() => onPick(position, theirs.choice)}>Lấy bản trên thiết bị khác</Button>
+          </div>
+        </div>
+      )}
+      <Textarea aria-label={`Bài viết câu ${position}`} aria-describedby={`q${position}-count`} className="min-h-64" maxLength={MAX_TEXT} disabled={frozen}
+        readOnly={theirs !== undefined} value={mine ?? ""} onChange={(e) => onPick(position, e.target.value || null, true)} />
+      <p id={`q${position}-count`} className={cn("text-xs", (mine?.length ?? 0) >= MAX_TEXT ? "text-destructive" : "text-muted-foreground")}>
+        {(mine?.length ?? 0) >= MAX_TEXT ? "Đã tới độ dài tối đa của bài viết." : `${words} từ`}
+      </p>
+    </li>
+  );
+});
+
+const Question = memo(function Question({ item, mine, theirs, frozen, onPick }: QuestionProps) {
   const { position } = item;
   return (
     <li id={`q${position}`} className={cn("grid scroll-mt-44 gap-2 rounded-lg border bg-white p-3 text-sm", theirs && "border-warning")}>

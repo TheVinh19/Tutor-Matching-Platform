@@ -1,0 +1,86 @@
+package vn.giasu.assessment.exams;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RestController;
+import vn.giasu.assessment.ai.AiClient;
+import vn.giasu.assessment.ai.AiClient.ExplainRequest;
+import vn.giasu.assessment.ai.AiClient.Explained;
+import vn.giasu.assessment.ai.AiClient.Target;
+import vn.giasu.assessment.exams.Exams.AttemptSummary;
+import vn.giasu.assessment.exams.Exams.Exam;
+import vn.giasu.common.web.ApiException;
+
+/** AI explains one answer of an exam to its learner or tutor, as soon as that person may see the right answers. */
+@RestController
+class ExplainController {
+    record Explanation(String text, boolean simulated) {}
+    private record Question(UUID id, String content, String optionA, String optionB, String optionC, String optionD, String correct, String explanation,
+                            String answer) {}
+
+    /**
+     * Wrong answers AI is explaining right now, so that two devices asking at once do not pay twice.
+     * shortcut: known to this instance only, keep it in the database once the service runs more than one.
+     */
+    private final Set<String> running = ConcurrentHashMap.newKeySet();
+    private final JdbcClient jdbc;
+    private final Exams exams;
+    private final AiClient ai;
+
+    ExplainController(JdbcClient jdbc, Exams exams, AiClient ai) {
+        this.jdbc = jdbc;
+        this.exams = exams;
+        this.ai = ai;
+    }
+
+    /** No transaction: AI may take a minute. The sample text of the mock provider is not kept, so a real explanation can replace it. */
+    @PostMapping("/api/v1/assessments/exams/{id}/questions/{position}/explain")
+    @PreAuthorize("hasAnyRole('LEARNER', 'TUTOR')")
+    Explanation explain(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @PathVariable int position) {
+        UUID caller = UUID.fromString(jwt.getSubject());
+        Exam e = exams.get(id);
+        boolean learner = caller.equals(e.learnerId());
+        if (!learner && !caller.equals(e.tutorId())) throw Exams.notFound();
+        AttemptSummary a = exams.attempt(id).orElse(null);
+        if (!Exams.answersVisible(e, a, learner)) throw new ApiException(HttpStatus.CONFLICT, "ANSWERS_CLOSED", "Đáp án của bài này chưa được mở");
+        Question q = jdbc.sql("""
+                SELECT q.id, q.content, q.option_a, q.option_b, q.option_c, q.option_d, q.correct, q.explanation, i.answer
+                FROM attempt_items i JOIN exam_questions q ON q.id = i.exam_question_id 
+                WHERE i.attempt_id = ? AND i.position = ? AND q.type = 'MULTIPLE_CHOICE'""")
+                .params(a.id(), position).query(Question.class).optional()
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "QUESTION_NOT_FOUND", "Không tìm thấy câu hỏi này"));
+        String chosen = q.answer() == null ? "-" : q.answer();
+        Optional<Explanation> kept = kept(q.id(), chosen);
+        if (kept.isPresent()) return kept.get();
+        String key = q.id() + chosen;
+        if (!running.add(key)) throw new ApiException(HttpStatus.CONFLICT, "AI_RUNNING", "AI đang giải thích câu này. Chờ vài giây rồi bấm lại nhé");
+        try {
+            return kept(q.id(), chosen).orElseGet(() -> { // the one before may just have finished
+                Explained x = ai.explain(new ExplainRequest(UUID.randomUUID(), caller, learner ? "LEARNER" : "TUTOR", learner ? null : e.learnerId(), e.subjectCode(),
+                        e.levelCode(), null, new Target("q" + position, q.content(), List.of(q.optionA(), q.optionB(), q.optionC(), q.optionD()), q.correct(),
+                        q.explanation(), null, null), q.answer(), List.of(), null));
+                if (!x.simulated()) {
+                    jdbc.sql("INSERT INTO answer_explanations (exam_question_id, chosen, text) VALUES (?, ?, ?) ON CONFLICT DO NOTHING").params(q.id(), chosen, x.text()).update();
+                }
+                return new Explanation(x.text(), x.simulated());
+            });
+        } finally {
+            running.remove(key);
+        }
+    }
+
+    private Optional<Explanation> kept(UUID question, String chosen) {
+        return jdbc.sql("SELECT text FROM answer_explanations WHERE exam_question_id = ? AND chosen = ?").params(question, chosen).query(String.class).optional()
+                .map(text -> new Explanation(text, false));
+    }
+}

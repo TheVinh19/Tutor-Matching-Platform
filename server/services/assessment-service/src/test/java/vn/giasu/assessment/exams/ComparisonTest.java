@@ -19,7 +19,8 @@ class ComparisonTest {
         for (String g : groups) {
             String[] p = g.split("[ /]");
             for (int i = 0; i < Integer.parseInt(p[2]); i++) {
-                questions.add(new Graded(UUID.nameUUIDFromBytes(p[0].getBytes()), p[0], null, p.length > 3 ? Integer.parseInt(p[3]) : 1, i < Integer.parseInt(p[1])));
+                questions.add(new Graded(UUID.nameUUIDFromBytes(p[0].getBytes()), p[0], null, p.length > 3 ? Integer.parseInt(p[3]) : 1, i < Integer.parseInt(p[1]),
+                        i < Integer.parseInt(p[1]) ? 1 : 0, 1));
             }
         }
         return questions;
@@ -36,7 +37,7 @@ class ComparisonTest {
     @Test
     void aChangeCountsFromTwentyPoints() {
         Comparison c = Comparison.of(List.of(exam("A 5/10", "B 7/10", "C 12/20"), exam("A 6/10", "B 7/10", "C 11/20"), exam("A 7/10", "B 5/10", "C 10/20")));
-        assertEquals(new Line("A", null, topic("A", c).cells(), 20.0, Trend.IMPROVED), topic("A", c));
+        assertEquals(new Line(UUID.nameUUIDFromBytes("A".getBytes()), "A", null, topic("A", c).cells(), 20.0, Trend.IMPROVED), topic("A", c));
         assertEquals(-20.0, topic("B", c).change());
         assertEquals(Trend.DECLINED, topic("B", c).trend());
         assertEquals(List.of(60.0, 55.0, 50.0), topic("C", c).cells().stream().map(Comparison.Cell::percent).toList());
@@ -45,6 +46,18 @@ class ComparisonTest {
         assertEquals(Trend.UNCLEAR, c.overall().trend()); // 24/40, 24/40, 22/40
         assertEquals(-5.0, c.overall().change());
         assertEquals(List.of(), warnings(c));
+    }
+
+    /** Three choices of half a point, all right, and an essay with 2 of 6 points. */
+    @Test
+    void anEssayCountsByItsPoints() {
+        UUID topic = UUID.nameUUIDFromBytes("A".getBytes());
+        List<Graded> essay = new ArrayList<>(List.of(new Graded(topic, "A", null, 2, null, 2, 6)));
+        for (int i = 0; i < 3; i++) essay.add(new Graded(topic, "A", null, 1, true, 0.5, 0.5));
+        Comparison c = Comparison.of(List.of(essay, exam("A 9/10")));
+        assertEquals(new Comparison.Cell(null, 4, 46.7), topic("A", c).cells().getFirst());
+        assertEquals(43.3, topic("A", c).change());
+        assertEquals(Trend.IMPROVED, c.overall().trend());
     }
 
     /** 57.1% and 77.1% on the page, but less than 20 points apart. */

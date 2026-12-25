@@ -29,6 +29,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.json.JsonMapper;
 import vn.giasu.ai.Clients.Faq;
 import vn.giasu.ai.control.AiClient;
+import vn.giasu.ai.control.AiClient.Prompt;
 import vn.giasu.ai.control.AiClient.Reply;
 import vn.giasu.ai.control.AiClient.Stop;
 import vn.giasu.common.security.JwtIssuer;
@@ -45,6 +46,7 @@ public abstract class AiPostgresTest {
     static { postgres.start(); } // not @Container: that would stop it after the first class while the cached context still uses it
 
     protected static final UUID ADMIN = UUID.randomUUID();
+    protected static final String CHAT_ANSWER = "{\"refusal\":\"NONE\",\"answer\":\"câu trả lời của AI\",\"sources\":[\"s1\"]}";
     static final UUID MEET_FAQ = UUID.fromString("10000000-0000-0000-0000-000000000003");
 
     @Autowired protected WebApplicationContext context;
@@ -57,8 +59,8 @@ public abstract class AiPostgresTest {
     @BeforeEach
     void reset() {
         for (String table : List.of("ai_config", "ai_logs", "ai_usage", "ai_operations", "ai_config_history", "ai_test_accounts", "ai_consents", "ai_model_prices",
-                "ai_daily_cost")) jdbc.sql("DELETE FROM " + table).update();
-        for (String table : List.of("ai_features", "ai_provider_rules")) { // back to what the migrations put there
+                "ai_daily_cost", "ai_blocked_accounts", "chat_turns")) jdbc.sql("DELETE FROM " + table).update();
+        for (String table : List.of("ai_features", "ai_provider_rules", "ai_prompts")) { // back to what the migrations put there
             jdbc.sql("CREATE TABLE IF NOT EXISTS first_" + table + " AS SELECT * FROM " + table).update();
             jdbc.sql("DELETE FROM " + table).update();
             jdbc.sql("INSERT INTO " + table + " SELECT * FROM first_" + table).update();
@@ -68,7 +70,15 @@ public abstract class AiPostgresTest {
                 "Link Google Meet nằm ở thẻ buổi học trong Lịch học (nút Vào lớp học).", "meet, link học, online, vào lớp"),
                 // The word a hidden phone number is replaced with must not find this entry.
                 new Faq(UUID.randomUUID(), "Cập nhật phone ở đâu?", "Ô Liên hệ có mục nhập phone của bạn.", "phone, id, email")));
-        when(model.complete(any(), any())).thenReturn(reply("câu trả lời của AI"));
+        when(model.complete(any(), any())).thenAnswer(call -> {
+            Prompt p = call.getArgument(0);
+            if (p == null) return null; // a test is putting another answer in place
+            return switch (p.step()) {
+                case CHAT -> reply(CHAT_ANSWER);
+                case CHAT_CLASSIFY -> reply("{\"refusal\":\"NONE\",\"scope\":\"PLATFORM\"}");
+                default -> reply("câu trả lời của AI");
+            };
+        });
         mvc = MockMvcBuilders.webAppContextSetup(context)
                 .addFilters(context.getBean("springSecurityFilterChain", jakarta.servlet.Filter.class)).build();
     }

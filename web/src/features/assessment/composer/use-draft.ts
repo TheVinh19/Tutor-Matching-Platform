@@ -5,7 +5,7 @@ import { keep, kept } from "@/lib/keep";
 import { assigning, type AssignOptions } from "./assigning";
 import { change, patchOf, rebase, reopen, saved, sending, withEdit, without, type Edits, type QuestionFields } from "./edits";
 import { changeOf, completeOrder, EMPTY_HISTORY, fieldsOf, moved, push, remap, takeRedo, takeUndo, type History, type Op, type Step } from "./history";
-import type { AiDecision, Draft, DraftQuestion, DraftView } from "@/types/api";
+import type { AiDecision, Draft, DraftQuestion, DraftView, QuestionType } from "@/types/api";
 
 type State = {
   view: DraftView | null;
@@ -194,7 +194,9 @@ export function useDraft(id: string, accountId: string) {
     return view.questions.filter((q) => !before.some((old) => old.id === q.id)).map((q) => q.id);
   }, [act, remember]);
 
-  const addBlank = useCallback(() => adding(() => api(`${base}/questions`, { method: "POST", body: {} })), [adding, base]);
+  const addBlank = useCallback((type: QuestionType) => adding(() => api(`${base}/questions`, { method: "POST", body: { question: { type } } })), [adding, base]);
+  /** Sends the question, as it is saved, to the admins for the bank every tutor uses. */
+  const suggest = useCallback((qid: string) => request(() => api(`${base}/questions/${qid}/suggest-to-bank`, { method: "POST" }), true), [base, request]);
   const copyFrom = useCallback((ids: string[]) => adding(() => api(`${base}/questions`, { method: "POST", body: { fromQuestionIds: ids } })), [adding, base]);
   const pick = useCallback((count: number, topicIds: string[]) =>
     adding(() => api(`${base}/pick-from-bank`, { method: "POST", body: { count, topicIds } })), [adding, base]);
@@ -257,7 +259,7 @@ export function useDraft(id: string, accountId: string) {
       case "add":
         for (const { question: q, position } of op.questions) {
           const before = here();
-          const view = await act(() => api(`${base}/questions`, { method: "POST", body: { question: fieldsOf(q), position, sourceQuestionId: q.sourceQuestionId } }));
+          const view = await act(() => api(`${base}/questions`, { method: "POST", body: { question: q.type === "ESSAY" ? { ...fieldsOf(q), options: undefined, type: q.type, maxPoints: q.maxPoints } : fieldsOf(q), position, sourceQuestionId: q.sourceQuestionId } }));
           const added = view.questions.find((x) => !before.includes(x.id))!.id;
           update({ history: remap(now.current.history, q.id, added) });
           if (q.locked) await lock([added], true);
@@ -318,8 +320,8 @@ export function useDraft(id: string, accountId: string) {
     edits, conflicts, saving, loadError, busy,
     unsaved: Object.keys(edits).length > 0,
     canUndo: history.past.length > 0 && !busy, canRedo: history.future.length > 0 && !busy,
-    reload, request, edit, addBlank, copyFrom, pick, decide, duplicate, remove, move, lock, setAll, undo, redo, resolve, settings, saveVersion, restore, assign,
-  }), [view, edits, conflicts, saving, loadError, busy, history, reload, request, edit, addBlank, copyFrom, pick, decide, duplicate, remove, move, lock, setAll,
+    reload, request, edit, addBlank, suggest, copyFrom, pick, decide, duplicate, remove, move, lock, setAll, undo, redo, resolve, settings, saveVersion, restore, assign,
+  }), [view, edits, conflicts, saving, loadError, busy, history, reload, request, edit, addBlank, suggest, copyFrom, pick, decide, duplicate, remove, move, lock, setAll,
     undo, redo, resolve, settings, saveVersion, restore, assign]);
 }
 export type DraftStore = ReturnType<typeof useDraft>;

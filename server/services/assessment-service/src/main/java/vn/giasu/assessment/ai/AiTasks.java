@@ -31,6 +31,18 @@ import vn.giasu.common.web.ApiException;
  */
 @Component
 public class AiTasks {
+    /** What a task works on. At most one runs for each. */
+    public enum On {
+        DRAFT("draft_id", "đề này"), REPORT("report_id", "báo cáo này"), PRACTICE("practice_id", "đề luyện này");
+
+        private final String column;
+        private final String name;
+
+        On(String column, String name) {
+            this.column = column;
+            this.name = name;
+        }
+    }
     /** simulated: sample text, no real model was asked. */
     public record Task(UUID id, UUID draftId, String kind, String status, int requested, int produced, JsonNode result, String errorCode, String message,
                        boolean simulated, OffsetDateTime createdAt, OffsetDateTime finishedAt) {}
@@ -56,16 +68,16 @@ public class AiTasks {
         this.pool = Executors.newFixedThreadPool(threads);
     }
 
-    /** Part of the caller's transaction. The same request sent twice is one task, and a draft has at most one running. */
-    public <T> UUID start(UUID owner, UUID clientRequestId, UUID draft, String kind, Object request, int requested, Supplier<T> ask,
+    /** Part of the caller's transaction. The same request sent twice is one task, and `target` has at most one running. */
+    public <T> UUID start(UUID owner, UUID clientRequestId, On on, UUID target, String kind, Object request, int requested, Supplier<T> ask,
                           BiFunction<UUID, T, Outcome> write) {
         UUID id = UUID.randomUUID();
         int added = jdbc.sql("""
-                INSERT INTO ai_tasks (id, owner_id, draft_id, kind, client_request_id, request, requested) VALUES (?, ?, ?, ?, ?, ?::jsonb, ?)
-                ON CONFLICT DO NOTHING""").params(id, owner, draft, kind, clientRequestId, json.writeValueAsString(request), requested).update();
+                INSERT INTO ai_tasks (id, owner_id, %s, kind, client_request_id, request, requested) VALUES (?, ?, ?, ?, ?, ?::jsonb, ?)
+                ON CONFLICT DO NOTHING""".formatted(on.column)).params(id, owner, target, kind, clientRequestId, json.writeValueAsString(request), requested).update();
         if (added == 0) {
             return jdbc.sql("SELECT id FROM ai_tasks WHERE owner_id = ? AND client_request_id = ?").params(owner, clientRequestId).query(UUID.class).optional()
-                    .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "TASK_RUNNING", "AI đang làm một việc cho đề này. Chờ xong hoặc hủy rồi thử lại"));
+                    .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "TASK_RUNNING", "AI đang làm một việc cho " + on.name + ". Chờ xong hoặc hủy rồi thử lại"));
         }
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
@@ -78,8 +90,8 @@ public class AiTasks {
         return jdbc.sql("SELECT * FROM ai_tasks WHERE id = ? AND owner_id = ?").params(id, owner).query((rs, n) -> task(rs)).optional().orElseThrow(AiTasks::notFound);
     }
 
-    public Optional<Task> latest(UUID draft) {
-        return jdbc.sql("SELECT * FROM ai_tasks WHERE draft_id = ? ORDER BY created_at DESC LIMIT 1").param(draft).query((rs, n) -> task(rs)).optional();
+    public Optional<Task> latest(On on, UUID target) {
+        return jdbc.sql("SELECT * FROM ai_tasks WHERE " + on.column + " = ? ORDER BY created_at DESC LIMIT 1").param(target).query((rs, n) -> task(rs)).optional();
     }
 
     /** The last one of this kind that brought something. */
@@ -98,6 +110,15 @@ public class AiTasks {
     /** For the tasks nobody works on any more, for example because the service was restarted; run() looks at the time itself. */
     @Scheduled(fixedDelayString = "${assessment.jobs.delay:60000}", initialDelayString = "${assessment.jobs.delay:60000}")
     public void failOverdue() { jdbc.sql(FAIL_OVERDUE).update(); }
+
+    /** What tutors wrote to AI and what they took or refused goes after 90 days; the numbers stay, and so do proposals that still wait. */
+    @Scheduled(fixedDelayString = "${assessment.retention.delay:3600000}", initialDelayString = "${assessment.jobs.delay:60000}")
+    public void removeOldTexts() {
+        jdbc.sql("DELETE FROM ai_proposals WHERE status <> 'PENDING' AND decided_at < app_now() - interval '90 days'").update();
+        jdbc.sql("""
+                UPDATE ai_tasks t SET request = '{}' WHERE finished_at < clock_timestamp() - interval '90 days' AND request <> '{}'
+                  AND NOT EXISTS (SELECT 1 FROM ai_proposals p WHERE p.task_id = t.id)""").update();
+    }
 
     public static ApiException notFound() { return new ApiException(HttpStatus.NOT_FOUND, "TASK_NOT_FOUND", "Không tìm thấy yêu cầu này"); }
 

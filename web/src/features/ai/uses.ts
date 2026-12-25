@@ -15,3 +15,6 @@ export function blocked(status: AiStatus, feature: AiFeature, held = false): "OF
   if (!status.features.some((f) => f.feature === feature && f.enabled)) return "FEATURE_OFF";
   return !held && usesLeft(status, feature) === 0 ? "NO_USES" : null;
 }
+
+/** Pages without the assistant's button: a learner answering questions, and the exam editor, which has its own AI column. */
+export const hidesAssistant = (path: string) => /^\/(learner\/(exams|practice)|tutor\/exams\/drafts)\/[^/]+/.test(path);

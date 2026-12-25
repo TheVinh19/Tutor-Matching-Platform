@@ -1,14 +1,15 @@
 package vn.giasu.assessment.exams;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -48,13 +49,14 @@ class ExamController {
     record SubmitRequest(@NotNull @Size(max = 50) List<@Valid @NotNull Answer> answers) {}
     /** A field left out keeps its value. */
     record UpdateRequest(OffsetDateTime dueAt, Boolean answersReleased, @Size(max = 2000) String tutorComment) {}
-    record ResultItem(int position, String topic, String content, List<String> options, String chosen, String correctOption,
-                      boolean correct, String explanation) {}
-    /** items is empty while the caller may not see the answers. */
-    record Result(Exam exam, AttemptSummary attempt, double percent, List<TopicScore> byTopic, boolean answersVisible, List<ResultItem> items) {}
-    record GradebookEntry(Exam exam, AttemptSummary attempt, Double percent, List<TopicScore> byTopic) {}
-    record Progress(String topic, Double placementPercent, Double latestPercent, Double change) {}
-    record Gradebook(List<UUID> planChain, List<GradebookEntry> exams, List<Progress> progress) {}
+    record GradeRequest(@NotNull @DecimalMin("0") @DecimalMax("10") @Digits(integer = 2, fraction = 2) BigDecimal points, @Size(max = 2000) String comment) {}
+    /** An essay has maxPoints, text, points and comment instead of options and letters; the learner gets the last two once all essays are graded. */
+    record ResultItem(int position, String topic, String type, String content, List<String> options, String chosen, String correctOption,
+                      Boolean correct, String explanation, Double maxPoints, String text, Double points, String comment) {}
+    /** items is empty while the caller may not see the answers, percent while an essay waits for the tutor. */
+    record Result(Exam exam, AttemptSummary attempt, Double percent, List<TopicScore> byTopic, boolean answersVisible, List<ResultItem> items) {}
+    record GradebookEntry(Exam exam, AttemptSummary attempt, Double percent) {}
+    record Gradebook(List<UUID> planChain, List<GradebookEntry> exams) {}
     record Signal(UUID learnerId, Double placementPercent, Double previousPercent, Double latestPercent) {}
 
     private final JdbcClient jdbc;
@@ -110,6 +112,21 @@ class ExamController {
         return exams.view(exams.get(id));
     }
 
+    /** Exams of the caller with essays still to grade. */
+    @GetMapping("/api/v1/assessments/exams/to-grade")
+    @PreAuthorize("hasRole('TUTOR')")
+    List<ExamView> toGrade(@AuthenticationPrincipal Jwt jwt) { return exams.toGrade(caller(jwt)); }
+
+    /** Points and comment for one essay; sending again corrects them. */
+    @PutMapping("/api/v1/assessments/exams/{id}/questions/{position}/grade")
+    @PreAuthorize("hasRole('TUTOR')")
+    @Transactional
+    Result grade(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @PathVariable int position, @Valid @RequestBody GradeRequest r) {
+        Exam e = own(jwt, id);
+        attempts.grade(e, position, r.points().doubleValue(), r.comment());
+        return result(e, false);
+    }
+
     /** Takes back an exam nobody has started. */
     @PostMapping("/api/v1/assessments/exams/{id}/cancel")
     @PreAuthorize("hasRole('TUTOR')")
@@ -159,31 +176,33 @@ class ExamController {
     Gradebook gradebook(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID planId) {
         PlanSummary plan = booking.plan(planId);
         requirePlanReader(jwt, plan);
-        return gradebook(plan);
+        List<UUID> chain = booking.chain(planId).stream().map(PlanSummary::id).toList();
+        return new Gradebook(chain, exams.ofPlans(chain).stream().map(e -> {
+            AttemptSummary a = exams.attempt(e.id()).orElse(null);
+            return new GradebookEntry(e, a, a == null ? null : a.percent());
+        }).toList());
     }
 
     /** Numbers only: no question, no answer. Outsiders get the same reply as for a period that does not exist. */
     @GetMapping("/api/v1/assessments/plans/{planId}/compare")
     Compared compare(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID planId, @RequestParam List<UUID> examIds) {
         if (!mayRead(jwt, booking.plan(planId))) throw BookingClient.notFound();
-        return exams.compare(booking.chain(planId).stream().map(PlanSummary::id).toList(), examIds);
+        return exams.compare(booking.chain(planId).stream().map(PlanSummary::id).toList(), examIds, 2);
     }
 
-    // ---- internal: ai-service (tutor summary) and care-service (tier signals) ----
+    // ---- internal: care-service (tier signals) ----
 
-    @GetMapping("/api/v1/assessments/internal/plans/{planId}/gradebook")
-    Gradebook internalGradebook(@PathVariable UUID planId) {
-        return gradebook(booking.plan(planId));
-    }
-
-    /** Latest placement score, previous and latest submitted scores per learner (percent), for P18 tiers. */
+    /**
+     * Latest placement score, previous and latest submitted scores per learner (percent), for P18 tiers. Exams that wait for the tutor are left
+     * out. Without essays the share of right answers is taken, which is exact; the score is rounded.
+     */
     @GetMapping("/api/v1/assessments/internal/learners/signals")
     List<Signal> signals() {
         return jdbc.sql("""
                 WITH s AS (
-                    SELECT a.learner_id, e.kind, a.submitted_at, (a.correct_count * 100.0 / a.total)::float8 AS pct,
+                    SELECT a.learner_id, e.kind, a.submitted_at, (CASE a.total WHEN e.question_count THEN a.correct_count * 100.0 / a.total ELSE a.score * 10 END)::float8 AS pct,
                            row_number() OVER (PARTITION BY a.learner_id ORDER BY a.submitted_at DESC) AS rn
-                    FROM attempts a JOIN exams e ON e.id = a.exam_id WHERE a.submitted_at IS NOT NULL)
+                    FROM attempts a JOIN exams e ON e.id = a.exam_id WHERE a.score IS NOT NULL)
                 SELECT l.learner_id,
                        (SELECT p.pct FROM s p WHERE p.learner_id = l.learner_id AND p.kind = 'PLACEMENT' ORDER BY p.submitted_at DESC LIMIT 1)
                            AS placement_percent,
@@ -199,34 +218,11 @@ class ExamController {
                 .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "NOT_SUBMITTED", "Học sinh chưa nộp bài"));
         List<Row> rows = exams.rows(a.id());
         boolean visible = Exams.answersVisible(e, a, learner);
-        List<ResultItem> items = visible ? rows.stream().map(r -> new ResultItem(r.position(), r.topic(), r.content(), r.displayed(), r.shown(r.answer()),
-                r.shown(r.rightAnswer()), Boolean.TRUE.equals(r.correct()), r.explanation())).toList() : List.of();
-        return new Result(e, a, Scoring.percent(a.correctCount(), a.total()), Exams.byTopic(rows), visible, items);
-    }
-
-    private Gradebook gradebook(PlanSummary plan) {
-        List<UUID> chain = booking.chain(plan.id()).stream().map(PlanSummary::id).toList();
-        List<GradebookEntry> entries = new ArrayList<>();
-        for (Exam e : exams.ofPlans(chain)) {
-            Optional<AttemptSummary> a = exams.attempt(e.id());
-            boolean done = a.isPresent() && a.get().submitted();
-            entries.add(new GradebookEntry(e, a.orElse(null), done ? Scoring.percent(a.get().correctCount(), a.get().total()) : null,
-                    done ? Exams.byTopic(exams.rows(a.get().id())) : List.of()));
-        }
-        Map<String, Double> placement = new LinkedHashMap<>();
-        Map<String, Double> latest = new LinkedHashMap<>();
-        for (GradebookEntry g : entries) {
-            if (g.percent() == null) continue;
-            for (TopicScore t : g.byTopic()) {
-                if ("PLACEMENT".equals(g.exam().kind())) placement.putIfAbsent(t.topic(), t.percent());
-                latest.put(t.topic(), t.percent());
-            }
-        }
-        List<Progress> progress = latest.entrySet().stream().map(t -> {
-            Double first = placement.get(t.getKey());
-            return new Progress(t.getKey(), first, t.getValue(), first == null ? null : t.getValue() - first);
-        }).toList();
-        return new Gradebook(chain, entries, progress);
+        boolean graded = !learner || a.graded();
+        List<ResultItem> items = visible ? rows.stream().map(r -> new ResultItem(r.position(), r.topic(), r.type(), r.content(), r.displayed(), r.shown(r.answer()),
+                r.shown(r.rightAnswer()), r.correct(), r.explanation(), r.maxPoints(), r.answerText(), graded ? r.essayPoints() : null,
+                graded ? r.essayComment() : null)).toList() : List.of();
+        return new Result(e, a, a.percent(), Exams.byTopic(rows, a.graded()), visible, items);
     }
 
     /** The exam if it is the caller's, locked. Somebody else's looks the same as none. */
@@ -244,7 +240,7 @@ class ExamController {
         if (!mayRead(jwt, plan)) throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "Không có quyền với kỳ học này");
     }
 
-    private static boolean mayRead(Jwt jwt, PlanSummary plan) {
+    static boolean mayRead(Jwt jwt, PlanSummary plan) {
         return admin(jwt) || caller(jwt).equals(plan.learnerId()) || caller(jwt).equals(plan.tutorId());
     }
 

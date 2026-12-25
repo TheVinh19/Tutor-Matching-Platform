@@ -38,6 +38,7 @@ import vn.giasu.ai.control.AiClient.Prompt;
 import vn.giasu.ai.control.AiClient.Reply;
 import vn.giasu.ai.control.AiClient.Stop;
 import vn.giasu.ai.control.AiService;
+import vn.giasu.ai.control.AiStep;
 import vn.giasu.ai.control.MockAi;
 
 /** Writing questions in batches with a provider that breaks in every way it can. The whole job may take 3 seconds here, 150 in real life. */
@@ -55,7 +56,7 @@ class GeneratePostgresTest extends AiPostgresTest {
     final List<Prompt> seen = Collections.synchronizedList(new ArrayList<>());
     final Set<String> providers = Collections.synchronizedSet(new HashSet<>());
 
-    static int size(Prompt p) { return p.data().path("questions").valueStream().mapToInt(c -> c.path("count").intValue()).sum(); }
+    static int size(Prompt p) { return p.data().path("questions").valueStream().mapToInt(c -> c.path("count").intValue(0)).sum(); }
 
     /** Answers a batch as asked, leaving out the last {@code missing} questions. */
     static String answer(Prompt p, int missing) {
@@ -297,5 +298,43 @@ class GeneratePostgresTest extends AiPostgresTest {
         send(body(UUID.randomUUID(), tutor, cell("t1", 1, 10), "#mock-qua-gio", "")).andExpect(jsonPath("$.code").value("AI_UNAVAILABLE"));
         send(body(UUID.randomUUID(), tutor, cell("t1", 1, 10), "#mock-ngoai-pham-vi", "")).andExpect(jsonPath("$.code").value("OUT_OF_SCOPE"));
         assertEquals(2, used("GENERATE"));
+    }
+
+    ResultActions practise(String... cells) throws Exception {
+        return send(body(operation, tutor, String.join(",", cells), "", "").replace("\"TUTOR\"", "\"LEARNER\""));
+    }
+
+    /** T-12: nobody checks these, so the model must come to the same answer twice. It does not see its first one. */
+    @Test
+    void practiceQuestionsAreSolvedAgainAndOnlyTheOnesThatAgreeAreKept() throws Exception {
+        provider(p -> {
+            if (p.step() != AiStep.QUESTION_SOLVE) return reply(answer(p, 0));
+            // the first question of every batch comes out wrong, the second cannot be solved
+            List<String> refs = p.data().path("questions").valueStream().map(q -> q.path("ref").stringValue()).toList();
+            return reply("{\"refusal\":\"NONE\",\"answers\":[" + String.join(",", refs.stream()
+                    .map(r -> "{\"ref\":\"" + r + "\",\"correct\":" + (r.equals("q1") ? 0 : r.equals("q2") ? -1 : 2) + "}").toList()) + "]}");
+        });
+        practise(cell("t1", 1, 10)).andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(8)).andExpect(jsonPath("$.missing[0].count").value(2));
+        List<Prompt> solving = seen.stream().filter(p -> p.step() == AiStep.QUESTION_SOLVE).toList();
+        assertEquals(2, solving.size()); // both rounds
+        assertTrue(solving.stream().noneMatch(p -> p.user().contains("Vì vậy") || p.user().contains("correct")));
+        assertEquals(1, used("PRACTICE"));
+        assertEquals(0, used("GENERATE"));
+        assertEquals(4, jdbc.sql("SELECT count(*) FROM ai_logs WHERE feature = 'PRACTICE' AND prompt_masked = '' AND response IS NULL AND tokens_out > 0")
+                .query(Integer.class).single()); // numbers only
+    }
+
+    @Test
+    void practiceQuestionsNobodyCouldCheckAreNotUsed() throws Exception {
+        provider(p -> p.step() == AiStep.QUESTION_SOLVE ? reply("{\"refusal\":") : reply(answer(p, 0)));
+        practise(cell("t1", 1, 3)).andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("AI_BAD_FORMAT"));
+        assertEquals(0, used("PRACTICE"));
+        practise(cell("t1", 1, 21)).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("TOO_MANY_ITEMS"));
+    }
+
+    @Test
+    void theMockProviderSolvesItsOwnQuestions() throws Exception {
+        provider(mock::reply);
+        practise(cell("t1", 1, 6), cell("t2", 3, 6)).andExpect(jsonPath("$.items.length()").value(12));
     }
 }

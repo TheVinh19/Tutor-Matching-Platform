@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Empty, ErrorBox, NativeSelect, PageTitle, Skeleton } from "@/components/common";
 import { AI_FEATURE, AI_PROVIDER, AI_STATUS } from "@/config/labels";
+import { AiWatch } from "@/features/ai/ai-watch";
 import { callCost, totalCost } from "@/features/ai/cost";
 import { useLoad } from "@/hooks/use-load";
 import { cn } from "@/lib/utils";
@@ -56,7 +57,8 @@ export function AiLogsPage() {
     router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
   }
 
-  const summary = useLoad<AiUsageSummary>(`/v1/ai/admin/usage/summary?${search({ from, to })}`);
+  const range = `?${search({ from, to })}`;
+  const summary = useLoad<AiUsageSummary>(`/v1/ai/admin/usage/summary${range}`);
   const list = useLoad<AiLogPage>(`/v1/ai/admin/logs?${search({ feature, status, provider, userId, from, to, page: String(page - 1), size: String(PAGE_SIZE) })}`);
   const lastPage = Math.max(1, Math.ceil((list.data?.total ?? 0) / PAGE_SIZE));
   const toggle = (id: number) => setOpenId((open) => (open === id ? null : id));
@@ -102,6 +104,8 @@ export function AiLogsPage() {
           {summary.data && !summary.error && <UsageOverview data={summary.data} />}
         </CardContent>
       </Card>
+
+      <AiWatch range={range} />
 
       <ErrorBox error={list.error} onRetry={() => void list.reload()} />
       {!list.data && !list.error && <div role="status"><span className="sr-only">Đang tải</span><Skeleton className="h-40 w-full" /></div>}
@@ -158,10 +162,11 @@ function Status({ status }: { status: AiCallStatus }) {
 }
 
 function LogDetail({ log }: { log: AiLog }) {
-  const rows: [string, string][] = [["Prompt (đã che dữ liệu cá nhân)", log.promptMasked], ["Phản hồi", log.response ?? "Không có phản hồi"]];
+  const rows: [string, string][] = [["Prompt (đã che dữ liệu cá nhân)", log.promptMasked || "Không lưu, hoặc đã xóa sau 90 ngày"], ["Phản hồi", log.response ?? "Không có phản hồi"]];
   if (log.errorMessage) rows.push(["Lý do", log.errorMessage]);
   rows.push(["Mã tài khoản", log.userId]);
   if (log.operationId) rows.push(["Mã thao tác (các lần gọi của cùng một thao tác dùng chung mã)", log.operationId]);
+  if (log.promptVersion != null) rows.push(["Phiên bản hướng dẫn cho AI", String(log.promptVersion)]);
   if (log.tokensThinking != null) rows.push(["Token suy nghĩ (đã nằm trong token ra)", num(log.tokensThinking)]);
   return (
     <dl className="grid gap-1">
@@ -185,7 +190,7 @@ function UsageOverview({ data }: { data: AiUsageSummary }) {
   const t = data.total;
   const tiles: [string, string, string][] = [
     ["Tổng lượt gọi", num(t.total), `${num(t.ok)} thành công`], ["Lỗi", num(t.error), "Gồm cả trả lời sai định dạng"],
-    ["Bị chặn", num(t.blocked), "AI tắt, vượt hạn mức hoặc chưa đồng ý"], ["Token vào / ra", num(t.tokensIn + t.tokensOut), `${num(t.tokensIn)} / ${num(t.tokensOut)}`],
+    ["Bị chặn", num(t.blocked), "AI tắt, hết lượt, bị khóa hoặc chưa đồng ý"], ["Token vào / ra", num(t.tokensIn + t.tokensOut), `${num(t.tokensIn)} / ${num(t.tokensOut)}`],
     ["Chi phí ước tính", totalCost(t), t.unpriced > 0 ? `Chưa tính ${num(t.unpriced)} lượt chưa có giá` : "Theo bảng giá, bản mô phỏng là 0"],
   ];
   return (

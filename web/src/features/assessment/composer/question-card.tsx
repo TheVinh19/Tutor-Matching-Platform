@@ -1,12 +1,12 @@
 "use client";
-import { memo, useId } from "react";
-import { ArrowDown, ArrowUp, Check, Lock, Pencil, Sparkles, TriangleAlert } from "lucide-react";
+import { memo, useId, useState } from "react";
+import { ArrowDown, ArrowUp, Check, Library, Lock, Pencil, Sparkles, TriangleAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { NativeSelect } from "@/components/common";
+import { ErrorBox, NativeSelect, useAction } from "@/components/common";
 import { MathText } from "@/components/math-text";
 import { DIFFICULTY_LABEL } from "@/config/labels";
 import { topicLabel } from "@/features/assessment/topics";
@@ -22,14 +22,14 @@ import type { AiProposal, DraftIssue, DraftQuestion, Topic } from "@/types/api";
  * itself.
  */
 export const QuestionCard = memo(function QuestionCard({
-  q, points, count, topics, issues, theirs, proposal, busy, open, selected, readOnly, onEdit, onResolve, onDecide, onAgain, onOpen, onSelect, onMove,
+  q, points, count, topics, issues, theirs, proposal, busy, open, selected, readOnly, onEdit, onSuggest, onResolve, onDecide, onAgain, onOpen, onSelect, onMove,
 }: {
   q: DraftQuestion; points: string; count: number; topics: Topic[]; issues: DraftIssue[];
   /** The version saved elsewhere while this one was being changed. */
   theirs: DraftQuestion | undefined;
   /** busy: AI is at work for this draft. */
   proposal: AiProposal | undefined; busy: boolean;
-  open: boolean; selected: boolean; readOnly: boolean; onEdit: DraftStore["edit"]; onResolve: DraftStore["resolve"];
+  open: boolean; selected: boolean; readOnly: boolean; onEdit: DraftStore["edit"]; onSuggest: DraftStore["suggest"]; onResolve: DraftStore["resolve"];
   onDecide: Assistant["decide"]; onAgain: Assistant["again"];
   onOpen: (id: string | null) => void; onSelect: (id: string, on: boolean) => void; onMove: (id: string, position: number) => void;
 }) {
@@ -42,7 +42,7 @@ export const QuestionCard = memo(function QuestionCard({
           <input type="checkbox" className="size-4" checked={selected} disabled={readOnly} onChange={(e) => onSelect(q.id, e.target.checked)} />
           Câu {q.position}
         </label>
-        <span className="text-muted-foreground">{DIFFICULTY_LABEL[q.difficulty]} · {topic} · {points}</span>
+        <span className="text-muted-foreground">{q.type === "ESSAY" && "Bài viết · "}{DIFFICULTY_LABEL[q.difficulty]} · {topic} · {points}</span>
         {q.locked && <Badge variant="outline"><Lock aria-hidden /> Đã khóa</Badge>}
         {!q.reviewed && <Badge variant="warning"><Sparkles aria-hidden /> AI soạn · Chưa xem</Badge>}
         {proposal && <Badge variant="info"><Sparkles aria-hidden /> Có đề xuất</Badge>}
@@ -67,7 +67,7 @@ export const QuestionCard = memo(function QuestionCard({
         )}
       </div>
       {theirs && <Conflict mine={q} theirs={theirs} topics={topics} onChoose={(mine) => onResolve(q.id, mine)} />}
-      {open ? <Editor q={q} topics={topics} onEdit={onEdit} />
+      {open ? <Editor q={q} topics={topics} onEdit={onEdit} onSuggest={onSuggest} />
         : proposal ? <Compare q={q} topic={topic} p={proposal} busy={busy} onDecide={onDecide} onAgain={onAgain} onOpen={onOpen} />
           : <div className={readOnly ? undefined : "cursor-text"} onClick={readOnly ? undefined : () => onOpen(q.id)}><QuestionText q={q} answers /></div>}
       {issues.length > 0 && (
@@ -96,18 +96,22 @@ function Preview({ text, className }: { text: string; className?: string }) {
   );
 }
 
-function Editor({ q, topics, onEdit }: { q: DraftQuestion; topics: Topic[]; onEdit: DraftStore["edit"] }) {
+function Editor({ q, topics, onEdit, onSuggest }: { q: DraftQuestion; topics: Topic[]; onEdit: DraftStore["edit"]; onSuggest: DraftStore["suggest"] }) {
   const id = useId();
+  const essay = q.type === "ESSAY";
+  const text = JSON.stringify([q.content, q.options, q.correct, q.explanation, q.topicId, q.difficulty]);
+  const [sent, setSent] = useState<string | null>(null); // the text that was sent; a changed one can be sent too
+  const act = useAction();
   return (
     <div className="grid gap-4 text-sm">
       <div className="grid gap-1.5">
-        <Label htmlFor={`${id}-content`}>Nội dung câu hỏi</Label>
+        <Label htmlFor={`${id}-content`}>{essay ? "Đề bài" : "Nội dung câu hỏi"}</Label>
         <Textarea id={`${id}-content`} autoFocus maxLength={4000} aria-describedby={`${id}-hint`} value={q.content}
           onChange={(e) => onEdit(q.id, { content: e.target.value }, "content")} />
         <p id={`${id}-hint`} className="text-xs text-muted-foreground">{HINT}</p>
         <Preview text={q.content} />
       </div>
-      <fieldset className="grid gap-2">
+      {essay ? <Points id={`${id}-points`} value={q.maxPoints} onChange={(maxPoints) => onEdit(q.id, { maxPoints }, "maxPoints")} /> : <fieldset className="grid gap-2">
         <legend className="mb-1.5 font-medium">Phương án (chọn phương án đúng)</legend>
         {q.options.map((o, i) => (
           <div key={i} className="grid gap-1.5">
@@ -121,7 +125,7 @@ function Editor({ q, topics, onEdit }: { q: DraftQuestion; topics: Topic[]; onEd
             <Preview text={o} className="ml-12 py-1" />
           </div>
         ))}
-      </fieldset>
+      </fieldset>}
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="grid gap-1.5">
           <Label htmlFor={`${id}-topic`}>Chủ đề</Label>
@@ -139,7 +143,7 @@ function Editor({ q, topics, onEdit }: { q: DraftQuestion; topics: Topic[]; onEd
         </div>
       </div>
       <div className="grid gap-1.5">
-        <Label htmlFor={`${id}-explanation`}>Lời giải (học sinh xem sau khi nộp)</Label>
+        <Label htmlFor={`${id}-explanation`}>{essay ? "Gợi ý làm bài" : "Lời giải"} (học sinh xem sau khi nộp)</Label>
         <Textarea id={`${id}-explanation`} maxLength={4000} value={q.explanation} onChange={(e) => onEdit(q.id, { explanation: e.target.value }, "explanation")} />
         <Preview text={q.explanation} />
       </div>
@@ -149,11 +153,44 @@ function Editor({ q, topics, onEdit }: { q: DraftQuestion; topics: Topic[]; onEd
           Tôi đã đọc và kiểm tra câu do AI soạn này
         </label>
       )}
+      {!essay && <div className="grid gap-2 border-t pt-3">
+        {sent === text ? <p role="status" className="font-medium text-success">Đã gửi câu này. Quản trị viên duyệt xong thì mọi gia sư dùng được.</p> : (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <Button variant="outline" disabled={act.pending} onClick={() => void act.run(async () => { await onSuggest(q.id); setSent(text); })}>
+              <Library aria-hidden /> {act.pending ? "Đang gửi…" : "Đề xuất vào ngân hàng chung"}
+            </Button>
+            <span className="text-xs text-muted-foreground">Gửi một bản sao cho quản trị viên duyệt. Câu trong đề không đổi.</span>
+          </div>
+        )}
+        <ErrorBox error={act.error} />
+      </div>}
     </div>
   );
 }
 
-const FIELD_LABEL = { content: "Nội dung", options: "Phương án", correct: "Đáp án đúng", topicId: "Chủ đề", difficulty: "Độ khó", explanation: "Lời giải" } as const;
+const POINTS = /^\d{1,2}(\.\d{1,2})?$/;
+/** The most an essay can get. What cannot be saved stays in the field and is not sent. */
+function Points({ id, value, onChange }: { id: string; value: number | null; onChange: (points: number | null) => void }) {
+  const [text, setText] = useState(value?.toString() ?? "");
+  const read = (t: string) => (POINTS.test(t) && Number(t) > 0 && Number(t) <= 10 ? Number(t) : null);
+  const wrong = text !== "" && read(text) === null;
+  const shown = wrong || read(text) === value ? text : value?.toString() ?? ""; // changed by undo or another tab
+  return (
+    <div className="grid gap-1.5">
+      <Label htmlFor={id}>Điểm tối đa</Label>
+      <Input id={id} type="number" className="w-32" min={0.25} max={10} step="0.25" aria-invalid={wrong} aria-describedby={`${id}-hint`} value={shown}
+        onChange={(e) => {
+          setText(e.target.value);
+          if (e.target.value === "" || read(e.target.value) !== null) onChange(read(e.target.value));
+        }} />
+      <p id={`${id}-hint`} className={cn("text-xs", wrong ? "text-destructive" : "text-muted-foreground")}>
+        {wrong ? "Nhập số lớn hơn 0 và không quá 10, tối đa 2 chữ số thập phân." : "Bạn chấm bài này. Phần còn lại của 10 điểm chia đều cho các câu trắc nghiệm."}
+      </p>
+    </div>
+  );
+}
+
+const FIELD_LABEL = { content: "Nội dung", maxPoints: "Điểm tối đa", options: "Phương án", correct: "Đáp án đúng", topicId: "Chủ đề", difficulty: "Độ khó", explanation: "Lời giải" } as const;
 
 function Conflict({ mine, theirs, topics, onChoose }: { mine: DraftQuestion; theirs: DraftQuestion; topics: Topic[]; onChoose: (mine: boolean) => void }) {
   const show = (q: DraftQuestion, field: keyof typeof FIELD_LABEL) => {
@@ -161,7 +198,7 @@ function Conflict({ mine, theirs, topics, onChoose }: { mine: DraftQuestion; the
       case "options": return q.options.map((o, i) => `${LETTERS[i]}. ${o}`).join("\n");
       case "topicId": return topics.find((t) => t.id === q.topicId)?.name ?? q.topic ?? "Chưa chọn";
       case "difficulty": return DIFFICULTY_LABEL[q.difficulty];
-      default: return q[field] ?? "";
+      default: return String(q[field] ?? "");
     }
   };
   const changed = (Object.keys(FIELD_LABEL) as (keyof typeof FIELD_LABEL)[]).filter((f) => JSON.stringify(mine[f]) !== JSON.stringify(theirs[f]));

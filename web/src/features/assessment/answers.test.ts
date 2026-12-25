@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { choose, chosen, lastAnswers, openSheet, received, sending, unsentAnswers, type Sheet } from "./answers.ts";
+import { choose, chosen, lastAnswers, openSheet, received, sending, unsentAnswers, wire, type Sheet } from "./answers.ts";
 
 const items = (...rows: [number, "A" | "B" | "C" | "D" | null, number, string?][]) =>
-  rows.map(([position, chosen, version, answerId = "theirs"]) => ({ position, chosen, version, answerId }));
+  rows.map(([position, chosen, version, answerId = "theirs"]) => ({ position, type: "MULTIPLE_CHOICE" as const, chosen, text: null, version, answerId }));
 const blank = () => openSheet(items([1, null, 0], [2, null, 0]), null);
 /** What goes out, without the ids. */
 const waiting = (sheet: Sheet) => unsentAnswers(sheet).map(({ position, choice, version }) => ({ position, choice, version }));
@@ -116,4 +116,17 @@ test("the submission names what went out without a reply, also after a reload", 
   assert.deepEqual(lastAnswers(openSheet(items([1, null, 0], [2, null, 0]), JSON.parse(JSON.stringify(sheet.unsent)))), last);
   assert.deepEqual(waiting(sheet), [{ position: 1, choice: "D", version: 0 }]);
   assert.deepEqual(lastAnswers(choose(blank(), 2, "C"))[0].sent, []);
+});
+
+test("an essay goes out as text, comes back as text and is kept like a choice", () => {
+  const list = [{ position: 1, type: "ESSAY" as const, chosen: null, text: "Bản cũ", version: 2, answerId: "theirs" }, ...items([2, null, 0])];
+  const sheet = choose(choose(openSheet(list, null), 1, "Bản mới"), 2, "C");
+  assert.equal(chosen(openSheet(list, null), 1), "Bản cũ");
+  assert.deepEqual(wire(list).out(unsentAnswers(sheet)).map(({ answerId, ...rest }) => (void answerId, rest)),
+    [{ position: 1, version: 2, text: "Bản mới" }, { position: 2, version: 0, choice: "C" }]);
+  const reply = wire(list).in({ saved: [], conflicts: [{ position: 1, choice: null, text: "Máy khác", version: 3, answerId: "x" }, { position: 2, choice: "D", text: null, version: 1, answerId: "y" }] });
+  const { batch, sheet: sent } = send(sheet);
+  assert.deepEqual(received(sent, batch, reply).conflicts, { 1: { choice: "Máy khác", version: 3 }, 2: { choice: "D", version: 1 } });
+  assert.equal(chosen(openSheet(list, sheet.unsent), 1), "Bản mới"); // after a reload
+  assert.equal(chosen(openSheet(items([1, null, 0]), { 1: { choice: "Bản mới", version: 0, answerId: "a", sent: [] } }), 1), null);
 });

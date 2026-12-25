@@ -29,17 +29,20 @@ import vn.giasu.ai.control.AiStep;
 import vn.giasu.ai.questions.QuestionWriter.Topic;
 import vn.giasu.common.web.ApiException;
 
-/** Turns a tutor's sentence into the settings of an exam. They fill a form, which the tutor corrects before any question is written. */
+/** Turns a tutor's sentence, or what a learner's results call for, into the settings of an exam. They fill a form, which the tutor corrects before any question is written. */
 @Component
 class ExamPlanner {
+    /** How the learner last did in a topic, in percent, and the caller's judgement of the change. */
+    record Past(@NotBlank @Size(max = 10) String code, double percent, @NotBlank @Size(max = 20) String trend) {}
+    /** results and learnerId, whose they are: for the next exam after earlier ones, then the message may be left out. */
     record Request(@NotNull UUID operationId, @NotNull UUID userId, @NotNull @Pattern(regexp = "TUTOR") String role, @NotBlank @Size(max = 32) String subject,
                    @NotBlank @Size(max = 32) String level, @Min(1) @Max(12) Integer grade, @NotEmpty @Size(max = 100) List<@NotNull @Valid Topic> topics,
-                   @NotBlank @Size(max = 1000) String message) {}
+                   @Size(max = 1000) String message, @Size(max = 100) List<@NotNull @Valid Past> results, UUID learnerId) {}
     record Weight(String code, Integer weight) {}
     /** Null: the sentence does not say. easy, medium and hard are percentages, all three or none. */
     record Plan(Integer questionCount, Integer durationMinutes, Integer easy, Integer medium, Integer hard, List<Weight> topics, String note, boolean simulated) {}
 
-    private record Data(String subject, String level, Integer grade, List<Topic> topics) {}
+    private record Data(String subject, String level, Integer grade, List<Topic> topics, List<Past> results) {}
     private record Answer(String refusal, Integer questionCount, Integer durationMinutes, Integer easy, Integer medium, Integer hard, List<Weight> topics, String note)
             implements AiAnswer {}
 
@@ -63,6 +66,10 @@ class ExamPlanner {
             - refusal: "NONE" khi lời mô tả nói về một đề của môn học này. "OUT_OF_SCOPE" khi không phải, khi đó các số ghi 0 và topics để trống.
             """;
 
+    private static final String FROM_RESULTS = " Đây là đề tiếp theo của một học sinh; results là kết quả gần nhất theo chủ đề (percent là phần trăm đúng, trend là thay đổi). "
+            + "Chọn topics từ results: chủ đề yếu có weight lớn nhất, chủ đề đã cải thiện (IMPROVED) có vài câu để củng cố, chủ đề vững thì ít hoặc bỏ. "
+            + "Chọn tỷ lệ độ khó hợp với kết quả đó. Lời của gia sư, nếu có, được ưu tiên.";
+
     private final AiService ai;
     private final JsonMapper json;
 
@@ -72,12 +79,14 @@ class ExamPlanner {
     }
 
     Plan plan(Request r) {
-        Work work = ai.begin(r.operationId(), r.userId(), r.role(), AiFeature.GENERATE, AiStep.EXAM_PLAN, 0);
+        boolean next = r.results() != null && !r.results().isEmpty();
+        if (!next && (r.message() == null || r.message().isBlank())) throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Cần lời mô tả hoặc kết quả trước đó");
+        Work work = ai.begin(r.operationId(), r.userId(), r.role(), AiFeature.GENERATE, AiStep.EXAM_PLAN, 0, next ? r.learnerId() : null);
         String task = "Gia sư mô tả bằng lời một đề trắc nghiệm " + QuestionWriter.course(r.subject(), r.level(), r.grade())
-                + ". Bạn đổi lời mô tả đó thành cấu hình đề, không soạn câu hỏi.";
+                + ". Bạn đổi lời mô tả đó thành cấu hình đề, không soạn câu hỏi." + (next ? FROM_RESULTS : "");
         List<String> codes = r.topics().stream().map(Topic::code).toList();
-        Answer a = ai.answer(work, new Ask(task, OUTPUT, new Data(r.subject(), r.level(), r.grade(), r.topics()), r.message(), schema(codes)), ONE_CALL,
-                text -> AiAnswer.read(json, text, Answer.class, x -> x.questionCount() != null));
+        Answer a = ai.answer(work, new Ask(task, OUTPUT, new Data(r.subject(), r.level(), r.grade(), r.topics(), next ? r.results() : null), r.message(), schema(codes)), ONE_CALL,
+                text -> AiAnswer.read(json, text, Answer.class, x -> x.questionCount() != null && !(next && topics(x.topics(), Set.copyOf(codes)).isEmpty())));
         if (a.refused()) {
             ai.finish(work, false);
             throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "OUT_OF_SCOPE", "Yêu cầu không phải là soạn đề cho môn học này.");

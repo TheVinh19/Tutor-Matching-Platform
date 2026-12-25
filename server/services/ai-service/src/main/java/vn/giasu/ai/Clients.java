@@ -9,13 +9,12 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
-import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import vn.giasu.common.security.InternalClients;
 import vn.giasu.common.web.ApiException;
 
-/** Internal calls: care (FAQ, gaps, tickets), assessment (exam result, gradebook), booking (plan parties). */
+/** Internal calls to care-service: FAQ, gaps and tickets. assessment-service calls this service and is never called back. */
 @Component
 public class Clients {
     private static final Logger log = LoggerFactory.getLogger(Clients.class);
@@ -23,34 +22,13 @@ public class Clients {
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record Faq(UUID id, String question, String answer, String tags) {}
     record Gap(String question, String reason, UUID accountId) {}
-    record TicketRequest(UUID authorId, String authorRole, String subject, String body) {}
+    record TicketRequest(UUID authorId, String authorRole, String subject, String body, UUID sourceRef) {}
     @JsonIgnoreProperties(ignoreUnknown = true)
     record TicketRef(UUID id) {}
 
-    @JsonIgnoreProperties(ignoreUnknown = true)
-    public record Exam(UUID id, UUID planId, UUID tutorId, UUID learnerId, String kind, String title) {}
-    @JsonIgnoreProperties(ignoreUnknown = true)
-    public record TopicScore(String topic, int correct, int total, double percent) {}
-    @JsonIgnoreProperties(ignoreUnknown = true)
-    public record GradebookEntry(Exam exam, Double percent, List<TopicScore> byTopic) {}
-    @JsonIgnoreProperties(ignoreUnknown = true)
-    public record Progress(String topic, Double placementPercent, Double latestPercent, Double change) {}
-    @JsonIgnoreProperties(ignoreUnknown = true)
-    public record Gradebook(List<UUID> planChain, List<GradebookEntry> exams, List<Progress> progress) {}
-    @JsonIgnoreProperties(ignoreUnknown = true)
-    public record PlanSummary(UUID id, UUID learnerId, UUID tutorId, String subjectCode, String levelCode, String status) {}
-
     private final RestClient care;
-    private final RestClient assessment;
-    private final RestClient booking;
 
-    Clients(InternalClients clients, @Value("${CARE_SERVICE_URL:http://localhost:8087}") String careUrl,
-            @Value("${ASSESSMENT_SERVICE_URL:http://localhost:8086}") String assessmentUrl,
-            @Value("${BOOKING_SERVICE_URL:http://localhost:8083}") String bookingUrl) {
-        this.care = clients.create(careUrl);
-        this.assessment = clients.create(assessmentUrl);
-        this.booking = clients.create(bookingUrl);
-    }
+    Clients(InternalClients clients, @Value("${CARE_SERVICE_URL:http://localhost:8087}") String careUrl) { this.care = clients.create(careUrl); }
 
     /** Null when care is unreachable, so the caller can keep its last copy. */
     public List<Faq> faqs() {
@@ -71,37 +49,14 @@ public class Clients {
         }
     }
 
-    public UUID openTicket(UUID authorId, String authorRole, String subject, String body) {
+    /** sourceRef: what the ticket comes from; asked again with the same one, care gives back the ticket it already has. */
+    public UUID openTicket(UUID authorId, String authorRole, String subject, String body, UUID sourceRef) {
         try {
-            TicketRef ref = care.post().uri("/api/v1/care/internal/tickets").body(new TicketRequest(authorId, authorRole, subject, body))
+            TicketRef ref = care.post().uri("/api/v1/care/internal/tickets").body(new TicketRequest(authorId, authorRole, subject, body, sourceRef))
                     .retrieve().body(TicketRef.class);
             return ref == null ? null : ref.id();
         } catch (RestClientException e) {
-            throw unavailable("CARE_UNAVAILABLE", "Bộ phận hỗ trợ tạm thời không nhận phiếu, vui lòng thử lại");
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "CARE_UNAVAILABLE", "Bộ phận hỗ trợ tạm thời không nhận phiếu, vui lòng thử lại");
         }
-    }
-
-    public Gradebook gradebook(UUID planId) {
-        try {
-            return assessment.get().uri("/api/v1/assessments/internal/plans/{id}/gradebook", planId).retrieve().body(Gradebook.class);
-        } catch (HttpClientErrorException.NotFound e) {
-            throw new ApiException(HttpStatus.NOT_FOUND, "PLAN_NOT_FOUND", "Không tìm thấy kỳ học");
-        } catch (RestClientException e) {
-            throw unavailable("ASSESSMENT_UNAVAILABLE", "Dịch vụ khảo thí tạm thời không phản hồi");
-        }
-    }
-
-    public PlanSummary plan(UUID planId) {
-        try {
-            return booking.get().uri("/api/v1/bookings/internal/plans/{id}/summary", planId).retrieve().body(PlanSummary.class);
-        } catch (HttpClientErrorException.NotFound e) {
-            throw new ApiException(HttpStatus.NOT_FOUND, "PLAN_NOT_FOUND", "Không tìm thấy kỳ học");
-        } catch (RestClientException e) {
-            throw unavailable("BOOKING_UNAVAILABLE", "Dịch vụ lịch học tạm thời không phản hồi");
-        }
-    }
-
-    private static ApiException unavailable(String code, String message) {
-        return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, code, message);
     }
 }

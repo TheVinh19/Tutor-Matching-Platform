@@ -81,7 +81,7 @@ class AiClientTest {
     void readsTheSettingsMadeFromASentence() {
         answer = """
                 {"questionCount":30,"durationMinutes":null,"easy":40,"medium":40,"hard":20,"topics":[{"code":"t1","weight":2}],"note":null,"simulated":true}""";
-        var plan = client.plan(new PlanRequest(OPERATION, TUTOR, "TUTOR", "TOAN", "THCS", null, List.of(new Topic("t1", "Căn bậc hai", 9)), "30 câu"));
+        var plan = client.plan(new PlanRequest(OPERATION, TUTOR, "TUTOR", "TOAN", "THCS", null, List.of(new Topic("t1", "Căn bậc hai", 9)), "30 câu", List.of(), null));
         assertEquals("/api/v1/ai/internal/questions/plan", path);
         assertTrue(sent.contains("\"message\":\"30 câu\"") && sent.contains("\"grade\":null"), sent);
         assertEquals(30, plan.questionCount());
@@ -89,7 +89,7 @@ class AiClientTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"403, AI_CONSENT_REQUIRED", "409, OPERATION_REPEATED", "422, OUT_OF_SCOPE", "429, DAILY_LIMIT", "503, AI_DISABLED", "503, FEATURE_DISABLED",
+    @CsvSource({"403, AI_BLOCKED", "403, AI_CONSENT_REQUIRED", "409, OPERATION_REPEATED", "422, OUT_OF_SCOPE", "429, DAILY_LIMIT", "503, AI_DISABLED", "503, FEATURE_DISABLED",
             "503, AI_BAD_FORMAT", "503, AI_UNAVAILABLE", "400, TOO_MANY_ITEMS"})
     void aRefusalMeantForTheTutorIsPassedOn(int code, String reason) {
         status = code;

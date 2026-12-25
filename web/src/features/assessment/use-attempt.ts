@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { appNow } from "@/lib/app-time";
 import { keep, kept } from "@/lib/keep";
-import { openSheet } from "./answers";
+import { openSheet, wire } from "./answers";
 import { attemptSync, type AttemptState } from "./attempt-sync";
 import type { AttemptView, ExamResult } from "@/types/api";
 
@@ -18,10 +18,11 @@ export function useAttempt(accountId: string, attempt: AttemptView, onDone: (res
   const [state, setState] = useState<AttemptState>(() => ({
     sheet: openSheet(attempt.items, kept(`exam:${accountId}:${attempt.attemptId}`)), saving: { kind: "saved", at: null }, over: false, overError: null,
   }));
+  const [travel] = useState(() => wire(attempt.items));
   const [sync] = useState(() => attemptSync<ExamResult>({
     sheet: state.sheet,
-    save: (answers, signal) => api(`/v1/assessments/exams/${attempt.examId}/answers`, { method: "PUT", body: { answers }, signal }),
-    submit: (answers, signal) => api(`/v1/assessments/exams/${attempt.examId}/submit`, { method: "POST", body: { answers }, signal }),
+    save: async (answers, signal) => travel.in(await api(`/v1/assessments/exams/${attempt.examId}/answers`, { method: "PUT", body: { answers: travel.out(answers) }, signal })),
+    submit: (answers, signal) => api(`/v1/assessments/exams/${attempt.examId}/submit`, { method: "POST", body: { answers: travel.out(answers) }, signal }),
     now: () => appNow() + skew,
     deadline: Date.parse(attempt.deadlineAt),
     keep: (unsent) => keep(`exam:${accountId}:${attempt.attemptId}`, unsent),

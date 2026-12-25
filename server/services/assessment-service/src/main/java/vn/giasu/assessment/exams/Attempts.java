@@ -6,12 +6,10 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Random;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Function;
@@ -22,6 +20,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 import vn.giasu.assessment.exams.Exams.AttemptSummary;
 import vn.giasu.assessment.exams.Exams.Exam;
+import vn.giasu.assessment.exams.Exams.Graded;
 import vn.giasu.assessment.exams.Exams.Row;
 import vn.giasu.assessment.questions.QuestionBank;
 import vn.giasu.assessment.questions.QuestionBank.Candidate;
@@ -30,28 +29,30 @@ import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
 
 /**
- * The learner's one attempt at an exam: started once, saved answer by answer, closed exactly once. Answers are taken until GRACE_SECONDS
+ * The learner's one attempt at an exam: started once, saved answer by answer, closed exactly once. Answers are taken until a minute
  * after the deadline, because the last ones may still be on their way; from then on only what is saved counts, whoever closes the attempt.
  */
 @Component
 class Attempts {
     /**
      * version: the one the browser has of this answer; choice null clears it. answerId: made by the browser for every choice. sent, only looked at
-     * in a submission: the ids of earlier choices that got no reply, so one of them may be here already.
+     * in a submission: the ids of earlier choices that got no reply, so one of them may be here already. text: an essay, which has no choice.
      */
     record Answer(@NotNull @Min(1) Integer position, @Pattern(regexp = "[ABCD]") String choice, @Min(0) Integer version, @Size(max = 40) String answerId,
-                  List<@NotNull String> sent) {}
+                  List<@NotNull String> sent, @Size(max = MAX_TEXT) String text) {}
     record Saved(int position, int version) {}
     /** Another device changed this answer: what the server has now. */
-    record Conflict(int position, String choice, int version, String answerId) {}
+    record Conflict(int position, String choice, String text, int version, String answerId) {}
     record SaveResult(List<Saved> saved, List<Conflict> conflicts) {}
-    record ItemView(int position, String topic, String content, List<String> options, String chosen, int version, String answerId) {}
+    record ItemView(int position, String topic, String type, Double maxPoints, String content, List<String> options, String chosen, String text, int version,
+                    String answerId) {}
     /** now: business time of the server, because the clock of the learner's device may be wrong. */
     record AttemptView(UUID attemptId, UUID examId, OffsetDateTime deadlineAt, OffsetDateTime now, List<ItemView> items) {}
     private record Open(UUID id, UUID examId, OffsetDateTime submittedAt, boolean over) {}
 
-    private static final int GRACE_SECONDS = 60;
-    private static final String CUT_OFF = "deadline_at + make_interval(secs => " + GRACE_SECONDS + ")";
+    /** Of one essay, in characters. */
+    static final int MAX_TEXT = 20_000;
+    private static final String CUT_OFF = Exams.CUT_OFF;
     private static final String OPEN = "SELECT id, exam_id, submitted_at, " + CUT_OFF + " <= app_now() AS over FROM attempts";
 
     private final JdbcClient jdbc;
@@ -84,11 +85,12 @@ class Attempts {
         UUID attemptId = UUID.randomUUID();
         jdbc.sql("""
                 INSERT INTO attempts (id, exam_id, learner_id, deadline_at, total)
-                SELECT ?, id, learner_id, least(app_now() + make_interval(mins => duration_minutes), due_at), ? FROM exams WHERE id = ?""")
-                .params(attemptId, questions.size(), examId).update();
+                SELECT ?, id, learner_id, least(app_now() + make_interval(mins => duration_minutes), due_at),
+                    (SELECT count(*) FROM exam_questions q WHERE q.exam_id = exams.id AND q.type = 'MULTIPLE_CHOICE') FROM exams WHERE id = ?""")
+                .params(attemptId, examId).update();
         for (int i = 0; i < questions.size(); i++) {
             jdbc.sql("INSERT INTO attempt_items (attempt_id, position, exam_question_id, option_order) VALUES (?, ?, ?, ?)")
-                    .params(attemptId, i + 1, questions.get(i), e.shuffleOptions() ? shuffledOrder(ThreadLocalRandom.current()) : Exams.LETTERS).update();
+                    .params(attemptId, i + 1, questions.get(i), e.shuffleOptions() ? Exams.shuffledOrder(ThreadLocalRandom.current()) : Exams.LETTERS).update();
         }
         return view(e);
     }
@@ -127,24 +129,57 @@ class Attempts {
 
     /**
      * The one place that ends an attempt, for the learner and for the job. The caller holds the lock on the attempt, so whoever comes
-     * second finds it closed: graded once, one event. An attempt closed late counts as submitted at its deadline.
+     * second finds it closed: graded once, one event. An attempt closed late counts as submitted at its deadline. Essays wait for the tutor,
+     * except those left empty.
      */
     private void close(Open a) {
         if (a.submittedAt() != null) return;
-        jdbc.sql("UPDATE attempt_items i SET correct = coalesce(i.answer = q.correct, false) FROM exam_questions q WHERE q.id = i.exam_question_id AND i.attempt_id = ?")
-                .param(a.id()).update();
+        jdbc.sql("""
+                UPDATE attempt_items i SET correct = CASE q.type WHEN 'MULTIPLE_CHOICE' THEN coalesce(i.answer = q.correct, false) END,
+                    essay_points = CASE WHEN q.type = 'ESSAY' AND i.answer_text IS NULL THEN 0 END
+                FROM exam_questions q WHERE q.id = i.exam_question_id AND i.attempt_id = ?""").param(a.id()).update();
         int correct = jdbc.sql("SELECT count(*) FROM attempt_items WHERE attempt_id = ? AND correct").param(a.id()).query(Integer.class).single();
         int total = jdbc.sql("SELECT total FROM attempts WHERE id = ?").param(a.id()).query(Integer.class).single();
         String kind = a.over() ? "AUTO" : "LEARNER";
-        jdbc.sql("UPDATE attempts SET submitted_at = " + (a.over() ? "deadline_at" : "app_now()") + ", submit_kind = ?, correct_count = ?, score = ? WHERE id = ?")
-                .params(kind, correct, Scoring.score(correct * Scoring.pointsPerChoice(total, 0)), a.id()).update();
+        jdbc.sql("UPDATE attempts SET submitted_at = " + (a.over() ? "deadline_at" : "app_now()") + ", submit_kind = ?, correct_count = ? WHERE id = ?")
+                .params(kind, correct, a.id()).update();
+        boolean graded = settle(a.id());
         Exam e = exams.get(a.examId());
         outbox.add("assessment.events", e.id().toString(), "EXAM_SUBMITTED", Map.of("examId", e.id(), "planId", e.planId(), "learnerId", e.learnerId(),
-                "tutorId", e.tutorId(), "kind", e.kind(), "title", e.title(), "correctCount", correct, "total", total, "submitKind", kind));
+                "tutorId", e.tutorId(), "kind", e.kind(), "title", e.title(), "correctCount", correct, "total", total, "submitKind", kind,
+                "needsGrading", !graded));
+    }
+
+    /** Gives the attempt its score once no essay waits any more. */
+    private boolean settle(UUID attempt) {
+        if (exams.rows(attempt).stream().anyMatch(Row::ungraded)) return false;
+        jdbc.sql("UPDATE attempts SET score = ? WHERE id = ?")
+                .params(Scoring.score(exams.graded(attempt).stream().mapToDouble(Graded::points).sum()), attempt).update();
+        return true;
     }
 
     /**
-     * A choice on the present version always makes a new one, also when it is the letter that is here already: an older request that is still on
+     * The tutor's points and comment for one essay; the caller holds the lock on the exam. The learner is told once, when the last essay is done;
+     * points corrected later change the score without another notice.
+     */
+    void grade(Exam e, int position, double points, String comment) {
+        AttemptSummary a = exams.attempt(e.id()).filter(AttemptSummary::submitted)
+                .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "NOT_SUBMITTED", "Học sinh chưa nộp bài"));
+        Row row = exams.rows(a.id()).stream().filter(r -> r.position() == position && r.essay()).findFirst()
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ESSAY_NOT_FOUND", "Không tìm thấy bài viết này"));
+        double max = row.answerText() == null ? 0 : row.maxPoints();
+        if (points > max) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_POINTS", max == 0 ? "Bài viết để trống được 0 điểm" : "Điểm bài viết từ 0 đến " + Scoring.text(max));
+        }
+        jdbc.sql("UPDATE attempt_items SET essay_points = ?, essay_comment = ?, graded_at = app_now() WHERE attempt_id = ? AND position = ?")
+                .params(points, comment == null || comment.isBlank() ? null : comment.strip(), a.id(), position).update();
+        if (!settle(a.id()) || a.graded()) return;
+        outbox.add("assessment.events", e.id().toString(), "EXAM_GRADED", Map.of("examId", e.id(), "planId", e.planId(), "learnerId", e.learnerId(),
+                "tutorId", e.tutorId(), "kind", e.kind(), "title", e.title(), "score", exams.attempt(e.id()).orElseThrow().score()));
+    }
+
+    /**
+     * A choice (or the text of an essay) on the present version always makes a new one, also when it is the letter that is here already: an older request that is still on
      * its way then comes too late. last: nothing can be settled afterwards, so an answer here that the same browser sent gives way to its newer one.
      */
     private SaveResult apply(Open a, List<Answer> answers, boolean last) {
@@ -154,21 +189,27 @@ class Attempts {
         for (Answer answer : answers) {
             Row row = rows.get(answer.position());
             if (row == null) throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_POSITION", "Câu " + answer.position() + " không có trong bài");
-            String original = row.original(answer.choice());
+            if (row.essay() ? answer.choice() != null : answer.text() != null) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_ANSWER", "Câu " + answer.position() + (row.essay() ? " là bài viết" : " là câu trắc nghiệm"));
+            }
+            String original = row.essay() ? text(answer.text()) : row.original(answer.choice());
             boolean current = row.answerVersion() == (answer.version() == null ? 0 : answer.version());
-            if (!current && Objects.equals(original, row.answer())) { // for example sent again because the reply was lost
+            if (!current && Objects.equals(original, row.essay() ? row.answerText() : row.answer())) { // for example sent again because the reply was lost
                 saved.add(new Saved(row.position(), row.answerVersion()));
             } else if (current || last && answer.sent() != null && answer.sent().contains(row.answerId())) {
-                jdbc.sql("UPDATE attempt_items SET answer = ?, answer_version = answer_version + 1, answer_id = ? WHERE attempt_id = ? AND position = ?")
+                jdbc.sql("UPDATE attempt_items SET " + (row.essay() ? "answer_text" : "answer") + " = ?, answer_version = answer_version + 1, answer_id = ? WHERE attempt_id = ? AND position = ?")
                         .params(original, answer.answerId(), a.id(), row.position()).update();
                 saved.add(new Saved(row.position(), row.answerVersion() + 1));
             } else {
-                conflicts.add(new Conflict(row.position(), row.shown(row.answer()), row.answerVersion(), row.answerId()));
+                conflicts.add(new Conflict(row.position(), row.shown(row.answer()), row.answerText(), row.answerVersion(), row.answerId()));
             }
         }
         jdbc.sql("UPDATE attempts SET last_saved_at = app_now() WHERE id = ?").param(a.id()).update();
         return new SaveResult(saved, conflicts);
     }
+
+    /** A blank essay is no essay. PostgreSQL cannot store the character 0. */
+    private static String text(String written) { return written == null || written.isBlank() ? null : written.replace("\0", ""); }
 
     private Open lock(UUID examId) {
         return jdbc.sql(OPEN + " WHERE exam_id = ? FOR UPDATE").param(examId).query(Open.class).optional()
@@ -183,16 +224,9 @@ class Attempts {
     private AttemptView view(Exam e) {
         AttemptSummary a = exams.attempt(e.id()).orElseThrow();
         List<ItemView> items = exams.rows(a.id()).stream()
-                .map(r -> new ItemView(r.position(), r.topic(), r.content(), r.displayed(), r.shown(r.answer()), r.answerVersion(), r.answerId())).toList();
+                .map(r -> new ItemView(r.position(), r.topic(), r.type(), r.maxPoints(), r.content(), r.displayed(), r.shown(r.answer()), r.answerText(),
+                        r.answerVersion(), r.answerId())).toList();
         return new AttemptView(a.id(), e.id(), a.deadlineAt(), AppTime.now(), items);
-    }
-
-    static String shuffledOrder(Random rnd) {
-        List<Character> order = new ArrayList<>(List.of('A', 'B', 'C', 'D'));
-        Collections.shuffle(order, rnd);
-        StringBuilder sb = new StringBuilder();
-        order.forEach(sb::append);
-        return sb.toString();
     }
 
     /** An exam assigned before exams had questions of their own: pick them from the bank once and keep the copy. */

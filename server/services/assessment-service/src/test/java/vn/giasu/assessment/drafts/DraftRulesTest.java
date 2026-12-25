@@ -44,6 +44,20 @@ class DraftRulesTest {
         assertEquals("Phương án B và D giống nhau", issues.get(3).message());
     }
 
+    static DraftQuestion essay(int position, Double points) {
+        return new DraftQuestion(UUID.randomUUID(), position, "ESSAY", points, TOPIC, "Nghị luận xã hội", 2, "Đề số " + position + " " + "x".repeat(position), List.of(), null, "",
+                1, false, true, "MANUAL", "TUTOR", null, null, true);
+    }
+
+    @Test
+    void essaysLeavePointsForTheOtherQuestions() {
+        assertEquals(List.of(), codes(true, essay(1, 6.0), good(2, "Tính 2 + 3")));
+        assertEquals(List.of("ERROR ESSAY_POINTS"), codes(true, essay(1, 6.0), essay(2, 4.0), good(3, "Tính 2 + 3")));
+        assertEquals(List.of("ERROR POINTS_MISSING"), codes(true, essay(1, null), good(2, "Tính 2 + 3")));
+        assertEquals(List.of(), codes(true, essay(1, 3.3), essay(2, 6.7)));
+        assertEquals(List.of("ERROR ESSAY_POINTS"), codes(true, essay(1, 6.0)));
+    }
+
     @Test
     void theNumberOfQuestionsIsLimited() {
         assertEquals(List.of("ERROR EMPTY_DRAFT"), codes(false));

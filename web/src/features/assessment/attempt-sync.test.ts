@@ -78,7 +78,7 @@ async function browser(s: ReturnType<typeof server>, { save, submit }: { save: W
     if (way === "no reply") return new Promise((_, lost) => signal.addEventListener("abort", () => lost(signal.reason)));
     return reply;
   };
-  const items = [1, 2].map((position) => ({ position, chosen: s.answers[position].choice, version: s.answers[position].version, answerId: s.answers[position].answerId }));
+  const items = [1, 2].map((position) => ({ position, type: "ESSAY" as const, chosen: null, text: s.answers[position].choice, version: s.answers[position].version, answerId: s.answers[position].answerId }));
   const sync = attemptSync({
     sheet: sheet ?? openSheet(items, null), now: () => time, deadline: DEADLINE,
     save: (given, signal) => travel("save", save, signal, () => s.save(given)),
@@ -224,4 +224,34 @@ test("a page that was left sends nothing any more", async () => {
   const before = b.sent.length;
   await pass(30);
   assert.equal(b.sent.length, before);
+});
+
+test("an essay is saved when the writer pauses, or after ten seconds of writing", async () => {
+  const s = server();
+  const b = await browser(s, { save: ["ok"], submit: ["ok"] });
+  b.pick(1, "M", true);
+  b.pick(1, "Mùa", true);
+  await settle();
+  assert.deepEqual(b.sent, []);
+  await pass(1);
+  assert.equal(s.answers[1].choice, "Mùa");
+  for (let i = 0; i < 24; i++) { // two letters a second, never a pause
+    b.pick(1, "Mùa thu " + "x".repeat(i), true);
+    time += 500;
+    mock.timers.tick(500);
+    await settle();
+  }
+  assert.deepEqual(b.sent, ["save", "save"]);
+});
+
+test("what was written last goes with the submission, also when the time runs out", async () => {
+  for (const end of ["button", "clock"]) {
+    const s = server();
+    const b = await browser(s, { save: ["ok"], submit: ["ok"] });
+    b.pick(1, "Kết bài", true);
+    if (end === "button") await b.submit();
+    else b.timeUp();
+    await settle();
+    assert.deepEqual(b.results, [{ 1: "Kết bài", 2: null }]);
+  }
 });

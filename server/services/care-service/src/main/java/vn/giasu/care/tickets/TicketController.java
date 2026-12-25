@@ -6,6 +6,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -37,7 +38,7 @@ class TicketController {
                          UUID planId, UUID sessionId) {}
     record MessageRequest(@NotBlank @Size(max = 4000) String body) {}
     record InternalTicketRequest(@NotNull UUID authorId, @NotNull AuthorRole authorRole, @NotBlank @Size(max = 200) String subject,
-                                 @NotBlank @Size(max = 4000) String body) {}
+                                 @NotBlank @Size(max = 4000) String body, UUID sourceRef) {}
     record Ticket(UUID id, UUID authorId, String authorRole, String category, String subject, UUID planId, UUID sessionId, String status,
                   String source, UUID assigneeId, UUID caseId, OffsetDateTime createdAt, OffsetDateTime firstResponseAt, OffsetDateTime resolvedAt,
                   OffsetDateTime updatedAt) {}
@@ -157,7 +158,15 @@ class TicketController {
     @PostMapping("/api/v1/care/internal/tickets")
     @Transactional
     TicketRef fromAssistant(@Valid @RequestBody InternalTicketRequest r) {
-        return new TicketRef(insert(r.authorId(), r.authorRole().name(), "OTHER", r.subject().strip(), null, null, "CHATBOT", r.body().strip()));
+        if (r.sourceRef() != null) {
+            // One at a time for the same answer, so the second request finds the ticket of the first.
+            jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))").param(r.sourceRef().toString()).query((rs, i) -> 0).single();
+            Optional<UUID> made = jdbc.sql("SELECT id FROM tickets WHERE source_ref = ?").param(r.sourceRef()).query(UUID.class).optional();
+            if (made.isPresent()) return new TicketRef(made.get());
+        }
+        UUID id = insert(r.authorId(), r.authorRole().name(), "OTHER", r.subject().strip(), null, null, "CHATBOT", r.body().strip());
+        jdbc.sql("UPDATE tickets SET source_ref = ? WHERE id = ?").params(r.sourceRef(), id).update();
+        return new TicketRef(id);
     }
 
     private UUID insert(UUID author, String role, String category, String subject, UUID planId, UUID sessionId, String source, String body) {
