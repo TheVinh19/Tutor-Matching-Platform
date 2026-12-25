@@ -131,7 +131,9 @@ export const PARTY_LABEL = { LEARNER: "Học sinh", TUTOR: "Gia sư" } as const;
 export const CLOSED_PLAN: PlanStatus[] = ["HOAN_TAT_NGHIA_VU", "KET_THUC_CO_HOAN_MOT_PHAN"];
 
 // ---- P16 / P18 ----
-export const EXAM_KIND: Record<ExamKind, string> = { PLACEMENT: "Đầu kỳ", PERIODIC: "Định kỳ", FINAL: "Cuối kỳ" };
+export const EXAM_KIND: Record<ExamKind, string> = {
+  PLACEMENT: "Đầu kỳ", PERIODIC: "Định kỳ", MIDTERM: "Giữa kỳ", FINAL: "Cuối kỳ", CUSTOM: "Tùy chọn",
+};
 export const DIFFICULTY_LABEL = ["", "Dễ", "Trung bình", "Khó"];
 export const QUESTION_STATUS: Record<QuestionStatus, [string, Tone]> = {
   PENDING: ["Chờ duyệt", "warning"], APPROVED: ["Đã duyệt", "success"], REJECTED: ["Bị từ chối", "destructive"],

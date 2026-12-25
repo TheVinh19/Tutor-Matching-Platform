@@ -3,7 +3,7 @@ import { Check, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EXAM_KIND } from "@/config/labels";
-import { fmtDateTime } from "@/lib/api";
+import { fmtDateTime, fmtScore } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import type { ExamResult } from "@/types/api";
 
@@ -28,8 +28,8 @@ export function ResultView({ result: r, tutor }: { result: ExamResult; tutor?: b
         <CardHeader><CardTitle>{EXAM_KIND[r.exam.kind]} · {r.exam.title}</CardTitle></CardHeader>
         <CardContent className="grid gap-3 text-sm">
           <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-            <span className="text-3xl font-semibold text-primary">{r.percent}%</span>
-            <span>{a.correctCount}/{a.total} câu đúng</span>
+            <span className="text-3xl font-semibold text-primary">{fmtScore(a.score)}<span className="text-base font-normal text-muted-foreground">/10 điểm</span></span>
+            <span>{a.correctCount}/{a.total} câu đúng · {r.percent}%</span>
             <span className="text-muted-foreground">Nộp lúc {fmtDateTime(a.submittedAt)}</span>
             {a.late && <Badge variant="destructive">Nộp muộn</Badge>}
           </div>

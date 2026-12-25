@@ -149,7 +149,7 @@ export type Me = { accountId: string; username: string | null; email: string | n
 export type Notice = { id: string; type: string; title: string; body: string; refType: string | null; refId: string | null; createdAt: string; readAt: string | null };
 
 // ---- Assessment (P16) ----
-export type ExamKind = "PLACEMENT" | "PERIODIC" | "FINAL";
+export type ExamKind = "PLACEMENT" | "PERIODIC" | "MIDTERM" | "FINAL" | "CUSTOM";
 export type Exam = {
   id: string; planId: string; tutorId: string; learnerId: string; kind: ExamKind; subjectCode: string; levelCode: string; title: string;
   /** Newline-separated; null = every topic. */
@@ -157,6 +157,7 @@ export type Exam = {
 };
 export type AttemptSummary = {
   id: string; startedAt: string; deadlineAt: string; submittedAt: string | null; late: boolean; correctCount: number | null; total: number;
+  submitKind: "LEARNER" | "AUTO" | null; /** Out of 10; null until submitted. */ score: number | null;
 };
 export type ExamView = { exam: Exam; attempt: AttemptSummary | null };
 export type AttemptView = { attemptId: string; examId: string; deadlineAt: string; items: { position: number; topic: string; content: string; options: string[] }[] };

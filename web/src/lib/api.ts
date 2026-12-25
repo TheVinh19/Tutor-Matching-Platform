@@ -35,6 +35,8 @@ const clock = new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", h
 /** "10:00" from an ISO instant, in Vietnam time. */
 export const fmtClock = (iso: string) => clock.format(new Date(iso));
 const money = new Intl.NumberFormat("vi-VN");
+/** Exam score out of 10: "8,33" */
+export const fmtScore = (n?: number | null) => (n === null || n === undefined ? "—" : money.format(n));
 /** "1.200.000đ" */
 export const fmtMoney = (n?: number | null) => (n === null || n === undefined ? "—" : `${money.format(n)}đ`);
 /** " (27,20 USD)" after an amount paid through PayPal, else nothing. */

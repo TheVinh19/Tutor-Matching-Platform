@@ -117,7 +117,7 @@ function AssignForm({ plan, onDone }: { plan: Plan; onDone: () => void }) {
           <Button key={k} type="button" size="sm" variant={kind === k ? "default" : "outline"} aria-pressed={kind === k} onClick={() => setKind(k)}>{EXAM_KIND[k]}</Button>
         ))}
       </div>
-      <p className="text-xs text-muted-foreground">Mỗi kỳ một bài đầu kỳ và một bài cuối kỳ; bài định kỳ giao bao nhiêu cũng được (gợi ý 2–4 tuần một lần).</p>
+      <p className="text-xs text-muted-foreground">Mỗi loại bài giao bao nhiêu cũng được. Bài định kỳ nên cách nhau 2–4 tuần.</p>
       <div className="grid gap-1">
         <Label htmlFor="ex-title">Tiêu đề</Label>
         <Input id="ex-title" required maxLength={200} placeholder="VD: Kiểm tra đầu kỳ Toán 9" value={title} onChange={(e) => setTitle(e.target.value)} />

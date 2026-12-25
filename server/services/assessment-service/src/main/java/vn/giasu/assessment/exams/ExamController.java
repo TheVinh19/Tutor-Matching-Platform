@@ -19,7 +19,6 @@ import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -46,7 +45,7 @@ import vn.giasu.common.web.ApiException;
  */
 @RestController
 class ExamController {
-    enum Kind { PLACEMENT, PERIODIC, FINAL }
+    enum Kind { PLACEMENT, PERIODIC, MIDTERM, FINAL, CUSTOM }
 
     record CreateRequest(@NotNull UUID planId, @NotNull Kind kind, @NotBlank @Size(max = 200) String title,
                          @NotNull @Min(5) @Max(50) Integer questionCount, @NotNull @Min(5) @Max(180) Integer durationMinutes,
@@ -54,7 +53,7 @@ class ExamController {
     record Exam(UUID id, UUID planId, UUID tutorId, UUID learnerId, String kind, String subjectCode, String levelCode, String title,
                 String topics, int questionCount, int durationMinutes, OffsetDateTime createdAt) {}
     record AttemptSummary(UUID id, OffsetDateTime startedAt, OffsetDateTime deadlineAt, OffsetDateTime submittedAt, boolean late,
-                          Integer correctCount, int total) {}
+                          Integer correctCount, int total, String submitKind, Double score) {}
     record ExamView(Exam exam, AttemptSummary attempt) {}
     record ItemView(int position, String topic, String content, List<String> options) {}
     record AttemptView(UUID attemptId, UUID examId, OffsetDateTime deadlineAt, List<ItemView> items) {}
@@ -69,7 +68,7 @@ class ExamController {
     record Gradebook(List<UUID> planChain, List<GradebookEntry> exams, List<Progress> progress) {}
     record Signal(UUID learnerId, Double placementPercent, Double previousPercent, Double latestPercent) {}
     record Candidate(UUID id, int difficulty) {}
-    record Row(int position, UUID questionId, String optionOrder, String answer, Boolean correct, String topic, String content,
+    record Row(int position, String optionOrder, String answer, Boolean correct, String topic, String content,
                String optionA, String optionB, String optionC, String optionD, String rightAnswer, String explanation) {
         String text(char original) {
             return switch (original) { case 'A' -> optionA; case 'B' -> optionB; case 'C' -> optionC; default -> optionD; };
@@ -88,11 +87,12 @@ class ExamController {
     private static final String EXAM = """
             SELECT id, plan_id, tutor_id, learner_id, kind, subject_code, level_code, title, topics, question_count, duration_minutes,
                    created_at FROM exams""";
-    private static final String ATTEMPT = "SELECT id, started_at, deadline_at, submitted_at, late, correct_count, total FROM attempts";
+    private static final String ATTEMPT = """
+            SELECT id, started_at, deadline_at, submitted_at, late, correct_count, total, submit_kind, score FROM attempts""";
     private static final String ROWS = """
-            SELECT i.position, i.question_id, i.option_order, i.answer, i.correct, q.topic, q.content, q.option_a, q.option_b, q.option_c,
+            SELECT i.position, i.option_order, i.answer, i.correct, q.topic, q.content, q.option_a, q.option_b, q.option_c,
                    q.option_d, q.correct AS right_answer, q.explanation
-            FROM attempt_items i JOIN questions q ON q.id = i.question_id WHERE i.attempt_id = ? ORDER BY i.position""";
+            FROM attempt_items i JOIN exam_questions q ON q.id = i.exam_question_id WHERE i.attempt_id = ? ORDER BY i.position""";
 
     private final JdbcClient jdbc;
     private final BookingClient booking;
@@ -122,16 +122,12 @@ class ExamController {
                     "Ngân hàng chỉ có " + available + " câu phù hợp, cần " + r.questionCount(), Map.of("available", available));
         }
         UUID id = UUID.randomUUID();
-        try {
-            jdbc.sql("""
-                    INSERT INTO exams (id, plan_id, tutor_id, learner_id, kind, subject_code, level_code, title, topics, question_count,
-                        duration_minutes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
-                    .params(id, plan.id(), tutor, plan.learnerId(), r.kind().name(), plan.subjectCode(), plan.levelCode(), r.title().strip(),
-                            topics.isEmpty() ? null : String.join("\n", topics), r.questionCount(), r.durationMinutes())
-                    .update();
-        } catch (DuplicateKeyException e) {
-            throw new ApiException(HttpStatus.CONFLICT, "EXAM_EXISTS", "Kỳ học đã có bài " + (r.kind() == Kind.FINAL ? "cuối kỳ" : "đầu kỳ"));
-        }
+        jdbc.sql("""
+                INSERT INTO exams (id, plan_id, tutor_id, learner_id, kind, subject_code, level_code, title, topics, question_count,
+                    duration_minutes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
+                .params(id, plan.id(), tutor, plan.learnerId(), r.kind().name(), plan.subjectCode(), plan.levelCode(), r.title().strip(),
+                        topics.isEmpty() ? null : String.join("\n", topics), r.questionCount(), r.durationMinutes())
+                .update();
         notifier.send(plan.learnerId(), "EXAM_ASSIGNED", "Có bài kiểm tra mới", r.title().strip(), "EXAM", id);
         return new ExamView(exam(id, false), null);
     }
@@ -155,19 +151,33 @@ class ExamController {
             if (existing.get().submittedAt() != null) throw new ApiException(HttpStatus.CONFLICT, "ALREADY_SUBMITTED", "Bài đã nộp");
             return attemptView(e, existing.get());
         }
+        if (jdbc.sql("SELECT snapshot_at IS NULL FROM exams WHERE id = ?").param(id).query(Boolean.class).single()) copyPicked(e);
+        List<UUID> questions = jdbc.sql("SELECT id FROM exam_questions WHERE exam_id = ? ORDER BY position").param(id).query(UUID.class).list();
+        UUID attemptId = UUID.randomUUID();
+        jdbc.sql("INSERT INTO attempts (id, exam_id, learner_id, deadline_at, total) VALUES (?, ?, ?, app_now() + make_interval(mins => ?), ?)")
+                .params(attemptId, id, e.learnerId(), e.durationMinutes(), questions.size()).update();
+        for (int i = 0; i < questions.size(); i++) {
+            jdbc.sql("INSERT INTO attempt_items (attempt_id, position, exam_question_id, option_order) VALUES (?, ?, ?, ?)")
+                    .params(attemptId, i + 1, questions.get(i), shuffledOrder(ThreadLocalRandom.current())).update();
+        }
+        return attemptView(e, attempt(id, false).orElseThrow());
+    }
+
+    /** An exam assigned without its questions: pick them from the bank once and keep the copy. */
+    private void copyPicked(Exam e) {
         List<String> topics = e.topics() == null ? List.of() : List.of(e.topics().split("\n"));
         List<UUID> picked = pick(candidates(e.subjectCode(), e.levelCode(), e.tutorId(), topics), e.questionCount(), ThreadLocalRandom.current());
         if (picked.size() < e.questionCount()) {
             throw new ApiException(HttpStatus.CONFLICT, "NOT_ENOUGH_QUESTIONS", "Ngân hàng câu hỏi không còn đủ câu cho bài này");
         }
-        UUID attemptId = UUID.randomUUID();
-        jdbc.sql("INSERT INTO attempts (id, exam_id, learner_id, deadline_at, total) VALUES (?, ?, ?, app_now() + make_interval(mins => ?), ?)")
-                .params(attemptId, id, e.learnerId(), e.durationMinutes(), picked.size()).update();
         for (int i = 0; i < picked.size(); i++) {
-            jdbc.sql("INSERT INTO attempt_items (attempt_id, position, question_id, option_order) VALUES (?, ?, ?, ?)")
-                    .params(attemptId, i + 1, picked.get(i), shuffledOrder(ThreadLocalRandom.current())).update();
+            jdbc.sql("""
+                    INSERT INTO exam_questions (id, exam_id, position, source_question_id, topic_id, topic, difficulty, content,
+                        option_a, option_b, option_c, option_d, correct, explanation)
+                    SELECT gen_random_uuid(), ?, ?, id, topic_id, topic, difficulty, content, option_a, option_b, option_c, option_d, correct,
+                        explanation FROM questions WHERE id = ?""").params(e.id(), i + 1, picked.get(i)).update();
         }
-        return attemptView(e, attempt(id, false).orElseThrow());
+        jdbc.sql("UPDATE exams SET snapshot_at = app_now() WHERE id = ?").param(e.id()).update();
     }
 
     @PostMapping("/api/v1/assessments/exams/{id}/submit")
@@ -193,7 +203,9 @@ class ExamController {
                     .params(original, ok, a.id(), row.position()).update();
         }
         boolean late = AppTime.now().isAfter(a.deadlineAt());
-        jdbc.sql("UPDATE attempts SET submitted_at = app_now(), late = ?, correct_count = ? WHERE id = ?").params(late, correct, a.id()).update();
+        double score = Scoring.score(correct * Scoring.pointsPerChoice(a.total(), 0));
+        jdbc.sql("UPDATE attempts SET submitted_at = app_now(), submit_kind = 'LEARNER', late = ?, correct_count = ?, score = ? WHERE id = ?")
+                .params(late, correct, score, a.id()).update();
         notifier.send(e.tutorId(), "EXAM_SUBMITTED", "Học sinh đã nộp bài", e.title() + ": " + correct + "/" + a.total(), "EXAM", id);
         return result(e);
     }
@@ -294,7 +306,7 @@ class ExamController {
         List<Row> rows = rows(a.id());
         List<ResultItem> items = rows.stream().map(r -> new ResultItem(r.position(), r.topic(), r.content(), r.displayed(), r.shown(r.answer()),
                 r.shown(r.rightAnswer()), Boolean.TRUE.equals(r.correct()), r.explanation())).toList();
-        return new Result(e, a, percent(a.correctCount(), a.total()), byTopic(rows), items);
+        return new Result(e, a, Scoring.percent(a.correctCount(), a.total()), byTopic(rows), items);
     }
 
     private Gradebook gradebook(PlanSummary plan) {
@@ -308,7 +320,7 @@ class ExamController {
         for (Exam e : jdbc.sql(EXAM + " WHERE plan_id IN (:chain) ORDER BY created_at").param("chain", chain).query(Exam.class).list()) {
             Optional<AttemptSummary> a = attempt(e.id(), false);
             boolean done = a.isPresent() && a.get().submittedAt() != null;
-            entries.add(new GradebookEntry(e, a.orElse(null), done ? percent(a.get().correctCount(), a.get().total()) : null,
+            entries.add(new GradebookEntry(e, a.orElse(null), done ? Scoring.percent(a.get().correctCount(), a.get().total()) : null,
                     done ? byTopic(rows(a.get().id())) : List.of()));
         }
         Map<String, Double> placement = new LinkedHashMap<>();
@@ -335,11 +347,7 @@ class ExamController {
             c[1]++;
         }
         return counts.entrySet().stream().map(t -> new TopicScore(t.getKey(), t.getValue()[0], t.getValue()[1],
-                percent(t.getValue()[0], t.getValue()[1]))).toList();
-    }
-
-    private static double percent(Integer correct, int total) {
-        return total == 0 || correct == null ? 0 : Math.round(correct * 1000.0 / total) / 10.0;
+                Scoring.percent(t.getValue()[0], t.getValue()[1]))).toList();
     }
 
     private List<Row> rows(UUID attemptId) {

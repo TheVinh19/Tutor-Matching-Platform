@@ -2,6 +2,7 @@ package vn.giasu.assessment;
 
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -26,7 +27,7 @@ class AssessmentApiPostgresTest extends ApiPostgresTest {
     List<String> rightLetters(String examId) {
         return jdbc.sql("""
                 SELECT substr('ABCD', strpos(i.option_order, q.correct), 1) FROM attempt_items i JOIN attempts a ON a.id = i.attempt_id
-                JOIN questions q ON q.id = i.question_id WHERE a.exam_id = ? ORDER BY i.position""").param(UUID.fromString(examId))
+                JOIN exam_questions q ON q.id = i.exam_question_id WHERE a.exam_id = ? ORDER BY i.position""").param(UUID.fromString(examId))
                 .query(String.class).list();
     }
 
@@ -83,7 +84,9 @@ class AssessmentApiPostgresTest extends ApiPostgresTest {
         call(post("/api/v1/assessments/exams"), UUID.randomUUID(), "TUTOR", create).andExpect(status().isForbidden());
         String examId = JsonPath.read(call(post("/api/v1/assessments/exams"), tutor, "TUTOR", create).andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString(), "$.exam.id");
-        call(post("/api/v1/assessments/exams"), tutor, "TUTOR", create).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("EXAM_EXISTS"));
+        // Any number of exams of one kind per period.
+        exam(planId, tutor, "PLACEMENT", 5);
+        exam(planId, tutor, "MIDTERM", 5);
 
         call(post("/api/v1/assessments/exams/" + examId + "/start"), UUID.randomUUID(), "LEARNER", null).andExpect(status().isForbidden());
         String attempt = call(post("/api/v1/assessments/exams/" + examId + "/start"), learner, "LEARNER", null)
@@ -94,12 +97,15 @@ class AssessmentApiPostgresTest extends ApiPostgresTest {
         call(get("/api/v1/assessments/exams/" + examId + "/result"), tutor, "TUTOR", null).andExpect(status().isConflict());
 
         call(post("/api/v1/assessments/exams/" + examId + "/submit"), learner, "LEARNER", answers(rightLetters(examId), 6))
-                .andExpect(jsonPath("$.percent").value(50.0)).andExpect(jsonPath("$.attempt.correctCount").value(6))
+                .andExpect(jsonPath("$.percent").value(50.0)).andExpect(jsonPath("$.attempt.score").value(5.0)).andExpect(jsonPath("$.attempt.correctCount").value(6))
                 .andExpect(jsonPath("$.attempt.late").value(false)).andExpect(jsonPath("$.byTopic[*].topic", hasItem("Hình học")))
                 .andExpect(jsonPath("$.items[0].correctOption").exists()).andExpect(jsonPath("$.items[0].explanation").exists());
         call(post("/api/v1/assessments/exams/" + examId + "/submit"), learner, "LEARNER", answers(rightLetters(examId), 12))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ALREADY_SUBMITTED"));
-        call(get("/api/v1/assessments/exams/" + examId + "/result"), tutor, "TUTOR", null).andExpect(jsonPath("$.percent").value(50.0));
+        // The exam keeps its own copy: changing the bank does not change a result.
+        jdbc.sql("UPDATE questions SET content = 'Câu đã sửa', correct = 'D' WHERE subject_code = 'TOAN'").update();
+        call(get("/api/v1/assessments/exams/" + examId + "/result"), tutor, "TUTOR", null).andExpect(jsonPath("$.percent").value(50.0))
+                .andExpect(jsonPath("$.items[*].content", not(hasItem("Câu đã sửa"))));
         call(get("/api/v1/assessments/exams/" + examId + "/result"), UUID.randomUUID(), "SUPPORT", null).andExpect(status().isOk());
         call(get("/api/v1/assessments/exams/" + examId + "/result"), UUID.randomUUID(), "TUTOR", null).andExpect(status().isForbidden());
 
@@ -109,7 +115,7 @@ class AssessmentApiPostgresTest extends ApiPostgresTest {
         jdbc.sql("UPDATE attempts SET deadline_at = now() - interval '1 minute' WHERE exam_id = ?").param(UUID.fromString(periodic)).update();
         call(post("/api/v1/assessments/exams/" + periodic + "/submit"), learner, "LEARNER", answers(rightLetters(periodic), 5))
                 .andExpect(jsonPath("$.attempt.late").value(true)).andExpect(jsonPath("$.percent").value(100.0));
-        call(get("/api/v1/assessments/exams?planId=" + planId), learner, "LEARNER", null).andExpect(jsonPath("$", hasSize(2)));
+        call(get("/api/v1/assessments/exams?planId=" + planId), learner, "LEARNER", null).andExpect(jsonPath("$", hasSize(4)));
 
         plan(planId, learner, tutor, "TOAN", "REJECTED", null);
         call(post("/api/v1/assessments/exams"), tutor, "TUTOR", """

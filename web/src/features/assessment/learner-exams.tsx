@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Empty, ErrorBox, PageTitle } from "@/components/common";
 import { EXAM_KIND, STARTED_PLAN } from "@/config/labels";
-import { api, ApiError, fmtDateTime } from "@/lib/api";
+import { api, ApiError, fmtDateTime, fmtScore } from "@/lib/api";
 import { useCatalog } from "@/features/tutors/catalog";
 import { Gradebook } from "@/features/assessment/gradebook";
 import type { ExamView, Plan } from "@/types/api";
@@ -15,11 +15,10 @@ export function ExamState({ view }: { view: ExamView }) {
   const a = view.attempt;
   if (!a) return <Badge variant="secondary">Chưa làm</Badge>;
   if (!a.submittedAt) return <Badge>Đang làm · hạn {fmtDateTime(a.deadlineAt)}</Badge>;
-  const pct = a.total ? Math.round(((a.correctCount ?? 0) * 1000) / a.total) / 10 : 0;
   return (
     <span className="flex items-center gap-1.5">
       {a.late && <Badge variant="destructive">Muộn</Badge>}
-      <Badge variant="outline">Đã nộp · {a.correctCount}/{a.total} · {pct}%</Badge>
+      <Badge variant="outline">Đã nộp · {fmtScore(a.score)} điểm</Badge>
     </span>
   );
 }

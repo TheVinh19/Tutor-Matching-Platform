@@ -4,7 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { ErrorBox } from "@/components/common";
 import { EXAM_KIND } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
-import { fmtDate } from "@/lib/api";
+import { fmtDate, fmtScore } from "@/lib/api";
 import { PercentBar } from "@/features/assessment/result-view";
 import type { Gradebook as GradebookData } from "@/types/api";
 
@@ -32,7 +32,7 @@ export function Gradebook({ planId, base }: { planId: string; base: "/learner" |
             <span className="flex items-center gap-2 tabular-nums">
               {e.attempt?.late && <Badge variant="destructive">Muộn</Badge>}
               <span className="text-muted-foreground">{fmtDate(e.attempt?.submittedAt)}</span>
-              <span className="font-medium">{e.percent}%</span>
+              <span className="font-medium">{fmtScore(e.attempt?.score)} điểm</span>
             </span>
           </li>
         ))}

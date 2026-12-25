@@ -3,5 +3,6 @@
 -- Run by POST .../internal/demo/reset and by infra/postgres/clean-non-demo.ps1.
 DELETE FROM attempt_items;
 DELETE FROM attempts;
+DELETE FROM exam_questions;
 DELETE FROM exams;
 DELETE FROM questions WHERE id::text NOT LIKE '20000000-0000-0000-0000-%';
