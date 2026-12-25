@@ -1,6 +1,7 @@
 package vn.giasu.assessment;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.everyItem;
 import static org.hamcrest.Matchers.hasSize;
@@ -25,6 +26,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.web.servlet.ResultActions;
@@ -67,7 +70,7 @@ class PracticePostgresTest extends TakenExamsPostgresTest {
         doAnswer(i -> {
             GenerateRequest r = i.getArgument(0);
             asked.add(r);
-            List<Question> all = r.spec().cells().stream().flatMap(c -> java.util.stream.IntStream.range(0, c.count()).mapToObj(n ->
+            List<Question> all = r.spec().cells().stream().flatMap(c -> IntStream.range(0, c.count()).mapToObj(n ->
                     new Question("Câu AI " + UUID.randomUUID(), List.of("đúng", "sai 1", "sai 2", "sai 3"), "A", "Vì vậy", c.topic(), c.difficulty()))).toList();
             return new Written(all.subList(0, all.size() - missing), List.of(), "OPENAI", "m");
         }).when(ai).generate(any());
@@ -120,6 +123,33 @@ class PracticePostgresTest extends TakenExamsPostgresTest {
         call(post(PRACTICE + "/" + id + "/finish"), learner, "LEARNER", null).andExpect(jsonPath("$.session.status").value("DONE"));
         createEasy(learner, "PR2", 4).andExpect(jsonPath("$.questions[*].source", everyItem(is("BANK")))); // handed in, so its answers are open
         assertEquals(0, jdbc.sql("SELECT count(*) FROM practice_questions WHERE content LIKE 'Câu riêng%'").query(Integer.class).single());
+    }
+
+    /** The learner would read the right answer of the exam in the practice session. */
+    @Test
+    void whatAiWritesIsLeftOutTooWhenItIsInAClosedExam() throws Exception {
+        use("PR10", "Đại số");
+        exam(plan, "Đại số 1"); // its question is "Đại số 1 câu 0"
+        doAnswer(i -> new Written(Stream.of("Đại số 1 câu 0", "Câu mới 1", "Câu mới 2").map(c ->
+                new Question(c, List.of("1", "2", "3", "4"), "A", "Vì vậy", "t1", 1)).toList(), List.of(), "OPENAI", "m")).when(ai).generate(any());
+        String id = read(createEasy(learner, "PR10", 3), "$.session.id");
+        ready(learner, id).andExpect(jsonPath("$.questions", hasSize(2))).andExpect(jsonPath("$.questions[*].content", everyItem(containsString("Câu mới"))))
+                .andExpect(jsonPath("$.session.note").value(containsString("2/3")));
+    }
+
+    /** One wrong answer in one question says little; a topic known to be weak goes first. */
+    @Test
+    void aTopicWithTooFewQuestionsIsNotWeakBesideOneThatIs() throws Exception {
+        use("PR11", "Đại số", "Hình học");
+        aiWrites(0);
+        String config = "{\"mode\":\"PRACTICE\",\"subjectCode\":\"PR11\",\"levelCode\":\"THCS\",\"topicIds\":[\"%s\"],\"questionCount\":%d}";
+        String few = read(call(post(PRACTICE), learner, "LEARNER", config.formatted(topics.get("Hình học"), 3)), "$.session.id");
+        ready(learner, few);
+        for (int i = 0; i < 3; i++) answer(few, i, false);
+        String many = read(call(post(PRACTICE), learner, "LEARNER", config.formatted(topics.get("Đại số"), 5)), "$.session.id");
+        ready(learner, many);
+        for (int i = 0; i < 5; i++) answer(many, i, i < 2);
+        again(many, "WEAK_TOPICS").andExpect(jsonPath("$.session.config.topicIds[*]", contains(topics.get("Đại số").toString())));
     }
 
     @Test

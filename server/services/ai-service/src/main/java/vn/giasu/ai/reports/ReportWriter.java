@@ -9,7 +9,6 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.time.Duration;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -113,8 +112,8 @@ class ReportWriter {
     private static Answer usable(Answer a, Request r) {
         if (a.refused()) return a;
         Set<String> judged = r.topics().stream().filter(t -> !t.trend().equals(NOT_ENOUGH)).map(Line::code).collect(Collectors.toSet());
-        Set<String> evidence = new HashSet<>(judged);
-        r.questions().stream().map(Wrong::code).forEach(evidence::add);
+        Map<String, String> evidence = r.questions().stream().collect(Collectors.toMap(Wrong::code, Wrong::topic, (first, again) -> first));
+        judged.forEach(t -> evidence.put(t, t));
         List<Remark> strengths = remarks(a.strengths(), judged, evidence);
         List<Remark> weaknesses = remarks(a.weaknesses(), judged, evidence);
         String summary = QuestionCheck.prose(a.summary(), MAX_SUMMARY);
@@ -124,10 +123,11 @@ class ReportWriter {
         return new Answer(a.refusal(), strengths, weaknesses, advice, summary);
     }
 
-    private static List<Remark> remarks(List<Remark> given, Set<String> topics, Set<String> evidence) {
+    /** evidence: the topic each code belongs to; a remark rests on its own topic only. */
+    private static List<Remark> remarks(List<Remark> given, Set<String> topics, Map<String, String> evidence) {
         if (given == null) return List.of();
         return given.stream().filter(m -> m != null && topics.contains(m.topic()) && m.evidence() != null && QuestionCheck.prose(m.text(), MAX_TEXT) != null)
-                .map(m -> new Remark(m.topic(), QuestionCheck.prose(m.text(), MAX_TEXT), m.evidence().stream().filter(evidence::contains).distinct().toList()))
+                .map(m -> new Remark(m.topic(), QuestionCheck.prose(m.text(), MAX_TEXT), m.evidence().stream().filter(e -> e != null && m.topic().equals(evidence.get(e))).distinct().toList()))
                 .filter(m -> !m.evidence().isEmpty()).limit(MAX_REMARKS).toList();
     }
 }

@@ -12,6 +12,7 @@ import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
@@ -31,6 +32,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -40,6 +42,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import vn.giasu.assessment.ai.AiClient.EditRequest;
 import vn.giasu.assessment.ai.AiClient.Edited;
 import vn.giasu.assessment.ai.AiClient.Intent;
@@ -51,6 +55,7 @@ import vn.giasu.assessment.ai.AiClient.Reviewed;
 import vn.giasu.assessment.ai.AiClient.Target;
 import vn.giasu.assessment.ai.AiClient.Topic;
 import vn.giasu.assessment.ai.AiTasks;
+import vn.giasu.assessment.questions.QuestionBank;
 import vn.giasu.common.web.ApiException;
 
 /** T-08: AI changes only what the tutor named, and only after the tutor accepted it. ai-service is played by one that sends more than it may. */
@@ -516,6 +521,25 @@ class EditTaskPostgresTest extends ApiPostgresTest {
         aiChangesEverything();
         String task = done(draft, "EXPLANATION", ids(draft).subList(0, 2));
         decide(task, proposals(task), List.of(), "").andExpect(jsonPath("$.results[*].status", contains("ACCEPTED", "ACCEPTED"))).andExpect(jsonPath("$.questions", hasSize(50)));
+    }
+
+    /** Two drafts are two locks, so the bank itself has to let one in at a time. */
+    @Test
+    void theSameQuestionOfTwoDraftsReachesTheBankOnce(@Autowired PlatformTransactionManager tx,
+                                                      @Autowired QuestionBank bank) throws Exception {
+        String one = draft("ED30", 1), question = ids(one).getFirst();
+        question(one, question, "\"content\":\"Câu có ở hai đề\"");
+        String two = read(call(post(API + "/drafts"), tutor, "TUTOR", "{\"fromDraftId\":\"" + one + "\"}").andExpect(status().isCreated()), "$.draft.id");
+        String copy = ids(two).getFirst();
+        var second = new TransactionTemplate(tx).execute(t -> {
+            assertNotNull(bank.suggest(UUID.fromString(question), tutor));
+            var other = CompletableFuture.supplyAsync(() -> {
+                try { return suggest(two, copy).andReturn().getResponse().getStatus(); } catch (Exception e) { throw new IllegalStateException(e); }
+            });
+            try { Thread.sleep(500); } catch (InterruptedException e) { throw new IllegalStateException(e); } // the other one is on its way by now
+            return other;
+        });
+        assertEquals(409, second.get());
     }
 
     ResultActions suggest(String draft, String question) throws Exception {

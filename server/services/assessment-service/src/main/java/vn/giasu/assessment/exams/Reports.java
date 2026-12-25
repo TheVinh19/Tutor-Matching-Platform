@@ -79,14 +79,16 @@ class Reports {
         this.outbox = outbox;
     }
 
-    /** A draft for these exams, or the report they already have; the numbers of a draft are brought up to date. */
+    /** A draft for these exams, or the report they already have; the numbers of a draft are brought up to date, and what AI wrote about other numbers goes. */
     @Transactional
     View create(PlanSummary plan, List<UUID> chain, List<UUID> examIds, boolean useAi) {
         Compared numbers = exams.compare(chain, examIds, 1);
         if (numbers.exams().stream().anyMatch(e -> !e.exam().tutorId().equals(plan.tutorId()) || !e.exam().learnerId().equals(plan.learnerId()))) throw Exams.notFound();
         UUID id = jdbc.sql("""
                 INSERT INTO learning_reports (id, plan_id, tutor_id, learner_id, exam_ids, metrics) VALUES (?, ?, ?, ?, ?, ?::jsonb)
-                ON CONFLICT (exam_ids) DO UPDATE SET metrics = CASE learning_reports.status WHEN 'DRAFT' THEN excluded.metrics ELSE learning_reports.metrics END
+                ON CONFLICT (exam_ids) DO UPDATE SET metrics = CASE learning_reports.status WHEN 'DRAFT' THEN excluded.metrics ELSE learning_reports.metrics END,
+                    ai_content = CASE WHEN learning_reports.status = 'DRAFT' AND learning_reports.metrics -> 'topics' <> excluded.metrics -> 'topics' THEN NULL
+                        ELSE learning_reports.ai_content END
                 RETURNING id""").params(UUID.randomUUID(), plan.id(), plan.tutorId(), plan.learnerId(), examIds.stream().sorted().toArray(UUID[]::new),
                 json.writeValueAsString(numbers)).query(UUID.class).single();
         Stored r = lock(id, plan.tutorId());
@@ -177,8 +179,9 @@ class Reports {
         return tasks.start(r.tutorId(), clientRequestId, On.REPORT, r.id(), "REPORT", order, 1, () -> ai.report(request), (task, written) -> {
             AiContent content = new AiContent(named(written.strengths(), lines, places), named(written.weaknesses(), lines, places), written.advice(), written.summary(),
                     "MOCK".equals(written.provider()));
-            jdbc.sql("UPDATE learning_reports SET ai_content = ?::jsonb, ai_log_ref = ?, updated_at = app_now() WHERE id = ?")
-                    .params(json.writeValueAsString(content), order.operationId(), r.id()).update();
+            int kept = jdbc.sql("UPDATE learning_reports SET ai_content = ?::jsonb, ai_log_ref = ?, updated_at = app_now() WHERE id = ? AND metrics -> 'topics' = ?::jsonb")
+                    .params(json.writeValueAsString(content), order.operationId(), r.id(), json.writeValueAsString(numbers.topics())).update();
+            if (kept == 0) throw new ApiException(HttpStatus.CONFLICT, "NUMBERS_CHANGED", "Điểm đã thay đổi trong lúc AI viết. Nhờ AI viết lại theo điểm mới nhé");
             return new Outcome(1, Map.of(), written.provider(), written.model());
         });
     }

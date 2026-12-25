@@ -18,9 +18,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.web.servlet.ResultActions;
@@ -48,7 +52,7 @@ class ReportPostgresTest extends TakenExamsPostgresTest {
 
     ResultActions create(boolean useAi, String... exams) throws Exception {
         return call(post(API + "/plans/" + plan + "/reports"), tutor, "TUTOR",
-                "{\"examIds\":[" + String.join(",", java.util.Arrays.stream(exams).map(e -> "\"" + e + "\"").toList()) + "],\"useAi\":" + useAi + "}");
+                "{\"examIds\":[" + String.join(",", Arrays.stream(exams).map(e -> "\"" + e + "\"").toList()) + "],\"useAi\":" + useAi + "}");
     }
 
     ResultActions view(String report, UUID who, String role) throws Exception { return call(get(API + "/reports/" + report), who, role, null); }
@@ -125,6 +129,39 @@ class ReportPostgresTest extends TakenExamsPostgresTest {
         call(post(API + "/reports/" + report + "/ai-rewrite"), tutor, "TUTOR", "{}").andExpect(status().isConflict());
         String seen = body(view(report, learner, "LEARNER"));
         assertFalse(seen.contains("Nhầm cạnh"), seen);
+    }
+
+    /** A corrected grade makes new numbers; words about the old ones do not stand beside them, whether AI was done or still writing. */
+    @Test
+    void whatAiWroteAboutOldNumbersGoes() throws Exception {
+        use("RP8", "Đại số");
+        aiWrites("OPENAI");
+        String exam = done(1, plan, "Đại số 4");
+        String report = read(create(true, exam), "$.id");
+        finished(report).andExpect(jsonPath("$.aiContent.summary").value("Tổng quan"));
+        create(false, exam).andExpect(jsonPath("$.aiContent.summary").value("Tổng quan")); // nothing changed
+        edit(report, "\"tutorContent\":{\"SUMMARY\":\"Của tôi\"}");
+        correct(exam, 2);
+        create(false, exam).andExpect(jsonPath("$.aiContent").isEmpty()).andExpect(jsonPath("$.tutorContent.SUMMARY").value("Của tôi"));
+
+        CountDownLatch asked = new CountDownLatch(1), mayAnswer = new CountDownLatch(1);
+        doAnswer(i -> {
+            asked.countDown();
+            mayAnswer.await(10, TimeUnit.SECONDS);
+            return new Report(List.of(new Finding("t1", "Vững", List.of("t1"))), List.of(), List.of(), "Số cũ", "OPENAI", "m");
+        }).when(ai).report(any());
+        call(post(API + "/reports/" + report + "/ai-rewrite"), tutor, "TUTOR", "{}").andExpect(status().isAccepted());
+        asked.await(10, TimeUnit.SECONDS);
+        correct(exam, 3);
+        create(false, exam);
+        mayAnswer.countDown();
+        finished(report).andExpect(jsonPath("$.task.errorCode").value("NUMBERS_CHANGED")).andExpect(jsonPath("$.aiContent").isEmpty());
+    }
+
+    /** The answer at this place counts as right from now on. */
+    void correct(String exam, int position) {
+        assertEquals(1, jdbc.sql("UPDATE attempt_items SET correct = true WHERE position = ? AND attempt_id = (SELECT id FROM attempts WHERE exam_id = ?::uuid)")
+                .params(position, exam).update());
     }
 
     @Test
@@ -212,5 +249,30 @@ class ReportPostgresTest extends TakenExamsPostgresTest {
         explain(exam, 2, learner, "LEARNER").andExpect(status().isConflict());
         explain(exam, 3, tutor, "TUTOR").andExpect(status().isOk());
         verify(ai).explain(argThat(r -> learner.equals(r.learnerId())));
+    }
+
+    @Test
+    void twoDevicesAskingAtOncePayOnce() throws Exception {
+        use("RP9", "Đại số");
+        CountDownLatch asked = new CountDownLatch(1), mayAnswer = new CountDownLatch(1);
+        doAnswer(i -> {
+            asked.countDown();
+            mayAnswer.await(10, TimeUnit.SECONDS);
+            return new Explained("Vì vậy nên", "OPENAI", "m", false);
+        }).when(ai).explain(any());
+        String exam = done(1, plan, "Đại số 4");
+        var first = CompletableFuture.supplyAsync(() -> {
+            try { return explain(exam, 2, learner, "LEARNER").andReturn().getResponse().getStatus(); } catch (Exception e) { throw new IllegalStateException(e); }
+        });
+        asked.await(10, TimeUnit.SECONDS);
+        try {
+            CompletableFuture.runAsync(mayAnswer::countDown, CompletableFuture.delayedExecutor(2, TimeUnit.SECONDS));
+            explain(exam, 2, learner, "LEARNER").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("AI_RUNNING"));
+        } finally {
+            mayAnswer.countDown();
+        }
+        assertEquals(200, first.get());
+        explain(exam, 2, learner, "LEARNER").andExpect(status().isOk()).andExpect(jsonPath("$.text").value("Vì vậy nên"));
+        verify(ai, times(1)).explain(any());
     }
 }

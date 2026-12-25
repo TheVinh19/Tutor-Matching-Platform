@@ -70,7 +70,8 @@ class ReportPostgresTest extends AiPostgresTest {
 
     @Test
     void remarksWithoutEvidenceInTheDataAreDropped() throws Exception {
-        provider(p -> reply(answer(REMARK.formatted("t1", "Vững", "\"t1\"") + "," + REMARK.formatted("t1", "Bịa", "") + "," + REMARK.formatted("t1", "Mã lạ", "\"q9\""),
+        provider(p -> reply(answer(REMARK.formatted("t1", "Vững", "\"t1\"") + "," + REMARK.formatted("t1", "Bịa", "") + "," + REMARK.formatted("t1", "Mã lạ", "\"q9\"")
+                        + "," + REMARK.formatted("t1", "Câu của chủ đề khác", "\"q1\",\"t2\""),
                 REMARK.formatted("t2", "Nhầm cạnh", "\"q1\",\"q7\"") + "," + REMARK.formatted("t3", "Kém", "\"t3\"") + "," + REMARK.formatted("t8", "Lạ", "\"q1\""))));
         write(1, "").andExpect(status().isOk()).andExpect(jsonPath("$.strengths[*].text", contains("Vững")))
                 .andExpect(jsonPath("$.weaknesses", hasSize(1))).andExpect(jsonPath("$.weaknesses[0].evidence", contains("q1")))

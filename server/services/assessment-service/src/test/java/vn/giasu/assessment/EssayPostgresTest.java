@@ -5,6 +5,7 @@ import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -15,12 +16,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.test.web.servlet.ResultActions;
+import vn.giasu.assessment.ai.AiClient.EditRequest;
+import vn.giasu.assessment.ai.AiClient.GenerateRequest;
 import vn.giasu.common.time.DemoJob;
+import vn.giasu.common.web.ApiException;
 
 /** T-16: essays of literature exams, from writing the exam to the score. Every test uses the subject VAN, each with its own accounts and topics. */
 class EssayPostgresTest extends ApiPostgresTest {
@@ -115,6 +122,37 @@ class EssayPostgresTest extends ApiPostgresTest {
 
         grade(exam, 1, "5", "").andExpect(jsonPath("$.attempt.score").value(8.5));
         assertEquals(1, events(exam, "EXAM_GRADED").size()); // a correction is not announced again
+    }
+
+    /** Essays never go to AI, not even as something to stay away from. */
+    @Test
+    void aiNeverSeesAnEssayOfAMixedDraft() throws Exception {
+        draft();
+        essay(4);
+        choices(2);
+        List<List<String>> avoided = Collections.synchronizedList(new ArrayList<>());
+        doAnswer(i -> {
+            avoided.add(i.<GenerateRequest>getArgument(0).avoid());
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "AI_UNAVAILABLE", "x");
+        }).when(ai).generate(any());
+        doAnswer(i -> {
+            avoided.add(i.<EditRequest>getArgument(0).avoid());
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "AI_UNAVAILABLE", "x");
+        }).when(ai).edit(any());
+        int revision = read(call(get(API + "/drafts/" + draft), tutor, "TUTOR", null), "$.draft.revision");
+        call(patch(API + "/drafts/" + draft), tutor, "TUTOR", "{\"revision\":%d,\"config\":{\"questionCount\":2,\"topics\":[{\"topicId\":\"%s\",\"weight\":1}]}}".formatted(revision, topic))
+                .andExpect(status().isOk());
+        String choice = read(call(get(API + "/drafts/" + draft), tutor, "TUTOR", null), "$.questions[1].id");
+        ask("\"action\":\"GENERATE\"");
+        ask("\"action\":\"EXPLANATION\",\"questionIds\":[\"" + choice + "\"]");
+        assertEquals(List.of(List.of("Câu số 1", "Câu số 2"), List.of("Câu số 2")), avoided);
+    }
+
+    /** Starts an AI task and waits until it is over. */
+    void ask(String fields) throws Exception {
+        String task = read(call(post(API + "/drafts/" + draft + "/ai-tasks"), tutor, "TUTOR", "{\"clientRequestId\":\"" + UUID.randomUUID() + "\"," + fields + "}")
+                .andExpect(status().isAccepted()), "$.taskId");
+        for (int i = 0; i < 200 && read(call(get(API + "/ai-tasks/" + task), tutor, "TUTOR", null), "$.task.status").equals("RUNNING"); i++) Thread.sleep(25);
     }
 
     @Test

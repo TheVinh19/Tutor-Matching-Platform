@@ -144,7 +144,7 @@ class Practice {
         if (open.isPresent()) return open.get();
         if (type == Again.WEAK_TOPICS) {
             List<TopicProgress> all = progress(learner, s.subjectCode(), s.levelCode(), s.grade()).topics();
-            List<UUID> weak = Stream.of(all.stream().filter(t -> t.percent() < Comparison.WEAK_PERCENT), all.stream().filter(t -> t.correct() < t.total()))
+            List<UUID> weak = Stream.of(all.stream().filter(TopicProgress::weak), all.stream().filter(t -> t.correct() < t.total()))
                     .map(t -> t.map(TopicProgress::topicId).toList()).filter(t -> !t.isEmpty()).findFirst().orElse(List.of());
             List<Topic> chosen = topics.active(s.subjectCode(), s.levelCode(), s.grade()).stream().filter(t -> weak.contains(t.id())).limit(MAX_TOPICS).toList();
             if (chosen.isEmpty()) throw new ApiException(HttpStatus.CONFLICT, "NO_WEAK_TOPICS", "Chưa thấy chủ đề nào cần luyện thêm. Bạn tạo đề mới nhé");
@@ -205,12 +205,14 @@ class Practice {
         int written = 0;
         for (AiClient.Question q : got.written() == null ? List.<AiClient.Question>of() : got.written().items()) {
             Topic t = chosen.get(Integer.parseInt(q.topic().substring(1)) - 1);
-            jdbc.sql("""
+            // AI may come up with a question of an exam whose answers are still closed.
+            written += jdbc.sql("""
                     INSERT INTO practice_questions (id, session_id, source, topic_id, topic, difficulty, content, option_a, option_b, option_c, option_d, correct, explanation)
-                    VALUES (?, ?, 'AI', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
-                    .params(UUID.randomUUID(), id, t.id(), t.name(), q.difficulty(), q.content(), q.options().get(0), q.options().get(1), q.options().get(2),
-                            q.options().get(3), q.correct(), q.explanation()).update();
-            written++;
+                    SELECT :id, :session, 'AI', :topic, :name, :difficulty, :content, :a, :b, :c, :d, :correct, :explanation WHERE NOT\s"""
+                    + IN_CLOSED_EXAM.formatted("cast(NULL AS uuid)", ":content")).param("learner", learner).param("id", UUID.randomUUID()).param("session", id)
+                    .param("topic", t.id()).param("name", t.name()).param("difficulty", q.difficulty()).param("content", q.content())
+                    .param("a", q.options().get(0)).param("b", q.options().get(1)).param("c", q.options().get(2)).param("d", q.options().get(3))
+                    .param("correct", q.correct()).param("explanation", q.explanation()).update();
         }
         int wanted = s.config().questionCount();
         int total = s.total() + written;

@@ -20,7 +20,7 @@ type Server<R> = {
 };
 
 /** Rejects like a lost connection when no reply comes in time. The request may still reach the server. */
-async function inTime<T>(call: (signal: AbortSignal) => Promise<T>): Promise<T> {
+export async function inTime<T>(call: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const giveUp = new AbortController();
   const timer = setTimeout(() => giveUp.abort(new Error("Máy chủ chưa phản hồi. Kiểm tra kết nối rồi thử lại")), GIVE_UP_MS);
   try {

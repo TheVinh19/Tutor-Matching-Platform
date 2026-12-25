@@ -40,6 +40,8 @@ public class QuestionBank {
 
     /** Puts a copy of a complete draft question into the shared bank, waiting for an admin. Null when the bank already has it, waiting or approved. */
     public UUID suggest(UUID draftQuestion, UUID tutor) {
+        // One at a time for the same text: two drafts, or two tutors, may suggest it at once. Its own statement, so the insert sees what the other one did.
+        jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended(content, 0)) FROM draft_questions WHERE id = ?").param(draftQuestion).query((rs, n) -> 0).list();
         return jdbc.sql("""
                 INSERT INTO questions (id, subject_code, level_code, grade, topic_id, topic, difficulty, content, option_a, option_b, option_c, option_d, correct,
                     explanation, source, origin, status, created_by)

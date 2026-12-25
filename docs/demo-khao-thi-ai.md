@@ -72,7 +72,7 @@ Test backend nằm ở `server/services/<service>/src/test`, chạy bằng `mvn 
 | TH-09 | AI lỗi giữa chừng | `GeneratePostgresTest.aSlowBatchDoesNotLoseTheOnesThatAreDone`, `AiTaskPostgresTest.aFailureLeavesTheDraftAloneAndSaysWhy` |
 | TH-10 | Hết hạn mức khi soạn | `AiLimitsPostgresTest.theAnswerOverTheLimitSaysWhenNewUsesCome`; Postman phần 6 |
 | TH-11 | Tải lại, mất mạng, đổi máy | `AttemptPostgresTest.answersAreKeptOnTheServerAndTwoDevicesDoNotOverwriteEachOther`; web `attempt-sync.test.ts` |
-| TH-12 | Cố xem đáp án sớm | `AttemptPostgresTest.theLearnerSeesNoAnswerBeforeTheTutorOpensThem`, `PracticePostgresTest.privateQuestionsAndTheOnesOfAClosedExamAreLeftOut` |
+| TH-12 | Cố xem đáp án sớm | `AttemptPostgresTest.theLearnerSeesNoAnswerBeforeTheTutorOpensThem`, `PracticePostgresTest.privateQuestionsAndTheOnesOfAClosedExamAreLeftOut`, `whatAiWritesIsLeftOutTooWhenItIsInAClosedExam` |
 | TH-13 | Nộp nhiều lần, hết giờ khi mất mạng | `AttemptPostgresTest.submittingByHandAndByTheJobAtTheSameTimeGradesOnce`, `theJobClosesAnAttemptNobodyCameBackTo` |
 | TH-14 | Sửa đề sau khi giao | `AssignPostgresTest.theExamIsACopyThatLaterEditsDoNotChange` |
 | TH-15 | So hai đề khác phạm vi | `ComparisonTest.examsWithOtherTopicsAreComparedOnTheSharedOnesOnly` |

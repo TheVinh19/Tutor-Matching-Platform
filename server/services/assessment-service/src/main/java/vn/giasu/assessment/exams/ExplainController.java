@@ -1,7 +1,10 @@
 package vn.giasu.assessment.exams;
 
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -25,6 +28,11 @@ class ExplainController {
     private record Question(UUID id, String content, String optionA, String optionB, String optionC, String optionD, String correct, String explanation,
                             String answer) {}
 
+    /**
+     * Wrong answers AI is explaining right now, so that two devices asking at once do not pay twice.
+     * shortcut: known to this instance only, keep it in the database once the service runs more than one.
+     */
+    private final Set<String> running = ConcurrentHashMap.newKeySet();
     private final JdbcClient jdbc;
     private final Exams exams;
     private final AiClient ai;
@@ -52,15 +60,27 @@ class ExplainController {
                 .params(a.id(), position).query(Question.class).optional()
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "QUESTION_NOT_FOUND", "Không tìm thấy câu hỏi này"));
         String chosen = q.answer() == null ? "-" : q.answer();
-        return jdbc.sql("SELECT text FROM answer_explanations WHERE exam_question_id = ? AND chosen = ?").params(q.id(), chosen).query(String.class).optional()
-                .map(text -> new Explanation(text, false)).orElseGet(() -> {
-                    Explained x = ai.explain(new ExplainRequest(UUID.randomUUID(), caller, learner ? "LEARNER" : "TUTOR", learner ? null : e.learnerId(), e.subjectCode(),
-                            e.levelCode(), null, new Target("q" + position, q.content(), List.of(q.optionA(), q.optionB(), q.optionC(), q.optionD()), q.correct(),
-                            q.explanation(), null, null), q.answer(), List.of(), null));
-                    if (!x.simulated()) {
-                        jdbc.sql("INSERT INTO answer_explanations (exam_question_id, chosen, text) VALUES (?, ?, ?) ON CONFLICT DO NOTHING").params(q.id(), chosen, x.text()).update();
-                    }
-                    return new Explanation(x.text(), x.simulated());
-                });
+        Optional<Explanation> kept = kept(q.id(), chosen);
+        if (kept.isPresent()) return kept.get();
+        String key = q.id() + chosen;
+        if (!running.add(key)) throw new ApiException(HttpStatus.CONFLICT, "AI_RUNNING", "AI đang giải thích câu này. Chờ vài giây rồi bấm lại nhé");
+        try {
+            return kept(q.id(), chosen).orElseGet(() -> { // the one before may just have finished
+                Explained x = ai.explain(new ExplainRequest(UUID.randomUUID(), caller, learner ? "LEARNER" : "TUTOR", learner ? null : e.learnerId(), e.subjectCode(),
+                        e.levelCode(), null, new Target("q" + position, q.content(), List.of(q.optionA(), q.optionB(), q.optionC(), q.optionD()), q.correct(),
+                        q.explanation(), null, null), q.answer(), List.of(), null));
+                if (!x.simulated()) {
+                    jdbc.sql("INSERT INTO answer_explanations (exam_question_id, chosen, text) VALUES (?, ?, ?) ON CONFLICT DO NOTHING").params(q.id(), chosen, x.text()).update();
+                }
+                return new Explanation(x.text(), x.simulated());
+            });
+        } finally {
+            running.remove(key);
+        }
+    }
+
+    private Optional<Explanation> kept(UUID question, String chosen) {
+        return jdbc.sql("SELECT text FROM answer_explanations WHERE exam_question_id = ? AND chosen = ?").params(question, chosen).query(String.class).optional()
+                .map(text -> new Explanation(text, false));
     }
 }

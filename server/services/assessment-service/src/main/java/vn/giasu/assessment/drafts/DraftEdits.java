@@ -90,7 +90,7 @@ class DraftEdits {
         refuse(chosen.stream().filter(q -> !ready(action, q)), HttpStatus.BAD_REQUEST, "QUESTION_INCOMPLETE", "chưa đủ nội dung, phương án hoặc đáp án đúng");
         if (action.fields.contains(Field.TOPIC) && known.isEmpty()) throw DraftAiController.noTopics();
         // The other questions, and the new ones that may still join them.
-        List<String> avoid = Stream.concat(all.stream().filter(q -> !chosen.contains(q)).map(DraftQuestion::content),
+        List<String> avoid = Stream.concat(all.stream().filter(q -> !chosen.contains(q) && !q.essay()).map(DraftQuestion::content),
                 proposals.pending(d.id()).stream().filter(p -> !ids.contains(p.questionId())).map(p -> p.after().content()))
                 .filter(c -> !c.isBlank()).distinct().limit(DraftAiController.MAX_AVOID).toList();
         EditRequest request = new EditRequest(operation, d.tutorId(), "TUTOR", d.subjectCode(), d.levelCode(), d.grade(), DraftAiController.coded(known), action.name(),

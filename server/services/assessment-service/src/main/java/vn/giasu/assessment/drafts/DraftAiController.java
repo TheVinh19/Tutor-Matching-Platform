@@ -152,7 +152,7 @@ class DraftAiController {
         List<UUID> ids = order.targets().stream().map(Target::topicId).distinct().toList();
         List<Topic> chosen = ids.stream().map(topics::current).toList();
         List<Cell> cells = order.targets().stream().map(t -> new Cell(code(ids.indexOf(t.topicId())), t.difficulty(), t.count())).toList();
-        List<String> avoid = Stream.concat(drafts.questions(id).stream().map(DraftQuestion::content), proposals.pending(id).stream().map(p -> p.after().content()))
+        List<String> avoid = Stream.concat(drafts.questions(id).stream().filter(q -> !q.essay()).map(DraftQuestion::content), proposals.pending(id).stream().map(p -> p.after().content()))
                 .filter(c -> !c.isBlank()).limit(MAX_AVOID).toList();
         GenerateRequest request = new GenerateRequest(operation, d.tutorId(), "TUTOR",
                 new Spec(d.subjectCode(), d.levelCode(), d.grade(), coded(chosen), cells, order.note()), avoid);

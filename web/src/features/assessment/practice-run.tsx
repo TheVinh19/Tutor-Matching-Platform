@@ -13,6 +13,7 @@ import { DIFFICULTY_LABEL, PRACTICE_MODE } from "@/config/labels";
 import { AiClosed } from "@/features/ai/ai-closed";
 import { AiConsentDialog, useAiStatus } from "@/features/ai/ai-consent";
 import { blocked } from "@/features/ai/uses";
+import { inTime } from "@/features/assessment/attempt-sync";
 import { LETTERS } from "@/features/assessment/composer/question-text";
 import { AiSaid } from "@/features/assessment/explain";
 import { AnsweredOptions } from "@/features/assessment/result-view";
@@ -203,7 +204,10 @@ function Ask({ q, path }: { q: PracticeQuestion; path: string }) {
   );
 }
 
-/** Mock exam: every choice is saved a moment later; what could not be saved goes along when the learner hands in. */
+/**
+ * Mock exam: every choice is saved a moment later, one request at a time so that an older choice never arrives after a newer one. What could not be
+ * saved goes along when the learner hands in, and only that: another device may have changed the rest.
+ */
 function MockExam({ view, path, onView }: { view: PracticeView; path: string; onView: (v: PracticeView) => void }) {
   const [skew] = useState(() => Date.parse(view.now) - appNow());
   const [choices, setChoices] = useState<Record<string, Choice>>(() => Object.fromEntries(view.questions.filter((q) => q.chosen).map((q) => [q.id, q.chosen as Choice])));
@@ -211,6 +215,7 @@ function MockExam({ view, path, onView }: { view: PracticeView; path: string; on
   const [lost, setLost] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const finishing = useRef(false);
+  const saving = useRef(false);
   const latest = useRef(choices);
   useEffect(() => { latest.current = choices; }, [choices]);
   const act = useAction();
@@ -219,14 +224,17 @@ function MockExam({ view, path, onView }: { view: PracticeView; path: string; on
   useEffect(() => {
     if (unsaved.length === 0) return;
     const timer = setTimeout(async () => {
-      if (finishing.current) return;
+      if (finishing.current || saving.current) return; // the end of the request on its way starts the next one
+      saving.current = true;
       try {
-        await api(`${path}/answers`, { method: "PUT", body: { answers: unsaved.map((questionId) => ({ questionId, choice: choices[questionId] })) } });
+        await inTime((signal) => api(`${path}/answers`, { method: "PUT", signal, body: { answers: unsaved.map((questionId) => ({ questionId, choice: choices[questionId] })) } }));
         setLost(false);
         setUnsaved((now) => now.filter((id) => !unsaved.includes(id) || latest.current[id] !== choices[id])); // changed meanwhile: still to be sent
       } catch {
         setLost(true);
         setUnsaved((now) => [...now]); // tries again
+      } finally {
+        saving.current = false;
       }
     }, lost ? RETRY_MS : SAVE_MS);
     return () => clearTimeout(timer);
@@ -236,11 +244,11 @@ function MockExam({ view, path, onView }: { view: PracticeView; path: string; on
   const finish = useCallback(() => run(async () => {
     finishing.current = true;
     try {
-      onView(await api<PracticeView>(`${path}/finish`, { method: "POST", body: { answers: Object.entries(choices).map(([questionId, choice]) => ({ questionId, choice })) } }));
+      onView(await api<PracticeView>(`${path}/finish`, { method: "POST", body: { answers: unsaved.map((questionId) => ({ questionId, choice: choices[questionId] })) } }));
     } finally {
       finishing.current = false;
     }
-  }), [run, onView, path, choices]);
+  }), [run, onView, path, choices, unsaved]);
   const timeUp = useCallback(() => { if (!finishing.current) void finish(); }, [finish]);
 
   return (
