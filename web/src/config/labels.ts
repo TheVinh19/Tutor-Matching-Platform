@@ -177,6 +177,7 @@ export const AI_PROVIDER: Record<AiProvider, string> = {
   OPENAI: "OpenAI", GEMINI: "Google Gemini", CLAUDE: "Anthropic Claude", MOCK: "Mock (không gọi mạng)",
 };
 export const AI_FEATURE: Record<AiFeature, string> = {
-  CHAT: "Hỏi đáp", EXPLAIN: "Giải thích câu sai", SUMMARY: "Tóm tắt trình độ", QUESTION_DRAFT: "Soạn nháp câu hỏi", TEST: "Thử prompt",
+  CHAT: "Hỏi đáp", GENERATE: "Tạo đề", EDIT: "Sửa đề", REVIEW: "Rà soát đề", REPORT: "Báo cáo", PRACTICE: "Tự luyện", EXPLAIN: "Hỏi thêm, giải thích",
+  TEST: "Thử prompt",
 };
-export const AI_STATUS: Record<AiCallStatus, string> = { OK: "Thành công", ERROR: "Lỗi", BLOCKED: "Bị chặn" };
+export const AI_STATUS: Record<AiCallStatus, string> = { OK: "Thành công", ERROR: "Lỗi", INVALID: "Sai định dạng", BLOCKED: "Bị chặn" };

@@ -1,7 +1,7 @@
 "use client";
 import { Fragment, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Ban, BarChart3, CheckCircle2, ChevronDown, XCircle } from "lucide-react";
+import { Ban, BarChart3, CheckCircle2, ChevronDown, FileX2, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -18,8 +18,11 @@ const STATUSES = Object.keys(AI_STATUS) as AiCallStatus[];
 const STATUS_META = {
   OK: { bar: "bg-success", text: "text-success", icon: CheckCircle2, count: (u: AiUsage) => u.ok },
   ERROR: { bar: "bg-destructive", text: "text-destructive", icon: XCircle, count: (u: AiUsage) => u.error },
+  INVALID: { text: "text-destructive", icon: FileX2 },
   BLOCKED: { bar: "bg-warning", text: "text-warning", icon: Ban, count: (u: AiUsage) => u.blocked },
 } as const;
+/** The usage figures count INVALID as an error. */
+const COUNTED = ["OK", "ERROR", "BLOCKED"] as const;
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const dateTime = new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "medium" });
@@ -150,6 +153,8 @@ function LogDetail({ log }: { log: AiLog }) {
   const rows: [string, string][] = [["Prompt (đã che dữ liệu cá nhân)", log.promptMasked], ["Phản hồi", log.response ?? "Không có phản hồi"]];
   if (log.errorMessage) rows.push(["Lý do", log.errorMessage]);
   rows.push(["Mã tài khoản", log.userId]);
+  if (log.operationId) rows.push(["Mã thao tác (các lần gọi của cùng một thao tác dùng chung mã)", log.operationId]);
+  if (log.tokensThinking != null) rows.push(["Token suy nghĩ (đã nằm trong token ra)", num(log.tokensThinking)]);
   return (
     <dl className="grid gap-1">
       {rows.map(([term, value]) => (
@@ -171,7 +176,7 @@ function UsageOverview({ data }: { data: AiUsageSummary }) {
   const step = Math.ceil(data.byDay.length / 14);
   const t = data.total;
   const tiles: [string, number, string][] = [
-    ["Tổng lượt gọi", t.total, `${num(t.ok)} thành công`], ["Lỗi", t.error, "Mô hình lỗi hoặc quá hạn"],
+    ["Tổng lượt gọi", t.total, `${num(t.ok)} thành công`], ["Lỗi", t.error, "Gồm cả trả lời sai định dạng"],
     ["Bị chặn", t.blocked, "AI tắt hoặc vượt hạn mức"], ["Token vào / ra", t.tokensIn + t.tokensOut, `${num(t.tokensIn)} / ${num(t.tokensOut)}`],
   ];
   return (
@@ -188,7 +193,7 @@ function UsageOverview({ data }: { data: AiUsageSummary }) {
 
       <div>
         <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-          {STATUSES.map((s) => <span key={s} className="flex items-center gap-1.5"><i className={cn("size-2.5 rounded-sm", STATUS_META[s].bar)} />{AI_STATUS[s]}</span>)}
+          {COUNTED.map((s) => <span key={s} className="flex items-center gap-1.5"><i className={cn("size-2.5 rounded-sm", STATUS_META[s].bar)} />{AI_STATUS[s]}</span>)}
         </div>
         <div className="grid h-56 grid-cols-[auto_minmax(0,1fr)] gap-2" role="img" onMouseLeave={() => setHover(null)}
           aria-label={`Biểu đồ lượt gọi AI theo ngày, cao nhất ${max} lượt một ngày. Số liệu ở bảng theo tính năng và nhật ký bên dưới.`}>
@@ -198,7 +203,7 @@ function UsageOverview({ data }: { data: AiUsageSummary }) {
               <div key={d.key} className={cn("flex min-w-0 flex-1 flex-col", hover === i && "bg-muted")} onMouseEnter={() => setHover(i)}>
                 <div className="flex min-h-0 flex-1 flex-col justify-end border-b border-input">
                   <div className="mx-auto flex w-[70%] max-w-7 flex-col-reverse gap-0.5 overflow-hidden rounded-t" style={{ height: `${(d.total / max) * 100}%` }}>
-                    {STATUSES.map((s) => { const n = STATUS_META[s].count(d); return n > 0 && <span key={s} className={cn("min-h-0.5", STATUS_META[s].bar)} style={{ flexGrow: n }} />; })}
+                    {COUNTED.map((s) => { const n = STATUS_META[s].count(d); return n > 0 && <span key={s} className={cn("min-h-0.5", STATUS_META[s].bar)} style={{ flexGrow: n }} />; })}
                   </div>
                 </div>
                 <span className="h-6 pt-1 text-center text-[10px] whitespace-nowrap text-muted-foreground">{i % step === 0 && fmtDay(d.key)}</span>
@@ -208,7 +213,7 @@ function UsageOverview({ data }: { data: AiUsageSummary }) {
               <div className="pointer-events-none absolute top-1 z-10 grid min-w-40 -translate-x-1/2 gap-0.5 rounded-lg border bg-popover p-2 text-xs shadow-lg"
                 style={{ left: `clamp(5rem, ${((hover! + 0.5) / data.byDay.length) * 100}%, calc(100% - 5rem))` }}>
                 <strong>{fmtDay(day.key)}: {num(day.total)} lượt</strong>
-                {STATUSES.map((s) => <span key={s} className="flex items-center gap-1.5"><i className={cn("size-2.5 rounded-sm", STATUS_META[s].bar)} />{AI_STATUS[s]}: {num(STATUS_META[s].count(day))}</span>)}
+                {COUNTED.map((s) => <span key={s} className="flex items-center gap-1.5"><i className={cn("size-2.5 rounded-sm", STATUS_META[s].bar)} />{AI_STATUS[s]}: {num(STATUS_META[s].count(day))}</span>)}
                 <span>Token: {num(day.tokensIn)} / {num(day.tokensOut)}</span>
               </div>
             )}

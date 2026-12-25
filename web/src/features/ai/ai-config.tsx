@@ -17,6 +17,8 @@ type ConfigInput = Pick<AiConfig, "provider" | "model" | "temperature" | "maxTok
 const toInput = ({ provider, model, temperature, maxTokens, dailyLimitPerUser, enabled }: AiConfig): ConfigInput =>
   ({ provider, model, temperature, maxTokens, dailyLimitPerUser, enabled });
 
+const DEFAULT_TEMPERATURE = 0.3;
+
 /** /admin/ai-config: provider, model, temperature, limit, on/off; and a prompt test with the saved settings (P17). */
 export function AiConfigPage() {
   const { data, error, reload } = useLoad<AiConfig>("/v1/ai/admin/config");
@@ -77,10 +79,11 @@ function ConfigForm({ config, onSaved }: { config: AiConfig; onSaved: (c: AiConf
             <div className="grid gap-1.5">
               <Label htmlFor="ai-provider">Provider</Label>
               <NativeSelect id="ai-provider" value={form.provider} onChange={(e) => {
-                // A model name belongs to one provider, so switching falls back to the new provider's default.
+                // A model name and a temperature belong to one provider, so switching falls back to the new provider's defaults.
                 const provider = e.target.value as AiProvider;
+                const { model, temperature } = provider === config.provider ? config : { model: "", temperature: null };
                 setDone(false);
-                setForm((f) => ({ ...f, provider, model: provider === config.provider ? config.model : "" }));
+                setForm((f) => ({ ...f, provider, model, temperature }));
               }}>
                 {config.providers.map((p) => <option key={p.provider} value={p.provider}>{AI_PROVIDER[p.provider]}</option>)}
               </NativeSelect>
@@ -99,22 +102,31 @@ function ConfigForm({ config, onSaved }: { config: AiConfig; onSaved: (c: AiConf
           </div>
 
           <div className="grid gap-1.5">
-            <Label htmlFor="ai-temp">Nhiệt độ: {form.temperature.toFixed(2)}</Label>
-            <input id="ai-temp" type="range" min={0} max={2} step={0.05} className="accent-primary" value={form.temperature} aria-describedby="ai-temp-hint"
-              onChange={(e) => set("temperature", Number(e.target.value))} />
-            <p id="ai-temp-hint" className="text-xs text-muted-foreground">Thấp: trả lời ổn định, sát quy định. Cao: đa dạng hơn. Claude chỉ nhận tối đa 1.</p>
+            <Label htmlFor="ai-temp">Nhiệt độ: {form.temperature === null ? "mô hình tự chọn" : form.temperature.toFixed(2)}</Label>
+            <label className="flex w-fit items-center gap-2 py-1.5">
+              <input type="checkbox" className="size-4 accent-primary" checked={form.temperature === null}
+                onChange={(e) => set("temperature", e.target.checked ? null : config.temperature ?? DEFAULT_TEMPERATURE)} />
+              Để mô hình tự chọn
+            </label>
+            <input id="ai-temp" type="range" min={0} max={2} step={0.05} className="accent-primary disabled:opacity-50" disabled={form.temperature === null}
+              value={form.temperature ?? DEFAULT_TEMPERATURE} aria-describedby="ai-temp-hint" onChange={(e) => set("temperature", Number(e.target.value))} />
+            <p id="ai-temp-hint" className="text-xs text-muted-foreground">
+              {form.provider === "CLAUDE" ? "Claude không nhận nhiệt độ nên giá trị này không được gửi."
+                : "Thấp: trả lời ổn định, sát quy định. Cao: đa dạng hơn. Một số mô hình mới chỉ nhận giá trị của chính nó và báo lỗi với số khác."}
+            </p>
           </div>
 
           <div className="grid items-start gap-4 sm:grid-cols-2">
             <div className="grid gap-1.5">
               <Label htmlFor="ai-tokens">Số token tối đa mỗi câu trả lời</Label>
-              <Input id="ai-tokens" type="number" required min={1} max={8192} value={form.maxTokens || ""} onChange={(e) => set("maxTokens", Number(e.target.value))} />
+              <Input id="ai-tokens" type="number" required min={1} max={8192} value={form.maxTokens || ""} aria-describedby="ai-tokens-hint" onChange={(e) => set("maxTokens", Number(e.target.value))} />
+              <p id="ai-tokens-hint" className="text-xs text-muted-foreground">Dùng cho hỏi đáp và thử prompt. Các chức năng khác có mức riêng.</p>
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="ai-limit">Hạn mức mỗi tài khoản (lượt/ngày)</Label>
               <Input id="ai-limit" type="number" required min={1} max={10000} value={form.dailyLimitPerUser || ""} aria-describedby="ai-limit-hint"
                 onChange={(e) => set("dailyLimitPerUser", Number(e.target.value))} />
-              <p id="ai-limit-hint" className="text-xs text-muted-foreground">1 lượt = 1 câu hỏi trợ lý hoặc 1 lần thử prompt.</p>
+              <p id="ai-limit-hint" className="text-xs text-muted-foreground">Tính chung mọi chức năng AI. 1 lượt = 1 thao tác của người dùng.</p>
             </div>
           </div>
 
