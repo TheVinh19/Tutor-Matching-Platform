@@ -81,7 +81,7 @@ class AiClientTest {
     void readsTheSettingsMadeFromASentence() {
         answer = """
                 {"questionCount":30,"durationMinutes":null,"easy":40,"medium":40,"hard":20,"topics":[{"code":"t1","weight":2}],"note":null,"simulated":true}""";
-        var plan = client.plan(new PlanRequest(OPERATION, TUTOR, "TUTOR", "TOAN", "THCS", null, List.of(new Topic("t1", "Căn bậc hai", 9)), "30 câu"));
+        var plan = client.plan(new PlanRequest(OPERATION, TUTOR, "TUTOR", "TOAN", "THCS", null, List.of(new Topic("t1", "Căn bậc hai", 9)), "30 câu", List.of(), null));
         assertEquals("/api/v1/ai/internal/questions/plan", path);
         assertTrue(sent.contains("\"message\":\"30 câu\"") && sent.contains("\"grade\":null"), sent);
         assertEquals(30, plan.questionCount());

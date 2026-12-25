@@ -25,7 +25,11 @@ public class AiClient {
     /** A code of this request only; ai-service and the model never see our ids. */
     public record Topic(String code, String name, Integer grade) {}
     public record Weight(String code, int weight) {}
-    public record PlanRequest(UUID operationId, UUID userId, String role, String subject, String level, Integer grade, List<Topic> topics, String message) {}
+    /** How the learner last did in a topic. */
+    public record Past(String code, double percent, String trend) {}
+    /** results, and learnerId, whose they are: for the next exam after earlier ones; both empty otherwise. */
+    public record PlanRequest(UUID operationId, UUID userId, String role, String subject, String level, Integer grade, List<Topic> topics, String message,
+                              List<Past> results, UUID learnerId) {}
     /** Null: the sentence does not say. */
     public record Plan(Integer questionCount, Integer durationMinutes, Integer easy, Integer medium, Integer hard, List<Weight> topics, String note, boolean simulated) {}
     public record Cell(String topic, int difficulty, int count) {}
@@ -34,6 +38,7 @@ public class AiClient {
     public record Question(String content, List<String> options, String correct, String explanation, String topic, int difficulty) {}
     public record Written(List<Question> items, List<Cell> missing, String provider, String model) {}
     /** One question of a draft, maybe unfinished. ref: its number at the time, q3 for the third. */
+    /** topic: a code such as t1, never a name. */
     public record Target(String ref, String content, List<String> options, String correct, String explanation, String topic, Integer difficulty) {}
     /** avoid: the other questions of the draft. */
     public record EditRequest(UUID operationId, UUID userId, String role, String subject, String level, Integer grade, List<Topic> topics, String action,
@@ -48,13 +53,28 @@ public class AiClient {
                                 List<Target> questions) {}
     public record Remark(String ref, String text) {}
     public record Reviewed(List<Remark> remarks, List<String> untouched, String provider, String model) {}
+    public record Result(int correct, int total, double percent) {}
+    /** results: one per exam, null where it has no question of the topic. */
+    public record TopicLine(String code, String name, List<Result> results, Double change, String trend) {}
+    /** exam: its number, from 1. chosen and correct: the texts of the options. */
+    public record Wrong(String code, String topic, int exam, String content, String chosen, String correct, String explanation) {}
+    /** learnerId: only for ai-service to check that the results may go out. */
+    public record ReportRequest(UUID operationId, UUID userId, String role, UUID learnerId, String subject, String level, int exams, List<TopicLine> topics,
+                                List<Wrong> questions, String instruction) {}
+    public record Finding(String topic, String text, List<String> evidence) {}
+    public record Report(List<Finding> strengths, List<Finding> weaknesses, List<String> advice, String summary, String provider, String model) {}
+    public record Turn(String question, String answer) {}
+    /** learnerId: whose answer it is, when the tutor asks. message: a follow-up; empty when the answer itself is to be explained. */
+    public record ExplainRequest(UUID operationId, UUID userId, String role, UUID learnerId, String subject, String level, Integer grade, Target question,
+                                 String chosen, List<Turn> history, String message) {}
+    public record Explained(String text, String provider, String model, boolean simulated) {}
 
     private static final Logger log = LoggerFactory.getLogger(AiClient.class);
     /** ai-service stops by itself after 150 seconds and sends what it has. */
     private static final Duration LONGEST = Duration.ofSeconds(180);
     /** Refusals written for the person who asked. Any other error is between the services. */
-    private static final Set<String> FOR_THE_PERSON = Set.of("AI_CONSENT_REQUIRED", "OPERATION_REPEATED", "OUT_OF_SCOPE", "DAILY_LIMIT", "AI_DISABLED",
-            "FEATURE_DISABLED", "AI_UNAVAILABLE", "AI_BAD_FORMAT", "TOO_MANY_ITEMS");
+    private static final Set<String> FOR_THE_PERSON = Set.of("AI_CONSENT_REQUIRED", "LEARNER_CONSENT_REQUIRED", "OPERATION_REPEATED", "OUT_OF_SCOPE",
+            "DAILY_LIMIT", "AI_DISABLED", "FEATURE_DISABLED", "AI_UNAVAILABLE", "AI_BAD_FORMAT", "TOO_MANY_ITEMS");
 
     private final RestClient client;
 
@@ -71,6 +91,10 @@ public class AiClient {
     public Edited edit(EditRequest r) { return post("/api/v1/ai/internal/questions/edit", r, Edited.class); }
 
     public Reviewed review(ReviewRequest r) { return post("/api/v1/ai/internal/questions/review", r, Reviewed.class); }
+
+    public Report report(ReportRequest r) { return post("/api/v1/ai/internal/reports/write", r, Report.class); }
+
+    public Explained explain(ExplainRequest r) { return post("/api/v1/ai/internal/questions/explain", r, Explained.class); }
 
     private <T> T post(String uri, Object body, Class<T> type) {
         try {

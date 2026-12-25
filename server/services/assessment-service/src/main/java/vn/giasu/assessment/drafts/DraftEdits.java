@@ -19,6 +19,7 @@ import vn.giasu.assessment.ai.AiClient.Item;
 import vn.giasu.assessment.ai.AiClient.ReviewRequest;
 import vn.giasu.assessment.ai.AiClient.Target;
 import vn.giasu.assessment.ai.AiTasks;
+import vn.giasu.assessment.ai.AiTasks.On;
 import vn.giasu.assessment.ai.AiTasks.Outcome;
 import vn.giasu.assessment.drafts.AiAction.Field;
 import vn.giasu.assessment.drafts.Drafts.Draft;
@@ -77,7 +78,7 @@ class DraftEdits {
         if (!action.edits()) {
             ReviewRequest request = new ReviewRequest(operation, d.tutorId(), "TUTOR", d.subjectCode(), d.levelCode(), d.grade(), DraftAiController.coded(known),
                     instruction, targets);
-            return tasks.start(d.tutorId(), clientRequestId, d.id(), action.name(), order, chosen.size(), () -> ai.review(request), (task, r) -> {
+            return tasks.start(d.tutorId(), clientRequestId, On.DRAFT, d.id(), action.name(), order, chosen.size(), () -> ai.review(request), (task, r) -> {
                 Map<String, UUID> byRef = chosen.stream().collect(Collectors.toMap(DraftEdits::ref, DraftQuestion::id));
                 List<UUID> untouched = r.untouched().stream().map(byRef::get).toList();
                 return new Outcome(chosen.size() - untouched.size(), Map.of("untouched", untouched, "remarks", r.remarks().stream()
@@ -93,7 +94,7 @@ class DraftEdits {
                 .filter(c -> !c.isBlank()).distinct().limit(DraftAiController.MAX_AVOID).toList();
         EditRequest request = new EditRequest(operation, d.tutorId(), "TUTOR", d.subjectCode(), d.levelCode(), d.grade(), DraftAiController.coded(known), action.name(),
                 action.fields.stream().map(Field::name).toList(), instruction, targets, avoid);
-        return tasks.start(d.tutorId(), clientRequestId, d.id(), action.name(), order, chosen.size(), () -> ai.edit(request),
+        return tasks.start(d.tutorId(), clientRequestId, On.DRAFT, d.id(), action.name(), order, chosen.size(), () -> ai.edit(request),
                 (task, edited) -> write(d, task, action, chosen, known, edited));
     }
 

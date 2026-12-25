@@ -36,7 +36,7 @@ class ComparisonTest {
     @Test
     void aChangeCountsFromTwentyPoints() {
         Comparison c = Comparison.of(List.of(exam("A 5/10", "B 7/10", "C 12/20"), exam("A 6/10", "B 7/10", "C 11/20"), exam("A 7/10", "B 5/10", "C 10/20")));
-        assertEquals(new Line("A", null, topic("A", c).cells(), 20.0, Trend.IMPROVED), topic("A", c));
+        assertEquals(new Line(UUID.nameUUIDFromBytes("A".getBytes()), "A", null, topic("A", c).cells(), 20.0, Trend.IMPROVED), topic("A", c));
         assertEquals(-20.0, topic("B", c).change());
         assertEquals(Trend.DECLINED, topic("B", c).trend());
         assertEquals(List.of(60.0, 55.0, 50.0), topic("C", c).cells().stream().map(Comparison.Cell::percent).toList());

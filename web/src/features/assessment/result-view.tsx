@@ -3,6 +3,7 @@ import { Check, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { MathText } from "@/components/math-text";
+import { Explain } from "@/features/assessment/explain";
 import { EXAM_KIND } from "@/config/labels";
 import { fmtDateTime, fmtScore } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -79,6 +80,7 @@ export function ResultView({ result: r, tutor, children }: { result: ExamResult;
             </ul>
             {!item.chosen && <p className="text-xs text-muted-foreground">Không trả lời.</p>}
             {item.explanation && <div className="rounded-md bg-muted px-2 py-1.5 text-muted-foreground">Giải thích: <MathText text={item.explanation} /></div>}
+            {!item.correct && <Explain examId={r.exam.id} position={item.position} role={tutor ? "TUTOR" : "LEARNER"} />}
             <span className="text-xs text-muted-foreground">Chủ đề: {item.topic}</span>
           </li>
         ))}

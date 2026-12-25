@@ -64,6 +64,13 @@ class AssessmentEventsPostgresTest {
     }
 
     @Test
+    void aPublishedReportOpensTheProgressPage() {
+        UUID plan = UUID.randomUUID();
+        events.on(event(UUID.randomUUID(), "REPORT_PUBLISHED", ",\"title\":\"Giữa kỳ, Cuối kỳ\",\"planId\":\"" + plan + "\""));
+        assertEquals(List.of("REPORT_PUBLISHED|Gia sư đã gửi báo cáo học tập|Giữa kỳ, Cuối kỳ|PROGRESS|" + plan), notices(learner));
+    }
+
+    @Test
     void anEventThatFailedIsNotCountedAsDone() {
         UUID id = UUID.randomUUID();
         assertThrows(RuntimeException.class, () -> events.on(event(id, "EXAM_ASSIGNED", ""))); // no title

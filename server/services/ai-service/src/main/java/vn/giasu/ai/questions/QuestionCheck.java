@@ -19,7 +19,7 @@ import vn.giasu.ai.questions.QuestionWriter.Question;
  * Collects what a model wrote against what was asked for. A question that cannot be used is dropped and stays missing. Only the form is
  * checked: a formula that cannot be drawn, a near copy or an explanation naming a letter is shown to the tutor by the draft's own checks.
  */
-final class QuestionCheck {
+public final class QuestionCheck {
     /** As the model sends it; correct counts from 0. */
     record Raw(String content, List<String> options, Integer correct, String explanation, String topic, Integer difficulty) {}
     private record Place(String topic, int difficulty) {}
@@ -62,6 +62,12 @@ final class QuestionCheck {
 
     /** The content or the explanation of a question; null when it cannot be used. */
     static String text(String s) { return clean(s, MAX_TEXT); }
+
+    /** A text of a model that is no question, cut where it gets too long; null when there is none. */
+    public static String prose(String s, int max) {
+        String text = text(s);
+        return text == null || text.length() <= max ? text : text.substring(0, max);
+    }
 
     /** Null unless there are four that differ. */
     static List<String> options(List<String> given) {

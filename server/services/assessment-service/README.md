@@ -15,8 +15,11 @@ Khảo thí mức 2 theo P16 trong `Tai lieu/Yeu_cau_du_an_gia_su.docx`. Cổng 
 - Mỗi bài giữ một bản chụp câu hỏi (`exam_questions`): sửa đề hoặc ngân hàng sau khi giao không đổi bài và không đổi kết quả.
 - Giao bài, thu hồi bài và nộp bài ghi sự kiện qua `outbox` lên topic Kafka `assessment.events`; notification-service đọc để báo cho học sinh hoặc gia sư.
 - Bảng điểm nối qua mọi kỳ gia hạn. `Comparison` so 2–6 bài trong chuỗi theo chủ đề và cả bài. Mọi ngưỡng (đủ câu, mức thay đổi, phạm vi chung, độ khó) nằm trong lớp này; web và AI chỉ trình bày lại.
+- Báo cáo học tập (`exams/Reports`): số liệu do `Comparison` tính và chốt trong báo cáo; AI chỉ viết nháp vào `ai_content`, chữ gửi học sinh là `tutor_content` do gia sư sửa. Mỗi tập bài có một báo cáo. Công bố thì chép các phần được chia sẻ sang `published_content`, nên học sinh không bao giờ đọc bản nháp.
+- Giải thích câu sai (`exams/ExplainController`): chỉ khi `Exams.answersVisible` cho phép; lời giải thích lưu theo câu và phương án để không hỏi AI hai lần.
+- Đề tiếp theo: `Exams.standings` lấy kết quả gần nhất của từng chủ đề trong chuỗi kỳ, `ai-plan` đổi thành cấu hình đề để gia sư xem lại.
 - Profile `demo` nạp danh mục chủ đề của mọi môn và 64 câu Toán 9 tự soạn (`db/demo`). Đặt lại demo giữ hai phần này.
-- Đọc kỳ học từ booking và nhờ ai-service soạn nội dung qua API nội bộ; cung cấp bảng điểm cho ai-service và tín hiệu điểm cho care-service.
+- Đọc kỳ học từ booking và nhờ ai-service soạn nội dung qua API nội bộ; cung cấp tín hiệu điểm cho care-service.
 - Ngoài phạm vi: lộ trình mẫu, đăng ký theo khóa học, LMS.
 
 API: xem [docs/api](../../../docs/api/README.md#assessment). Bản đồ: [domain-map](../../../docs/architecture/domain-map.md).

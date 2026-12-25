@@ -123,11 +123,9 @@ class AssessmentApiPostgresTest extends ApiPostgresTest {
         call(post("/api/v1/assessments/exams/" + periodic + "/start"), learner, "LEARNER", null).andExpect(status().isOk());
         call(post("/api/v1/assessments/exams/" + periodic + "/submit"), learner, "LEARNER", answers(rightLetters(periodic), 9)).andExpect(status().isOk());
 
-        String book = call(get("/api/v1/assessments/plans/" + renewal + "/gradebook"), learner, "LEARNER", null)
+        call(get("/api/v1/assessments/plans/" + renewal + "/gradebook"), learner, "LEARNER", null)
                 .andExpect(jsonPath("$.planChain", hasSize(2))).andExpect(jsonPath("$.planChain[0]").value(first.toString()))
-                .andExpect(jsonPath("$.exams", hasSize(2))).andReturn().getResponse().getContentAsString();
-        List<Double> changes = JsonPath.read(book, "$.progress[*].change");
-        assertEquals(2, changes.size());
+                .andExpect(jsonPath("$.exams", hasSize(2))).andExpect(jsonPath("$.exams[*].percent", hasSize(2)));
         call(get("/api/v1/assessments/plans/" + renewal + "/gradebook"), UUID.randomUUID(), "LEARNER", null).andExpect(status().isForbidden());
         // The same book opened from the first period.
         call(get("/api/v1/assessments/plans/" + first + "/gradebook"), tutor, "TUTOR", null).andExpect(jsonPath("$.planChain", hasSize(2)))

@@ -6,27 +6,27 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ErrorBox, Field, Skeleton, useAction } from "@/components/common";
-import { DIFFICULTY_LABEL } from "@/config/labels";
+import { DIFFICULTY_LABEL, TREND } from "@/config/labels";
 import { AiClosed } from "@/features/ai/ai-closed";
 import { AiConsentDialog, useAiStatus } from "@/features/ai/ai-consent";
 import { blocked, isHeld, usesLeft } from "@/features/ai/uses";
 import { topicLabel } from "@/features/assessment/topics";
 import { useLoad } from "@/hooks/use-load";
-import { api, fmtDateTime } from "@/lib/api";
+import { api, fmtDateTime, fmtScore } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { EditSection, Remarks, Waiting, type Ask } from "./edit-panel";
 import { QuestionText } from "./question-text";
 import { doing, inWords } from "./scope";
 import { fromDraft, fromPlan, problem, toConfig, type Wish } from "./wishes";
 import type { DraftStore } from "./use-draft";
-import type { AiAction, AiIntent, AiPlan, AiProposal, AiStatus, AiTask, AiWork, Draft, DraftQuestion, Topic } from "@/types/api";
+import type { AiAction, AiIntent, AiPlan, AiProposal, AiStatus, AiTask, AiWork, Draft, DraftQuestion, Standing, Topic } from "@/types/api";
 
 const POLL_MS = 2000;
 /** How often to ask whether a use is still held, while a form counts on it. */
 const HELD_MS = 60_000;
 
-/** operationId: of the sentence AI read for this form; the questions that follow belong to the same use, as long as it is held. */
-type Form = { sentence: string; changed: Partial<Wish>; operationId?: string };
+/** basis: the results the settings were made from, if they were. operationId: of the sentence AI read for this form; the questions that follow belong to the same use, as long as it is held. */
+type Form = { sentence: string; changed: Partial<Wish>; operationId?: string; basis?: Standing[] };
 /** operationId: of the sentence AI read before. missingOf, with GENERATE: only what that task could not get. The rest goes with the other actions. */
 type Order = { action: AiAction; operationId?: string; missingOf?: string; questionIds?: string[]; instruction?: string };
 
@@ -83,8 +83,8 @@ export function useAssistant(draft: Draft, store: DraftStore) {
   }, [operationId, reloadStatus]);
 
   // Both wait for the status, which says that the use of this operation is held.
-  const plan = useCallback((message: string) =>
-    api<AiPlan>(`${base}/ai-plan`, { method: "POST", body: { message } }).finally(reloadStatus), [base, reloadStatus]);
+  const plan = useCallback((message: string, fromResults: boolean) =>
+    api<AiPlan>(`${base}/ai-plan`, { method: "POST", body: { message, fromResults } }).finally(reloadStatus), [base, reloadStatus]);
   /** questionIds: those the tutor named already. */
   const intent = useCallback((message: string, questionIds: string[]) =>
     api<AiIntent>(`${base}/ai-intent`, { method: "POST", body: { message, questionIds } }).finally(reloadStatus), [base, reloadStatus]);
@@ -247,21 +247,32 @@ function WishForm({ ai: { form, setForm, running, plan, start }, draft, topics, 
   const shown = topics.filter((t) => !draft.grade || !t.grade || t.grade === draft.grade || t.id in wish.weights);
   const number = (field: "count" | "minutes" | "easy" | "medium" | "hard", from: number, to: number) =>
     <Input type="number" required min={from} max={to} value={wish[field]} onChange={(e) => set({ [field]: e.target.value })} />;
+  const read = (fromResults: boolean) => reading.run(async () => {
+    const p = await plan(form.sentence, fromResults);
+    setForm((f) => ({ ...f, operationId: p.operationId, basis: p.basis, changed: { ...f.changed, ...fromPlan(p) } }));
+  });
   return (
     <>
-      <form className="grid gap-2" onSubmit={(e) => {
-        e.preventDefault();
-        void reading.run(async () => {
-          const p = await plan(form.sentence);
-          setForm((f) => ({ ...f, operationId: p.operationId, changed: { ...f.changed, ...fromPlan(p) } }));
-        });
-      }}>
+      <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); void read(false); }}>
         <Field label="Mô tả đề bạn cần" optional hint="AI điền vào cấu hình bên dưới để bạn xem lại.">
           <Textarea required maxLength={1000} placeholder="VD: 20 câu phương trình bậc hai, 45 phút, 30% dễ, 50% trung bình, 20% khó" value={form.sentence}
             onChange={(e) => setForm((f) => ({ ...f, sentence: e.target.value }))} />
         </Field>
         <ErrorBox error={reading.error} />
-        <Button type="submit" variant="outline" className="w-fit" disabled={reading.pending}>{reading.pending ? "Đang đọc…" : "Điền cấu hình"}</Button>
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" variant="outline" disabled={reading.pending}>{reading.pending ? "Đang đọc…" : "Điền cấu hình"}</Button>
+          {draft.planId && <Button type="button" variant="outline" disabled={reading.pending} onClick={() => void read(true)}>Dựa vào kết quả các bài trước</Button>}
+        </div>
+        {form.basis && form.basis.length > 0 && !reading.pending && (
+          <ul aria-label="Kết quả đã dùng" className="grid gap-1 rounded-lg bg-muted px-3 py-2">
+            {form.basis.map((s) => (
+              <li key={s.topicId} className="wrap-anywhere">
+                {s.topic}: đúng {fmtScore(s.percent)}%{s.weak && <span className="font-medium text-destructive"> · Còn yếu</span>}
+                {s.trend !== "NOT_COMPARABLE" && <span className="text-muted-foreground"> · {TREND[s.trend]}</span>}
+              </li>
+            ))}
+          </ul>
+        )}
         {form.operationId && !reading.pending && <p role="status" className="text-success">Đã điền. Xem lại cấu hình rồi bấm tạo câu hỏi.</p>}
       </form>
 

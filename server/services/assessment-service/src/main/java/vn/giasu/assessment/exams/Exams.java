@@ -13,6 +13,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import vn.giasu.assessment.exams.Comparison.Change;
 import vn.giasu.assessment.exams.Comparison.Line;
+import vn.giasu.assessment.exams.Comparison.Standing;
 import vn.giasu.assessment.exams.Comparison.Warning;
 import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
@@ -95,6 +96,9 @@ public class Exams {
 
     List<Row> rows(UUID attemptId) { return jdbc.sql(ROWS).param(attemptId).query(Row.class).list(); }
 
+    /** In the order of {@link #rows}. */
+    List<Graded> graded(UUID attemptId) { return jdbc.sql(GRADED).param(attemptId).query(Graded.class).list(); }
+
     ExamView view(Exam e) {
         AttemptSummary a = attempt(e.id()).orElse(null);
         return new ExamView(e, a, state(e, a));
@@ -102,22 +106,29 @@ public class Exams {
 
     /**
      * Submitted exams of one renewal chain side by side, the first submitted first. One id that is not such an exam refuses the whole
-     * request without telling which.
+     * request without telling which. min: how many are needed at least.
      */
-    Compared compare(List<UUID> chain, List<UUID> ids) {
-        if (ids.size() < 2 || ids.size() > MAX_COMPARED || ids.stream().distinct().count() < ids.size()) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_EXAMS", "Chọn từ 2 đến " + MAX_COMPARED + " bài khác nhau");
+    Compared compare(List<UUID> chain, List<UUID> ids, int min) {
+        if (ids.size() < min || ids.size() > MAX_COMPARED || ids.stream().distinct().count() < ids.size()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_EXAMS", "Chọn từ " + min + " đến " + MAX_COMPARED + " bài khác nhau");
         }
         List<ExamView> taken = ofPlans(chain).stream().filter(e -> ids.contains(e.id())).map(this::view).filter(v -> v.state() == State.SUBMITTED)
                 .sorted(Comparator.comparing(v -> v.attempt().submittedAt())).toList();
         if (taken.size() < ids.size()) throw notFound();
-        Comparison c = Comparison.of(taken.stream().map(v -> jdbc.sql(GRADED).param(v.attempt().id()).query(Graded.class).list()).toList());
+        Comparison c = Comparison.of(taken.stream().map(v -> graded(v.attempt().id())).toList());
         List<Taken> exams = new ArrayList<>();
         for (int i = 0; i < taken.size(); i++) {
             AttemptSummary a = taken.get(i).attempt();
             exams.add(new Taken(taken.get(i).exam(), a, Scoring.percent(a.correctCount(), a.total()), c.averageDifficulty().get(i)));
         }
         return new Compared(exams, c.overall(), c.topics(), c.warnings());
+    }
+
+    /** What the latest exams of a renewal chain say about each topic; empty while there is nothing to go on. */
+    public List<Standing> standings(List<UUID> chain) {
+        List<ExamView> taken = ofPlans(chain).stream().map(this::view).filter(v -> v.state() == State.SUBMITTED)
+                .sorted(Comparator.comparing(v -> v.attempt().submittedAt())).toList();
+        return Comparison.standings(taken.subList(Math.max(0, taken.size() - MAX_COMPARED), taken.size()).stream().map(v -> graded(v.attempt().id())).toList());
     }
 
     static State state(Exam e, AttemptSummary a) {

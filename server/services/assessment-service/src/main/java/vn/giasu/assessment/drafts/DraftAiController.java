@@ -26,15 +26,19 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
+import vn.giasu.assessment.BookingClient;
+import vn.giasu.assessment.BookingClient.PlanSummary;
 import vn.giasu.assessment.ai.AiClient;
 import vn.giasu.assessment.ai.AiClient.Cell;
 import vn.giasu.assessment.ai.AiClient.GenerateRequest;
+import vn.giasu.assessment.ai.AiClient.Past;
 import vn.giasu.assessment.ai.AiClient.Plan;
 import vn.giasu.assessment.ai.AiClient.PlanRequest;
 import vn.giasu.assessment.ai.AiClient.Spec;
 import vn.giasu.assessment.ai.AiClient.Written;
 import vn.giasu.assessment.ai.AiTasks;
 import vn.giasu.assessment.ai.AiTasks.Outcome;
+import vn.giasu.assessment.ai.AiTasks.On;
 import vn.giasu.assessment.ai.AiTasks.Task;
 import vn.giasu.assessment.drafts.DraftConfig.TopicWeight;
 import vn.giasu.assessment.drafts.DraftEdits.IntentView;
@@ -44,6 +48,8 @@ import vn.giasu.assessment.drafts.Proposals.Result;
 import vn.giasu.assessment.drafts.Targets.Target;
 import vn.giasu.assessment.topics.Topics;
 import vn.giasu.assessment.topics.Topics.Topic;
+import vn.giasu.assessment.exams.Comparison.Standing;
+import vn.giasu.assessment.exams.Exams;
 import vn.giasu.common.web.ApiException;
 
 /**
@@ -54,11 +60,12 @@ import vn.giasu.common.web.ApiException;
 @RequestMapping("/api/v1/assessments")
 @PreAuthorize("hasRole('TUTOR')")
 class DraftAiController {
-    record SentenceRequest(@NotBlank @Size(max = 1000) String message) {}
+    /** fromResults: for the next exam of the period's learner, from how the last ones went; then the message may be left out. */
+    record SentenceRequest(@Size(max = 1000) String message, Boolean fromResults) {}
     /** questionIds: what the tutor has chosen; left out when only the sentence says which questions are meant. */
     record IntentRequest(@NotBlank @Size(max = 1000) String message, @Size(max = 50) List<@NotNull UUID> questionIds) {}
-    /** Null, or no topics: the sentence does not say. operationId: send it with the task that follows, then both are one use. */
-    record PlanView(UUID operationId, Integer durationMinutes, DraftConfig config, boolean simulated) {}
+    /** Null, or no topics: the sentence does not say. operationId: send it with the task that follows, then both are one use. basis: the results used. */
+    record PlanView(UUID operationId, Integer durationMinutes, DraftConfig config, boolean simulated, List<Standing> basis) {}
     /**
      * clientRequestId: made for one click, so a request sent twice is one task. missingOf, with GENERATE: only the questions that task could not
      * get. questionIds, with every other action: the questions it is about; instruction: the tutor's own words.
@@ -88,8 +95,11 @@ class DraftAiController {
     private final Topics topics;
     private final AiTasks tasks;
     private final AiClient ai;
+    private final Exams exams;
+    private final BookingClient booking;
 
-    DraftAiController(JdbcClient jdbc, JsonMapper json, Drafts drafts, Proposals proposals, DraftEdits edits, Topics topics, AiTasks tasks, AiClient ai) {
+    DraftAiController(JdbcClient jdbc, JsonMapper json, Drafts drafts, Proposals proposals, DraftEdits edits, Topics topics, AiTasks tasks, AiClient ai,
+                      Exams exams, BookingClient booking) {
         this.jdbc = jdbc;
         this.json = json;
         this.drafts = drafts;
@@ -98,6 +108,8 @@ class DraftAiController {
         this.topics = topics;
         this.tasks = tasks;
         this.ai = ai;
+        this.exams = exams;
+        this.booking = booking;
     }
 
     /** Reads settings out of a sentence for the tutor to check; the draft stays as it is. No transaction: the answer may take a minute. */
@@ -106,10 +118,17 @@ class DraftAiController {
         Draft d = drafts.get(id, caller(jwt));
         List<Topic> known = topics.active(d.subjectCode(), d.levelCode(), d.grade()).stream().limit(MAX_KNOWN).toList();
         if (known.isEmpty()) throw noTopics();
+        boolean fromResults = Boolean.TRUE.equals(r.fromResults());
+        String message = r.message() == null || r.message().isBlank() ? null : r.message().strip();
+        if (message == null && !fromResults) throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Nhập mô tả đề bạn cần");
+        List<UUID> ids = known.stream().map(Topic::id).toList();
+        List<Standing> basis = fromResults ? basis(d, ids) : List.of();
         UUID operation = UUID.randomUUID();
-        Plan p = ai.plan(new PlanRequest(operation, d.tutorId(), "TUTOR", d.subjectCode(), d.levelCode(), d.grade(), coded(known), r.message().strip()));
+        Plan p = ai.plan(new PlanRequest(operation, d.tutorId(), "TUTOR", d.subjectCode(), d.levelCode(), d.grade(), coded(known), message,
+                basis.stream().map(s -> new Past(code(ids.indexOf(s.topicId())), s.percent(), s.trend().name())).toList(),
+                basis.isEmpty() ? null : booking.plan(d.planId()).learnerId()));
         return new PlanView(operation, p.durationMinutes(), new DraftConfig(p.questionCount(), p.easy(), p.medium(), p.hard(),
-                p.topics().stream().map(t -> new TopicWeight(known.get(index(t.code())).id(), t.weight())).toList(), p.note()), p.simulated());
+                p.topics().stream().map(t -> new TopicWeight(known.get(index(t.code())).id(), t.weight())).toList(), p.note()), p.simulated(), basis);
     }
 
     /** Says which action and which questions a sentence means. The tutor confirms both before a task starts. No transaction, as above. */
@@ -137,7 +156,7 @@ class DraftAiController {
                 .filter(c -> !c.isBlank()).limit(MAX_AVOID).toList();
         GenerateRequest request = new GenerateRequest(operation, d.tutorId(), "TUTOR",
                 new Spec(d.subjectCode(), d.levelCode(), d.grade(), coded(chosen), cells, order.note()), avoid);
-        return new Started(tasks.start(d.tutorId(), r.clientRequestId(), id, r.action().name(), order, order.targets().stream().mapToInt(Target::count).sum(),
+        return new Started(tasks.start(d.tutorId(), r.clientRequestId(), On.DRAFT, id, r.action().name(), order, order.targets().stream().mapToInt(Target::count).sum(),
                 () -> ai.generate(request), (task, written) -> write(d, task, chosen, written)));
     }
 
@@ -145,7 +164,7 @@ class DraftAiController {
     @GetMapping("/drafts/{id}/ai-tasks")
     WorkView work(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
         drafts.get(id, caller(jwt));
-        return new WorkView(tasks.latest(id).orElse(null), tasks.lastDone(id, AiAction.REVIEW.name()).orElse(null), proposals.pending(id));
+        return new WorkView(tasks.latest(On.DRAFT, id).orElse(null), tasks.lastDone(id, AiAction.REVIEW.name()).orElse(null), proposals.pending(id));
     }
 
     @GetMapping("/ai-tasks/{id}")
@@ -167,6 +186,16 @@ class DraftAiController {
         List<Result> results = proposals.decide(drafts.lock(task.draftId(), tutor), id, accept, reject,
                 Objects.requireNonNullElse(r.overwrite(), Map.of()));
         return new Decided(drafts.get(task.draftId(), tutor), drafts.questions(task.draftId()), results);
+    }
+
+    /** Only topics the new exam may have. 409 NOT_ENOUGH_DATA rather than a guess. */
+    private List<Standing> basis(Draft d, List<UUID> topics) {
+        if (d.planId() == null) throw new ApiException(HttpStatus.CONFLICT, "NOT_ENOUGH_DATA", "Đề chưa gắn với kỳ học nào nên không có kết quả để dựa vào");
+        List<Standing> all = exams.standings(booking.chain(d.planId()).stream().map(PlanSummary::id).toList()).stream().filter(s -> topics.contains(s.topicId())).toList();
+        if (all.isEmpty()) {
+            throw new ApiException(HttpStatus.CONFLICT, "NOT_ENOUGH_DATA", "Chưa đủ dữ liệu: cần một bài đã nộp có từ 4 câu của cùng một chủ đề. Bạn mô tả đề bằng lời nhé");
+        }
+        return all;
     }
 
     private static Order order(Draft d, UUID operation) {

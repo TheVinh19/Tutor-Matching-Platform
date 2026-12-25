@@ -60,6 +60,15 @@ class AiRollout {
         throw new ApiException(HttpStatus.FORBIDDEN, "AI_CONSENT_REQUIRED", "Bạn cần đọc và đồng ý điều khoản AI trước khi dùng chức năng này.");
     }
 
+    /** The same for work on this person's results by somebody else, who cannot agree for them. */
+    Config about(Config c, UUID person) {
+        try {
+            return pick(c, person);
+        } catch (ApiException e) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "LEARNER_CONSENT_REQUIRED", "Người học chưa đồng ý điều khoản AI nên AI không đọc được kết quả này. Bạn vẫn tự viết được.");
+        }
+    }
+
     boolean needsConsent(Config c, UUID account) {
         return !c.simulated() && c.rollout() == Scope.EVERYONE && !isTestAccount(account) && consents.find(account).isEmpty();
     }

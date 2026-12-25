@@ -20,11 +20,6 @@ import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.ResultActions;
-import vn.giasu.ai.Clients.Exam;
-import vn.giasu.ai.Clients.Gradebook;
-import vn.giasu.ai.Clients.GradebookEntry;
-import vn.giasu.ai.Clients.PlanSummary;
-import vn.giasu.ai.Clients.Progress;
 import vn.giasu.ai.control.AiClient.Reply;
 import vn.giasu.ai.control.AiClient.Stop;
 
@@ -184,25 +179,5 @@ class AiApiPostgresTest extends AiPostgresTest {
             call(post("/api/v1/ai/admin/config/test-prompt"), UUID.randomUUID(), role, "{\"prompt\":\"hi\"}").andExpect(status().isForbidden());
         }
         call(get("/api/v1/ai/admin/config"), null, null, null).andExpect(status().isUnauthorized());
-    }
-
-    @Test
-    void summarisesThePlanAndNeverShowsExamAnswers() throws Exception {
-        UUID learner = UUID.randomUUID();
-        UUID tutor = UUID.randomUUID();
-        UUID plan = UUID.randomUUID();
-        Exam exam = new Exam(UUID.randomUUID(), plan, tutor, learner, "PERIODIC", "Bài định kỳ 1");
-        // the old "explain" API had no idea whether the tutor had opened the answers
-        call(get("/api/v1/ai/learning/exams/" + exam.id() + "/explain"), learner, "LEARNER", null).andExpect(status().isNotFound());
-
-        when(clients.plan(plan)).thenReturn(new PlanSummary(plan, learner, tutor, "TOAN", "THCS", "CONFIRMED"));
-        when(clients.gradebook(plan)).thenReturn(new Gradebook(List.of(plan), List.of(
-                new GradebookEntry(new Exam(UUID.randomUUID(), plan, tutor, learner, "PLACEMENT", "Đầu vào"), 40.0, List.of()),
-                new GradebookEntry(exam, 50.0, List.of())),
-                List.of(new Progress("Đại số", 50.0, 100.0, 50.0), new Progress("Hình học", 30.0, 0.0, -30.0))));
-        call(get("/api/v1/ai/learning/plans/" + plan + "/summary"), tutor, "TUTOR", null)
-                .andExpect(jsonPath("$.examsTaken").value(2)).andExpect(jsonPath("$.placementPercent").value(40.0))
-                .andExpect(jsonPath("$.text").value(containsString("Cần ôn: Hình học")));
-        call(get("/api/v1/ai/learning/plans/" + plan + "/summary"), UUID.randomUUID(), "TUTOR", null).andExpect(status().isForbidden());
     }
 }

@@ -179,8 +179,7 @@ export type ResultItem = {
 export type ExamResult = { exam: Exam; attempt: AttemptSummary; percent: number; byTopic: TopicScore[]; answersVisible: boolean; items: ResultItem[] };
 export type Gradebook = {
   planChain: string[];
-  exams: { exam: Exam; attempt: AttemptSummary | null; percent: number | null; byTopic: TopicScore[] }[];
-  progress: { topic: string; placementPercent: number | null; latestPercent: number | null; change: number | null }[];
+  exams: { exam: Exam; attempt: AttemptSummary | null; percent: number | null }[];
 };
 export type Trend = "IMPROVED" | "DECLINED" | "UNCLEAR" | "NOT_ENOUGH_DATA" | "NOT_COMPARABLE";
 /** cells: one per exam, null where it has no question of the topic. change: percentage points from the first exam to the last. */
@@ -193,6 +192,17 @@ export type ExamComparison = {
   topics: TopicLine[];
   warnings: { code: "DIFFERENT_TOPICS" | "HARDER" | "EASIER"; exam: number | null }[];
 };
+export type ReportSection = "SUMMARY" | "STRENGTHS" | "WEAKNESSES" | "ADVICE" | "NOTE";
+export type ReportFinding = { topic: string; text: string; evidence: string[] };
+/** What AI wrote about the results; only the tutor gets it. evidence: names of topics and places of questions. */
+export type ReportDraft = { strengths: ReportFinding[]; weaknesses: ReportFinding[]; advice: string[]; summary: string; simulated: boolean };
+/** content: what is published. The fields after publishedAt are null for everyone but the tutor. enoughData: AI has something to go on. */
+export type LearningReport = {
+  id: string; planId: string; examIds: string[]; status: "DRAFT" | "PUBLISHED"; metrics: ExamComparison; content: Partial<Record<ReportSection, string>> | null;
+  publishedAt: string | null; sections: ReportSection[] | null; aiContent: ReportDraft | null; tutorContent: Partial<Record<ReportSection, string>> | null;
+  enoughData: boolean | null; task: Omit<AiTask, "kind"> | null; updatedAt: string | null;
+};
+export type AnswerExplanation = { text: string; simulated: boolean };
 /** questionCount: approved questions of the shared bank. mergedInto: this name now belongs to another topic. */
 export type Topic = {
   id: string; subjectCode: string; levelCode: string; grade: number | null; name: string; status: "ACTIVE" | "HIDDEN";
@@ -231,7 +241,9 @@ export type DraftVersion = {
 };
 
 /** Settings read from a sentence. operationId goes with the task that follows, so both are one use. */
-export type AiPlan = { operationId: string; durationMinutes: number | null; config: DraftConfig; simulated: boolean };
+export type AiPlan = { operationId: string; durationMinutes: number | null; config: DraftConfig; simulated: boolean; basis: Standing[] };
+/** How the learner last did in a topic. weak and trend come from the server. */
+export type Standing = { topicId: string; topic: string; percent: number; trend: Trend; weak: boolean };
 /** GENERATE adds questions, REVIEW only remarks on them, the others change the questions the tutor named. */
 export type AiAction = "GENERATE" | "REPLACE" | "ADJUST" | "DISTRACTORS" | "EXPLANATION" | "METADATA" | "REVIEW";
 /** What a sentence asks for; questionIds is empty when it names no question. operationId as above, null when the task is a use of its own. */

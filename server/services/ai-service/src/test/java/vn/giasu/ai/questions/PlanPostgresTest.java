@@ -78,6 +78,18 @@ class PlanPostgresTest extends AiPostgresTest {
     }
 
     @Test
+    void theNextExamFavoursTheWeakTopic() throws Exception {
+        provider(mock::reply);
+        String body = """
+                {"operationId":"%s","userId":"%s","role":"TUTOR","subject":"TOAN","level":"THCS","grade":9,"topics":[%s],"learnerId":"%s","results":%s}""";
+        call(post("/api/v1/ai/internal/questions/plan"), SERVICE, "SERVICE", body.formatted(operation, tutor, TOPICS, UUID.randomUUID(),
+                "[{\"code\":\"t1\",\"percent\":90,\"trend\":\"IMPROVED\"},{\"code\":\"t2\",\"percent\":25,\"trend\":\"UNCLEAR\"}]")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.topics[*].code", contains("t1", "t2"))).andExpect(jsonPath("$.topics[*].weight", contains(1, 3))).andExpect(jsonPath("$.medium").value(50));
+        assertTrue(seen.getFirst().system().contains("chủ đề yếu có weight lớn nhất"));
+        call(post("/api/v1/ai/internal/questions/plan"), SERVICE, "SERVICE", body.formatted(UUID.randomUUID(), tutor, TOPICS, UUID.randomUUID(), "[]")).andExpect(status().isBadRequest());
+    }
+
+    @Test
     void writingTheExamAfterwardsIsTheSameUse() throws Exception {
         provider(p -> reply(answer("3", "0", "0/0/0", topic("t1", 1), "")));
         plan(operation, "3 câu căn bậc hai").andExpect(status().isOk());

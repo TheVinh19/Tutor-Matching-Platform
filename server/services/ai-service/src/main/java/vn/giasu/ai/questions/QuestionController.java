@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.RestController;
 import vn.giasu.ai.questions.EditIntent.Intent;
 import vn.giasu.ai.questions.ExamPlanner.Plan;
 import vn.giasu.ai.questions.QuestionEditor.Edited;
+import vn.giasu.ai.questions.QuestionExplainer.Explained;
 import vn.giasu.ai.questions.QuestionReviewer.Reviewed;
 import vn.giasu.ai.questions.QuestionWriter.Written;
 
@@ -20,13 +21,16 @@ class QuestionController {
     private final EditIntent intents;
     private final QuestionEditor editor;
     private final QuestionReviewer reviewer;
+    private final QuestionExplainer explainer;
 
-    QuestionController(ExamPlanner planner, QuestionWriter writer, EditIntent intents, QuestionEditor editor, QuestionReviewer reviewer) {
+    QuestionController(ExamPlanner planner, QuestionWriter writer, EditIntent intents, QuestionEditor editor, QuestionReviewer reviewer,
+                       QuestionExplainer explainer) {
         this.planner = planner;
         this.writer = writer;
         this.intents = intents;
         this.editor = editor;
         this.reviewer = reviewer;
+        this.explainer = explainer;
     }
 
     /** The use stays held for the questions that follow under the same operationId; without them it goes back after ten minutes. */
@@ -47,4 +51,8 @@ class QuestionController {
 
     @PostMapping("/review")
     Reviewed review(@Valid @RequestBody QuestionReviewer.Request r) { return reviewer.review(r); }
+
+    /** One question somebody has answered. The caller has checked that this person may see the right answer. */
+    @PostMapping("/explain")
+    Explained explain(@Valid @RequestBody QuestionExplainer.Request r) { return explainer.explain(r); }
 }

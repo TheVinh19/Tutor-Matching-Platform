@@ -20,9 +20,9 @@ test("saved settings come back; a topic that is gone does not", () => {
 });
 
 test("a sentence changes only what it says", () => {
-  assert.deepEqual(fromPlan({ operationId: "o", simulated: false, durationMinutes: null, config: { ...EMPTY, questionCount: 15, topics: [] } }), { count: "15" });
+  assert.deepEqual(fromPlan({ operationId: "o", simulated: false, basis: [], durationMinutes: null, config: { ...EMPTY, questionCount: 15, topics: [] } }), { count: "15" });
   assert.deepEqual(fromPlan({
-    operationId: "o", simulated: false, durationMinutes: 60, config: { questionCount: null, easy: 0, medium: 40, hard: 60, topics: [{ topicId: "a", weight: 2 }], note: "Có hình" },
+    operationId: "o", simulated: false, basis: [], durationMinutes: 60, config: { questionCount: null, easy: 0, medium: 40, hard: 60, topics: [{ topicId: "a", weight: 2 }], note: "Có hình" },
   }), { minutes: "60", easy: "0", medium: "40", hard: "60", weights: { a: "2" }, note: "Có hình" });
 });
 

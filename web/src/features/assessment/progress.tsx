@@ -12,9 +12,10 @@ import { useCatalog } from "@/features/tutors/catalog";
 import { defaultPick, MAX_COMPARED, signed, warningTexts } from "@/features/assessment/comparing";
 import { submittedExams } from "@/features/assessment/gradebook";
 import { examName, ScoreLine, TopicBars, TopicRadar, topicName } from "@/features/assessment/progress-charts";
+import { Reports } from "@/features/assessment/reports";
 import type { ExamComparison, Gradebook } from "@/types/api";
 
-/** /…/plans/[id]/progress: submitted exams of the period and its renewals side by side (P16). Every judgement comes from the server. */
+/** /…/plans/[id]/progress: submitted exams of the period and its renewals side by side (P16), and the tutor's reports on them. Every judgement comes from the server. */
 export function Progress({ planId, base }: { planId: string; base: "/learner" | "/tutor" }) {
   const { data: book, error, reload } = useLoad<Gradebook>(`/v1/assessments/plans/${planId}/gradebook`);
   const { subject, level } = useCatalog();
@@ -32,7 +33,7 @@ export function Progress({ planId, base }: { planId: string; base: "/learner" | 
         description={chained ? `Gồm bài của ${book!.planChain.length} kỳ nối tiếp (gia hạn).` : undefined} />
       {error ? <ErrorBox error={error} onRetry={() => void reload()} />
         : !book ? <p role="status" className="text-sm text-muted-foreground">Đang tải…</p>
-          : done.length < 2 ? <Empty>Cần ít nhất 2 bài đã nộp để so sánh. Hiện có {done.length} bài.</Empty> : (
+          : done.length < 1 ? <Empty>Chưa có bài nào được nộp. Kết quả hiện ở đây sau bài đầu tiên.</Empty> : (
             <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
               <fieldset className="grid gap-2 text-sm">
                 <legend className="mb-2 font-medium">Chọn bài để so sánh</legend>
@@ -53,10 +54,11 @@ export function Progress({ planId, base }: { planId: string; base: "/learner" | 
                 </div>
                 {done.length > MAX_COMPARED && <p className="text-xs text-muted-foreground">So tối đa {MAX_COMPARED} bài một lần.</p>}
               </fieldset>
-              {!enough ? <Empty>Chọn ít nhất 2 bài.</Empty>
+              {!enough ? <Empty>{done.length < 2 ? "Cần ít nhất 2 bài đã nộp để so sánh." : "Chọn ít nhất 2 bài để so sánh."}</Empty>
                 : result.error ? <ErrorBox error={result.error} onRetry={() => void result.reload()} />
                   : !result.data ? <><Skeleton className="h-64 rounded-xl" /><p role="status" className="sr-only">Đang so sánh…</p></>
                     : <div aria-busy={result.loading} className={cn("grid grid-cols-[minmax(0,1fr)] gap-4", result.loading && "opacity-60")}><Compared data={result.data} base={base} /></div>}
+              <Reports planId={planId} base={base} chosen={chosen} />
             </div>
           )}
     </>

@@ -113,6 +113,11 @@ public class AiService {
 
     /** Holds one use for all calls of this operation; refused as in {@link #admit}, 400 TOO_MANY_ITEMS, 409 OPERATION_REPEATED. */
     public Work begin(UUID operation, UUID user, String role, AiFeature feature, AiStep step, int items) {
+        return begin(operation, user, role, feature, step, items, null);
+    }
+
+    /** about: whose results the work is on, when that is somebody else. They go to the real provider only if that person may use it too. */
+    public Work begin(UUID operation, UUID user, String role, AiFeature feature, AiStep step, int items, UUID about) {
         AiLimits.Rule rule = limits.rule(feature, role).orElse(null);
         if (rule != null && rule.maxItems() != null && items > rule.maxItems()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "TOO_MANY_ITEMS", "Mỗi lần tối đa " + rule.maxItems());
@@ -120,7 +125,8 @@ public class AiService {
         Function<Config, Work> work = c -> new Work(operation, user, role, feature, step, c,
                 rule == null || rule.maxOutputTokens() == null ? c.maxTokens() : rule.maxOutputTokens());
         try {
-            Work w = work.apply(open(user, role, feature));
+            Config c = open(user, role, feature);
+            Work w = work.apply(about == null ? c : rollout.about(c, about));
             limits.hold(operation, user, role, feature, step);
             return w;
         } catch (ApiException e) {
@@ -185,6 +191,7 @@ public class AiService {
             if (reply.stop() == Stop.TRUNCATED) throw new AiFailure(Kind.UNFINISHED, "Câu trả lời bị cắt vì hết token (" + reply.reason() + ")");
             if (reply.stop() == Stop.BLOCKED) throw new AiFailure(Kind.UNFINISHED, "Mô hình dừng giữa chừng (" + reply.reason() + ")");
             if (reply.text() == null || reply.text().isBlank()) throw new AiFailure(Kind.UNFINISHED, "Mô hình trả về rỗng");
+            if (leaks(reply.text())) throw new AiFailure(Kind.BAD_FORMAT, "Câu trả lời chép lại hướng dẫn");
             T result = read.apply(reply.text().strip());
             save(w, p, reply, millisSince(start), Status.OK, null);
             return result;
@@ -196,6 +203,9 @@ public class AiService {
             throw failure;
         }
     }
+
+    /** A whole line of the fixed rules is never part of a real answer. */
+    private static boolean leaks(String answer) { return RULES.lines().filter(l -> l.startsWith("- ")).anyMatch(l -> answer.contains(l.substring(2))); }
 
     private static int millisSince(long start) { return (int) ((System.nanoTime() - start) / 1_000_000); }
 

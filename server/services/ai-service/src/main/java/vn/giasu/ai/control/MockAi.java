@@ -29,6 +29,8 @@ public class MockAi {
             case EDIT_INTENT -> MockEdit.intent(p.data(), message(asked));
             case QUESTION_EDIT -> MockEdit.changes(p.data(), message(asked), asked.contains("#mock-thieu-cau"));
             case QUESTION_REVIEW -> MockEdit.remarks(p.data());
+            case EXAM_ANALYSIS, REPORT -> MockReport.write(p.data());
+            case EXPLAIN, PRACTICE_ASK -> MockReport.explain(p.data(), message(asked));
             case CHAT, TEST -> REPLY;
         };
         // Roughly 4 characters per token, so the usage figures are not empty in a demo.

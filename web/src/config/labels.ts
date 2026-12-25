@@ -1,5 +1,5 @@
 import type { ChargeKind, ChargeStatus, EvidenceKind, FundKind, FundStatus, LedgerState, OrderStatus, PayoutLineResult, PayoutStatus, ReceiptStatus, ReconcileKind, ReconcileSource, ReconcileStatus, RecoveryView, Refund, RefundReason, WaitingReceipt,
-  AiCallStatus, AiFeature, AiMinorsRule, AiProvider, AnswerPolicy, CaseInfo, CaseOutcome, Channel, DraftVersion, ExamKind, ExamState, ExpEntry, Mode, PlanStatus, ProfileStatus, QuestionStatus, RankFlag, ReviewStatus, SessionStatus, Strike,
+  AiCallStatus, AiFeature, AiMinorsRule, AiProvider, AnswerPolicy, CaseInfo, CaseOutcome, Channel, DraftVersion, ExamKind, ExamState, ExpEntry, LearningReport, Mode, PlanStatus, ProfileStatus, QuestionStatus, RankFlag, ReportSection, ReviewStatus, SessionStatus, Strike,
   StrikeProposal, TicketCategory, TicketStatus, Topic, Trend,
 } from "@/types/api";
 
@@ -141,6 +141,11 @@ export const EXAM_STATE: Record<ExamState, [string, Tone]> = {
 /** What the server's comparison rules say about a topic or a whole exam. */
 export const TREND: Record<Trend, string> = {
   IMPROVED: "Tiến bộ", DECLINED: "Giảm", UNCLEAR: "Chưa rõ thay đổi", NOT_ENOUGH_DATA: "Chưa đủ dữ liệu", NOT_COMPARABLE: "Không so được",
+};
+export const REPORT_STATUS: Record<LearningReport["status"], [string, Tone]> = { DRAFT: ["Bản nháp", "outline"], PUBLISHED: ["Đã công bố", "success"] };
+/** In the order they are read. */
+export const REPORT_SECTION: Record<ReportSection, string> = {
+  SUMMARY: "Nhận xét chung", STRENGTHS: "Điểm mạnh", WEAKNESSES: "Cần ôn", ADVICE: "Việc nên làm", NOTE: "Ghi chú",
 };
 export const ANSWER_POLICY: Record<AnswerPolicy, string> = { AFTER_SUBMIT: "Ngay sau khi nộp", WHEN_RELEASED: "Khi tôi mở đáp án" };
 export const VERSION_REASON: Record<DraftVersion["reason"], string> = {

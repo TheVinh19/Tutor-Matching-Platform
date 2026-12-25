@@ -1,4 +1,4 @@
 package vn.giasu.ai.control;
 
 /** One kind of model call. A feature takes one or more of them. */
-public enum AiStep { CHAT, TEST, EXAM_PLAN, QUESTION_GENERATE, EDIT_INTENT, QUESTION_EDIT, QUESTION_REVIEW }
+public enum AiStep { CHAT, TEST, EXAM_PLAN, QUESTION_GENERATE, EDIT_INTENT, QUESTION_EDIT, QUESTION_REVIEW, EXAM_ANALYSIS, REPORT, EXPLAIN, PRACTICE_ASK }

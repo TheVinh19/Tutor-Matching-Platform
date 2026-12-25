@@ -19,6 +19,8 @@ final class MockPlan {
     private static final Pattern SHARE = Pattern.compile("(\\d{1,3})\\s*%\\s*(?:câu\\s+)?(dễ|trung bình|khó)");
     private static final Pattern LEVEL = Pattern.compile("(?U)\\b(dễ|khó)\\b");
 
+    private static final double WEAK = 60;
+
     private MockPlan() {}
 
     static String write(JsonNode data, String message) {
@@ -34,6 +36,11 @@ final class MockPlan {
                 t -> parts(t.path("name").stringValue()), (a, b) -> a, LinkedHashMap::new));
         List<Map<String, Object>> named = topics.entrySet().stream().filter(t -> t.getValue().stream().anyMatch(text::contains))
                 .map(t -> Map.<String, Object>of("code", t.getKey(), "weight", 1)).toList();
+        boolean next = data.path("results").size() > 0;
+        if (next && named.isEmpty()) {
+            named = data.path("results").valueStream().map(t -> Map.<String, Object>of("code", t.path("code").stringValue(), "weight", t.path("percent").doubleValue() < WEAK ? 3 : 1)).toList();
+        }
+        if (next && share.isEmpty()) share.putAll(Map.of("dễ", 30, "trung bình", 50, "khó", 20));
         String note = Arrays.stream(message.split("[,.;\\n]")).map(String::strip).filter(s -> !s.isEmpty() && !understood(s.toLowerCase(Locale.ROOT), topics))
                 .collect(Collectors.joining(". "));
         return JsonMapper.shared().writeValueAsString(Map.of("refusal", "NONE", "questionCount", number(COUNT, text),

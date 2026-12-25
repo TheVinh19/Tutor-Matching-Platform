@@ -32,7 +32,7 @@ import vn.giasu.common.web.ApiException;
 
 /** Writes the questions of an exam. What is still missing after the second round is reported. */
 @Component
-class QuestionWriter {
+public class QuestionWriter {
     /** code: made for one request; our ids never go out. */
     record Topic(@NotBlank @Size(max = 10) String code, @NotBlank @Size(max = 200) String name, Integer grade) {}
     record Cell(@NotBlank String topic, @Min(1) @Max(3) int difficulty, @Min(1) @Max(50) int count) {}
@@ -109,7 +109,7 @@ class QuestionWriter {
     }
 
     /** For a prompt: "môn Toán, cấp trung học cơ sở, lớp 9". */
-    static String course(String subject, String level, Integer grade) {
+    public static String course(String subject, String level, Integer grade) {
         return "môn " + SUBJECTS.getOrDefault(subject, subject) + ", cấp " + LEVELS.getOrDefault(level, level) + (grade == null ? "" : ", lớp " + grade);
     }
 
