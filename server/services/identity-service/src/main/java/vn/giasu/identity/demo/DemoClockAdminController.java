@@ -37,6 +37,8 @@ class DemoClockAdminController {
 
     private static final int MAX_STEPS = 2000;
     private static final Duration MAX_JUMP = Duration.ofDays(400);
+    /** A step runs all jobs due at that time, which can take minutes. */
+    private static final Duration RUN_JOBS = Duration.ofMinutes(10);
 
     /** Job order at each step: booking first, so services reading its results see them. */
     private final Map<String, RestClient> services = new LinkedHashMap<>();
@@ -49,13 +51,13 @@ class DemoClockAdminController {
                              @Value("${ASSESSMENT_SERVICE_URL:http://localhost:8086}") String assessment,
                              @Value("${NOTIFICATION_SERVICE_URL:http://localhost:8085}") String notification,
                              @Value("${CARE_SERVICE_URL:http://localhost:8087}") String care) {
-        services.put("booking", clients.create(booking + "/api/v1/bookings"));
+        services.put("booking", clients.create(booking + "/api/v1/bookings", RUN_JOBS));
         // Payment right after booking; it also moves the mock partner's clock and resets its data.
-        services.put("payment", clients.create(payment + "/api/v1/payments"));
-        services.put("tutor", clients.create(tutor + "/api/v1/tutors"));
-        services.put("assessment", clients.create(assessment + "/api/v1/assessments"));
-        services.put("notification", clients.create(notification + "/api/v1/notifications"));
-        services.put("care", clients.create(care + "/api/v1/care"));
+        services.put("payment", clients.create(payment + "/api/v1/payments", RUN_JOBS));
+        services.put("tutor", clients.create(tutor + "/api/v1/tutors", RUN_JOBS));
+        services.put("assessment", clients.create(assessment + "/api/v1/assessments", RUN_JOBS));
+        services.put("notification", clients.create(notification + "/api/v1/notifications", RUN_JOBS));
+        services.put("care", clients.create(care + "/api/v1/care", RUN_JOBS));
         this.dataSource = dataSource;
     }
 
