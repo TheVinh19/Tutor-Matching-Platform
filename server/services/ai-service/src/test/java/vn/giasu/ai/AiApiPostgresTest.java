@@ -41,9 +41,6 @@ import vn.giasu.ai.Clients.Gradebook;
 import vn.giasu.ai.Clients.GradebookEntry;
 import vn.giasu.ai.Clients.PlanSummary;
 import vn.giasu.ai.Clients.Progress;
-import vn.giasu.ai.Clients.Result;
-import vn.giasu.ai.Clients.ResultItem;
-import vn.giasu.ai.Clients.TopicScore;
 import vn.giasu.ai.control.AiClient;
 import vn.giasu.common.security.JwtIssuer;
 
@@ -234,20 +231,13 @@ class AiApiPostgresTest {
     }
 
     @Test
-    void explainsWrongAnswersAndSummarisesThePlan() throws Exception {
+    void summarisesThePlanAndNeverShowsExamAnswers() throws Exception {
         UUID learner = UUID.randomUUID();
         UUID tutor = UUID.randomUUID();
         UUID plan = UUID.randomUUID();
-        UUID examId = UUID.randomUUID();
-        Exam exam = new Exam(examId, plan, tutor, learner, "PERIODIC", "Bài định kỳ 1");
-        when(clients.examResult(examId)).thenReturn(new Result(exam, 50,
-                List.of(new TopicScore("Đại số", 1, 1, 100), new TopicScore("Hình học", 0, 1, 0)),
-                List.of(new ResultItem(1, "Đại số", "2 + 2 = ?", List.of("4", "5", "6", "7"), "A", "A", true, "Cộng hai số"),
-                        new ResultItem(2, "Hình học", "Tam giác có mấy cạnh?", List.of("4", "3", "5", "6"), "A", "B", false, "Tam giác có 3 cạnh"))));
-        call(get("/api/v1/ai/learning/exams/" + examId + "/explain"), learner, "LEARNER", null)
-                .andExpect(jsonPath("$.wrong.length()").value(1)).andExpect(jsonPath("$.wrong[0].correctText").value("3"))
-                .andExpect(jsonPath("$.review[0].topic").value("Hình học"));
-        call(get("/api/v1/ai/learning/exams/" + examId + "/explain"), UUID.randomUUID(), "LEARNER", null).andExpect(status().isForbidden());
+        Exam exam = new Exam(UUID.randomUUID(), plan, tutor, learner, "PERIODIC", "Bài định kỳ 1");
+        // the old "explain" API had no idea whether the tutor had opened the answers
+        call(get("/api/v1/ai/learning/exams/" + exam.id() + "/explain"), learner, "LEARNER", null).andExpect(status().isNotFound());
 
         when(clients.plan(plan)).thenReturn(new PlanSummary(plan, learner, tutor, "TOAN", "THCS", "CONFIRMED"));
         when(clients.gradebook(plan)).thenReturn(new Gradebook(List.of(plan), List.of(
