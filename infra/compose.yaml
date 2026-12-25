@@ -191,9 +191,12 @@ services:
       MAIL_PORT: ${MAIL_PORT:-1025}
       DB_USERNAME: notification_app
       DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?Required}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:19092
     depends_on:
       postgres:
         condition: service_healthy
+      kafka:
+        condition: service_started
 
   assessment-service:
     profiles: [app]
@@ -206,13 +209,15 @@ services:
       JWT_SECRET: ${JWT_SECRET:?Required}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
       BOOKING_SERVICE_URL: http://booking-service:8083
-      NOTIFICATION_SERVICE_URL: http://notification-service:8085
+      KAFKA_BOOTSTRAP_SERVERS: kafka:19092
       DB_URL: jdbc:postgresql://postgres:5432/assessment_db
       DB_USERNAME: assessment_app
       DB_PASSWORD: ${ASSESSMENT_DB_PASSWORD:-local_assessment_change_me}
     depends_on:
       postgres:
         condition: service_healthy
+      kafka:
+        condition: service_started
 
   care-service:
     profiles: [app]

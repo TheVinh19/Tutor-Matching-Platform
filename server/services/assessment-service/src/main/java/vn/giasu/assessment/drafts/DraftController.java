@@ -13,6 +13,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import org.springframework.http.HttpStatus;
@@ -40,6 +41,7 @@ import vn.giasu.assessment.questions.QuestionBank;
 import vn.giasu.assessment.questions.QuestionBank.Candidate;
 import vn.giasu.assessment.topics.Topics;
 import vn.giasu.assessment.topics.Topics.Topic;
+import vn.giasu.common.events.Outbox;
 import vn.giasu.common.web.ApiException;
 
 /**
@@ -68,6 +70,8 @@ class DraftController {
     record OrderRequest(@NotNull Integer revision, @NotNull List<@NotNull UUID> questionIds) {}
     record PickRequest(@NotNull @Min(1) @Max(50) Integer count, @Size(max = 20) List<@NotNull UUID> topicIds) {}
     record VersionRequest(@Size(max = 200) String note) {}
+    record AssignRequest(@NotNull UUID planId, @NotNull Integer revision, @NotNull Boolean shuffleOptions) {}
+    record Assigned(UUID examId) {}
     record RestoreRequest(@NotNull Integer revision) {}
     record DraftView(Draft draft, List<DraftQuestion> questions) {}
     record QuestionView(DraftQuestion question, int revision) {}
@@ -76,6 +80,8 @@ class DraftController {
     record DraftPage(List<DraftSummary> items, int page, int size, long total) {}
     record Validation(boolean ready, List<Issue> issues) {}
 
+    private static final Set<String> RUNNING = Set.of("CONFIRMED");
+    private static final Set<String> RUNNING_OR_ENDED = Set.of("CONFIRMED", "HOAN_TAT_NGHIA_VU", "KET_THUC_CO_HOAN_MOT_PHAN", "HET_KY_CON_NGHIA_VU");
     private static final DraftQuestion BLANK = new DraftQuestion(null, 0, "MULTIPLE_CHOICE", null, null, null, 2, "", List.of("", "", "", ""), null, "",
             0, false, true, "MANUAL", "TUTOR", null, null, false);
 
@@ -84,13 +90,15 @@ class DraftController {
     private final Topics topics;
     private final QuestionBank bank;
     private final BookingClient booking;
+    private final Outbox outbox;
 
-    DraftController(JdbcClient jdbc, Drafts drafts, Topics topics, QuestionBank bank, BookingClient booking) {
+    DraftController(JdbcClient jdbc, Drafts drafts, Topics topics, QuestionBank bank, BookingClient booking, Outbox outbox) {
         this.jdbc = jdbc;
         this.drafts = drafts;
         this.topics = topics;
         this.bank = bank;
         this.booking = booking;
+        this.outbox = outbox;
     }
 
     /** Empty, for one of my periods, or a copy of another draft or exam of mine. */
@@ -150,10 +158,7 @@ class DraftController {
         Draft d = r.status() == Status.ACTIVE ? drafts.find(id, tutor, " FOR UPDATE") : drafts.lock(id, tutor);
         Drafts.sameRevision(d, r.revision());
         if (r.planId() != null) {
-            PlanSummary plan = myPlan(tutor, r.planId());
-            if (!plan.subjectCode().equals(d.subjectCode()) || !plan.levelCode().equals(d.levelCode())) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "PLAN_MISMATCH", "Kỳ học này khác môn hoặc cấp với đề");
-            }
+            requireSameSubject(d, myPlan(tutor, r.planId()));
         }
         if (r.config() != null && r.config().topics() != null) r.config().topics().forEach(t -> topics.require(t.topicId(), d.subjectCode(), d.levelCode()));
         drafts.settings(id, r.planId() == null ? d.planId() : r.planId(), r.title() == null ? d.title() : r.title().strip(),
@@ -307,6 +312,45 @@ class DraftController {
         return view(id, d.tutorId());
     }
 
+    /**
+     * Gives the draft to the learner of one of my periods. The exam gets its own copy of the questions, so later edits never reach it.
+     * The draft stays and can be assigned again.
+     */
+    @PostMapping("/{id}/assign")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Transactional
+    Assigned assign(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody AssignRequest r) {
+        UUID tutor = caller(jwt);
+        PlanSummary plan = myPlan(tutor, r.planId());
+        UUID chain = booking.chain(plan.id()).getFirst().id();
+        Draft d = drafts.lock(id, tutor, r.revision());
+        requireSameSubject(d, plan);
+        if (!(d.kind().equals("FINAL") ? RUNNING_OR_ENDED : RUNNING).contains(plan.status())) {
+            throw new ApiException(HttpStatus.CONFLICT, "PLAN_NOT_ACTIVE", "Chỉ giao bài cho kỳ học đã chốt; kỳ đã kết thúc chỉ nhận bài cuối kỳ");
+        }
+        List<Issue> errors = DraftRules.check(drafts.questions(id), r.shuffleOptions()).stream().filter(i -> i.level() == DraftRules.Level.ERROR).toList();
+        if (!errors.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "DRAFT_INVALID", "Đề còn " + errors.size() + " lỗi, chưa giao được", errors);
+
+        UUID version = drafts.saveVersion(d, "ASSIGNED", null);
+        UUID exam = UUID.randomUUID();
+        jdbc.sql("""
+                INSERT INTO exams (id, plan_id, tutor_id, learner_id, kind, subject_code, level_code, title, question_count, duration_minutes, instructions,
+                    shuffle_options, snapshot_at, chain_id, draft_version_id)
+                SELECT :exam, :plan, tutor_id, :learner, kind, subject_code, level_code, title, (SELECT count(*) FROM draft_questions WHERE draft_id = :draft),
+                    duration_minutes, instructions, :shuffle, app_now(), :chain, :version FROM exam_drafts WHERE id = :draft""")
+                .param("exam", exam).param("plan", plan.id()).param("learner", plan.learnerId()).param("draft", id).param("shuffle", r.shuffleOptions())
+                .param("chain", chain).param("version", version).update();
+        jdbc.sql("""
+                INSERT INTO exam_questions (id, exam_id, position, source_question_id, topic_id, topic, difficulty, type, max_points, content,
+                    option_a, option_b, option_c, option_d, correct, explanation)
+                SELECT gen_random_uuid(), :exam, q.position, q.source_question_id, t.id, t.name, q.difficulty, q.type, q.max_points, q.content,
+                    nullif(q.option_a, ''), nullif(q.option_b, ''), nullif(q.option_c, ''), nullif(q.option_d, ''), q.correct, q.explanation
+                FROM draft_questions q JOIN topics t ON t.id = q.topic_id WHERE q.draft_id = :draft""").param("exam", exam).param("draft", id).update();
+        outbox.add("assessment.events", exam.toString(), "EXAM_ASSIGNED", Map.of("examId", exam, "planId", plan.id(), "learnerId", plan.learnerId(),
+                "tutorId", tutor, "kind", d.kind(), "title", d.title()));
+        return new Assigned(exam);
+    }
+
     /** The question with the fields of the request put over it. */
     private DraftQuestion edited(Draft d, DraftQuestion q, QuestionRequest r) {
         boolean newTopic = r.topicId() != null && !r.topicId().equals(q.topicId()); // the present one may be hidden by now, and may stay
@@ -322,6 +366,12 @@ class DraftController {
         PlanSummary plan = booking.plan(planId);
         if (!plan.tutorId().equals(tutor)) throw new ApiException(HttpStatus.NOT_FOUND, "PLAN_NOT_FOUND", "Không tìm thấy kỳ học");
         return plan;
+    }
+
+    private static void requireSameSubject(Draft d, PlanSummary plan) {
+        if (!plan.subjectCode().equals(d.subjectCode()) || !plan.levelCode().equals(d.levelCode())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "PLAN_MISMATCH", "Kỳ học này khác môn hoặc cấp với đề");
+        }
     }
 
     private DraftView view(UUID id, UUID tutor) { return new DraftView(drafts.get(id, tutor), drafts.questions(id)); }

@@ -6,6 +6,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import java.time.Duration;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,7 +31,8 @@ import vn.giasu.common.security.JwtIssuer;
  * The data is shared too, so each test uses its own accounts and its own subject code.
  */
 @Testcontainers(disabledWithoutDocker = true)
-@SpringBootTest(classes = AssessmentApplication.class, properties = "JWT_SECRET=test-secret-test-secret-test-secret-123")
+@SpringBootTest(classes = AssessmentApplication.class, properties = {"JWT_SECRET=test-secret-test-secret-test-secret-123",
+        "events.relay.enabled=false", "spring.kafka.listener.auto-startup=false"})
 abstract class ApiPostgresTest {
     @ServiceConnection
     static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
@@ -42,9 +45,9 @@ abstract class ApiPostgresTest {
     @Autowired JwtIssuer issuer;
     @Autowired JdbcClient jdbc;
     @MockitoBean BookingClient booking;
-    @MockitoBean Notifier notifier;
     MockMvc mvc;
     final UUID admin = UUID.randomUUID();
+    private final Map<UUID, PlanSummary> plans = new LinkedHashMap<>();
 
     @BeforeEach
     void setUp() {
@@ -64,8 +67,25 @@ abstract class ApiPostgresTest {
 
     static String json(String s) { return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n"); }
 
+    /** Call it again to change a period. A renewal is added after the period it continues. */
     void plan(UUID plan, UUID learner, UUID tutor, String subject, String status, UUID renewedFrom) {
-        when(booking.plan(plan)).thenReturn(new PlanSummary(plan, learner, tutor, subject, "THCS", status, renewedFrom));
+        plans.put(plan, new PlanSummary(plan, learner, tutor, subject, "THCS", status, renewedFrom));
+        for (PlanSummary p : plans.values()) {
+            when(booking.plan(p.id())).thenReturn(p);
+            when(booking.chain(p.id())).thenReturn(plans.values().stream().filter(x -> first(x).equals(first(p))).toList());
+        }
+    }
+
+    private UUID first(PlanSummary p) { return p.renewedFrom() == null ? p.id() : first(plans.get(p.renewedFrom())); }
+
+    /** Writes a draft for the period with `count` questions of the bank, assigns it and returns the exam id. */
+    String assign(UUID plan, UUID tutor, String kind, int count) throws Exception {
+        String draft = read(call(post(API + "/drafts"), tutor, "TUTOR", "{\"planId\":\"%s\",\"kind\":\"%s\",\"title\":\"Bài %s\"}".formatted(plan, kind, kind))
+                .andExpect(status().isCreated()), "$.draft.id");
+        int revision = read(call(post(API + "/drafts/" + draft + "/pick-from-bank"), tutor, "TUTOR", "{\"count\":" + count + "}")
+                .andExpect(status().isOk()), "$.draft.revision");
+        return read(call(post(API + "/drafts/" + draft + "/assign"), tutor, "TUTOR",
+                "{\"planId\":\"%s\",\"revision\":%d,\"shuffleOptions\":true}".formatted(plan, revision)).andExpect(status().isCreated()), "$.examId");
     }
 
     /** Creates a topic of the subject at level THCS and returns its id. */

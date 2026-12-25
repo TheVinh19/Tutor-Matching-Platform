@@ -44,10 +44,11 @@ class TopicApiPostgresTest extends ApiPostgresTest {
         UUID planId = UUID.randomUUID();
         UUID learner = UUID.randomUUID();
         UUID tutor = UUID.randomUUID();
-        plan(planId, learner, tutor, "TP2", "CONFIRMED", null);
-        String exam = read(call(post(API + "/exams"), tutor, "TUTOR", """
-                {"planId":"%s","kind":"PERIODIC","title":"Bài","questionCount":5,"durationMinutes":30,"topics":["đại số"]}""".formatted(planId))
-                .andExpect(status().isCreated()), "$.exam.id");
+        // Assigned the old way: only the name of the topic, and the questions are picked when the learner starts.
+        UUID exam = UUID.randomUUID();
+        jdbc.sql("""
+                INSERT INTO exams (id, plan_id, tutor_id, learner_id, kind, subject_code, level_code, title, topics, question_count, duration_minutes)
+                VALUES (?, ?, ?, ?, 'PERIODIC', 'TP2', 'THCS', 'Bài', 'đại số', 5, 30)""").params(exam, planId, tutor, learner).update();
 
         String algebra = jdbc.sql("SELECT id::text FROM topics WHERE subject_code = 'TP2' AND name = 'Đại số'").query(String.class).single();
         call(patch(API + "/admin/topics/" + algebra), admin, "ADMIN", "{\"name\":\"Đại số 9\"}").andExpect(jsonPath("$.name").value("Đại số 9"))

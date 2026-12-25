@@ -1,9 +1,7 @@
 package vn.giasu.assessment.exams;
 
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
@@ -16,7 +14,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import org.springframework.http.HttpStatus;
@@ -30,30 +27,23 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import vn.giasu.assessment.BookingClient;
 import vn.giasu.assessment.BookingClient.PlanSummary;
-import vn.giasu.assessment.Notifier;
 import vn.giasu.assessment.questions.QuestionBank;
 import vn.giasu.assessment.questions.QuestionBank.Candidate;
+import vn.giasu.common.events.Outbox;
 import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
 
 /**
- * P16 levels 1–2: the tutor of a confirmed period assigns placement, periodic and final exams; the learner (on the hirer's account)
- * takes each once: random questions by a 30/50/20 easy/medium/hard mix, shuffled options, a time limit. Late answers are graded
- * and flagged, never thrown away. Results are per topic; the gradebook follows the renewal chain.
+ * P16 levels 1–2: exams assigned from a draft (DraftController). The learner (on the hirer's account) takes each once with a time
+ * limit. Late answers are graded and flagged, never thrown away. Results are per topic; the gradebook covers the renewal chain.
  */
 @RestController
 class ExamController {
-    enum Kind { PLACEMENT, PERIODIC, MIDTERM, FINAL, CUSTOM }
-
-    record CreateRequest(@NotNull UUID planId, @NotNull Kind kind, @NotBlank @Size(max = 200) String title,
-                         @NotNull @Min(5) @Max(50) Integer questionCount, @NotNull @Min(5) @Max(180) Integer durationMinutes,
-                         @Size(max = 20) List<@NotBlank @Size(max = 100) String> topics) {}
     record Exam(UUID id, UUID planId, UUID tutorId, UUID learnerId, String kind, String subjectCode, String levelCode, String title,
-                String topics, int questionCount, int durationMinutes, OffsetDateTime createdAt) {}
+                String topics, int questionCount, int durationMinutes, String instructions, boolean shuffleOptions, OffsetDateTime createdAt) {}
     record AttemptSummary(UUID id, OffsetDateTime startedAt, OffsetDateTime deadlineAt, OffsetDateTime submittedAt, boolean late,
                           Integer correctCount, int total, String submitKind, Double score) {}
     record ExamView(Exam exam, AttemptSummary attempt) {}
@@ -83,11 +73,9 @@ class ExamController {
     }
 
     static final String LETTERS = "ABCD";
-    static final Set<String> ACTIVE = Set.of("CONFIRMED");
-    static final Set<String> FINAL_ALLOWED = Set.of("CONFIRMED", "HOAN_TAT_NGHIA_VU", "KET_THUC_CO_HOAN_MOT_PHAN", "HET_KY_CON_NGHIA_VU");
     private static final String EXAM = """
             SELECT id, plan_id, tutor_id, learner_id, kind, subject_code, level_code, title, topics, question_count, duration_minutes,
-                   created_at FROM exams""";
+                   instructions, shuffle_options, created_at FROM exams""";
     private static final String ATTEMPT = """
             SELECT id, started_at, deadline_at, submitted_at, late, correct_count, total, submit_kind, score FROM attempts""";
     private static final String ROWS = """
@@ -97,40 +85,12 @@ class ExamController {
 
     private final JdbcClient jdbc;
     private final BookingClient booking;
-    private final Notifier notifier;
+    private final Outbox outbox;
 
-    ExamController(JdbcClient jdbc, BookingClient booking, Notifier notifier) {
+    ExamController(JdbcClient jdbc, BookingClient booking, Outbox outbox) {
         this.jdbc = jdbc;
         this.booking = booking;
-        this.notifier = notifier;
-    }
-
-    @PostMapping("/api/v1/assessments/exams")
-    @PreAuthorize("hasRole('TUTOR')")
-    @ResponseStatus(HttpStatus.CREATED)
-    @Transactional
-    ExamView create(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody CreateRequest r) {
-        PlanSummary plan = booking.plan(r.planId());
-        UUID tutor = caller(jwt);
-        if (!plan.tutorId().equals(tutor)) throw new ApiException(HttpStatus.FORBIDDEN, "NOT_PLAN_TUTOR", "Không phải gia sư của kỳ học này");
-        if (!(r.kind() == Kind.FINAL ? FINAL_ALLOWED : ACTIVE).contains(plan.status())) {
-            throw new ApiException(HttpStatus.CONFLICT, "PLAN_NOT_ACTIVE", "Chỉ giao bài cho kỳ học đã chốt");
-        }
-        List<String> topics = r.topics() == null ? List.of() : r.topics().stream().map(String::strip).distinct().toList();
-        int available = candidates(plan.subjectCode(), plan.levelCode(), tutor, topics).size();
-        if (available < r.questionCount()) {
-            throw new ApiException(HttpStatus.CONFLICT, "NOT_ENOUGH_QUESTIONS",
-                    "Ngân hàng chỉ có " + available + " câu phù hợp, cần " + r.questionCount(), Map.of("available", available));
-        }
-        UUID id = UUID.randomUUID();
-        jdbc.sql("""
-                INSERT INTO exams (id, plan_id, tutor_id, learner_id, kind, subject_code, level_code, title, topics, question_count,
-                    duration_minutes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
-                .params(id, plan.id(), tutor, plan.learnerId(), r.kind().name(), plan.subjectCode(), plan.levelCode(), r.title().strip(),
-                        topics.isEmpty() ? null : String.join("\n", topics), r.questionCount(), r.durationMinutes())
-                .update();
-        notifier.send(plan.learnerId(), "EXAM_ASSIGNED", "Có bài kiểm tra mới", r.title().strip(), "EXAM", id);
-        return new ExamView(exam(id, false), null);
+        this.outbox = outbox;
     }
 
     @GetMapping("/api/v1/assessments/exams")
@@ -159,7 +119,7 @@ class ExamController {
                 .params(attemptId, id, e.learnerId(), e.durationMinutes(), questions.size()).update();
         for (int i = 0; i < questions.size(); i++) {
             jdbc.sql("INSERT INTO attempt_items (attempt_id, position, exam_question_id, option_order) VALUES (?, ?, ?, ?)")
-                    .params(attemptId, i + 1, questions.get(i), shuffledOrder(ThreadLocalRandom.current())).update();
+                    .params(attemptId, i + 1, questions.get(i), e.shuffleOptions() ? shuffledOrder(ThreadLocalRandom.current()) : LETTERS).update();
         }
         return attemptView(e, attempt(id, false).orElseThrow());
     }
@@ -207,7 +167,8 @@ class ExamController {
         double score = Scoring.score(correct * Scoring.pointsPerChoice(a.total(), 0));
         jdbc.sql("UPDATE attempts SET submitted_at = app_now(), submit_kind = 'LEARNER', late = ?, correct_count = ?, score = ? WHERE id = ?")
                 .params(late, correct, score, a.id()).update();
-        notifier.send(e.tutorId(), "EXAM_SUBMITTED", "Học sinh đã nộp bài", e.title() + ": " + correct + "/" + a.total(), "EXAM", id);
+        outbox.add("assessment.events", id.toString(), "EXAM_SUBMITTED", Map.of("examId", id, "planId", e.planId(), "learnerId", e.learnerId(),
+                "tutorId", e.tutorId(), "kind", e.kind(), "title", e.title(), "correctCount", correct, "total", a.total()));
         return result(e);
     }
 
@@ -289,12 +250,7 @@ class ExamController {
     }
 
     private Gradebook gradebook(PlanSummary plan) {
-        List<UUID> chain = new ArrayList<>(List.of(plan.id()));
-        PlanSummary cursor = plan;
-        while (cursor.renewedFrom() != null && chain.size() < 12) {
-            cursor = booking.plan(cursor.renewedFrom());
-            chain.add(0, cursor.id());
-        }
+        List<UUID> chain = booking.chain(plan.id()).stream().map(PlanSummary::id).toList();
         List<GradebookEntry> entries = new ArrayList<>();
         for (Exam e : jdbc.sql(EXAM + " WHERE plan_id IN (:chain) ORDER BY created_at").param("chain", chain).query(Exam.class).list()) {
             Optional<AttemptSummary> a = attempt(e.id(), false);

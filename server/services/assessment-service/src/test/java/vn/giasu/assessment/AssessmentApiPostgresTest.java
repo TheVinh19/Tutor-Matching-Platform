@@ -17,12 +17,6 @@ import org.junit.jupiter.api.Test;
 
 /** P16 question bank, exams, grading and gradebook on real PostgreSQL. */
 class AssessmentApiPostgresTest extends ApiPostgresTest {
-    String exam(UUID plan, UUID tutor, String kind, int count) throws Exception {
-        return JsonPath.read(call(post("/api/v1/assessments/exams"), tutor, "TUTOR", """
-                {"planId":"%s","kind":"%s","title":"Bài %s","questionCount":%d,"durationMinutes":30}""".formatted(plan, kind, kind, count))
-                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.exam.id");
-    }
-
     /** Displayed letters of the right answers, read from the stored option order (the API never reveals them before submit). */
     List<String> rightLetters(String examId) {
         return jdbc.sql("""
@@ -75,18 +69,13 @@ class AssessmentApiPostgresTest extends ApiPostgresTest {
         bank("TOAN", 11);
         String geometry = jdbc.sql("SELECT id::text FROM topics WHERE subject_code = 'TOAN' AND name = 'Hình học'").query(String.class).single();
 
-        String create = """
-                {"planId":"%s","kind":"PLACEMENT","title":"Đầu kỳ","questionCount":12,"durationMinutes":30}""".formatted(planId);
-        call(post("/api/v1/assessments/exams"), tutor, "TUTOR", create).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("NOT_ENOUGH_QUESTIONS"));
         call(post("/api/v1/assessments/questions"), tutor, "TUTOR", """
                 {"subjectCode":"TOAN","levelCode":"THCS","topicId":"%s","difficulty":2,"content":"Tổng ba góc tam giác?",
                  "options":["90","180","270","360"],"correct":"B","explanation":"Định lý tổng ba góc"}""".formatted(geometry)).andExpect(status().isCreated());
-        call(post("/api/v1/assessments/exams"), UUID.randomUUID(), "TUTOR", create).andExpect(status().isForbidden());
-        String examId = JsonPath.read(call(post("/api/v1/assessments/exams"), tutor, "TUTOR", create).andExpect(status().isCreated())
-                .andReturn().getResponse().getContentAsString(), "$.exam.id");
+        String examId = assign(planId, tutor, "PLACEMENT", 12);
         // Any number of exams of one kind per period.
-        exam(planId, tutor, "PLACEMENT", 5);
-        exam(planId, tutor, "MIDTERM", 5);
+        assign(planId, tutor, "PLACEMENT", 5);
+        assign(planId, tutor, "MIDTERM", 5);
 
         call(post("/api/v1/assessments/exams/" + examId + "/start"), UUID.randomUUID(), "LEARNER", null).andExpect(status().isForbidden());
         String attempt = call(post("/api/v1/assessments/exams/" + examId + "/start"), learner, "LEARNER", null)
@@ -110,17 +99,12 @@ class AssessmentApiPostgresTest extends ApiPostgresTest {
         call(get("/api/v1/assessments/exams/" + examId + "/result"), UUID.randomUUID(), "TUTOR", null).andExpect(status().isForbidden());
 
         // Late submission is still graded, flagged late.
-        String periodic = exam(planId, tutor, "PERIODIC", 5);
+        String periodic = assign(planId, tutor, "PERIODIC", 5);
         call(post("/api/v1/assessments/exams/" + periodic + "/start"), learner, "LEARNER", null).andExpect(status().isOk());
         jdbc.sql("UPDATE attempts SET deadline_at = now() - interval '1 minute' WHERE exam_id = ?").param(UUID.fromString(periodic)).update();
         call(post("/api/v1/assessments/exams/" + periodic + "/submit"), learner, "LEARNER", answers(rightLetters(periodic), 5))
                 .andExpect(jsonPath("$.attempt.late").value(true)).andExpect(jsonPath("$.percent").value(100.0));
         call(get("/api/v1/assessments/exams?planId=" + planId), learner, "LEARNER", null).andExpect(jsonPath("$", hasSize(4)));
-
-        plan(planId, learner, tutor, "TOAN", "REJECTED", null);
-        call(post("/api/v1/assessments/exams"), tutor, "TUTOR", """
-                {"planId":"%s","kind":"PERIODIC","title":"Giữa kỳ","questionCount":5,"durationMinutes":30}""".formatted(planId))
-                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PLAN_NOT_ACTIVE"));
     }
 
     @Test
@@ -135,12 +119,12 @@ class AssessmentApiPostgresTest extends ApiPostgresTest {
 
         // Placement was given while the first period was running.
         plan(first, learner, tutor, "ANH", "CONFIRMED", null);
-        String placement = exam(first, tutor, "PLACEMENT", 10);
+        String placement = assign(first, tutor, "PLACEMENT", 10);
         call(post("/api/v1/assessments/exams/" + placement + "/start"), learner, "LEARNER", null).andExpect(status().isOk());
         call(post("/api/v1/assessments/exams/" + placement + "/submit"), learner, "LEARNER", answers(rightLetters(placement), 4)).andExpect(status().isOk());
         plan(first, learner, tutor, "ANH", "HOAN_TAT_NGHIA_VU", null);
 
-        String periodic = exam(renewal, tutor, "PERIODIC", 10);
+        String periodic = assign(renewal, tutor, "PERIODIC", 10);
         call(post("/api/v1/assessments/exams/" + periodic + "/start"), learner, "LEARNER", null).andExpect(status().isOk());
         call(post("/api/v1/assessments/exams/" + periodic + "/submit"), learner, "LEARNER", answers(rightLetters(periodic), 9)).andExpect(status().isOk());
 
@@ -150,6 +134,9 @@ class AssessmentApiPostgresTest extends ApiPostgresTest {
         List<Double> changes = JsonPath.read(book, "$.progress[*].change");
         assertEquals(2, changes.size());
         call(get("/api/v1/assessments/plans/" + renewal + "/gradebook"), UUID.randomUUID(), "LEARNER", null).andExpect(status().isForbidden());
+        // The same book opened from the first period.
+        call(get("/api/v1/assessments/plans/" + first + "/gradebook"), tutor, "TUTOR", null).andExpect(jsonPath("$.planChain", hasSize(2)))
+                .andExpect(jsonPath("$.exams", hasSize(2)));
 
         call(get("/api/v1/assessments/internal/learners/signals"), learner, "LEARNER", null).andExpect(status().isForbidden());
         String signals = call(get("/api/v1/assessments/internal/learners/signals"), UUID.randomUUID(), "SERVICE", null)

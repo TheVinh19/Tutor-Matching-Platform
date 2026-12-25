@@ -1,0 +1,155 @@
+package vn.giasu.assessment;
+
+import static java.util.concurrent.TimeUnit.SECONDS;
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.hasSize;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.jayway.jsonpath.JsonPath;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/** T-04: a draft becomes an exam. The server checks it again, keeps a copy of its own and writes one event. */
+class AssignPostgresTest extends ApiPostgresTest {
+    @Autowired PlatformTransactionManager transactions;
+    final UUID tutor = UUID.randomUUID();
+    final UUID learner = UUID.randomUUID();
+    final UUID plan = UUID.randomUUID();
+
+    /** A midterm for the period with `questions` finished questions; the right answer is always C. */
+    String draft(String topic, int questions) throws Exception {
+        String id = read(call(post(API + "/drafts"), tutor, "TUTOR", "{\"planId\":\"" + plan + "\",\"title\":\"Giữa kỳ\",\"kind\":\"MIDTERM\"}")
+                .andExpect(status().isCreated()), "$.draft.id");
+        for (int i = 1; i <= questions; i++) {
+            call(post(API + "/drafts/" + id + "/questions"), tutor, "TUTOR", """
+                    {"question":{"topicId":"%s","difficulty":2,"content":"Câu số %d","options":["một","hai","ba","bốn"],"correct":"C","explanation":"Vì vậy"}}"""
+                    .formatted(topic, i)).andExpect(status().isCreated());
+        }
+        return id;
+    }
+
+    int revision(String draft) throws Exception { return read(call(get(API + "/drafts/" + draft), tutor, "TUTOR", null), "$.draft.revision"); }
+
+    void settings(String draft, String fields) throws Exception {
+        call(patch(API + "/drafts/" + draft), tutor, "TUTOR", "{\"revision\":" + revision(draft) + "," + fields + "}").andExpect(status().isOk());
+    }
+
+    ResultActions send(String draft, UUID to, int revision, boolean shuffle) throws Exception {
+        return call(post(API + "/drafts/" + draft + "/assign"), tutor, "TUTOR",
+                "{\"planId\":\"%s\",\"revision\":%d,\"shuffleOptions\":%b}".formatted(to, revision, shuffle));
+    }
+
+    @Test
+    void theExamIsACopyThatLaterEditsDoNotChange() throws Exception {
+        UUID first = UUID.randomUUID();
+        plan(first, learner, tutor, "AS1", "HOAN_TAT_NGHIA_VU", null);
+        plan(plan, learner, tutor, "AS1", "CONFIRMED", first);
+        String draft = draft(topic("AS1", "Đại số"), 3);
+        settings(draft, "\"durationMinutes\":60,\"instructions\":\"Không dùng máy tính\"");
+        String exam = read(send(draft, plan, revision(draft), false).andExpect(status().isCreated()), "$.examId");
+
+        call(get(API + "/exams?planId=" + plan), learner, "LEARNER", null).andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].exam.id").value(exam)).andExpect(jsonPath("$[0].exam.kind").value("MIDTERM"))
+                .andExpect(jsonPath("$[0].exam.questionCount").value(3)).andExpect(jsonPath("$[0].exam.durationMinutes").value(60))
+                .andExpect(jsonPath("$[0].exam.instructions").value("Không dùng máy tính"));
+        assertEquals(first, jdbc.sql("SELECT chain_id FROM exams WHERE id = ?::uuid").param(exam).query(UUID.class).single());
+        assertEquals("ASSIGNED", jdbc.sql("SELECT reason FROM draft_versions v JOIN exams e ON e.draft_version_id = v.id WHERE e.id = ?::uuid").param(exam)
+                .query(String.class).single());
+
+        call(post(API + "/exams/" + exam + "/start"), learner, "LEARNER", null).andExpect(jsonPath("$.items", hasSize(3)))
+                .andExpect(jsonPath("$.items[0].content").value("Câu số 1")).andExpect(jsonPath("$.items[0].options", contains("một", "hai", "ba", "bốn")));
+        List<String> questions = read(call(get(API + "/drafts/" + draft), tutor, "TUTOR", null), "$.questions[*].id");
+        int version = read(call(get(API + "/drafts/" + draft), tutor, "TUTOR", null), "$.questions[0].version");
+        call(patch(API + "/drafts/" + draft + "/questions/" + questions.get(0)), tutor, "TUTOR",
+                "{\"version\":" + version + ",\"content\":\"Câu đã sửa\",\"correct\":\"A\"}").andExpect(status().isOk());
+        call(post(API + "/drafts/" + draft + "/questions/bulk"), tutor, "TUTOR",
+                "{\"revision\":%d,\"action\":\"DELETE\",\"ids\":[\"%s\"]}".formatted(revision(draft), questions.get(2))).andExpect(status().isOk());
+
+        call(post(API + "/exams/" + exam + "/submit"), learner, "LEARNER", """
+                {"answers":[{"position":1,"choice":"C"},{"position":2,"choice":"C"},{"position":3,"choice":"A"}]}""")
+                .andExpect(jsonPath("$.items", hasSize(3))).andExpect(jsonPath("$.items[0].content").value("Câu số 1"))
+                .andExpect(jsonPath("$.items[0].correctOption").value("C")).andExpect(jsonPath("$.percent").value(66.7));
+
+        List<String> events = jdbc.sql("SELECT body FROM outbox WHERE topic = 'assessment.events' AND event_key = ? ORDER BY created_at").param(exam)
+                .query(String.class).list();
+        assertEquals(List.of("EXAM_ASSIGNED", "EXAM_SUBMITTED"), events.stream().map(e -> JsonPath.<String>read(e, "$.type")).toList());
+        for (String event : events) {
+            assertEquals(List.of(exam, "Giữa kỳ", learner.toString(), tutor.toString()), List.of(JsonPath.<String>read(event, "$.payload.examId"),
+                    JsonPath.<String>read(event, "$.payload.title"), JsonPath.<String>read(event, "$.payload.learnerId"),
+                    JsonPath.<String>read(event, "$.payload.tutorId")));
+        }
+        assertEquals(List.of(2, 3), List.of(JsonPath.<Integer>read(events.get(1), "$.payload.correctCount"), JsonPath.<Integer>read(events.get(1), "$.payload.total")));
+    }
+
+    @Test
+    void refusesAWrongPeriodAnOldRevisionAndAnUnfinishedDraft() throws Exception {
+        plan(plan, learner, tutor, "AS2", "CONFIRMED", null);
+        String draft = draft(topic("AS2", "Đại số"), 1);
+        long events = jdbc.sql("SELECT count(*) FROM outbox").query(Long.class).single();
+        int now = revision(draft);
+
+        UUID foreign = UUID.randomUUID();
+        plan(foreign, learner, UUID.randomUUID(), "AS2", "CONFIRMED", null);
+        send(draft, foreign, now, true).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("PLAN_NOT_FOUND"));
+        UUID other = UUID.randomUUID();
+        plan(other, learner, tutor, "AS2B", "CONFIRMED", null);
+        send(draft, other, now, true).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("PLAN_MISMATCH"));
+        send(draft, plan, now - 1, true).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DRAFT_CHANGED"));
+
+        plan(plan, learner, tutor, "AS2", "HOAN_TAT_NGHIA_VU", null);
+        send(draft, plan, now, true).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PLAN_NOT_ACTIVE"));
+        settings(draft, "\"kind\":\"FINAL\""); // a final exam may come after the last session
+
+        call(post(API + "/drafts/" + draft + "/questions"), tutor, "TUTOR", "{\"question\":{}}").andExpect(status().isCreated());
+        send(draft, plan, revision(draft), true).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("DRAFT_INVALID"))
+                .andExpect(jsonPath("$.details[*].code", hasItem("CONTENT_MISSING"))).andExpect(jsonPath("$.details[0].position").value(2));
+
+        call(get(API + "/exams?planId=" + plan), tutor, "TUTOR", null).andExpect(jsonPath("$", hasSize(0)));
+        assertEquals(events, jdbc.sql("SELECT count(*) FROM outbox").query(Long.class).single());
+        List<String> questions = read(call(get(API + "/drafts/" + draft), tutor, "TUTOR", null), "$.questions[*].id");
+        call(post(API + "/drafts/" + draft + "/questions/bulk"), tutor, "TUTOR",
+                "{\"revision\":%d,\"action\":\"DELETE\",\"ids\":[\"%s\"]}".formatted(revision(draft), questions.get(1))).andExpect(status().isOk());
+        send(draft, plan, revision(draft), true).andExpect(status().isCreated());
+    }
+
+    @Test
+    void assigningWaitsForAChangeInProgressAndRefusesTheOldRevision() throws Exception {
+        plan(plan, learner, tutor, "AS3", "CONFIRMED", null);
+        String draft = draft(topic("AS3", "Đại số"), 1);
+        int before = revision(draft);
+        try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
+            // What an autosave or a restore does: lock the draft, change a question, count the change.
+            Future<Integer> assigned = new TransactionTemplate(transactions).execute(tx -> {
+                jdbc.sql("SELECT id FROM exam_drafts WHERE id = ?::uuid FOR UPDATE").param(draft).query(UUID.class).single();
+                Future<Integer> waiting = pool.submit(() -> send(draft, plan, before, true).andReturn().getResponse().getStatus());
+                try {
+                    Thread.sleep(500);
+                } catch (InterruptedException e) {
+                    throw new IllegalStateException(e);
+                }
+                assertFalse(waiting.isDone());
+                jdbc.sql("UPDATE draft_questions SET content = 'Câu vừa sửa' WHERE draft_id = ?::uuid").param(draft).update();
+                jdbc.sql("UPDATE exam_drafts SET revision = revision + 1 WHERE id = ?::uuid").param(draft).update();
+                return waiting;
+            });
+            assertEquals(409, assigned.get(10, SECONDS));
+        }
+        String exam = read(send(draft, plan, revision(draft), true).andExpect(status().isCreated()), "$.examId");
+        call(post(API + "/exams/" + exam + "/start"), learner, "LEARNER", null).andExpect(jsonPath("$.items[0].content").value("Câu vừa sửa"));
+    }
+}

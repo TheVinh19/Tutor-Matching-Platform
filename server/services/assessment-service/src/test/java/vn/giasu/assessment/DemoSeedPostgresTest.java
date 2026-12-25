@@ -42,9 +42,7 @@ class DemoSeedPostgresTest extends ApiPostgresTest {
         UUID planId = UUID.randomUUID();
         UUID learner = UUID.randomUUID();
         plan(planId, learner, tutor, "TOAN", "CONFIRMED", null);
-        String exam = read(call(post(API + "/exams"), tutor, "TUTOR", """
-                {"planId":"%s","kind":"PLACEMENT","title":"Đầu vào","questionCount":30,"durationMinutes":45}""".formatted(planId))
-                .andExpect(status().isCreated()), "$.exam.id");
+        String exam = assign(planId, tutor, "PLACEMENT", 30);
         call(post(API + "/exams/" + exam + "/start"), learner, "LEARNER", null).andExpect(jsonPath("$.items", hasSize(30)));
     }
 }
