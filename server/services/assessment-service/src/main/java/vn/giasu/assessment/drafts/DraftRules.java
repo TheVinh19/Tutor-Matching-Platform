@@ -11,7 +11,7 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 
 /** What is wrong with a draft. It checks form only; whether the content is right is for the tutor to judge. */
-final class DraftRules {
+public final class DraftRules {
     enum Level { ERROR, WARNING }
 
     /** questionId and position are null when the problem is about the whole draft. */
@@ -60,6 +60,12 @@ final class DraftRules {
             repeated(issues, q, questions.subList(0, i));
         }
         return issues;
+    }
+
+    /** Whether the text stops being right when the options are shown in another order. */
+    public static boolean tiedToOrder(String explanation, List<String> options) {
+        return NAMES_A_LETTER.matcher(nfc(explanation)).find()
+                || options.stream().map(o -> nfc(o).strip()).anyMatch(o -> POINTS_AT_OPTIONS.matcher(o).find() || LISTS_LETTERS.matcher(o).find());
     }
 
     /** Copies and earlier versions keep the mark; it goes away when the tutor writes the text anew. */

@@ -2,11 +2,13 @@ package vn.giasu.assessment.exams;
 
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Random;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -54,6 +56,8 @@ public class Exams {
     }
 
     static final String LETTERS = "ABCD";
+    /** SQL: until when answers to an attempt are taken, because the last ones may still be on their way at the deadline. */
+    public static final String CUT_OFF = "deadline_at + make_interval(secs => 60)";
     private static final String EXAM = """
             SELECT id, plan_id, tutor_id, learner_id, kind, subject_code, level_code, title, topics, question_count, duration_minutes, instructions,
                    shuffle_options, open_at, due_at, answer_policy, answers_released_at, cancelled_at, tutor_comment, created_at FROM exams""";
@@ -74,6 +78,18 @@ public class Exams {
     private final JdbcClient jdbc;
 
     Exams(JdbcClient jdbc) { this.jdbc = jdbc; }
+
+    /** While an exam runs, its learner gets no help from self practice. */
+    public boolean taking(UUID learner) {
+        return jdbc.sql("SELECT EXISTS (SELECT 1 FROM attempts WHERE learner_id = ? AND submitted_at IS NULL AND " + CUT_OFF + " > app_now())").param(learner)
+                .query(Boolean.class).single();
+    }
+
+    public static String shuffledOrder(Random rnd) {
+        List<String> order = new ArrayList<>(List.of("A", "B", "C", "D"));
+        Collections.shuffle(order, rnd);
+        return String.join("", order);
+    }
 
     Exam get(UUID id) { return find(id, ""); }
 

@@ -6,12 +6,10 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Random;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Function;
@@ -30,7 +28,7 @@ import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
 
 /**
- * The learner's one attempt at an exam: started once, saved answer by answer, closed exactly once. Answers are taken until GRACE_SECONDS
+ * The learner's one attempt at an exam: started once, saved answer by answer, closed exactly once. Answers are taken until a minute
  * after the deadline, because the last ones may still be on their way; from then on only what is saved counts, whoever closes the attempt.
  */
 @Component
@@ -50,8 +48,7 @@ class Attempts {
     record AttemptView(UUID attemptId, UUID examId, OffsetDateTime deadlineAt, OffsetDateTime now, List<ItemView> items) {}
     private record Open(UUID id, UUID examId, OffsetDateTime submittedAt, boolean over) {}
 
-    private static final int GRACE_SECONDS = 60;
-    private static final String CUT_OFF = "deadline_at + make_interval(secs => " + GRACE_SECONDS + ")";
+    private static final String CUT_OFF = Exams.CUT_OFF;
     private static final String OPEN = "SELECT id, exam_id, submitted_at, " + CUT_OFF + " <= app_now() AS over FROM attempts";
 
     private final JdbcClient jdbc;
@@ -88,7 +85,7 @@ class Attempts {
                 .params(attemptId, questions.size(), examId).update();
         for (int i = 0; i < questions.size(); i++) {
             jdbc.sql("INSERT INTO attempt_items (attempt_id, position, exam_question_id, option_order) VALUES (?, ?, ?, ?)")
-                    .params(attemptId, i + 1, questions.get(i), e.shuffleOptions() ? shuffledOrder(ThreadLocalRandom.current()) : Exams.LETTERS).update();
+                    .params(attemptId, i + 1, questions.get(i), e.shuffleOptions() ? Exams.shuffledOrder(ThreadLocalRandom.current()) : Exams.LETTERS).update();
         }
         return view(e);
     }
@@ -185,14 +182,6 @@ class Attempts {
         List<ItemView> items = exams.rows(a.id()).stream()
                 .map(r -> new ItemView(r.position(), r.topic(), r.content(), r.displayed(), r.shown(r.answer()), r.answerVersion(), r.answerId())).toList();
         return new AttemptView(a.id(), e.id(), a.deadlineAt(), AppTime.now(), items);
-    }
-
-    static String shuffledOrder(Random rnd) {
-        List<Character> order = new ArrayList<>(List.of('A', 'B', 'C', 'D'));
-        Collections.shuffle(order, rnd);
-        StringBuilder sb = new StringBuilder();
-        order.forEach(sb::append);
-        return sb.toString();
     }
 
     /** An exam assigned before exams had questions of their own: pick them from the bank once and keep the copy. */

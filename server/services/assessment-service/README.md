@@ -18,6 +18,8 @@ Khảo thí mức 2 theo P16 trong `Tai lieu/Yeu_cau_du_an_gia_su.docx`. Cổng 
 - Báo cáo học tập (`exams/Reports`): số liệu do `Comparison` tính và chốt trong báo cáo; AI chỉ viết nháp vào `ai_content`, chữ gửi học sinh là `tutor_content` do gia sư sửa. Mỗi tập bài có một báo cáo. Công bố thì chép các phần được chia sẻ sang `published_content`, nên học sinh không bao giờ đọc bản nháp.
 - Giải thích câu sai (`exams/ExplainController`): chỉ khi `Exams.answersVisible` cho phép; lời giải thích lưu theo câu và phương án để không hỏi AI hai lần.
 - Đề tiếp theo: `Exams.standings` lấy kết quả gần nhất của từng chủ đề trong chuỗi kỳ, `ai-plan` đổi thành cấu hình đề để gia sư xem lại.
+- Tự luyện (`practice/`): học sinh tự tạo đề Luyện tập hoặc Thi thử, có hay không có gia sư. Câu lấy từ ngân hàng trước, AI viết phần thiếu. Không mở được khi đang làm bài chính thức, và không dùng câu của bài mà học sinh chưa được xem đáp án. Kết quả chỉ học sinh thấy: không vào bảng điểm, báo cáo hay tín hiệu chăm sóc. Phiên quá giờ hoặc tác vụ AI chết được chốt ở lần mở sau, không cần job.
+- Câu tự luyện do AI viết không vào ngân hàng. Học sinh báo câu sai, admin xem ở `/admin/questions` và gỡ được câu của ngân hàng.
 - Profile `demo` nạp danh mục chủ đề của mọi môn và 64 câu Toán 9 tự soạn (`db/demo`). Đặt lại demo giữ hai phần này.
 - Đọc kỳ học từ booking và nhờ ai-service soạn nội dung qua API nội bộ; cung cấp tín hiệu điểm cho care-service.
 - Ngoài phạm vi: lộ trình mẫu, đăng ký theo khóa học, LMS.

@@ -15,11 +15,11 @@ import vn.giasu.assessment.exams.Exams.Graded;
  */
 public record Comparison(List<Double> averageDifficulty, Change overall, List<Line> topics, List<Warning> warnings) {
     /** With fewer questions a percentage says nothing about a topic. */
-    static final int MIN_QUESTIONS = 4;
+    public static final int MIN_QUESTIONS = 4;
     /** Percentage points from which a difference is called progress or decline. */
     static final double MIN_CHANGE = 20;
     /** Below this share of right answers a topic counts as weak. */
-    static final double WEAK_PERCENT = 60;
+    public static final double WEAK_PERCENT = 60;
     /** Totals are compared only if the topics found in every exam make up this share of each of them, in percent. */
     static final int SHARED_PERCENT = 60;
     /** How far the average difficulty (1 easy to 3 hard) may lie from that of the first exam before a warning. */

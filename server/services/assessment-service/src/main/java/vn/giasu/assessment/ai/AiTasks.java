@@ -33,7 +33,7 @@ import vn.giasu.common.web.ApiException;
 public class AiTasks {
     /** What a task works on. At most one runs for each. */
     public enum On {
-        DRAFT("draft_id", "đề này"), REPORT("report_id", "báo cáo này");
+        DRAFT("draft_id", "đề này"), REPORT("report_id", "báo cáo này"), PRACTICE("practice_id", "đề luyện này");
 
         private final String column;
         private final String name;

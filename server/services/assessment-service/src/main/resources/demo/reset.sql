@@ -9,6 +9,8 @@ DELETE FROM exams;
 DELETE FROM ai_proposals;
 DELETE FROM ai_tasks;
 DELETE FROM learning_reports;
+DELETE FROM practice_questions;
+DELETE FROM practice_sessions;
 DELETE FROM draft_versions;
 DELETE FROM draft_questions;
 DELETE FROM exam_drafts;

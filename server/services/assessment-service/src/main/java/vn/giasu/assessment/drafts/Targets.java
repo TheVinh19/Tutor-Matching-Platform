@@ -7,13 +7,13 @@ import java.util.stream.IntStream;
 import vn.giasu.assessment.drafts.DraftConfig.TopicWeight;
 
 /** How many questions of each topic and difficulty an exam gets. Worked out here so that a model never decides it. */
-final class Targets {
-    record Target(UUID topicId, int difficulty, int count) {}
+public final class Targets {
+    public record Target(UUID topicId, int difficulty, int count) {}
 
     private Targets() {}
 
     /** Needs a number of questions and at least one topic. Without a mix: 30/50/20, as when questions are taken from the bank. */
-    static List<Target> of(DraftConfig c) {
+    public static List<Target> of(DraftConfig c) {
         int n = c.questionCount();
         int[] topics = shares(n, c.topics().stream().mapToInt(TopicWeight::weight).toArray());
         int[] levels = c.easy() == null ? shares(n, 30, 50, 20) : shares(n, c.easy(), c.medium(), c.hard());

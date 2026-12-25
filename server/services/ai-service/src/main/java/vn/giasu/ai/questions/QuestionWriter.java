@@ -15,11 +15,14 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 import vn.giasu.ai.control.AiAnswer;
+import vn.giasu.ai.control.AiFailure;
+import vn.giasu.ai.control.AiFailure.Kind;
 import vn.giasu.ai.control.AiFeature;
 import vn.giasu.ai.control.AiSchema;
 import vn.giasu.ai.control.AiService;
@@ -30,7 +33,10 @@ import vn.giasu.ai.questions.Batches.Call;
 import vn.giasu.ai.questions.QuestionCheck.Raw;
 import vn.giasu.common.web.ApiException;
 
-/** Writes the questions of an exam. What is still missing after the second round is reported. */
+/**
+ * Writes the questions of an exam, or of a learner who practises alone. What is still missing after the second round is reported. No adult looks
+ * at practice questions, so the model solves each one again without seeing its own answer, and only those with the same answer are kept.
+ */
 @Component
 public class QuestionWriter {
     /** code: made for one request; our ids never go out. */
@@ -41,7 +47,7 @@ public class QuestionWriter {
                 @NotEmpty @Size(max = 20) List<@NotNull @Valid Topic> topics, @NotEmpty @Size(max = 60) List<@NotNull @Valid Cell> cells,
                 @Size(max = 1000) String message) {}
     /** avoid: questions that must not come again. */
-    record Request(@NotNull UUID operationId, @NotNull UUID userId, @NotNull @Pattern(regexp = "TUTOR") String role, @NotNull @Valid Spec spec,
+    record Request(@NotNull UUID operationId, @NotNull UUID userId, @NotNull @Pattern(regexp = "TUTOR|LEARNER") String role, @NotNull @Valid Spec spec,
                    @Size(max = 200) List<@NotNull String> avoid) {}
     record Question(String content, List<String> options, String correct, String explanation, String topic, int difficulty) {}
     /** simulated: written by the mock provider. */
@@ -49,6 +55,11 @@ public class QuestionWriter {
 
     private record Data(String subject, String level, Integer grade, List<Topic> topics, List<Cell> questions, List<String> avoid) {}
     private record Answer(String refusal, List<Raw> questions) implements AiAnswer {}
+    private record Unsolved(String ref, String content, List<String> options) {}
+    private record ToSolve(String subject, String level, Integer grade, List<Unsolved> questions) {}
+    /** correct counts from 0; anything else: no option is right, or not exactly one. */
+    private record Solution(String ref, Integer correct) {}
+    private record Solved(String refusal, List<Solution> answers) implements AiAnswer {}
 
     private static final int AVOID_LENGTH = 200;
 
@@ -64,6 +75,13 @@ public class QuestionWriter {
             """ + Field.rules(FIELDS) + """
             - Không lặp lại câu trong "avoid", kể cả khi chỉ đổi cách diễn đạt.
             - refusal: "NONE" khi soạn được. "OUT_OF_SCOPE" khi yêu cầu không phải là soạn câu hỏi của môn học này, khi đó questions để trống.
+            """;
+
+    private static final String SOLVE = """
+            Trả về JSON theo schema:
+            - answers: mỗi câu một phần tử, ref là mã của câu.
+            - correct: số thứ tự của phương án đúng, tính từ 0. Ghi -1 khi không có phương án nào đúng, có nhiều phương án đúng hoặc đề thiếu dữ kiện.
+            - refusal: luôn là "NONE".
             """;
 
     private final AiService ai;
@@ -84,12 +102,13 @@ public class QuestionWriter {
         }
         List<String> avoid = r.avoid() == null ? List.of() : r.avoid();
         QuestionCheck found = new QuestionCheck(spec.cells(), avoid);
-        Work work = ai.begin(r.operationId(), r.userId(), r.role(), AiFeature.GENERATE, AiStep.QUESTION_GENERATE, spec.cells().stream().mapToInt(Cell::count).sum());
+        boolean practice = r.role().equals("LEARNER");
+        Work work = ai.begin(r.operationId(), r.userId(), r.role(), practice ? AiFeature.PRACTICE : AiFeature.GENERATE, AiStep.QUESTION_GENERATE, spec.cells().stream().mapToInt(Cell::count).sum());
         try {
             var run = batches.run(size -> {
                 List<String> taken = shortened(Stream.concat(avoid.stream(), found.items().stream().map(Question::content)));
                 return split(found.missing(), size).stream()
-                        .map(cells -> new Call<>(wait -> ask(work, spec, cells, taken, wait), a -> a.questions().forEach(found::add))).toList();
+                        .map(cells -> new Call<>(wait -> practice ? agreed(work, spec, cells, taken, wait) : ask(work, spec, cells, taken, wait), a -> a.questions().forEach(found::add))).toList();
             });
             if (found.items().isEmpty()) throw run.failure("Yêu cầu không phải là soạn câu hỏi cho môn học này.");
             return new Written(found.items(), found.missing(), work.provider(), work.model(), work.simulated());
@@ -98,11 +117,36 @@ public class QuestionWriter {
         }
     }
 
+    /** The questions of one batch on which the model agrees with itself. The two calls share the time of one. */
+    private Answer agreed(Work work, Spec spec, List<Cell> cells, List<String> taken, Duration wait) {
+        long end = System.nanoTime() + wait.toNanos();
+        Answer written = ask(work, spec, cells, taken, wait);
+        if (written.refused()) return written;
+        List<Raw> all = written.questions().stream().filter(q -> q != null && q.content() != null && q.options() != null && q.correct() != null).toList();
+        if (all.isEmpty()) return new Answer("NONE", all);
+        List<Unsolved> questions = IntStream.range(0, all.size()).mapToObj(i -> new Unsolved("q" + (i + 1), all.get(i).content(), all.get(i).options())).toList();
+        Duration left = Duration.ofNanos(end - System.nanoTime());
+        if (!left.isPositive()) throw new AiFailure(Kind.UNAVAILABLE, "Hết thời gian trước khi giải lại");
+        String task = "Bạn giải các câu trắc nghiệm " + course(spec.subject(), spec.level(), spec.grade()) + ". Mỗi câu tự giải từ đầu rồi mới chọn phương án.";
+        Map<String, Map<String, Object>> fields = AiSchema.fields();
+        fields.put("ref", AiSchema.oneOf(questions.stream().map(Unsolved::ref).toList()));
+        fields.put("correct", AiSchema.NUMBER);
+        Solved solved = ai.call(new Work(work.operation(), work.user(), work.role(), work.feature(), AiStep.QUESTION_SOLVE, work.config(), work.maxTokens()),
+                new Ask(task, SOLVE, new ToSolve(spec.subject(), spec.level(), spec.grade(), questions), null,
+                        AiSchema.answer(Map.of("answers", AiSchema.listOf(AiSchema.object(fields))))), left,
+                text -> AiAnswer.read(json, text, Solved.class, a -> a.answers() != null));
+        if (solved.refused()) return new Answer("NONE", List.of());
+        return new Answer("NONE", IntStream.range(0, all.size())
+                .filter(i -> solved.answers().stream().anyMatch(s -> s != null && ("q" + (i + 1)).equals(s.ref()) && all.get(i).correct().equals(s.correct())))
+                .mapToObj(all::get).toList());
+    }
+
     private Answer ask(Work work, Spec spec, List<Cell> cells, List<String> taken, Duration wait) {
         Set<String> used = cells.stream().map(Cell::topic).collect(Collectors.toSet());
         List<Topic> topics = spec.topics().stream().filter(t -> used.contains(t.code())).toList();
         String task = "Bạn soạn câu hỏi trắc nghiệm " + course(spec.subject(), spec.level(), spec.grade())
-                + ", theo chương trình giáo dục phổ thông 2018 của Việt Nam. Người dùng là gia sư đang soạn đề cho học sinh.";
+                + ", theo chương trình giáo dục phổ thông 2018 của Việt Nam. Người dùng là "
+                + (work.feature() == AiFeature.PRACTICE ? "học sinh đang tự luyện, nên lời giải phải đủ để tự hiểu." : "gia sư đang soạn đề cho học sinh.");
         Map<String, Object> schema = AiSchema.answer(Map.of("questions", AiSchema.listOf(AiSchema.object(Field.schemas(FIELDS, topics.stream().map(Topic::code).toList())))));
         return ai.call(work, new Ask(task, OUTPUT, new Data(spec.subject(), spec.level(), spec.grade(), topics, cells, taken), spec.message(), schema), wait,
                 text -> AiAnswer.read(json, text, Answer.class, a -> a.questions() != null));

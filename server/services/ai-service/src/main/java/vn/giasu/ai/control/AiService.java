@@ -211,7 +211,8 @@ public class AiService {
 
     /** A log that cannot be written must not break the feature. */
     private void save(Work w, Prompt p, Reply reply, Integer millis, Status status, String error) {
-        String reason = PiiMasker.mask(error);
+        boolean numbersOnly = w.feature() == AiFeature.PRACTICE || w.step() == AiStep.PRACTICE_ASK; // what a learner practises stays out of the log
+        String reason = numbersOnly && status == Status.INVALID ? null : PiiMasker.mask(error); // it may quote the answer
         Function<String, String> mask = p.schema() == null ? PiiMasker::mask : PiiMasker::maskQuestion;
         try {
             jdbc.sql("""
@@ -219,7 +220,8 @@ public class AiService {
                                          tokens_thinking, latency_ms, status, error_message)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
                     .params(w.user(), w.role(), w.feature().name(), w.step().name(), w.operation(), w.provider(), w.model(),
-                            p.system() == null ? p.user() : p.system() + "\n\n" + p.user(), reply == null ? null : mask.apply(reply.text()),
+                            numbersOnly ? "" : p.system() == null ? p.user() : p.system() + "\n\n" + p.user(),
+                            reply == null || numbersOnly ? null : mask.apply(reply.text()),
                             reply == null ? null : reply.tokensIn(), reply == null ? null : reply.tokensOut(), reply == null ? null : reply.tokensThinking(), millis,
                             status.name(), reason != null && reason.length() > 500 ? reason.substring(0, 500) : reason)
                     .update();
