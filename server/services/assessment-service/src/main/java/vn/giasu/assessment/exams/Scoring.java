@@ -17,5 +17,5 @@ final class Scoring {
     static double percent(double earned, double max) { return max == 0 ? 0 : round(earned / max * 100, 10); }
 
     /** Half up. The tiny addition keeps an exact half (5 of 16 is 31.25%) from falling below itself in binary. */
-    private static double round(double value, int unit) { return Math.round(value * unit + 1e-7) / (double) unit; }
+    static double round(double value, int unit) { return Math.round(value * unit + 1e-7) / (double) unit; }
 }

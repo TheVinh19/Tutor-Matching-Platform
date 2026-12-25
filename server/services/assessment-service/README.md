@@ -10,7 +10,7 @@ Khảo thí mức 2 theo P16 trong `Tai lieu/Yeu_cau_du_an_gia_su.docx`. Cổng 
 - `Exams.answersVisible` là quy tắc duy nhất quyết định ai được xem đáp án đúng và lời giải. API mới trả đáp án phải đi qua hàm này. CSKH không đọc được bài làm và điểm.
 - Mỗi bài giữ một bản chụp câu hỏi (`exam_questions`): sửa đề hoặc ngân hàng sau khi giao không đổi bài và không đổi kết quả.
 - Giao bài, thu hồi bài và nộp bài ghi sự kiện qua `outbox` lên topic Kafka `assessment.events`; notification-service đọc để báo cho học sinh hoặc gia sư.
-- Bảng điểm nối qua mọi kỳ gia hạn, so sánh đầu vào với bài gần nhất theo chủ đề.
+- Bảng điểm nối qua mọi kỳ gia hạn. `Comparison` so 2–6 bài trong chuỗi theo chủ đề và cả bài. Mọi ngưỡng (đủ câu, mức thay đổi, phạm vi chung, độ khó) nằm trong lớp này; web và AI chỉ trình bày lại.
 - Profile `demo` nạp danh mục chủ đề của mọi môn và 64 câu Toán 9 tự soạn (`db/demo`). Đặt lại demo giữ hai phần này.
 - Đọc kỳ học từ booking qua API nội bộ; cung cấp bảng điểm cho ai-service và tín hiệu điểm cho care-service.
 - Ngoài phạm vi: lộ trình mẫu, đăng ký theo khóa học, LMS; sinh nháp câu hỏi bằng Gemini làm khi ai-service tích hợp Gemini.

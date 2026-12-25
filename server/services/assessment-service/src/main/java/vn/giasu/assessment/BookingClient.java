@@ -44,7 +44,7 @@ public class BookingClient {
         }
     }
 
-    private static ApiException notFound() {
+    public static ApiException notFound() {
         return new ApiException(HttpStatus.NOT_FOUND, "PLAN_NOT_FOUND", "Không tìm thấy kỳ học");
     }
 }

@@ -1,6 +1,8 @@
 package vn.giasu.assessment.exams;
 
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -9,6 +11,9 @@ import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
+import vn.giasu.assessment.exams.Comparison.Change;
+import vn.giasu.assessment.exams.Comparison.Line;
+import vn.giasu.assessment.exams.Comparison.Warning;
 import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
 
@@ -26,6 +31,10 @@ public class Exams {
     enum State { SCHEDULED, OPEN, IN_PROGRESS, SUBMITTED, MISSED, CANCELLED }
     record ExamView(Exam exam, AttemptSummary attempt, State state) {}
     record TopicScore(String topic, int correct, int total, double percent) {}
+    record Compared(List<Taken> exams, Change overall, List<Line> topics, List<Warning> warnings) {}
+    record Taken(Exam exam, AttemptSummary attempt, double percent, double averageDifficulty) {}
+    /** One question of an attempt under the topic it counts for today: a merged topic counts as the one that replaced it. */
+    record Graded(UUID topicId, String topic, Integer grade, int difficulty, boolean correct) {}
     /** One question of an attempt. answer and rightAnswer are original letters; the learner sees them through optionOrder. */
     record Row(int position, String optionOrder, String answer, int answerVersion, Boolean correct, String topic, String content,
                String optionA, String optionB, String optionC, String optionD, String rightAnswer, String explanation) {
@@ -53,6 +62,13 @@ public class Exams {
             SELECT i.position, i.option_order, i.answer, i.answer_version, i.correct, q.topic, q.content, q.option_a, q.option_b, q.option_c,
                    q.option_d, q.correct AS right_answer, q.explanation
             FROM attempt_items i JOIN exam_questions q ON q.id = i.exam_question_id WHERE i.attempt_id = ? ORDER BY i.position""";
+
+    private static final String GRADED = """
+            SELECT coalesce(m.id, t.id) AS topic_id, coalesce(m.name, t.name, q.topic) AS topic, coalesce(m.grade, t.grade) AS grade,
+                   q.difficulty, coalesce(i.correct, false) AS correct
+            FROM attempt_items i JOIN exam_questions q ON q.id = i.exam_question_id LEFT JOIN topics t ON t.id = q.topic_id
+            LEFT JOIN topics m ON m.id = t.merged_into WHERE i.attempt_id = ? ORDER BY i.position""";
+    static final int MAX_COMPARED = 6;
 
     private final JdbcClient jdbc;
 
@@ -82,6 +98,26 @@ public class Exams {
     ExamView view(Exam e) {
         AttemptSummary a = attempt(e.id()).orElse(null);
         return new ExamView(e, a, state(e, a));
+    }
+
+    /**
+     * Submitted exams of one renewal chain side by side, the first submitted first. One id that is not such an exam refuses the whole
+     * request without telling which.
+     */
+    Compared compare(List<UUID> chain, List<UUID> ids) {
+        if (ids.size() < 2 || ids.size() > MAX_COMPARED || ids.stream().distinct().count() < ids.size()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_EXAMS", "Chọn từ 2 đến " + MAX_COMPARED + " bài khác nhau");
+        }
+        List<ExamView> taken = ofPlans(chain).stream().filter(e -> ids.contains(e.id())).map(this::view).filter(v -> v.state() == State.SUBMITTED)
+                .sorted(Comparator.comparing(v -> v.attempt().submittedAt())).toList();
+        if (taken.size() < ids.size()) throw notFound();
+        Comparison c = Comparison.of(taken.stream().map(v -> jdbc.sql(GRADED).param(v.attempt().id()).query(Graded.class).list()).toList());
+        List<Taken> exams = new ArrayList<>();
+        for (int i = 0; i < taken.size(); i++) {
+            AttemptSummary a = taken.get(i).attempt();
+            exams.add(new Taken(taken.get(i).exam(), a, Scoring.percent(a.correctCount(), a.total()), c.averageDifficulty().get(i)));
+        }
+        return new Compared(exams, c.overall(), c.topics(), c.warnings());
     }
 
     static State state(Exam e, AttemptSummary a) {

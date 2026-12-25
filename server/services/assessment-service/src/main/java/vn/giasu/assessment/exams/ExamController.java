@@ -30,6 +30,7 @@ import vn.giasu.assessment.exams.Attempts.Answer;
 import vn.giasu.assessment.exams.Attempts.AttemptView;
 import vn.giasu.assessment.exams.Attempts.SaveResult;
 import vn.giasu.assessment.exams.Exams.AttemptSummary;
+import vn.giasu.assessment.exams.Exams.Compared;
 import vn.giasu.assessment.exams.Exams.Exam;
 import vn.giasu.assessment.exams.Exams.ExamView;
 import vn.giasu.assessment.exams.Exams.Row;
@@ -161,6 +162,13 @@ class ExamController {
         return gradebook(plan);
     }
 
+    /** Numbers only: no question, no answer. Outsiders get the same reply as for a period that does not exist. */
+    @GetMapping("/api/v1/assessments/plans/{planId}/compare")
+    Compared compare(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID planId, @RequestParam List<UUID> examIds) {
+        if (!mayRead(jwt, booking.plan(planId))) throw BookingClient.notFound();
+        return exams.compare(booking.chain(planId).stream().map(PlanSummary::id).toList(), examIds);
+    }
+
     // ---- internal: ai-service (tutor summary) and care-service (tier signals) ----
 
     @GetMapping("/api/v1/assessments/internal/plans/{planId}/gradebook")
@@ -233,10 +241,11 @@ class ExamController {
     }
 
     private static void requirePlanReader(Jwt jwt, PlanSummary plan) {
-        UUID me = caller(jwt);
-        if (!admin(jwt) && !me.equals(plan.learnerId()) && !me.equals(plan.tutorId())) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "Không có quyền với kỳ học này");
-        }
+        if (!mayRead(jwt, plan)) throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "Không có quyền với kỳ học này");
+    }
+
+    private static boolean mayRead(Jwt jwt, PlanSummary plan) {
+        return admin(jwt) || caller(jwt).equals(plan.learnerId()) || caller(jwt).equals(plan.tutorId());
     }
 
     /** Scores and answers are for the two sides and the admin. Customer care staff have no access to them. */

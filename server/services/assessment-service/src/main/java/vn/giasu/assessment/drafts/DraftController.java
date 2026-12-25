@@ -378,7 +378,7 @@ class DraftController {
 
     private PlanSummary myPlan(UUID tutor, UUID planId) {
         PlanSummary plan = booking.plan(planId);
-        if (!plan.tutorId().equals(tutor)) throw new ApiException(HttpStatus.NOT_FOUND, "PLAN_NOT_FOUND", "Không tìm thấy kỳ học");
+        if (!plan.tutorId().equals(tutor)) throw BookingClient.notFound();
         return plan;
     }
 
