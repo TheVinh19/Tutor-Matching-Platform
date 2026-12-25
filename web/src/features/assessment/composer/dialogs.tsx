@@ -96,7 +96,7 @@ function Versions({ draft, onClose, onSave, onRestore }: { draft: Draft; onClose
         <Button type="submit" className="w-fit" disabled={act.pending}>Lưu phiên bản</Button>
       </form>
       <ErrorBox error={act.error ?? error} />
-      {data?.length === 0 && <p className="text-muted-foreground">Chưa có phiên bản nào. Hệ thống tự lưu một bản mỗi lần giao bài và trước khi quay lại bản cũ.</p>}
+      {data?.length === 0 && <p className="text-muted-foreground">Chưa có phiên bản nào. Hệ thống tự lưu một bản mỗi lần giao bài, trước khi thêm nhiều câu của AI và trước khi quay lại bản cũ.</p>}
       <ul className="grid gap-2">
         {data?.map((v) => (
           <li key={v.no} className="grid gap-2 rounded-lg border p-3">
@@ -154,10 +154,12 @@ function AssignForm({ draft, onClose, issues, shuffle, onShuffle, onAssign, onSh
   const [openAt, setOpenAt] = useState("");
   const [dueAt, setDueAt] = useState("");
   const [policy, setPolicy] = useState<AnswerPolicy>("AFTER_SUBMIT");
+  const [acceptMock, setAcceptMock] = useState(false);
   const [done, setDone] = useState(false);
   const assign = useAction();
   const now = toInputTime(new Date(appNow()).toISOString());
   const errors = issues.filter((i) => i.level === "ERROR");
+  const samples = issues.filter((i) => i.code === "MOCK").length;
 
   if (done) {
     return (
@@ -184,7 +186,7 @@ function AssignForm({ draft, onClose, issues, shuffle, onShuffle, onAssign, onSh
     <form className="grid gap-4 text-sm" onSubmit={(e) => {
       e.preventDefault();
       void assign.run(async () => {
-        await onAssign({ planId: plan.id, shuffleOptions: shuffle, openAt: fromInputTime(openAt), dueAt: fromInputTime(dueAt), answerPolicy: policy });
+        await onAssign({ planId: plan.id, shuffleOptions: shuffle, openAt: fromInputTime(openAt), dueAt: fromInputTime(dueAt), answerPolicy: policy, acceptMock });
         setDone(true);
       });
     }}>
@@ -224,6 +226,12 @@ function AssignForm({ draft, onClose, issues, shuffle, onShuffle, onAssign, onSh
             ))}
           </ul>
         </div>
+      )}
+      {samples > 0 && (
+        <label className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning-soft p-3">
+          <input type="checkbox" required className="mt-0.5 size-4 shrink-0" checked={acceptMock} onChange={(e) => setAcceptMock(e.target.checked)} />
+          Đề có {samples} câu mô phỏng, nội dung chỉ để thử. Tôi vẫn muốn giao cho học sinh.
+        </label>
       )}
       <ErrorBox error={assign.error} />
       <Button type="submit" className="w-fit" disabled={assign.pending || errors.length > 0}>{assign.pending ? "Đang giao…" : "Giao bài"}</Button>

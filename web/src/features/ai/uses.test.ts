@@ -1,0 +1,24 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { blocked, usesLeft } from "./uses.ts";
+import type { AiStatus } from "@/types/api";
+
+const status = (change: Partial<AiStatus>, own: Partial<AiStatus["features"][number]> = {}): AiStatus => ({
+  enabled: true, message: null, simulated: true, consentRequired: false, dailyLimit: 30, usedToday: 0, remainingToday: 30, resetAt: "2026-12-26T00:00:00+07:00",
+  features: [{ feature: "GENERATE", enabled: true, dailyLimit: 10, usedToday: 0, remainingToday: 10, maxItems: 50, ...own }], ...change,
+});
+
+test("the limit that ends first counts", () => {
+  assert.equal(usesLeft(status({}), "GENERATE"), 10);
+  assert.equal(usesLeft(status({ remainingToday: 3 }), "GENERATE"), 3);
+  assert.equal(usesLeft(status({}), "REPORT"), 0);
+});
+
+test("says why a feature cannot be used", () => {
+  assert.equal(blocked(status({}), "GENERATE"), null);
+  assert.equal(blocked(status({ enabled: false }), "GENERATE"), "OFF");
+  assert.equal(blocked(status({}, { enabled: false }), "GENERATE"), "FEATURE_OFF");
+  assert.equal(blocked(status({}), "REPORT"), "FEATURE_OFF"); // no rule for this role
+  assert.equal(blocked(status({}, { remainingToday: 0 }), "GENERATE"), "NO_USES");
+  assert.equal(blocked(status({ remainingToday: 0 }), "GENERATE"), "NO_USES");
+});

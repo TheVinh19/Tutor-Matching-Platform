@@ -15,7 +15,7 @@ type State = {
 };
 export type Saving = { kind: "saved"; at: number | null } | { kind: "saving" } | { kind: "offline" } | { kind: "refused"; message: string };
 /** Without openAt the exam is open at once, without dueAt it has no due time. */
-export type AssignOptions = { planId: string; shuffleOptions: boolean; openAt?: string; dueAt?: string; answerPolicy: AnswerPolicy };
+export type AssignOptions = { planId: string; shuffleOptions: boolean; openAt?: string; dueAt?: string; answerPolicy: AnswerPolicy; acceptMock: boolean };
 type BulkAction = "DELETE" | "DUPLICATE" | "LOCK" | "UNLOCK" | "SET_DIFFICULTY" | "SET_TOPIC";
 
 const SAVE_AFTER_MS = 800;
@@ -199,6 +199,9 @@ export function useDraft(id: string, accountId: string) {
   const copyFrom = useCallback((ids: string[]) => adding(() => api(`${base}/questions`, { method: "POST", body: { fromQuestionIds: ids } })), [adding, base]);
   const pick = useCallback((count: number, topicIds: string[]) =>
     adding(() => api(`${base}/pick-from-bank`, { method: "POST", body: { count, topicIds } })), [adding, base]);
+  /** Questions AI proposed in this task: the accepted ones come at the end of the draft. */
+  const decide = useCallback((task: string, accept: string[], reject: string[]) =>
+    adding(() => api(`/v1/assessments/ai-tasks/${task}/proposals/decide`, { method: "POST", body: { accept, reject } })), [adding]);
   const duplicate = useCallback((ids: string[]) => adding((draft) =>
     api(`${base}/questions/bulk`, { method: "POST", body: { revision: draft.revision, action: "DUPLICATE", ids } })), [adding, base]);
 
@@ -305,8 +308,8 @@ export function useDraft(id: string, accountId: string) {
     edits, conflicts, saving, loadError, busy,
     unsaved: Object.keys(edits).length > 0,
     canUndo: history.past.length > 0 && !busy, canRedo: history.future.length > 0 && !busy,
-    reload, edit, addBlank, copyFrom, pick, duplicate, remove, move, lock, setAll, undo, redo, resolve, settings, saveVersion, restore, assign,
-  }), [view, edits, conflicts, saving, loadError, busy, history, reload, edit, addBlank, copyFrom, pick, duplicate, remove, move, lock, setAll, undo, redo, resolve,
-    settings, saveVersion, restore, assign]);
+    reload, edit, addBlank, copyFrom, pick, decide, duplicate, remove, move, lock, setAll, undo, redo, resolve, settings, saveVersion, restore, assign,
+  }), [view, edits, conflicts, saving, loadError, busy, history, reload, edit, addBlank, copyFrom, pick, decide, duplicate, remove, move, lock, setAll, undo, redo,
+    resolve, settings, saveVersion, restore, assign]);
 }
 export type DraftStore = ReturnType<typeof useDraft>;

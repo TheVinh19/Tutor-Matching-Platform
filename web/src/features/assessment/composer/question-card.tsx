@@ -76,9 +76,9 @@ export const QuestionCard = memo(function QuestionCard({ q, points, count, topic
 /** Question, options and, for the tutor, the right answer and the explanation. */
 export function QuestionText({ q, answers }: { q: Pick<DraftQuestion, "content" | "options" | "correct"> & { explanation: string | null }; answers?: boolean }) {
   return (
-    <div className="grid gap-2 text-sm">
+    <div className="@container grid gap-2 text-sm">
       {q.content ? <MathText text={q.content} /> : <p className="text-muted-foreground italic">Chưa có nội dung</p>}
-      <ol className="grid gap-1 sm:grid-cols-2">
+      <ol className="grid gap-1 @md:grid-cols-2">
         {q.options.map((o, i) => {
           const right = answers && LETTERS[i] === q.correct;
           return (

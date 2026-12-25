@@ -1,0 +1,267 @@
+"use client";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { LoaderCircle, Plus, Sparkles } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { ErrorBox, Field, Skeleton, useAction } from "@/components/common";
+import { DIFFICULTY_LABEL } from "@/config/labels";
+import { AiConsentDialog, useAiStatus } from "@/features/ai/ai-consent";
+import { blocked, usesLeft } from "@/features/ai/uses";
+import { topicLabel } from "@/features/assessment/topics";
+import { useLoad } from "@/hooks/use-load";
+import { api, fmtDateTime } from "@/lib/api";
+import { cn } from "@/lib/utils";
+import { QuestionText } from "./question-card";
+import { fromDraft, fromPlan, problem, toConfig, type Wish } from "./wishes";
+import type { DraftStore } from "./use-draft";
+import type { AiPlan, AiProposal, AiTask, AiWork, Draft, Topic } from "@/types/api";
+
+const POLL_MS = 2000;
+
+/** operationId: of the sentence AI read for this form; the questions that follow belong to the same use. */
+type Form = { sentence: string; changed: Partial<Wish>; operationId?: string };
+
+/**
+ * AI for one draft: what it may do today, the task on its way and what waits for the tutor. Kept in the workbench, so closing the panel
+ * loses nothing.
+ */
+export function useAssistant(draft: Draft, store: DraftStore) {
+  const base = `/v1/assessments/drafts/${draft.id}`;
+  const { data: status, error: statusError, reload: reloadStatus } = useAiStatus();
+  const { data: work, error, reload } = useLoad<AiWork>(draft.status === "ARCHIVED" ? null : `${base}/ai-tasks`);
+  const [form, setForm] = useState<Form>({ sentence: "", changed: {} });
+  const [seen, setSeen] = useState<string | null>(null);
+  const task = work?.task ?? null;
+  const running = task?.status === "RUNNING" ? task : null;
+  if (running && running.id !== seen) setSeen(running.id);
+  /** How the last task ended, if this page was there: after a reload an old failure is no news. */
+  const ended = task && !running && task.id === seen ? task : null;
+
+  // The next look follows the answer to the last one, so a slow connection never piles requests up.
+  useEffect(() => {
+    if (!running) return;
+    const timer = setTimeout(() => void reload(), POLL_MS);
+    return () => clearTimeout(timer);
+  }, [running, error, reload]);
+
+  const { reload: reloadDraft, decide: send } = store;
+  const endedId = ended?.id;
+  useEffect(() => {
+    if (!endedId) return;
+    void reloadDraft();
+    void reloadStatus();
+  }, [endedId, reloadDraft, reloadStatus]);
+
+  const plan = useCallback((message: string) =>
+    api<AiPlan>(`${base}/ai-plan`, { method: "POST", body: { message } }).finally(() => void reloadStatus()), [base, reloadStatus]);
+
+  const start = useCallback(async (more: { operationId?: string; missingOf?: string }) => {
+    try {
+      const { taskId } = await api<{ taskId: string }>(`${base}/ai-tasks`, { method: "POST", body: { clientRequestId: crypto.randomUUID(), action: "GENERATE", ...more } });
+      setSeen(taskId);
+    } finally {
+      await Promise.all([reload(), reloadStatus()]); // after an error too: the task may have started, here or in another tab
+    }
+  }, [base, reload, reloadStatus]);
+
+  const cancel = useCallback((id: string) => api(`/v1/assessments/ai-tasks/${id}/cancel`, { method: "POST" }).finally(reload), [reload]);
+  const decide = useCallback((id: string, accept: string[], reject: string[]) => send(id, accept, reject).finally(reload), [reload, send]);
+
+  return {
+    status, statusError, reloadStatus, error: work ? null : error, reload, running, ended, proposals: work?.proposals ?? [], form, setForm, plan, start, cancel, decide,
+  };
+}
+export type Assistant = ReturnType<typeof useAssistant>;
+
+/** Beside the questions on a wide screen, in a dialog on a narrow one. */
+export function AssistantPanel({ ai, draft, topics, onSave, onShowNew }: {
+  ai: Assistant; draft: Draft; topics: Topic[]; onSave: DraftStore["settings"]; onShowNew: () => void;
+}) {
+  const [consent, setConsent] = useState(false);
+  const { status, running, ended, proposals } = ai;
+  if (!status) {
+    return ai.statusError
+      ? <ErrorBox error={ai.statusError} onRetry={() => void ai.reloadStatus()} />
+      : <div role="status"><span className="sr-only">Đang tải</span><Skeleton className="h-40" /></div>;
+  }
+  const reason = blocked(status, "GENERATE");
+  return (
+    <div className="grid gap-4 text-sm">
+      {status.simulated && <p className="text-muted-foreground"><Badge variant="info" className="mr-1">Mô phỏng</Badge> Chưa nối AI thật. Câu hỏi là câu mẫu, có chữ [Mock] ở đầu.</p>}
+      <ErrorBox error={ai.error} onRetry={() => void ai.reload()} />
+      {running && <Running task={running} onCancel={ai.cancel} />}
+      {ended && <Ended task={ended} waiting={proposals.some((p) => p.taskId === ended.id)} onMore={ai.start} />}
+      {proposals.length > 0 && <Button variant="outline" onClick={onShowNew}>Xem {proposals.length} câu chờ duyệt</Button>}
+      {status.consentRequired ? (
+        <div className="grid gap-2 rounded-lg border p-3">
+          <p>Đọc và đồng ý điều khoản AI trước khi dùng lần đầu. Phần soạn đề còn lại vẫn dùng bình thường.</p>
+          <Button className="w-fit" onClick={() => setConsent(true)}>Đọc điều khoản</Button>
+        </div>
+      ) : reason ? (
+        <p className="rounded-lg bg-muted px-3 py-2">
+          {reason === "OFF" ? status.message : reason === "FEATURE_OFF" ? "Quản trị viên đang tắt chức năng tạo câu hỏi bằng AI." : `Bạn đã dùng hết lượt AI hôm nay. Có lượt mới lúc ${fmtDateTime(status.resetAt)}.`}
+          {" "}Bạn vẫn tự soạn và giao đề như thường.
+        </p>
+      ) : topics.length === 0 ? (
+        <p className="rounded-lg bg-muted px-3 py-2">Môn và cấp này chưa có chủ đề nào nên chưa tạo được câu hỏi.</p>
+      ) : (
+        <WishForm ai={ai} draft={draft} topics={topics} max={status.features.find((f) => f.feature === "GENERATE")?.maxItems ?? 50} onSave={onSave} />
+      )}
+      {!reason && <p className="text-xs text-muted-foreground">Còn {usesLeft(status, "GENERATE")} lượt hôm nay. Không ghi tên học sinh vào yêu cầu.</p>}
+      <AiConsentDialog role="TUTOR" open={consent} onClose={() => setConsent(false)} onAgreed={() => { setConsent(false); void ai.reloadStatus(); }} />
+    </div>
+  );
+}
+
+function Running({ task, onCancel }: { task: AiTask; onCancel: Assistant["cancel"] }) {
+  const { run, pending, error } = useAction();
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => { box.current?.scrollIntoView({ block: "nearest" }); }, []); // the button that starts it is at the end of a long form
+  return (
+    <div ref={box} className="grid gap-2 rounded-lg border border-primary/30 bg-accent p-3">
+      <p role="status" className="flex items-center gap-2 font-medium text-heading">
+        <LoaderCircle className="size-4 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden /> AI đang soạn {task.requested} câu…
+      </p>
+      <p>Có thể mất tới 3 phút. Bạn cứ soạn tiếp hoặc rời trang, kết quả vẫn được giữ.</p>
+      <ErrorBox error={error} />
+      <Button variant="outline" className="w-fit" disabled={pending} onClick={() => void run(() => onCancel(task.id))}>Hủy</Button>
+    </div>
+  );
+}
+
+function Ended({ task, waiting, onMore }: { task: AiTask; waiting: boolean; onMore: Assistant["start"] }) {
+  const { run, pending, error } = useAction();
+  const missing = task.requested - task.produced;
+  if (task.status === "CANCELLED") return <p role="status" className="rounded-lg bg-muted px-3 py-2">Đã hủy. Đề không thay đổi.</p>;
+  if (task.status === "FAILED") {
+    return (
+      <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-destructive">
+        <p>{task.message}</p>
+        <p>{task.result.resetAt && `Có lượt mới lúc ${fmtDateTime(task.result.resetAt)}. `}Đề không thay đổi.</p>
+      </div>
+    );
+  }
+  return (
+    <div className={cn("grid gap-2 rounded-lg p-3", missing > 0 ? "bg-warning-soft" : "bg-success-soft")}>
+      <p role="status"><span className="font-medium">Đã tạo {missing > 0 ? `${task.produced}/${task.requested}` : task.produced} câu.</span>{" "}
+        {waiting ? "Các câu mới nằm cuối đề, chờ bạn chọn." : "Đọc từng câu và đánh dấu đã xem trước khi giao."}</p>
+      <ErrorBox error={error} />
+      {missing > 0 && <Button variant="outline" className="w-fit" disabled={pending} onClick={() => void run(() => onMore({ missingOf: task.id }))}>Tạo thêm {missing} câu</Button>}
+    </div>
+  );
+}
+
+function WishForm({ ai: { form, setForm, running, plan, start }, draft, topics, max, onSave }: {
+  ai: Assistant; draft: Draft; topics: Topic[]; max: number; onSave: DraftStore["settings"];
+}) {
+  const reading = useAction();
+  const sending = useAction();
+  const wish = { ...fromDraft(draft, topics), ...form.changed };
+  const set = (changed: Partial<Wish>) => setForm((f) => ({ ...f, changed: { ...f.changed, ...changed } }));
+  const shown = topics.filter((t) => !draft.grade || !t.grade || t.grade === draft.grade || t.id in wish.weights);
+  const number = (field: "count" | "minutes" | "easy" | "medium" | "hard", from: number, to: number) =>
+    <Input type="number" required min={from} max={to} value={wish[field]} onChange={(e) => set({ [field]: e.target.value })} />;
+  return (
+    <>
+      <form className="grid gap-2" onSubmit={(e) => {
+        e.preventDefault();
+        void reading.run(async () => {
+          const p = await plan(form.sentence);
+          setForm((f) => ({ ...f, operationId: p.operationId, changed: { ...f.changed, ...fromPlan(p) } }));
+        });
+      }}>
+        <Field label="Mô tả đề bạn cần" optional hint="AI điền vào cấu hình bên dưới để bạn xem lại.">
+          <Textarea required maxLength={1000} placeholder="VD: 20 câu phương trình bậc hai, 45 phút, 30% dễ, 50% trung bình, 20% khó" value={form.sentence}
+            onChange={(e) => setForm((f) => ({ ...f, sentence: e.target.value }))} />
+        </Field>
+        <ErrorBox error={reading.error} />
+        <Button type="submit" variant="outline" className="w-fit" disabled={reading.pending}>{reading.pending ? "Đang đọc…" : "Điền cấu hình"}</Button>
+        {form.operationId && !reading.pending && <p role="status" className="text-success">Đã điền. Xem lại cấu hình rồi bấm tạo câu hỏi.</p>}
+      </form>
+
+      <form className="grid gap-4 border-t pt-4" onSubmit={(e) => {
+        e.preventDefault();
+        void sending.run(async () => {
+          const wrong = problem(wish);
+          if (wrong) throw new Error(wrong);
+          await onSave({ config: toConfig(wish), durationMinutes: Number(wish.minutes) });
+          setForm({ sentence: "", changed: {} });
+          await start({ operationId: form.operationId });
+        });
+      }}>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Số câu">{number("count", 1, max)}</Field>
+          <Field label="Phút làm bài">{number("minutes", 5, 180)}</Field>
+        </div>
+        <fieldset>
+          <legend className="mb-1.5 font-medium">Tỷ lệ độ khó (%)</legend>
+          <div className="grid grid-cols-3 gap-2">
+            {(["easy", "medium", "hard"] as const).map((level, i) => (
+              <label key={level} className="grid gap-1 text-xs"><span className="text-muted-foreground">{DIFFICULTY_LABEL[i + 1]}</span>{number(level, 0, 100)}</label>
+            ))}
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend className="mb-1 font-medium">Chủ đề</legend>
+          {shown.map((t) => (
+            <div key={t.id} className="flex min-h-10 items-center gap-2">
+              <label className="flex min-h-9 min-w-0 flex-1 items-center gap-2">
+                <input type="checkbox" className="size-4 shrink-0" checked={t.id in wish.weights} onChange={(e) => {
+                  const { [t.id]: _, ...others } = wish.weights;
+                  set({ weights: e.target.checked ? { ...wish.weights, [t.id]: "1" } : others });
+                }} />
+                <span className="min-w-0 wrap-anywhere">{topicLabel(t)}</span>
+              </label>
+              {t.id in wish.weights && Object.keys(wish.weights).length > 1 && (
+                <Input type="number" required min={1} max={100} className="w-16" aria-label={`Tỷ trọng của chủ đề ${t.name}`} value={wish.weights[t.id]}
+                  onChange={(e) => set({ weights: { ...wish.weights, [t.id]: e.target.value } })} />
+              )}
+            </div>
+          ))}
+          {Object.keys(wish.weights).length > 1 && <p className="mt-1 text-xs text-muted-foreground">Số bên phải là tỷ trọng: chủ đề có số lớn hơn được nhiều câu hơn.</p>}
+        </fieldset>
+        <Field label="Yêu cầu thêm" optional>
+          <Textarea maxLength={1000} placeholder="VD: Ưu tiên bài toán thực tế" value={wish.note} onChange={(e) => set({ note: e.target.value })} />
+        </Field>
+        <ErrorBox error={sending.error} />
+        <Button type="submit" className="w-fit" disabled={sending.pending || running !== null}><Sparkles aria-hidden /> Tạo {wish.count} câu</Button>
+      </form>
+    </>
+  );
+}
+
+/** Questions AI wrote for a draft that already had some. The tutor takes or leaves each; one block for each time AI was asked. */
+export function NewQuestions({ proposals, onDecide }: { proposals: AiProposal[]; onDecide: Assistant["decide"] }) {
+  const { run, pending, error } = useAction();
+  const ids = proposals.map((p) => p.id);
+  const task = proposals[0].taskId;
+  return (
+    <section aria-label={`${proposals.length} câu mới do AI đề xuất`} className="grid gap-3 rounded-xl border border-primary/40 bg-accent p-4 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="flex items-center gap-2 text-base font-semibold text-heading"><Sparkles className="size-4.5" aria-hidden /> AI đề xuất {proposals.length} câu mới</h2>
+        {proposals.length > 1 && (
+          <span className="flex flex-wrap gap-2">
+            <Button disabled={pending} onClick={() => void run(() => onDecide(task, ids, []))}>Thêm cả {ids.length} câu</Button>
+            <Button variant="outline" disabled={pending} onClick={() => void run(() => onDecide(task, [], ids))}>Bỏ cả {ids.length} câu</Button>
+          </span>
+        )}
+      </div>
+      <p>Các câu này chưa nằm trong đề. Thêm từng câu thì câu đó tính là đã xem. Thêm cả loạt thì bạn vẫn phải đánh dấu đã xem từng câu.</p>
+      <ErrorBox error={error} />
+      <ol className="grid gap-3">
+        {proposals.map((p) => (
+          <li key={p.id} className="grid gap-3 rounded-lg border bg-white p-4">
+            <p><span className="font-semibold text-heading">Câu mới {p.no}</span> <span className="text-muted-foreground">{DIFFICULTY_LABEL[p.after.difficulty]} · {p.after.topic}</span></p>
+            <QuestionText q={p.after} answers />
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" disabled={pending} onClick={() => void run(() => onDecide(task, [p.id], []))}><Plus aria-hidden /> Thêm vào đề</Button>
+              <Button variant="ghost" disabled={pending} onClick={() => void run(() => onDecide(task, [], [p.id]))}>Bỏ</Button>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}

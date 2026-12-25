@@ -215,16 +215,36 @@ export type DraftStatus = "ACTIVE" | "ARCHIVED";
 /** revision grows with every change of the draft. */
 export type Draft = {
   id: string; planId: string | null; title: string; kind: ExamKind; subjectCode: string; levelCode: string; grade: number | null;
-  instructions: string; durationMinutes: number; revision: number; status: DraftStatus; createdAt: string; updatedAt: string;
+  instructions: string; durationMinutes: number; config: DraftConfig; revision: number; status: DraftStatus; createdAt: string; updatedAt: string;
+};
+/** What to ask AI for; null: not chosen. easy, medium and hard are percentages. */
+export type DraftConfig = {
+  questionCount: number | null; easy: number | null; medium: number | null; hard: number | null; topics: { topicId: string; weight: number }[] | null; note: string | null;
 };
 export type DraftView = { draft: Draft; questions: DraftQuestion[] };
-export type DraftSummary = Omit<Draft, "instructions" | "createdAt"> & { questionCount: number };
+export type DraftSummary = Omit<Draft, "instructions" | "config" | "createdAt"> & { questionCount: number };
 export type Page<T> = { items: T[]; page: number; size: number; total: number };
 /** questionId and position are null for a problem of the whole draft. */
 export type DraftIssue = { questionId: string | null; position: number | null; level: "ERROR" | "WARNING"; code: string; message: string };
 export type DraftVersion = {
   no: number; reason: "MANUAL" | "BEFORE_AI" | "BEFORE_RESTORE" | "ASSIGNED"; note: string | null; questionCount: number; createdAt: string;
 };
+
+/** Settings read from a sentence. operationId goes with the task that follows, so both are one use. */
+export type AiPlan = { operationId: string; durationMinutes: number | null; config: DraftConfig; simulated: boolean };
+/** Work AI does for a draft while the tutor goes on. simulated: sample text, no real model. */
+export type AiTask = {
+  id: string; draftId: string | null; kind: "GENERATE"; status: "RUNNING" | "SUCCEEDED" | "PARTIAL" | "FAILED" | "CANCELLED"; requested: number; produced: number;
+  result: { missing?: { topicId: string; difficulty: number; count: number }[]; resetAt?: string }; errorCode: string | null; message: string | null;
+  simulated: boolean; createdAt: string; finishedAt: string | null;
+};
+/** A question AI proposes to add. */
+export type AiProposal = {
+  id: string; taskId: string; no: number; op: "ADD"; status: "PENDING" | "ACCEPTED" | "REJECTED" | "STALE";
+  after: Pick<DraftQuestion, "content" | "options" | "correct" | "explanation" | "topicId" | "topic" | "difficulty">;
+};
+/** The last task of a draft and every proposal still waiting. */
+export type AiWork = { task: AiTask | null; proposals: AiProposal[] };
 
 // ---- Customer care (P18) ----
 export type TicketCategory = "SCHEDULE" | "TUTOR" | "PAYMENT" | "TECHNICAL" | "FEEDBACK" | "OTHER";
