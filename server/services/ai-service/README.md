@@ -8,6 +8,7 @@ Mặc định chạy provider **Mock**: không gọi mạng, không cần API ke
 - Trợ lý học tập: tóm tắt trình độ học sinh cho gia sư từ bảng điểm. Đáp án và lời giải của bài kiểm tra chỉ lấy từ assessment-service, nơi biết gia sư đã mở đáp án hay chưa.
 - Không tra dữ liệu riêng của người hỏi, không thao tác thay người dùng. Số điện thoại, email và CCCD bị che trước khi gửi mô hình và trước khi lưu.
 - Lưu từng lượt hỏi, phản hồi hữu ích/không, thống kê cho admin và CSKH.
+- Đọc yêu cầu soạn đề (`questions/ExamPlanner`): câu tự do của gia sư thành số câu, thời lượng, tỷ lệ độ khó, chủ đề. Mô hình chỉ hiểu câu chữ; mọi con số được đưa về giới hạn ở đây.
 - Sinh câu hỏi (`questions/QuestionWriter`, API nội bộ cho assessment-service): chia lô tối đa 10 câu, 3 lô cùng lúc, cả việc tối đa 150 giây. Câu thiếu, sai định dạng hoặc bị cắt được hỏi lại một lần theo lô 5 câu; vẫn thiếu thì báo trong `missing`. `QuestionCheck` bỏ câu không dùng được.
 - Kiểm soát AI (`vn.giasu.ai.control`): mọi lời gọi mô hình đi qua `AiService` (bật/tắt, hạn mức, che dữ liệu, nhật ký `ai_logs`). Cấu hình ở `ai_config` và `ai_features`, đọc mỗi lần gọi nên đổi là có hiệu lực ngay. API key chỉ ở biến môi trường.
 - Lượt dùng (`AiLimits`): một thao tác của người dùng là một lượt, dù gọi mô hình nhiều lần. Bắt đầu thì giữ lượt (`ai_operations`), có kết quả thì tính, không thì hoàn đúng ngày đã giữ; giữ quá 10 phút thì job hoàn.

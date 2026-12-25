@@ -25,7 +25,7 @@ import vn.giasu.common.web.ApiException;
 /**
  * The only way to the model: every call passes the checks, is masked, is logged and counts towards the cost of the day. The checks, in this order:
  * the switches (503), who reaches the real provider (403), the budget (503), the limits (429). One question at a time goes through {@link #admit}
- * and {@link #ask}; an operation of several calls through {@link #begin}, {@link #call} and {@link #finish}.
+ * and {@link #ask}; an operation of several calls through {@link #begin}, {@link #call} or {@link #answer}, and {@link #finish}.
  */
 @Service
 public class AiService {
@@ -142,6 +142,19 @@ public class AiService {
         String message = ask.message() == null ? "" : PiiMasker.mask(ask.message().replaceAll("\\s*(<<<|>>>)\\s*", " ").strip());
         String user = PiiMasker.maskQuestion(data.toString()) + (message.isEmpty() ? "" : "\n\n<<<" + message + ">>>");
         return run(w, new Prompt(w.step(), ask.task().strip() + "\n\n" + RULES + "\n" + ask.output().strip(), user, ask.schema(), data), timeout, read);
+    }
+
+    /** As {@link #call}, for an operation that needs just this answer: asked once more when it is broken or cut off, then the use goes back. */
+    public <T> T answer(Work w, Ask ask, Duration timeout, Function<String, T> read) {
+        for (boolean again = false; ; again = true) {
+            try {
+                return call(w, ask, timeout, read);
+            } catch (AiFailure e) {
+                if (!again && (e.kind() == Kind.UNFINISHED || e.kind() == Kind.BAD_FORMAT)) continue;
+                finish(w, false);
+                throw e.toApi();
+            }
+        }
     }
 
     /** The use counts when something came of the operation, otherwise it goes back. */

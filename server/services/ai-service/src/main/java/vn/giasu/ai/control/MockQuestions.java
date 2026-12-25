@@ -15,6 +15,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** Sample questions for a demo: Maths from templates with the answer worked out, English from a verb table, a plain placeholder for the rest. */
 final class MockQuestions {
+    static final String MARK = "[Mock] ";
+
     /** options: the right one first. */
     private record Sample(String content, List<String> options, String explanation) {}
 
@@ -111,6 +113,7 @@ final class MockQuestions {
         Random r = new Random();
         List<Map<String, Object>> questions = new ArrayList<>();
         Set<String> used = new HashSet<>();
+        data.path("avoid").forEach(a -> used.add(a.stringValue().replace(MARK, "")));
         for (JsonNode cell : data.path("questions")) {
             String code = cell.path("topic").stringValue();
             int difficulty = cell.path("difficulty").intValue();
@@ -122,7 +125,7 @@ final class MockQuestions {
                 used.add(s.content());
                 List<String> options = new ArrayList<>(s.options());
                 Collections.shuffle(options, r);
-                questions.add(Map.of("content", "[Mock] " + s.content(), "options", options, "correct", options.indexOf(s.options().getFirst()),
+                questions.add(Map.of("content", MARK + s.content(), "options", options, "correct", options.indexOf(s.options().getFirst()),
                         "explanation", s.explanation(), "topic", code, "difficulty", difficulty));
             }
         }

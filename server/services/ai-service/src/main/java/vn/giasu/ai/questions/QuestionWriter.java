@@ -122,8 +122,8 @@ class QuestionWriter {
         final long end = System.nanoTime() + limit.toNanos();
         boolean answered;
         boolean refused;
-        /** What to tell the person when AI was stopped half way. */
-        String off;
+        /** Set when AI was switched off half way. */
+        AiFailure off;
 
         Job(Work work, Spec spec, List<String> avoid) {
             this.work = work;
@@ -157,7 +157,7 @@ class QuestionWriter {
                 // out of time: the batch stays missing
             } catch (ExecutionException e) {
                 if (!(e.getCause() instanceof AiFailure failure)) throw new IllegalStateException(e.getCause());
-                if (failure.kind() == Kind.OFF) off = failure.getMessage();
+                if (failure.kind() == Kind.OFF) off = failure;
                 answered |= failure.kind() == Kind.UNFINISHED || failure.kind() == Kind.BAD_FORMAT;
             }
         }
@@ -165,8 +165,7 @@ class QuestionWriter {
         private Answer ask(List<Cell> cells, List<String> taken) {
             Set<String> used = cells.stream().map(Cell::topic).collect(Collectors.toSet());
             List<Topic> topics = spec.topics().stream().filter(t -> used.contains(t.code())).toList();
-            String task = "Bạn soạn câu hỏi trắc nghiệm môn " + SUBJECTS.getOrDefault(spec.subject(), spec.subject()) + ", cấp "
-                    + LEVELS.getOrDefault(spec.level(), spec.level()) + (spec.grade() == null ? "" : ", lớp " + spec.grade())
+            String task = "Bạn soạn câu hỏi trắc nghiệm " + course(spec.subject(), spec.level(), spec.grade())
                     + ", theo chương trình giáo dục phổ thông 2018 của Việt Nam. Người dùng là gia sư đang soạn đề cho học sinh.";
             Duration wait = left().compareTo(ONE_CALL) < 0 ? left() : ONE_CALL;
             return ai.call(work, new Ask(task, OUTPUT, new Data(spec.subject(), spec.level(), spec.grade(), topics, cells, taken), spec.message(),
@@ -185,10 +184,13 @@ class QuestionWriter {
 
         ApiException failure() {
             if (refused) return new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "OUT_OF_SCOPE", "Yêu cầu không phải là soạn câu hỏi cho môn học này.");
-            if (off != null) return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "AI_DISABLED", off);
-            return answered ? new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "AI_BAD_FORMAT", "AI trả về kết quả không dùng được, bạn thử lại nhé.")
-                    : new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "AI_UNAVAILABLE", "AI không phản hồi, vui lòng thử lại sau.");
+            return (off != null ? off : new AiFailure(answered ? Kind.BAD_FORMAT : Kind.UNAVAILABLE, "Không có câu hỏi nào dùng được")).toApi();
         }
+    }
+
+    /** For a prompt: "môn Toán, cấp trung học cơ sở, lớp 9". */
+    static String course(String subject, String level, Integer grade) {
+        return "môn " + SUBJECTS.getOrDefault(subject, subject) + ", cấp " + LEVELS.getOrDefault(level, level) + (grade == null ? "" : ", lớp " + grade);
     }
 
     /** Fills batches cell by cell, so questions of one topic stay together where they can. */
@@ -219,7 +221,7 @@ class QuestionWriter {
         return object(Map.of("refusal", Map.of("type", "string", "enum", List.of("NONE", "OUT_OF_SCOPE")), "questions", Map.of("type", "array", "items", question)));
     }
 
-    private static Map<String, Object> object(Map<String, Object> properties) {
+    static Map<String, Object> object(Map<String, Object> properties) {
         return Map.of("type", "object", "additionalProperties", false, "properties", properties, "required", List.copyOf(properties.keySet()));
     }
 }

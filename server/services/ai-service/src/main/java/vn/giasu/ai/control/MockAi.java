@@ -24,12 +24,19 @@ public class MockAi {
         else if (asked.contains("#mock-sai-dinh-dang")) text = "{\"questions\": [";
         else if (asked.contains("#mock-ngoai-pham-vi")) text = "{\"refusal\":\"OUT_OF_SCOPE\"}";
         else text = switch (p.step()) {
+            case EXAM_PLAN -> MockPlan.write(p.data(), message(asked));
             case QUESTION_GENERATE -> MockQuestions.write(p.data(), asked.contains("#mock-thieu-cau"));
             case CHAT, TEST -> REPLY;
         };
         // Roughly 4 characters per token, so the usage figures are not empty in a demo.
         int in = Math.ceilDiv(asked.length() + (p.system() == null ? 0 : p.system().length()), 4);
         return new Reply(text, Stop.DONE, "mock", in, Math.ceilDiv(text.length(), 4), null);
+    }
+
+    /** The person's own words. */
+    private static String message(String prompt) {
+        int start = prompt.lastIndexOf("<<<");
+        return start < 0 ? "" : prompt.substring(start + 3, prompt.length() - 3);
     }
 
     /** A chat prompt is answered with its own source text, so the assistant works without a provider. */

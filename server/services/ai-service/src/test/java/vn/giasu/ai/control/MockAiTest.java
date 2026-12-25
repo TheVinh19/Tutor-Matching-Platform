@@ -21,9 +21,9 @@ class MockAiTest {
 
     static Prompt chat(String text) { return new Prompt(AiStep.CHAT, null, text, null, null); }
 
-    static Prompt generate(String subject, String topic, int difficulty, int count, String message) {
+    static Prompt generate(String subject, String topic, int difficulty, int count, String message, String... avoid) {
         JsonNode data = JSON.valueToTree(Map.of("subject", subject, "topics", List.of(Map.of("code", "t1", "name", topic)),
-                "questions", List.of(Map.of("topic", "t1", "difficulty", difficulty, "count", count))));
+                "questions", List.of(Map.of("topic", "t1", "difficulty", difficulty, "count", count)), "avoid", avoid));
         return new Prompt(AiStep.QUESTION_GENERATE, "luật", data + "\n<<<" + message + ">>>", Map.of(), data);
     }
 
@@ -71,6 +71,15 @@ class MockAiTest {
                 assertEquals(difficulty, q.path("difficulty").intValue());
             }
             assertTrue(all.valueStream().map(q -> q.path("content").stringValue()).distinct().count() >= 8, "too many repeated questions: " + topic);
+        }
+    }
+
+    @Test
+    void doesNotRepeatWhatItIsToldToAvoid() {
+        for (int i = 0; i < 20; i++) { // 24 different questions on this topic, so repeating is likely
+            String[] first = questions(mock.reply(generate("TOAN", "Lượng giác", 1, 6, ""))).valueStream().map(q -> q.path("content").stringValue()).toArray(String[]::new);
+            JsonNode more = questions(mock.reply(generate("TOAN", "Lượng giác", 1, 5, "", first)));
+            assertTrue(more.valueStream().noneMatch(q -> List.of(first).contains(q.path("content").stringValue())), more.toString());
         }
     }
 
