@@ -78,6 +78,12 @@ public class AiTasks {
         return jdbc.sql("SELECT * FROM ai_tasks WHERE draft_id = ? ORDER BY created_at DESC LIMIT 1").param(draft).query((rs, n) -> task(rs)).optional();
     }
 
+    /** The last one of this kind that brought something. */
+    public Optional<Task> lastDone(UUID draft, String kind) {
+        return jdbc.sql("SELECT * FROM ai_tasks WHERE draft_id = ? AND kind = ? AND status IN ('SUCCEEDED', 'PARTIAL') ORDER BY created_at DESC LIMIT 1")
+                .params(draft, kind).query((rs, n) -> task(rs)).optional();
+    }
+
     /** Drops what is still to come; a call already sent counts as a use. A task that is over stays as it is. */
     public Task cancel(UUID id, UUID owner) {
         jdbc.sql("UPDATE ai_tasks SET status = 'CANCELLED', finished_at = clock_timestamp() WHERE id = ? AND owner_id = ? AND status = 'RUNNING'")

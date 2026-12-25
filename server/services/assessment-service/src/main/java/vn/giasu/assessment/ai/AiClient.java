@@ -33,6 +33,21 @@ public class AiClient {
     public record GenerateRequest(UUID operationId, UUID userId, String role, Spec spec, List<String> avoid) {}
     public record Question(String content, List<String> options, String correct, String explanation, String topic, int difficulty) {}
     public record Written(List<Question> items, List<Cell> missing, String provider, String model) {}
+    /** One question of a draft, maybe unfinished. ref: its number at the time, q3 for the third. */
+    public record Target(String ref, String content, List<String> options, String correct, String explanation, String topic, Integer difficulty) {}
+    /** avoid: the other questions of the draft. */
+    public record EditRequest(UUID operationId, UUID userId, String role, String subject, String level, Integer grade, List<Topic> topics, String action,
+                              List<String> allowedFields, String instruction, List<Target> targets, List<String> avoid) {}
+    /** changes: whole questions. */
+    public record Edited(List<Target> changes, List<String> untouched, String provider, String model) {}
+    /** topic: its name. */
+    public record Item(String ref, String topic, int difficulty) {}
+    public record IntentRequest(UUID operationId, UUID userId, String role, String subject, String level, Integer grade, List<Item> questions, String message) {}
+    public record Intent(String action, List<String> refs, boolean simulated) {}
+    public record ReviewRequest(UUID operationId, UUID userId, String role, String subject, String level, Integer grade, List<Topic> topics, String instruction,
+                                List<Target> questions) {}
+    public record Remark(String ref, String text) {}
+    public record Reviewed(List<Remark> remarks, List<String> untouched, String provider, String model) {}
 
     private static final Logger log = LoggerFactory.getLogger(AiClient.class);
     /** ai-service stops by itself after 150 seconds and sends what it has. */
@@ -50,6 +65,12 @@ public class AiClient {
     public Plan plan(PlanRequest r) { return post("/api/v1/ai/internal/questions/plan", r, Plan.class); }
 
     public Written generate(GenerateRequest r) { return post("/api/v1/ai/internal/questions/generate", r, Written.class); }
+
+    public Intent intent(IntentRequest r) { return post("/api/v1/ai/internal/questions/intent", r, Intent.class); }
+
+    public Edited edit(EditRequest r) { return post("/api/v1/ai/internal/questions/edit", r, Edited.class); }
+
+    public Reviewed review(ReviewRequest r) { return post("/api/v1/ai/internal/questions/review", r, Reviewed.class); }
 
     private <T> T post(String uri, Object body, Class<T> type) {
         try {
