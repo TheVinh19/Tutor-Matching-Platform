@@ -9,6 +9,7 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -37,6 +38,7 @@ import vn.giasu.assessment.BookingClient.PlanSummary;
 import vn.giasu.assessment.drafts.DraftRules.Issue;
 import vn.giasu.assessment.drafts.Drafts.Draft;
 import vn.giasu.assessment.drafts.Drafts.Version;
+import vn.giasu.assessment.exams.Exams;
 import vn.giasu.assessment.questions.QuestionBank;
 import vn.giasu.assessment.questions.QuestionBank.Candidate;
 import vn.giasu.assessment.topics.Topics;
@@ -72,7 +74,10 @@ class DraftController {
     record OrderRequest(@NotNull Integer revision, @NotNull List<@NotNull UUID> questionIds) {}
     record PickRequest(@NotNull @Min(1) @Max(50) Integer count, @Size(max = 20) List<@NotNull UUID> topicIds) {}
     record VersionRequest(@Size(max = 200) String note) {}
-    record AssignRequest(@NotNull UUID planId, @NotNull Integer revision, @NotNull Boolean shuffleOptions) {}
+    enum AnswerPolicy { AFTER_SUBMIT, WHEN_RELEASED }
+    /** openAt, dueAt: open at once and never due when left out. answerPolicy: when the learner sees the right answers, AFTER_SUBMIT by default. */
+    record AssignRequest(@NotNull UUID planId, @NotNull Integer revision, @NotNull Boolean shuffleOptions, OffsetDateTime openAt, OffsetDateTime dueAt,
+                         AnswerPolicy answerPolicy) {}
     record Assigned(UUID examId) {}
     record RestoreRequest(@NotNull Integer revision) {}
     record DraftView(Draft draft, List<DraftQuestion> questions) {}
@@ -325,6 +330,7 @@ class DraftController {
     Assigned assign(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody AssignRequest r) {
         UUID tutor = caller(jwt);
         PlanSummary plan = myPlan(tutor, r.planId());
+        Exams.requireWindow(r.openAt(), r.dueAt());
         UUID chain = booking.chain(plan.id()).getFirst().id();
         Draft d = drafts.lock(id, tutor, r.revision());
         requireSameSubject(d, plan);
@@ -338,10 +344,12 @@ class DraftController {
         UUID exam = UUID.randomUUID();
         jdbc.sql("""
                 INSERT INTO exams (id, plan_id, tutor_id, learner_id, kind, subject_code, level_code, title, question_count, duration_minutes, instructions,
-                    shuffle_options, snapshot_at, chain_id, draft_version_id)
+                    shuffle_options, open_at, due_at, answer_policy, snapshot_at, chain_id, draft_version_id)
                 SELECT :exam, :plan, tutor_id, :learner, kind, subject_code, level_code, title, (SELECT count(*) FROM draft_questions WHERE draft_id = :draft),
-                    duration_minutes, instructions, :shuffle, app_now(), :chain, :version FROM exam_drafts WHERE id = :draft""")
+                    duration_minutes, instructions, :shuffle, cast(:open AS timestamptz), cast(:due AS timestamptz), :policy, app_now(), :chain, :version
+                FROM exam_drafts WHERE id = :draft""")
                 .param("exam", exam).param("plan", plan.id()).param("learner", plan.learnerId()).param("draft", id).param("shuffle", r.shuffleOptions())
+                .param("open", r.openAt()).param("due", r.dueAt()).param("policy", (r.answerPolicy() == null ? AnswerPolicy.AFTER_SUBMIT : r.answerPolicy()).name())
                 .param("chain", chain).param("version", version).update();
         jdbc.sql("""
                 INSERT INTO exam_questions (id, exam_id, position, source_question_id, topic_id, topic, difficulty, type, max_points, content,
@@ -349,8 +357,11 @@ class DraftController {
                 SELECT gen_random_uuid(), :exam, q.position, q.source_question_id, t.id, t.name, q.difficulty, q.type, q.max_points, q.content,
                     nullif(q.option_a, ''), nullif(q.option_b, ''), nullif(q.option_c, ''), nullif(q.option_d, ''), q.correct, q.explanation
                 FROM draft_questions q JOIN topics t ON t.id = q.topic_id WHERE q.draft_id = :draft""").param("exam", exam).param("draft", id).update();
-        outbox.add("assessment.events", exam.toString(), "EXAM_ASSIGNED", Map.of("examId", exam, "planId", plan.id(), "learnerId", plan.learnerId(),
-                "tutorId", tutor, "kind", d.kind(), "title", d.title()));
+        Map<String, Object> event = new HashMap<>(Map.of("examId", exam, "planId", plan.id(), "learnerId", plan.learnerId(), "tutorId", tutor,
+                "kind", d.kind(), "title", d.title()));
+        if (r.openAt() != null) event.put("openAt", r.openAt().toInstant());
+        if (r.dueAt() != null) event.put("dueAt", r.dueAt().toInstant());
+        outbox.add("assessment.events", exam.toString(), "EXAM_ASSIGNED", event);
         return new Assigned(exam);
     }
 

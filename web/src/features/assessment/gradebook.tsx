@@ -26,7 +26,7 @@ export function Gradebook({ planId, base }: { planId: string; base: "/learner" |
       <ul className="grid gap-1">
         {done.map((e) => (
           <li key={e.exam.id} className="flex flex-wrap items-center justify-between gap-2">
-            <Link href={`${base}/exams/${e.exam.id}?plan=${e.exam.planId}`} className="text-primary hover:underline">
+            <Link href={`${base}/exams/${e.exam.id}`} className="text-primary hover:underline">
               {chained && `Kỳ ${period(e.exam.planId)} · `}{EXAM_KIND[e.exam.kind]} · {e.exam.title}
             </Link>
             <span className="flex items-center gap-2 tabular-nums">

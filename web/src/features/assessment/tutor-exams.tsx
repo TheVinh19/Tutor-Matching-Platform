@@ -9,14 +9,13 @@ import { Empty, ErrorBox, NativeSelect, PageTitle, StatusBadge, TabBar } from "@
 import { MathText } from "@/components/math-text";
 import { DIFFICULTY_LABEL, EXAM_KIND, PLAN_STATUS, STARTED_PLAN } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
-import { fmtDate, fmtDateTime } from "@/lib/api";
+import { fmtDate } from "@/lib/api";
 import { useCatalog } from "@/features/tutors/catalog";
 import { DraftList, useCreateDraft } from "@/features/assessment/composer/draft-list";
 import { Gradebook } from "@/features/assessment/gradebook";
-import { ExamState } from "@/features/assessment/learner-exams";
+import { examFacts, ExamStateBadge } from "@/features/assessment/learner-exams";
 import { QuestionForm } from "@/features/assessment/question-form";
-import { ResultView } from "@/features/assessment/result-view";
-import type { ExamResult, ExamView, Plan, Question } from "@/types/api";
+import type { ExamView, Plan, Question } from "@/types/api";
 
 const TABS = [["exams", "Bài đã giao"], ["drafts", "Đề của tôi"], ["questions", "Câu hỏi của tôi"]] as const;
 type Tab = (typeof TABS)[number][0];
@@ -77,11 +76,11 @@ function PlanExams({ plan }: { plan: Plan }) {
             <div key={v.exam.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm">
               <span className="grid min-w-0 gap-0.5">
                 <span className="font-medium wrap-anywhere">{EXAM_KIND[v.exam.kind]} · {v.exam.title}</span>
-                <span className="text-muted-foreground">{v.exam.questionCount} câu · {v.exam.durationMinutes} phút · giao {fmtDateTime(v.exam.createdAt)}</span>
+                <span className="text-muted-foreground">{examFacts(v.exam)}</span>
               </span>
               <span className="flex flex-wrap items-center gap-2">
-                <ExamState view={v} />
-                {v.attempt?.submittedAt && <Link href={`/tutor/exams/${v.exam.id}`} className="text-primary hover:underline">Xem bài</Link>}
+                <ExamStateBadge view={v} />
+                <Link href={`/tutor/exams/${v.exam.id}`} aria-label={`Xem bài ${v.exam.title}`} className="text-primary hover:underline">Xem bài</Link>
                 <Button size="sm" variant="outline" disabled={draft.pending} aria-label={`Soạn đề từ bài ${v.exam.title}`} onClick={() => void draft.create({ fromExamId: v.exam.id })}>
                   Soạn đề từ bài này
                 </Button>
@@ -125,18 +124,5 @@ function MyQuestions() {
         </CardContent>
       </Card>
     </div>
-  );
-}
-
-/** /tutor/exams/[id]: the learner's graded attempt; the tutor only sees exams of their own periods. */
-export function TutorResult({ id }: { id: string }) {
-  const { data, error } = useLoad<ExamResult>(`/v1/assessments/exams/${id}/result`);
-  return (
-    <>
-      <Link href="/tutor/exams" className="mb-4 inline-block text-sm text-primary hover:underline">← Khảo thí</Link>
-      {error && (error.code === "NOT_SUBMITTED" ? <Empty>Học sinh chưa nộp bài này.</Empty> : <ErrorBox error={error} />)}
-      {!data && !error && <p className="text-sm text-muted-foreground">Đang tải…</p>}
-      {data && <ResultView result={data} tutor />}
-    </>
   );
 }

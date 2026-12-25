@@ -1,9 +1,10 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError } from "@/lib/api";
+import { keep, kept } from "@/lib/keep";
 import { change, rebase, reopen, saved, withEdit, without, type Edits, type QuestionFields } from "./edits";
 import { completeOrder, EMPTY_HISTORY, moved, push, remap, takeRedo, takeUndo, type History, type Op, type Step } from "./history";
-import type { Draft, DraftQuestion, DraftView } from "@/types/api";
+import type { AnswerPolicy, Draft, DraftQuestion, DraftView } from "@/types/api";
 
 type State = {
   view: DraftView | null;
@@ -13,24 +14,12 @@ type State = {
   history: History;
 };
 export type Saving = { kind: "saved"; at: number | null } | { kind: "saving" } | { kind: "offline" } | { kind: "refused"; message: string };
+/** Without openAt the exam is open at once, without dueAt it has no due time. */
+export type AssignOptions = { planId: string; shuffleOptions: boolean; openAt?: string; dueAt?: string; answerPolicy: AnswerPolicy };
 type BulkAction = "DELETE" | "DUPLICATE" | "LOCK" | "UNLOCK" | "SET_DIFFICULTY" | "SET_TOPIC";
 
 const SAVE_AFTER_MS = 800;
 const RETRY_AFTER_MS = 5000;
-
-// Unsaved changes stay in the browser until the server has them, so a closed tab or a lost connection loses nothing.
-function keep(key: string, edits: Edits): boolean {
-  try {
-    if (Object.keys(edits).length > 0) localStorage.setItem(key, JSON.stringify(edits));
-    else localStorage.removeItem(key);
-    return true;
-  } catch {
-    return false;
-  }
-}
-function kept(key: string): unknown {
-  try { return JSON.parse(localStorage.getItem(key) ?? "null"); } catch { return null; }
-}
 
 const idsOf = (view: DraftView) => view.questions.map((q) => q.id);
 const only = <T,>(record: Record<string, T>, test: (id: string) => boolean) => Object.fromEntries(Object.entries(record).filter(([id]) => test(id)));
@@ -306,8 +295,8 @@ export function useDraft(id: string, accountId: string) {
     await act((draft) => api(`${base}/versions/${no}/restore`, { method: "POST", body: { revision: draft.revision } }), true);
     update({ history: EMPTY_HISTORY });
   }, [act, base, update]);
-  const assign = useCallback((planId: string, shuffleOptions: boolean) =>
-    request((draft) => api<{ examId: string }>(`${base}/assign`, { method: "POST", body: { revision: draft.revision, planId, shuffleOptions } }), true), [base, request]);
+  const assign = useCallback((options: AssignOptions) =>
+    request((draft) => api<{ examId: string }>(`${base}/assign`, { method: "POST", body: { revision: draft.revision, ...options } }), true), [base, request]);
 
   const { view, edits, conflicts, history } = state;
   return useMemo(() => ({

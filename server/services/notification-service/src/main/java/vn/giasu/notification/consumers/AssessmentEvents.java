@@ -1,5 +1,7 @@
 package vn.giasu.notification.consumers;
 
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.kafka.annotation.KafkaListener;
@@ -8,10 +10,13 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 import vn.giasu.common.events.ProcessedEvents;
 import vn.giasu.common.events.ProcessedEvents.Event;
+import vn.giasu.common.time.AppTime;
 
-/** assessment.events: tells the learner about a new exam and the tutor about a submitted one. */
+/** assessment.events: tells the learner about a new or withdrawn exam and the tutor about a submitted one. */
 @Component
 class AssessmentEvents {
+    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy").withZone(AppTime.VN);
+
     private final JdbcClient jdbc;
     private final ProcessedEvents processed;
 
@@ -27,11 +32,23 @@ class AssessmentEvents {
         if (!processed.firstTime(event.eventId())) return;
         JsonNode p = event.payload();
         switch (event.type()) {
-            case "EXAM_ASSIGNED" -> notify(p, "learnerId", event.type(), "Có bài kiểm tra mới", p.required("title").asString());
-            case "EXAM_SUBMITTED" -> notify(p, "tutorId", event.type(), "Học sinh đã nộp bài",
-                    p.required("title").asString() + ": " + p.required("correctCount").asInt() + "/" + p.required("total").asInt());
+            case "EXAM_ASSIGNED" -> notify(p, "learnerId", event.type(), "Có bài kiểm tra mới",
+                    title(p) + time(p, "openAt", ". Mở lúc ") + time(p, "dueAt", ". Hạn nộp "));
+            case "EXAM_CANCELLED" -> notify(p, "learnerId", event.type(), "Gia sư đã thu hồi bài kiểm tra", title(p));
+            case "EXAM_SUBMITTED" -> notify(p, "tutorId", event.type(),
+                    "AUTO".equals(p.path("submitKind").asString("")) ? "Bài kiểm tra tự nộp khi hết giờ" : "Học sinh đã nộp bài",
+                    title(p) + ": " + p.required("correctCount").asInt() + "/" + p.required("total").asInt());
             default -> {} // a type added by a later version of assessment-service
         }
+    }
+
+    private static String title(JsonNode payload) {
+        return payload.required("title").asString();
+    }
+
+    private static String time(JsonNode payload, String field, String label) {
+        String value = payload.path(field).asString("");
+        return value.isEmpty() ? "" : label + TIME.format(OffsetDateTime.parse(value));
     }
 
     private void notify(JsonNode payload, String recipient, String type, String title, String body) {

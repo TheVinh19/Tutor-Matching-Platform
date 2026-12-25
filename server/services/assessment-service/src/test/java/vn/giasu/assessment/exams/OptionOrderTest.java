@@ -11,7 +11,7 @@ class OptionOrderTest {
     void optionOrderIsAPermutation() {
         Random rnd = new Random(4);
         for (int i = 0; i < 20; i++) {
-            String order = ExamController.shuffledOrder(rnd);
+            String order = Attempts.shuffledOrder(rnd);
             assertEquals(List.of('A', 'B', 'C', 'D'), order.chars().sorted().mapToObj(c -> (char) c).toList());
         }
     }

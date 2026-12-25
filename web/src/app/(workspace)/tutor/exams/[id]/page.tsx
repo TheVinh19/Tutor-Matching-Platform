@@ -1,5 +1,5 @@
-import { TutorResult } from "@/features/assessment/tutor-exams";
+import { TutorExam } from "@/features/assessment/tutor-exam";
 
 export default async function Page({ params }: { params: Promise<{ id: string }> }) {
-  return <TutorResult id={(await params).id} />;
+  return <TutorExam id={(await params).id} />;
 }

@@ -89,22 +89,17 @@ class AssessmentApiPostgresTest extends ApiPostgresTest {
                 .andExpect(jsonPath("$.percent").value(50.0)).andExpect(jsonPath("$.attempt.score").value(5.0)).andExpect(jsonPath("$.attempt.correctCount").value(6))
                 .andExpect(jsonPath("$.attempt.late").value(false)).andExpect(jsonPath("$.byTopic[*].topic", hasItem("Hình học")))
                 .andExpect(jsonPath("$.items[0].correctOption").exists()).andExpect(jsonPath("$.items[0].explanation").exists());
+        // Submitting again shows the same result, whatever it sends.
         call(post("/api/v1/assessments/exams/" + examId + "/submit"), learner, "LEARNER", answers(rightLetters(examId), 12))
-                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ALREADY_SUBMITTED"));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.percent").value(50.0));
         // The exam keeps its own copy: changing the bank does not change a result.
         jdbc.sql("UPDATE questions SET content = 'Câu đã sửa', correct = 'D' WHERE subject_code = 'TOAN'").update();
         call(get("/api/v1/assessments/exams/" + examId + "/result"), tutor, "TUTOR", null).andExpect(jsonPath("$.percent").value(50.0))
                 .andExpect(jsonPath("$.items[*].content", not(hasItem("Câu đã sửa"))));
-        call(get("/api/v1/assessments/exams/" + examId + "/result"), UUID.randomUUID(), "SUPPORT", null).andExpect(status().isOk());
+        call(get("/api/v1/assessments/exams/" + examId + "/result"), UUID.randomUUID(), "SUPPORT", null).andExpect(status().isForbidden());
         call(get("/api/v1/assessments/exams/" + examId + "/result"), UUID.randomUUID(), "TUTOR", null).andExpect(status().isForbidden());
 
-        // Late submission is still graded, flagged late.
-        String periodic = assign(planId, tutor, "PERIODIC", 5);
-        call(post("/api/v1/assessments/exams/" + periodic + "/start"), learner, "LEARNER", null).andExpect(status().isOk());
-        jdbc.sql("UPDATE attempts SET deadline_at = now() - interval '1 minute' WHERE exam_id = ?").param(UUID.fromString(periodic)).update();
-        call(post("/api/v1/assessments/exams/" + periodic + "/submit"), learner, "LEARNER", answers(rightLetters(periodic), 5))
-                .andExpect(jsonPath("$.attempt.late").value(true)).andExpect(jsonPath("$.percent").value(100.0));
-        call(get("/api/v1/assessments/exams?planId=" + planId), learner, "LEARNER", null).andExpect(jsonPath("$", hasSize(4)));
+        call(get("/api/v1/assessments/exams?planId=" + planId), learner, "LEARNER", null).andExpect(jsonPath("$", hasSize(3)));
     }
 
     @Test

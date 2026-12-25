@@ -11,16 +11,19 @@ import java.util.List;
 import java.util.UUID;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import vn.giasu.common.time.DemoJob;
 
 /**
  * Data written by the version already deployed (schema V2) goes through the later migrations, then through the API:
  * exams not started, in progress, submitted and submitted late, all with shuffled options.
  */
 class LegacyDataPostgresTest extends ApiPostgresTest {
+    @Autowired List<DemoJob> jobs;
     @ServiceConnection
     static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
 
@@ -30,6 +33,7 @@ class LegacyDataPostgresTest extends ApiPostgresTest {
     static final UUID SUBMITTED = UUID.randomUUID();
     static final UUID LATE = UUID.randomUUID();
     static final UUID IN_PROGRESS = UUID.randomUUID();
+    static final UUID OVERDUE = UUID.randomUUID();
     static final UUID WAITING = UUID.randomUUID();
 
     static {
@@ -51,6 +55,9 @@ class LegacyDataPostgresTest extends ApiPostgresTest {
         attempt(jdbc, LATE, 7, 1, "now() - interval '1 day'", true);
         exam(jdbc, IN_PROGRESS, "PERIODIC", 5, null);
         attempt(jdbc, IN_PROGRESS, 5, 0, "NULL", false);
+        exam(jdbc, OVERDUE, "PERIODIC", 5, null);
+        attempt(jdbc, OVERDUE, 5, 0, "NULL", false);
+        jdbc.sql("UPDATE attempts SET deadline_at = date_trunc('second', now()) - interval '2 days' WHERE id = ?").param(OVERDUE).update();
         exam(jdbc, WAITING, "PERIODIC", 5, null);
         exam(jdbc, UUID.randomUUID(), "PERIODIC", 5, "đại số");
     }
@@ -112,6 +119,19 @@ class LegacyDataPostgresTest extends ApiPostgresTest {
                 .andExpect(jsonPath("$.items[1].content").value("Câu cũ 1")).andExpect(jsonPath("$.items[1].options[3]").value("hai"));
         assertEquals("true", jdbc.sql("SELECT (submit_kind IS NULL AND score IS NULL)::text FROM attempts WHERE id = ?").param(IN_PROGRESS)
                 .query(String.class).single());
+    }
+
+    /** The old version kept answers in the browser only, so there is nothing to grade; it must not count as the latest exam either. */
+    @Test
+    void anExamLeftOpenLongAgoClosesOnceAtItsDeadline() throws Exception {
+        jobs.forEach(DemoJob::runDue);
+        jobs.forEach(DemoJob::runDue);
+        call(get(API + "/exams/" + OVERDUE + "/result"), LEARNER, "LEARNER", null).andExpect(status().isOk())
+                .andExpect(jsonPath("$.attempt.submitKind").value("AUTO")).andExpect(jsonPath("$.attempt.score").value(0.0))
+                .andExpect(jsonPath("$.attempt.late").value(false));
+        assertEquals("1|1", jdbc.sql("""
+                SELECT (SELECT count(*) FROM attempts WHERE id = :id AND submitted_at = deadline_at) || '|'
+                    || (SELECT count(*) FROM outbox WHERE event_key = :id::text)""").param("id", OVERDUE).query(String.class).single());
     }
 
     @Test

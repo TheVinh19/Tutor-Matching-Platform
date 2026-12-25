@@ -36,7 +36,7 @@ class AssessmentEventsPostgresTest {
     }
 
     List<String> notices(UUID recipient) {
-        return jdbc.sql("SELECT type || '|' || title || '|' || body || '|' || ref_type || '|' || ref_id FROM notifications WHERE recipient_id = ?")
+        return jdbc.sql("SELECT type || '|' || title || '|' || body || '|' || ref_type || '|' || ref_id FROM notifications WHERE recipient_id = ? ORDER BY created_at")
                 .param(recipient).query(String.class).list();
     }
 
@@ -51,6 +51,16 @@ class AssessmentEventsPostgresTest {
         assertEquals(List.of("EXAM_SUBMITTED|Học sinh đã nộp bài|Giữa kỳ: 7/10|EXAM|" + exam), notices(tutor));
         events.on(event(UUID.randomUUID(), "ADDED_IN_A_LATER_VERSION", ""));
         assertEquals(1, notices(learner).size());
+    }
+
+    @Test
+    void theNoticeSaysWhenToDoTheExamAndHowItEnded() {
+        events.on(event(UUID.randomUUID(), "EXAM_ASSIGNED", ",\"title\":\"Giữa kỳ\",\"openAt\":\"2026-12-26T01:30:00Z\",\"dueAt\":\"2026-12-27T17:00:00Z\""));
+        events.on(event(UUID.randomUUID(), "EXAM_CANCELLED", ",\"title\":\"Giữa kỳ\""));
+        assertEquals(List.of("EXAM_ASSIGNED|Có bài kiểm tra mới|Giữa kỳ. Mở lúc 08:30 26/12/2026. Hạn nộp 00:00 28/12/2026|EXAM|" + exam,
+                "EXAM_CANCELLED|Gia sư đã thu hồi bài kiểm tra|Giữa kỳ|EXAM|" + exam), notices(learner));
+        events.on(event(UUID.randomUUID(), "EXAM_SUBMITTED", ",\"title\":\"Giữa kỳ\",\"correctCount\":7,\"total\":10,\"submitKind\":\"AUTO\""));
+        assertEquals(List.of("EXAM_SUBMITTED|Bài kiểm tra tự nộp khi hết giờ|Giữa kỳ: 7/10|EXAM|" + exam), notices(tutor));
     }
 
     @Test

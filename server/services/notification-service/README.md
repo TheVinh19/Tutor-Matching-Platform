@@ -3,7 +3,7 @@
 Hộp thông báo trên web, gửi email và đọc sự kiện để tạo thông báo. Cổng 8085, database `notification_db`.
 
 - `inbox`: lưu và trả thông báo. Service khác tạo thông báo qua `POST /internal` (role SERVICE).
-- `consumers`: đọc topic Kafka `assessment.events` (bài được giao, bài đã nộp). Bảng `processed_events` giúp mỗi sự kiện chỉ tạo một thông báo.
+- `consumers`: đọc topic Kafka `assessment.events` (bài được giao, bị thu hồi, đã nộp). Bảng `processed_events` giúp mỗi sự kiện chỉ tạo một thông báo.
 - `email`: gửi email qua SMTP cho identity-service.
 - `delivery`, `templates`: chưa có code.
 

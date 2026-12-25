@@ -153,21 +153,30 @@ export type ExamKind = "PLACEMENT" | "PERIODIC" | "MIDTERM" | "FINAL" | "CUSTOM"
 export type Exam = {
   id: string; planId: string; tutorId: string; learnerId: string; kind: ExamKind; subjectCode: string; levelCode: string; title: string;
   /** Newline-separated; null = every topic. */
-  topics: string | null; questionCount: number; durationMinutes: number; instructions: string; shuffleOptions: boolean; createdAt: string;
+  topics: string | null; questionCount: number; durationMinutes: number; instructions: string; shuffleOptions: boolean;
+  /** null: open at once / no due time. */
+  openAt: string | null; dueAt: string | null; answerPolicy: AnswerPolicy; answersReleasedAt: string | null; cancelledAt: string | null;
+  tutorComment: string | null; createdAt: string;
 };
+/** When the learner may see the right answers and explanations: right after submitting, or once the tutor opens them. */
+export type AnswerPolicy = "AFTER_SUBMIT" | "WHEN_RELEASED";
+export type ExamState = "SCHEDULED" | "OPEN" | "IN_PROGRESS" | "SUBMITTED" | "MISSED" | "CANCELLED";
 export type AttemptSummary = {
   id: string; startedAt: string; deadlineAt: string; submittedAt: string | null; late: boolean; correctCount: number | null; total: number;
   submitKind: "LEARNER" | "AUTO" | null; /** Out of 10; null until submitted. */ score: number | null;
 };
-export type ExamView = { exam: Exam; attempt: AttemptSummary | null };
-export type AttemptView = { attemptId: string; examId: string; deadlineAt: string; items: { position: number; topic: string; content: string; options: string[] }[] };
+export type ExamView = { exam: Exam; attempt: AttemptSummary | null; state: ExamState };
+export type AttemptItem = { position: number; topic: string; content: string; options: string[]; chosen: Choice | null; version: number };
+/** now: the server's business time, because the clock of this device may be wrong. */
+export type AttemptView = { attemptId: string; examId: string; deadlineAt: string; now: string; items: AttemptItem[] };
 export type Choice = "A" | "B" | "C" | "D";
 export type TopicScore = { topic: string; correct: number; total: number; percent: number };
 export type ResultItem = {
   position: number; topic: string; content: string; options: string[]; chosen: Choice | null; correctOption: Choice; correct: boolean;
   explanation: string | null;
 };
-export type ExamResult = { exam: Exam; attempt: AttemptSummary; percent: number; byTopic: TopicScore[]; items: ResultItem[] };
+/** items is empty while answersVisible is false. */
+export type ExamResult = { exam: Exam; attempt: AttemptSummary; percent: number; byTopic: TopicScore[]; answersVisible: boolean; items: ResultItem[] };
 export type Gradebook = {
   planChain: string[];
   exams: { exam: Exam; attempt: AttemptSummary | null; percent: number | null; byTopic: TopicScore[] }[];

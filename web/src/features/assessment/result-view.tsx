@@ -20,8 +20,11 @@ export function PercentBar({ value, muted }: { value: number | null; muted?: boo
   );
 }
 
-/** Graded attempt (P16): score, per-topic scores, every question with the chosen and the correct answer and the explanation. */
-export function ResultView({ result: r, tutor }: { result: ExamResult; tutor?: boolean }) {
+/**
+ * Graded attempt (P16): score, per-topic scores, the tutor's comment, then every question with the chosen and the correct answer and the
+ * explanation, unless the tutor keeps the answers closed. children go between the scores and the questions.
+ */
+export function ResultView({ result: r, tutor, children }: { result: ExamResult; tutor?: boolean; children?: React.ReactNode }) {
   const a = r.attempt;
   return (
     <div className="grid gap-4">
@@ -30,9 +33,10 @@ export function ResultView({ result: r, tutor }: { result: ExamResult; tutor?: b
         <CardContent className="grid gap-3 text-sm">
           <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
             <span className="text-3xl font-semibold text-primary">{fmtScore(a.score)}<span className="text-base font-normal text-muted-foreground">/10 điểm</span></span>
-            <span>{a.correctCount}/{a.total} câu đúng · {r.percent}%</span>
+            <span>{a.correctCount}/{a.total} câu đúng · {fmtScore(r.percent)}%</span>
             <span className="text-muted-foreground">Nộp lúc {fmtDateTime(a.submittedAt)}</span>
             {a.late && <Badge variant="destructive">Nộp muộn</Badge>}
+            {a.submitKind === "AUTO" && <Badge variant="outline">Tự nộp khi hết giờ</Badge>}
           </div>
           <div className="grid gap-2">
             <span className="font-medium">Theo chủ đề</span>
@@ -40,12 +44,24 @@ export function ResultView({ result: r, tutor }: { result: ExamResult; tutor?: b
               <div key={t.topic} className="grid grid-cols-[minmax(0,10rem)_1fr_auto] items-center gap-3">
                 <span className="truncate" title={t.topic}>{t.topic}</span>
                 <PercentBar value={t.percent} />
-                <span className="w-24 text-right tabular-nums text-muted-foreground">{t.correct}/{t.total} · {t.percent}%</span>
+                <span className="w-24 text-right tabular-nums text-muted-foreground">{t.correct}/{t.total} · {fmtScore(t.percent)}%</span>
               </div>
             ))}
           </div>
         </CardContent>
       </Card>
+      {children}
+      {!tutor && r.exam.tutorComment && (
+        <Card>
+          <CardHeader><CardTitle>Nhận xét của gia sư</CardTitle></CardHeader>
+          <CardContent><p className="text-sm whitespace-pre-line wrap-anywhere">{r.exam.tutorComment}</p></CardContent>
+        </Card>
+      )}
+      {!r.answersVisible && (
+        <p className="rounded-lg border border-dashed px-4 py-3 text-sm text-muted-foreground">
+          Gia sư chưa mở đáp án và lời giải của bài này. Bạn xem được điểm và điểm theo chủ đề ở trên.
+        </p>
+      )}
       <ol className="grid gap-3">
         {r.items.map((item) => (
           <li key={item.position} className="grid gap-2 rounded-lg border bg-white p-3 text-sm">

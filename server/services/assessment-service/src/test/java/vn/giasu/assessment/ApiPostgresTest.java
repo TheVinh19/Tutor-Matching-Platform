@@ -32,7 +32,7 @@ import vn.giasu.common.security.JwtIssuer;
  */
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(classes = AssessmentApplication.class, properties = {"JWT_SECRET=test-secret-test-secret-test-secret-123",
-        "events.relay.enabled=false", "spring.kafka.listener.auto-startup=false"})
+        "events.relay.enabled=false", "spring.kafka.listener.auto-startup=false", "assessment.jobs.delay=86400000"})
 abstract class ApiPostgresTest {
     @ServiceConnection
     static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");

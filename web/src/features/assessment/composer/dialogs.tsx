@@ -7,12 +7,13 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ErrorBox, Field, NativeSelect, useAction } from "@/components/common";
 import { Modal } from "@/components/modal";
-import { EXAM_KIND, GRADES, PLAN_STATUS, STARTED_PLAN, VERSION_REASON } from "@/config/labels";
+import { ANSWER_POLICY, EXAM_KIND, GRADES, PLAN_STATUS, STARTED_PLAN, VERSION_REASON } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { fmtDate, fmtDateTime } from "@/lib/api";
+import { appNow, fromInputTime, toInputTime } from "@/lib/app-time";
 import { QuestionText } from "./question-card";
 import type { DraftStore } from "./use-draft";
-import type { Draft, DraftIssue, DraftQuestion, DraftVersion, ExamKind, Plan } from "@/types/api";
+import type { AnswerPolicy, Draft, DraftIssue, DraftQuestion, DraftVersion, ExamKind, Plan } from "@/types/api";
 
 type DialogProps = { open: boolean; onClose: () => void; draft: Draft };
 
@@ -150,14 +151,20 @@ function AssignForm({ draft, onClose, issues, shuffle, onShuffle, onAssign, onSh
   const open = periods?.filter((p) => p.status === "CONFIRMED" || draft.kind === "FINAL");
   const [chosen, setChosen] = useState(draft.planId ?? "");
   const plan = open?.find((p) => p.id === chosen) ?? open?.[0];
+  const [openAt, setOpenAt] = useState("");
+  const [dueAt, setDueAt] = useState("");
+  const [policy, setPolicy] = useState<AnswerPolicy>("AFTER_SUBMIT");
   const [done, setDone] = useState(false);
   const assign = useAction();
+  const now = toInputTime(new Date(appNow()).toISOString());
   const errors = issues.filter((i) => i.level === "ERROR");
 
   if (done) {
     return (
       <div className="grid gap-4 text-sm">
-        <p role="status">Đã giao bài. Học sinh nhận được thông báo và có thể làm bài ngay. Sửa đề từ giờ không ảnh hưởng tới bài đã giao.</p>
+        <p role="status">
+          Đã giao bài. Học sinh nhận được thông báo và làm được bài {openAt > now ? `từ ${fmtDateTime(fromInputTime(openAt))}` : "ngay"}. Sửa đề từ giờ không ảnh hưởng tới bài đã giao.
+        </p>
         <div className="flex flex-wrap gap-2">
           <Link href="/tutor/exams" className={buttonVariants()}>Xem bài đã giao</Link>
           <Button variant="outline" onClick={onClose}>Ở lại trang soạn đề</Button>
@@ -176,11 +183,27 @@ function AssignForm({ draft, onClose, issues, shuffle, onShuffle, onAssign, onSh
   return (
     <form className="grid gap-4 text-sm" onSubmit={(e) => {
       e.preventDefault();
-      void assign.run(async () => { await onAssign(plan.id, shuffle); setDone(true); });
+      void assign.run(async () => {
+        await onAssign({ planId: plan.id, shuffleOptions: shuffle, openAt: fromInputTime(openAt), dueAt: fromInputTime(dueAt), answerPolicy: policy });
+        setDone(true);
+      });
     }}>
       <Field label="Kỳ học">
         <NativeSelect value={plan.id} onChange={(e) => setChosen(e.target.value)}>
           {open.map((p) => <option key={p.id} value={p.id}>{periodLabel(p)}</option>)}
+        </NativeSelect>
+      </Field>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Mở lúc" optional hint="Để trống thì học sinh làm được ngay.">
+          <Input type="datetime-local" min={now} value={openAt} onChange={(e) => setOpenAt(e.target.value)} />
+        </Field>
+        <Field label="Hạn nộp" optional hint="Quá hạn thì bài tự nộp hoặc đóng lại.">
+          <Input type="datetime-local" min={openAt || now} value={dueAt} onChange={(e) => setDueAt(e.target.value)} />
+        </Field>
+      </div>
+      <Field label="Học sinh xem đáp án và lời giải">
+        <NativeSelect value={policy} onChange={(e) => setPolicy(e.target.value as AnswerPolicy)}>
+          {(Object.keys(ANSWER_POLICY) as AnswerPolicy[]).map((p) => <option key={p} value={p}>{ANSWER_POLICY[p]}</option>)}
         </NativeSelect>
       </Field>
       <label className="flex min-h-9 items-center gap-2">

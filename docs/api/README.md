@@ -229,9 +229,9 @@ Tiền đến muộn, sai số tiền, trả trùng hoặc kế hoạch không c
 
 ## Assessment
 
-Khảo thí mức 2 (P16). Kỳ học, hai bên và chuỗi gia hạn đọc từ booking (`/internal/plans/{id}/summary`, `/chain`). Đề nháp của người khác trả `404`, không trả `403`.
+Khảo thí mức 2 (P16). Kỳ học, hai bên và chuỗi gia hạn đọc từ booking (`/internal/plans/{id}/summary`, `/chain`). Đề nháp của người khác trả `404`, không trả `403`. CSKH (`SUPPORT`) không đọc được bài làm, điểm và bảng điểm.
 
-Sự kiện topic Kafka `assessment.events`, ghi qua `outbox` trong transaction của thay đổi: `EXAM_ASSIGNED {examId,planId,learnerId,tutorId,kind,title}`, `EXAM_SUBMITTED` thêm `{correctCount,total}`. notification-service đọc và tạo thông báo cho học sinh hoặc gia sư.
+Sự kiện topic Kafka `assessment.events`, ghi qua `outbox` trong transaction của thay đổi: `EXAM_ASSIGNED {examId,planId,learnerId,tutorId,kind,title,openAt?,dueAt?}`, `EXAM_CANCELLED {examId,planId,learnerId,tutorId,kind,title}`, `EXAM_SUBMITTED` thêm `{correctCount,total,submitKind: LEARNER\|AUTO}`. notification-service đọc và tạo thông báo cho học sinh hoặc gia sư.
 
 | Method | Path | Quyền | Ghi chú |
 |---|---|---|---|
@@ -256,13 +256,18 @@ Sự kiện topic Kafka `assessment.events`, ghi qua `outbox` trong transaction 
 | GET | `/api/v1/assessments/drafts/{id}/validation?shuffle` | TUTOR của đề | `{ready,issues:[{questionId,position,level: ERROR\|WARNING,code,message}]}`; `shuffle=true` thì câu nhắc chữ cái phương án là lỗi |
 | GET, POST | `/api/v1/assessments/drafts/{id}/versions` | TUTOR của đề | POST `{note?}`; giữ 30 bản gần nhất, bản đã giao không bị xóa |
 | POST | `/api/v1/assessments/drafts/{id}/versions/{no}/restore` | TUTOR của đề | `{revision}`; tự lưu bản hiện tại trước, giữ nguyên ID câu |
-| POST | `/api/v1/assessments/drafts/{id}/assign` | TUTOR của đề | `{planId,revision,shuffleOptions}` → `{examId}`. Đề phải hết lỗi (`400 DRAFT_INVALID`, `details` = các `issues` mức ERROR), đúng môn và cấp của kỳ (`400 PLAN_MISMATCH`), kỳ CONFIRMED, riêng bài FINAL cho cả kỳ đã đóng (`409 PLAN_NOT_ACTIVE`), đúng `revision` (`409 DRAFT_CHANGED`). Bài nhận bản chụp câu hỏi, sửa đề sau đó không đổi bài; báo học sinh |
-| GET | `/api/v1/assessments/exams?planId=` | 2 bên, ADMIN, SUPPORT | |
-| POST | `/api/v1/assessments/exams/{id}/start` | LEARNER của bài | tạo hoặc tiếp tục lượt làm, đáp án đã đảo thứ tự, không lộ đáp án đúng; câu hỏi lấy từ bản chụp của bài, sửa ngân hàng sau đó không ảnh hưởng; đã nộp → `409 ALREADY_SUBMITTED` |
-| POST | `/api/v1/assessments/exams/{id}/submit` | LEARNER của bài | `{answers:[{position,choice?}]}`; quá giờ vẫn chấm, đánh dấu `late`; báo gia sư |
-| GET | `/api/v1/assessments/exams/{id}/result` | học sinh, gia sư, ADMIN, SUPPORT | `attempt.score` thang 10 (mỗi câu trắc nghiệm được `10 / số câu`, chỉ làm tròn tổng), `percent`, điểm theo chủ đề, từng câu kèm đáp án đúng và lời giải thích; chưa nộp → `409 NOT_SUBMITTED` |
-| GET | `/api/v1/assessments/plans/{planId}/gradebook` | 2 bên, ADMIN, SUPPORT | `{planChain,exams,progress}`: mọi kỳ trong chuỗi gia hạn, mở từ kỳ nào cũng như nhau; tiến bộ theo chủ đề = bài gần nhất − đầu vào |
-| GET | `/api/v1/assessments/internal/exams/{id}/result` · `/internal/plans/{planId}/gradebook` | SERVICE | cho ai-service |
+| POST | `/api/v1/assessments/drafts/{id}/assign` | TUTOR của đề | `{planId,revision,shuffleOptions,openAt?,dueAt?,answerPolicy?: AFTER_SUBMIT\|WHEN_RELEASED}` → `{examId}`. Không có `openAt` thì mở ngay; `dueAt` phải sau `openAt` và sau hiện tại (`400 INVALID_WINDOW`). Đề phải hết lỗi (`400 DRAFT_INVALID`, `details` = các `issues` mức ERROR), đúng môn và cấp của kỳ (`400 PLAN_MISMATCH`), kỳ CONFIRMED, riêng bài FINAL cho cả kỳ đã đóng (`409 PLAN_NOT_ACTIVE`), đúng `revision` (`409 DRAFT_CHANGED`). Bài nhận bản chụp câu hỏi, sửa đề sau đó không đổi bài; báo học sinh |
+| GET | `/api/v1/assessments/exams?planId=` | 2 bên, ADMIN | `[{exam,attempt,state}]`; `state`: `SCHEDULED` (chưa tới giờ mở), `OPEN`, `IN_PROGRESS`, `SUBMITTED`, `MISSED` (quá hạn, chưa làm), `CANCELLED` |
+| GET | `/api/v1/assessments/exams/me` | LEARNER | mọi bài được giao cho mình, mọi kỳ, mới nhất trước |
+| GET | `/api/v1/assessments/exams/{id}` | 2 bên, ADMIN | `{exam,attempt,state}`; người khác → `404 EXAM_NOT_FOUND` |
+| PATCH | `/api/v1/assessments/exams/{id}` | TUTOR của bài | `{dueAt?,answersReleased?,tutorComment? ≤2000}`, bỏ trống trường nào thì giữ nguyên. Dời `dueAt` của bài `MISSED` là mở lại bài; học sinh đã bắt đầu → `409 ALREADY_STARTED`. `answersReleased` mở hoặc đóng đáp án của bài `WHEN_RELEASED` |
+| POST | `/api/v1/assessments/exams/{id}/cancel` | TUTOR của bài | thu hồi bài chưa ai làm, báo học sinh; đã bắt đầu → `409 ALREADY_STARTED` |
+| POST | `/api/v1/assessments/exams/{id}/start` | LEARNER của bài | tạo hoặc tiếp tục lượt làm trên mọi thiết bị → `{attemptId,examId,deadlineAt,now,items:[{position,topic,content,options,chosen,version}]}`; `now` là giờ máy chủ, `deadlineAt` = sớm hơn giữa lúc bắt đầu + thời lượng và `dueAt`. Đáp án đã đảo thứ tự, không lộ đáp án đúng; câu hỏi lấy từ bản chụp của bài. Chưa mở → `409 EXAM_NOT_OPEN`; quá hạn hoặc đã thu hồi → `409 EXAM_CLOSED`; đã nộp → `409 ALREADY_SUBMITTED`; hết giờ → `409 TIME_OVER` |
+| PUT | `/api/v1/assessments/exams/{id}/answers` | LEARNER của bài | `{answers:[{position,choice\|null,version}]}`, chỉ gửi câu vừa đổi → `{saved:[{position,version}],conflicts:[{position,choice,version}]}`. Hai máy trả lời hai câu khác nhau đều được giữ; cùng một câu thì máy có `version` cũ nhận `conflicts`. Nhận tới 60 giây sau `deadlineAt`, sau đó `409 TIME_OVER` |
+| POST | `/api/v1/assessments/exams/{id}/submit` | LEARNER của bài | `{answers:[{position,choice?,version?}]}`: phần chưa lưu, được để trống → kết quả như `/result`. Gọi lại thì nhận kết quả cũ. Bài không nộp thì hệ thống tự nộp phần đã lưu trong vòng một phút sau khi hết giờ (`submitKind: AUTO`); câu gửi sau 60 giây kể từ `deadlineAt` bị bỏ qua. Báo gia sư |
+| GET | `/api/v1/assessments/exams/{id}/result` | học sinh, gia sư, ADMIN | `attempt.score` thang 10 (mỗi câu trắc nghiệm được `10 / số câu`, chỉ làm tròn tổng), `percent`, điểm theo chủ đề, `answersVisible`, từng câu kèm đáp án đúng và lời giải thích; chưa nộp → `409 NOT_SUBMITTED`. Bài `WHEN_RELEASED` mà gia sư chưa mở đáp án thì học sinh nhận `answersVisible: false` và `items: []` |
+| GET | `/api/v1/assessments/plans/{planId}/gradebook` | 2 bên, ADMIN | `{planChain,exams,progress}`: mọi kỳ trong chuỗi gia hạn, mở từ kỳ nào cũng như nhau; tiến bộ theo chủ đề = bài gần nhất − đầu vào |
+| GET | `/api/v1/assessments/internal/plans/{planId}/gradebook` | SERVICE | cho ai-service |
 | GET | `/api/v1/assessments/internal/learners/signals` | SERVICE | `[{learnerId,placementPercent,previousPercent,latestPercent}]` cho care-service |
 
 ## Care
@@ -306,7 +311,6 @@ Trợ lý mức 2 (P17), mô hình Google Gemini; tìm trong bộ quy định c�
 | POST | `/api/v1/ai/chat/turns/{id}/feedback` | người hỏi | `{helpful}`; không hữu ích → báo khoảng trống FAQ |
 | POST | `/api/v1/ai/chat/turns/{id}/escalate` | người hỏi | tạo phiếu care (nguồn CHATBOT) với câu hỏi và câu trả lời → `{ticketId}`; lần hai → `409 ALREADY_ESCALATED` |
 | GET | `/api/v1/ai/chat/history?conversationId=` | LEARNER/TUTOR | 50 lượt gần nhất của chính mình |
-| GET | `/api/v1/ai/learning/exams/{examId}/explain` | học sinh hoặc gia sư của bài | câu sai kèm đáp án đúng và lời giải thích, chủ đề cần ôn (< 80%) |
 | GET | `/api/v1/ai/learning/plans/{planId}/summary` | 2 bên của kỳ | số bài, điểm đầu vào/gần nhất, chủ đề vững (≥ 80%), cần ôn (< 50%), tiến bộ/giảm so với đầu vào, đoạn tóm tắt |
 | GET | `/api/v1/ai/admin/stats` | ADMIN, SUPPORT | 30 ngày: số lượt, tỉ lệ trả lời được, hữu ích/không, số chuyển CSKH |
 | GET | `/api/v1/ai/status` | đã đăng nhập | `{enabled,message,dailyLimit,usedToday,remainingToday}` |
