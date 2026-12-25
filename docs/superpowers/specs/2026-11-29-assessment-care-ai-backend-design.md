@@ -1,5 +1,7 @@
 # Backend khảo thí, chăm sóc khách hàng, trợ lý AI (P16–P18)
 
+> Phần chăm sóc khách hàng (P18) đã được thiết kế lại ngày 2026-12-26: bỏ chăm sóc 4 tầng, phiếu thành hội thoại. Xem mục Care trong [API](../../api/README.md) và mục 10, 11 của [luồng](../../architecture/flows.md). Nội dung dưới đây giữ làm lịch sử.
+
 Ngày: 2026-11-29. Người dùng: "bổ sung BE của các service vừa bàn, luồng có sẵn để yên". Chỉ backend; web làm sau.
 
 ## Nguyên tắc

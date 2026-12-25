@@ -173,7 +173,7 @@ Backend: test route Gateway, test JWT/phân quyền cho 5 service và test API i
 
 Module có README trong package/features/libs/mock/monitoring là vị trí thiết kế. Chưa có OpenAPI/Swagger UI, Playwright, giám sát hoặc triển khai VPS. Chỉ thêm khi triển khai chức năng tương ứng.
 
-Thanh toán/hoàn/chi của đồ án chỉ mô phỏng. Không giữ tiền thật; không có LMS/đăng ký khóa học, SSO, cổng tuyển dụng hoặc lọc giá. Khảo thí và AI (P16, P17) đã triển khai, kịch bản demo ở `docs/demo-khao-thi-ai.md`; chăm sóc khách hàng (P18) đã có phiếu hỗ trợ và chăm sóc theo tầng. Không commit .env, bí mật hoặc bằng chứng riêng. Chỉ public asset nằm ở web/public.
+Thanh toán/hoàn/chi của đồ án chỉ mô phỏng. Không giữ tiền thật; không có LMS/đăng ký khóa học, SSO, cổng tuyển dụng hoặc lọc giá. Khảo thí và AI (P16, P17) đã triển khai, kịch bản demo ở `docs/demo-khao-thi-ai.md`; chăm sóc khách hàng (P18) đã có yêu cầu hỗ trợ dạng hội thoại, tệp đính kèm, tra cứu có nhật ký, FAQ và trang trợ giúp công khai `/help` (đặt `SUPPORT_EMAIL` trong `.env` để hiện địa chỉ email). Không commit .env, bí mật hoặc bằng chứng riêng. Chỉ public asset nằm ở web/public.
 
 Dừng mà giữ dữ liệu:
 

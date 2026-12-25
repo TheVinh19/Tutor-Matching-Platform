@@ -252,3 +252,47 @@ stateDiagram-v2
     SUBMITTED --> [*]
     CANCELLED --> [*]
 ```
+
+## 10. Yêu cầu hỗ trợ (`tickets.status` ở care)
+
+```mermaid
+stateDiagram-v2
+    [*] --> NEW: người dùng gửi, hoặc trợ lý AI chuyển
+    NEW --> IN_PROGRESS: nhân viên nhận, admin giao
+    IN_PROGRESS --> NEW: trả về hàng chờ
+    IN_PROGRESS --> WAITING_USER: gửi và chờ phản hồi, đề nghị mở vụ việc
+    WAITING_USER --> IN_PROGRESS: người dùng nhắn, không mở vụ việc, hoặc nhận thay
+    WAITING_USER --> RESOLVED: 7 ngày không phản hồi
+    IN_PROGRESS --> WAITING_ADMIN: chuyển admin
+    WAITING_USER --> WAITING_ADMIN: người dùng đồng ý mở vụ việc
+    WAITING_ADMIN --> IN_PROGRESS: admin trả lời, hoặc vụ việc có kết luận
+    IN_PROGRESS --> RESOLVED: nhân viên kết thúc
+    RESOLVED --> IN_PROGRESS: mở lại trong 7 ngày
+    RESOLVED --> CLOSED: người dùng bấm Đã xong, hoặc sau 7 ngày
+    CLOSED --> [*]
+```
+
+- Hạn trả lời là một ngày làm việc trong giờ hỗ trợ (08:00–17:00, thứ 2 đến thứ 7). Người dùng nhắn liên tiếp không đẩy hạn ra xa hơn.
+- Người dùng không thấy tên nhân viên, ghi chú nội bộ và mức ưu tiên. Admin trả lời nhân viên, không nhắn cho người dùng.
+
+## 11. Từ yêu cầu hỗ trợ sang vụ việc
+
+```mermaid
+sequenceDiagram
+    participant U as Người gửi
+    participant S as Nhân viên
+    participant C as care-service
+    participant B as booking-service
+    S->>C: đề nghị mở vụ việc, kèm nội dung bên kia sẽ đọc
+    C-->>U: thẻ xác nhận trong hội thoại
+    U->>C: đồng ý
+    C->>C: bước 1, khóa nội dung (case_confirming_at)
+    C->>B: bước 2, from-ticket (ngoài transaction)
+    B-->>C: caseId
+    C->>C: bước 3, WAITING_ADMIN và gắn vụ việc
+    Note over C,B: Booking không trả lời thì CaseSync gọi lại, cùng ticketId nên không mở hai vụ
+    B-->>C: CaseDecided, CaseAppealed (Kafka)
+    C-->>U: báo kết quả trong hội thoại
+```
+
+Care hỏi lại trạng thái vụ việc theo chu kỳ để bù sự kiện bị lỡ. Tiền của buổi học vẫn do booking và payment quyết định theo kết luận của admin.

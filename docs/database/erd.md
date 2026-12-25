@@ -761,7 +761,126 @@ erDiagram
         jsonb sources
     }
 
+    tickets {
+        uuid id PK
+        bigint no UK "hiện là HT-000123"
+        uuid author_id
+        varchar(8) author_role "LEARNER | TUTOR"
+        varchar(120) author_name "nullable"
+        varchar(16) category
+        varchar(200) subject
+        varchar(8) priority "NORMAL | HIGH | URGENT"
+        varchar(16) status "NEW | IN_PROGRESS | WAITING_USER | WAITING_ADMIN | RESOLVED | CLOSED"
+        varchar(8) source "WEB | CHAT | CHATBOT"
+        uuid assignee_id "nullable"
+        uuid plan_id "nullable"
+        uuid session_id "nullable"
+        uuid charge_id "nullable"
+        uuid case_id "nullable"
+        varchar(16) case_status "nullable"
+        varchar(2000) case_draft "nullable"
+        timestamptz case_confirming_at "nullable, giờ thật"
+        varchar(8) admin_wait "ANSWER | CASE | null"
+        uuid previous_id FK "nullable"
+        uuid client_id UK "nullable"
+        uuid source_ref UK "nullable, lượt hỏi trợ lý AI"
+        timestamptz first_due_at "nullable"
+        timestamptz reply_due_at "nullable"
+        timestamptz waiting_since "nullable"
+        timestamptz first_response_at "nullable"
+        timestamptz resolved_at "nullable"
+        uuid resolved_by "nullable"
+        timestamptz closed_at "nullable"
+        bigint author_read_id
+        bigint staff_read_id
+        timestamptz author_seen_at "nullable, giờ thật"
+        integer reopen_count
+        integer version
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    ticket_messages {
+        bigint id PK
+        uuid ticket_id FK
+        uuid author_id "nullable"
+        varchar(8) author_role "LEARNER | TUTOR | SUPPORT | SYSTEM | BOT"
+        text body
+        uuid client_id UK "nullable"
+        timestamptz created_at
+    }
+    ticket_files {
+        uuid id PK
+        uuid ticket_id FK
+        bigint message_id FK
+        varchar(200) name
+        varchar(32) mime
+        integer size
+        bytea data "nullable sau khi dọn"
+        timestamptz purged_at "nullable"
+        timestamptz created_at
+    }
+    ticket_events {
+        bigint id PK
+        uuid ticket_id FK
+        uuid actor_id "nullable"
+        varchar(16) action
+        text note "nullable, chỉ nhân viên đọc"
+        timestamptz created_at
+    }
+    ticket_ratings {
+        uuid ticket_id PK
+        smallint stars
+        varchar(1000) comment
+        boolean bad_attitude
+        boolean unresolved
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    support_staff {
+        uuid account_id PK
+        varchar(254) name
+        boolean accepting
+        timestamptz last_seen_at "giờ thật"
+    }
+    support_access_log {
+        bigint id PK
+        uuid staff_id
+        varchar(8) staff_role
+        uuid ticket_id FK
+        varchar(16) resource
+        varchar(100) target "nullable"
+        boolean allowed
+        timestamptz created_at
+    }
+    faqs {
+        uuid id PK
+        varchar(500) question
+        text answer
+        varchar(300) tags
+        varchar(16) category
+        varchar(16) status "DRAFT | PUBLISHED | HIDDEN"
+        uuid source_ticket_id "nullable"
+        uuid replaces_id FK "nullable"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    faq_gaps {
+        bigint id PK
+        text question
+        varchar(16) reason "NO_ANSWER | UNHELPFUL"
+        uuid account_id "nullable"
+        boolean resolved
+        timestamptz created_at
+    }
+
     %% Khóa ngoại thật
+    tickets ||--o{ ticket_messages : "trao đổi"
+    ticket_messages ||--o| ticket_files : "tệp"
+    tickets ||--o{ ticket_events : "ghi chú, lịch sử"
+    tickets ||--o| ticket_ratings : "đánh giá"
+    tickets ||--o{ support_access_log : "lượt tra cứu"
+    tickets |o--o{ tickets : "tiếp nối"
+    faqs |o--o{ faqs : "thay thế"
     tutor_profiles ||--o{ tutor_subjects : "dạy"
     subjects ||--o{ tutor_subjects : ""
     levels ||--o{ tutor_subjects : ""

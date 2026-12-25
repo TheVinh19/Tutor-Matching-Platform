@@ -48,7 +48,8 @@ Class Tailwind phải viết tĩnh. Cần đổi theo dữ liệu thì dùng map
 |---|---|---|
 | Công khai (`(public)`) | `PublicHeader` + `SiteFooter` | Nội dung `max-w-6xl px-4`. "Đăng nhập" mở popup (`LoginDialog`). |
 | Đăng nhập, đăng ký (`(auth)`) | `PublicHeader loginLink` + 2 cột từ 1024px | `/login` giữ cho các lần chuyển hướng từ trang cần đăng nhập. |
-| Workspace (`(workspace)`) | `WorkspaceShell` | Sidebar 240px từ 1024px; dưới 1024px dùng nút "Mở menu". Menu khai báo trong `components/layout/nav-config.ts`. |
+| Workspace (`(workspace)`) | `WorkspaceShell` | Sidebar 240px từ 1024px; dưới 1024px dùng nút "Mở menu". Menu khai báo trong `components/layout/nav-config.ts`. Nội dung `max-w-6xl`. |
+| Xử lý yêu cầu hỗ trợ (`/support/tickets`) | `WorkspaceShell`, dùng hết chiều ngang | Từ 1280px ba cột: danh sách 320px, hội thoại, thông tin 320px. Từ 1024px hai cột, thông tin mở bằng nút "Thông tin". Dưới 1024px từng màn một. Đang mở gì nằm trong URL (`?view=&id=`). |
 
 Breakpoint: dưới 768px một cột, `px-4`; từ 768px `px-6`; từ 1024px hiện sidebar và các bố cục 2 cột. Không trang nào được cuộn ngang ở 360px. Bảng rộng đặt trong khung có cuộn ngang riêng.
 
@@ -69,6 +70,8 @@ Breakpoint: dưới 768px một cột, `px-4`; từ 768px `px-6`; từ 1024px hi
 | `Explain` | `features/assessment/explain.tsx` | Nút nhờ AI giải thích ngay dưới một câu đã có đáp án. Lời của AI có badge "Mô phỏng" khi là bản giả lập và luôn nằm trong khung riêng, không lẫn với lời giải của gia sư. |
 | `AssistantChat` | `features/ai/assistant-chat.tsx` | Nút nổi góc phải dưới và khung chat không chặn trang phía sau; dưới 640px chiếm cả màn hình. Trang có nút thì `main` chừa `pb-24`. Không hiện khi học sinh làm bài và trong trình soạn đề. |
 | `ScoreLine`, `TopicBars`, `TopicRadar`, `ExamKey` | `features/assessment/progress-charts.tsx` | Biểu đồ so các bài kiểm tra, không dùng thư viện. Chữ vẽ bằng HTML nên không co theo bề rộng. Luôn có chú giải và bảng số liệu đi kèm; chỉ vẽ chủ đề đủ dữ liệu. Nhận xét "Tiến bộ", "Giảm" lấy từ API, giao diện không tự suy ra. |
+| `Conversation`, `Composer` | `features/care/conversation-view.tsx` | Hội thoại hỗ trợ. Tin của người đang xem bên phải nền `accent`, bên kia bên trái nền `muted`, dòng hệ thống ở giữa. Tin đang gửi hiện mờ; tin lỗi có "Gửi lại". Ghi chú nội bộ nền `warning-soft`, viền đứt, nhãn "Chỉ nhân viên thấy"; khi soạn ghi chú thì ô nhập cũng đổi nền và nút là "Lưu ghi chú". |
+| `FaqBrowser` | `features/care/faq-browser.tsx` | Tìm FAQ và lọc theo danh mục, dùng ở `/help` và trang Hỗ trợ. Câu trả lời mở bằng `details`. |
 | `StatusBadge` | `components/common.tsx` | Nhận `[nhãn, Tone]` từ `config/labels.ts`. |
 | `ErrorBox` | `components/common.tsx` | Lỗi từ backend; truyền `onRetry` khi lỗi tải dữ liệu để có nút "Thử lại". |
 | `Skeleton` | `components/common.tsx` | Khung chờ; đi kèm một chữ `role="status"` cho trình đọc màn hình. |
