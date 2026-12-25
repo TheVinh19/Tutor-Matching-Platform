@@ -10,9 +10,11 @@ import static org.hamcrest.Matchers.startsWith;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -261,6 +263,11 @@ class CareApiPostgresTest {
         create(learner, "LEARNER", "\"category\":\"EXAM\",\"force\":true").andExpect(status().isCreated());
         for (String category : new String[] { "AI", "PROFILE", "SCHEDULE" }) open(learner, "LEARNER", "\"category\":\"" + category + "\"");
         create(learner, "LEARNER", "\"category\":\"ACCOUNT\"").andExpect(status().isTooManyRequests()).andExpect(jsonPath("$.code").value("TOO_MANY_OPEN"));
+        String done = made.iterator().next();
+        set(done, "status = 'RESOLVED', resolved_at = now()");
+        jdbc.sql("INSERT INTO tickets (id, author_id, author_role, category, subject) VALUES (?, ?, 'LEARNER', 'ACCOUNT', 'x')").params(UUID.randomUUID(), learner).update();
+        author(done, "reopen", learner, "{\"reason\":\"Vẫn lỗi\"}").andExpect(status().isTooManyRequests()).andExpect(jsonPath("$.code").value("TOO_MANY_OPEN"));
+        assertEquals("RESOLVED", state(done));
         jdbc.sql("UPDATE tickets SET status = 'CLOSED' WHERE author_id = ?").param(learner).update();
         create(learner, "LEARNER", "\"category\":\"ACCOUNT\"").andExpect(status().isTooManyRequests()).andExpect(jsonPath("$.code").value("TOO_MANY_REQUESTS"));
     }
@@ -331,7 +338,32 @@ class CareApiPostgresTest {
         when(clients.caseStatuses(any())).thenReturn(List.of(new CaseState(caseId, "DECIDED")));
         ReflectionTestUtils.invokeMethod(context.getBean("caseSync"), "reconcile"); // the event was lost
         assertEquals("IN_PROGRESS", state(id));
+
+        // An appeal comes in while the job still waits for its older answer: the older one is dropped.
+        set(id, "case_status = 'OPEN', status = 'WAITING_ADMIN', admin_wait = 'CASE'");
+        when(clients.caseStatuses(any())).thenAnswer(call -> {
+            set(id, "case_status = 'APPEALED', version = version + 1");
+            return List.of(new CaseState(caseId, "DECIDED"));
+        });
+        ReflectionTestUtils.invokeMethod(context.getBean("caseSync"), "reconcile");
+        assertEquals("APPEALED", value("case_status", id, String.class));
+        assertEquals("WAITING_ADMIN", state(id));
+        String late = event.replaceFirst("\"eventId\":\"[^\"]+\"", "\"eventId\":\"" + UUID.randomUUID() + "\"");
+        assertThrows(IllegalStateException.class, () -> listen(late)); // Kafka brings it again
+        doReturn(List.of(new CaseState(caseId, "DECIDED"))).when(clients).caseStatuses(any());
+        listen(late);
+        assertEquals("IN_PROGRESS", state(id));
         resolve(id, support).andExpect(status().isOk());
+
+        // Appealed after the request was resolved, then reopened: it waits for the admin, and goes on once decided.
+        doReturn(List.of(new CaseState(caseId, "APPEALED"))).when(clients).caseStatuses(any());
+        listen(event.replaceFirst("\"eventId\":\"[^\"]+\"", "\"eventId\":\"" + UUID.randomUUID() + "\""));
+        assertEquals("RESOLVED", state(id));
+        author(id, "reopen", learner, "{\"reason\":\"Tôi đã kháng nghị\"}").andExpect(status().isOk()).andExpect(jsonPath("$.status").value("WAITING_ADMIN"));
+        assertNull(value("reply_due_at", id, java.time.OffsetDateTime.class));
+        doReturn(List.of(new CaseState(caseId, "DECIDED"))).when(clients).caseStatuses(any());
+        ReflectionTestUtils.invokeMethod(context.getBean("caseSync"), "reconcile");
+        assertEquals("IN_PROGRESS", state(id));
     }
 
     void listen(String event) { ReflectionTestUtils.invokeMethod(context.getBean("caseSync"), "on", event); }

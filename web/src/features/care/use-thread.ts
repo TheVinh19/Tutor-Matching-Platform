@@ -25,9 +25,11 @@ export function useThread<V extends { messages: TicketMessage[] }>(id: string, {
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const queue = useRef(Promise.resolve());
   const marked = useRef(0);
+  const gone = useRef(false);
 
   const poll = useCallback(async () => {
     clearTimeout(timer.current);
+    if (gone.current) return; // a message sent before leaving the page may finish after it
     // Only the last look counts. The one it overtakes moved no cursor, so nothing is missed.
     const look = ++latest.current;
     let full = false;
@@ -56,12 +58,14 @@ export function useThread<V extends { messages: TicketMessage[] }>(id: string, {
   }, [id, staff]);
 
   useEffect(() => {
+    gone.current = false;
     active.current = Date.now();
     void poll();
     const shown = () => { if (!document.hidden) void poll(); };
     document.addEventListener("visibilitychange", shown);
     return () => {
       document.removeEventListener("visibilitychange", shown);
+      gone.current = true;
       latest.current++;
       clearTimeout(timer.current);
     };

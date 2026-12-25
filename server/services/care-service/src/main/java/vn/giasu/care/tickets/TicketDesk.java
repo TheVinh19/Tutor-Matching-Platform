@@ -51,8 +51,7 @@ class TicketDesk {
 
     @Transactional
     UUID create(UUID author, String role, String authorName, NewTicket n) {
-        // One at a time for an account, so a double click finds the request of the first one.
-        jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))").param(author.toString()).query((rs, i) -> 0).single();
+        oneAtATime(author); // so a double click finds the request of the first one
         Optional<UUID> made = n.sourceRef() != null ? jdbc.sql("SELECT id FROM tickets WHERE source_ref = ?").param(n.sourceRef()).query(UUID.class).optional() : created(author, n.clientId());
         if (made.isPresent()) return made.get();
         if (n.previousId() != null && !jdbc.sql("SELECT EXISTS (SELECT 1 FROM tickets WHERE id = ? AND author_id = ? AND status = 'CLOSED')")
@@ -69,9 +68,7 @@ class TicketDesk {
                         throw new ApiException(HttpStatus.CONFLICT, "SIMILAR_OPEN", "Bạn đang có yêu cầu " + open.code() + " về cùng vấn đề", open);
                     });
         }
-        if (jdbc.sql("SELECT count(*) FROM tickets WHERE author_id = ? AND status NOT IN ('RESOLVED', 'CLOSED')").param(author).query(Long.class).single() >= MAX_OPEN) {
-            throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "TOO_MANY_OPEN", "Bạn đang có " + MAX_OPEN + " yêu cầu chưa xong, vui lòng nhắn tiếp trong các yêu cầu đó");
-        }
+        requireRoom(author);
         limits.hit(RateLimits.Kind.REQUEST, author);
         UUID id = UUID.randomUUID();
         OffsetDateTime due = SupportHours.deadline(AppTime.now());
@@ -122,14 +119,18 @@ class TicketDesk {
 
     @Transactional
     void reopen(UUID id, Caller author, String reason) {
+        oneAtATime(author.id());
         Row t = own(tickets.lock(id), author);
         String status = TicketFlow.next(t.status(), Step.REOPEN);
         if (t.resolvedAt() != null && t.resolvedAt().plus(WAIT).isBefore(AppTime.now())) {
             throw new ApiException(HttpStatus.CONFLICT, "REOPEN_EXPIRED", "Yêu cầu chỉ mở lại được trong 7 ngày; hãy gửi yêu cầu tiếp nối");
         }
+        requireRoom(author.id());
         limits.hit(RateLimits.Kind.MESSAGE, author.id());
-        tickets.change(id, "status = '" + status + "', reopen_count = reopen_count + 1, resolved_at = NULL, resolved_by = NULL, reply_due_at = :due",
-                Map.of("due", SupportHours.deadline(AppTime.now())));
+        String set = "reopen_count = reopen_count + 1, resolved_at = NULL, resolved_by = NULL, ";
+        // The case may have been appealed after the request was resolved: then it waits for the admin again.
+        if (t.caseOpen()) tickets.change(id, set + "status = 'WAITING_ADMIN', admin_wait = 'CASE', reply_due_at = NULL", Map.of());
+        else tickets.change(id, set + "status = '" + status + "', reply_due_at = :due", Map.of("due", SupportHours.deadline(AppTime.now())));
         tickets.system(id, "Yêu cầu được mở lại");
         tickets.message(id, author.id(), author.role(), reason, null);
         tickets.event(id, author.id(), "REOPENED", null);
@@ -192,11 +193,11 @@ class TicketDesk {
         Row t = tickets.lock(id);
         if (!t.confirming()) return;
         String status = TicketFlow.next(t.status(), Step.CONFIRM_CASE);
-        tickets.change(id, "status = '" + status + "', admin_wait = 'CASE', case_id = :case, case_status = :now, case_draft = NULL, case_confirming_at = NULL, "
+        Row now = tickets.change(id, "status = '" + status + "', admin_wait = 'CASE', case_id = :case, case_status = :now, case_draft = NULL, case_confirming_at = NULL, "
                 + "waiting_since = NULL, reply_due_at = NULL", Map.of("case", caseId, "now", "DECIDED".equals(caseStatus) ? "OPEN" : caseStatus));
         tickets.system(id, "Vụ việc đã được mở. Tiền của buổi học tạm dừng đến khi Admin kết luận.");
         tickets.event(id, t.authorId(), "CASE_CONFIRMED", null);
-        if ("DECIDED".equals(caseStatus)) caseChanged(id, caseStatus);
+        if ("DECIDED".equals(caseStatus)) caseChanged(id, now.version(), caseStatus);
     }
 
     /** Booking said no: nothing was opened, so the conversation goes on with the reason. */
@@ -210,11 +211,15 @@ class TicketDesk {
         tickets.event(id, null, "CASE_REFUSED", code);
     }
 
-    /** The case as booking has it now. The same status again changes nothing, so events may repeat or come late. */
+    /**
+     * The case as booking had it. The same status again changes nothing, so events may repeat or come late. version: of the request before
+     * booking was asked. False when it has changed since: a newer answer may be in already, so the caller has to ask again.
+     */
     @Transactional
-    void caseChanged(UUID id, String caseStatus) {
+    boolean caseChanged(UUID id, int version, String caseStatus) {
         Row t = tickets.lock(id);
-        if (caseStatus.equals(t.caseStatus())) return;
+        if (caseStatus.equals(t.caseStatus())) return true;
+        if (t.version() != version) return false;
         boolean first = t.caseStatus() == null; // a request from before case_status was kept
         Map<String, Object> values = new HashMap<>(Map.of("case", caseStatus));
         String set = "case_status = :case";
@@ -241,6 +246,7 @@ class TicketDesk {
                 if (!closed(t)) tickets.system(id, "Vụ việc có kháng nghị, đang chờ Admin xem lại");
             }
         }
+        return true;
     }
 
     // ---- Staff
@@ -418,6 +424,17 @@ class TicketDesk {
     }
 
     // ---- Rules shared by the steps
+
+    /** Until the end of the transaction. Taken before the lock on a request. */
+    private void oneAtATime(UUID author) {
+        jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))").param(author.toString()).query((rs, i) -> 0).single();
+    }
+
+    private void requireRoom(UUID author) {
+        if (jdbc.sql("SELECT count(*) FROM tickets WHERE author_id = ? AND status NOT IN ('RESOLVED', 'CLOSED')").param(author).query(Long.class).single() >= MAX_OPEN) {
+            throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "TOO_MANY_OPEN", "Bạn đang có " + MAX_OPEN + " yêu cầu chưa xong, vui lòng nhắn tiếp trong các yêu cầu đó");
+        }
+    }
 
     /** Somebody else's request does not exist for the caller. */
     static Row own(Row t, Caller author) {

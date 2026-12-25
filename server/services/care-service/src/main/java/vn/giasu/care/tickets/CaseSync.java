@@ -27,6 +27,9 @@ class CaseSync {
     private static final Logger log = LoggerFactory.getLogger(CaseSync.class);
     private static final Set<String> TYPES = Set.of("CaseDecided", "CaseAppealed");
 
+    /** A request as it was before booking was asked about its case. */
+    private record Asked(UUID id, UUID caseId, int version) {}
+
     private final Tickets tickets;
     private final TicketDesk desk;
     private final Clients clients;
@@ -65,11 +68,15 @@ class CaseSync {
         ProcessedEvents.Event event = processed.parse(body);
         if (!TYPES.contains(event.type())) return;
         UUID caseId = UUID.fromString(event.payload().path("caseId").asString());
-        List<UUID> requests = jdbc.sql("SELECT id FROM tickets WHERE case_id = ?").param(caseId).query(UUID.class).list();
+        List<Asked> requests = jdbc.sql("SELECT id, case_id, version FROM tickets WHERE case_id = ?").param(caseId).query(Asked.class).list();
         if (requests.isEmpty()) return; // opened on the lesson itself, or care has not stored it yet: the job below finds it
         List<CaseState> now = clients.caseStatuses(List.of(caseId));
         tx.executeWithoutResult(s -> {
-            if (processed.firstTime(event.eventId())) now.forEach(c -> requests.forEach(id -> desk.caseChanged(id, c.status())));
+            if (!processed.firstTime(event.eventId())) return;
+            for (CaseState c : now) for (Asked t : requests) {
+                // Rolls back, and Kafka brings the event again (EventRetry).
+                if (!desk.caseChanged(t.id(), t.version(), c.status())) throw new IllegalStateException("Request " + t.id() + " changed while booking was asked");
+            }
         });
     }
 
@@ -83,7 +90,8 @@ class CaseSync {
                 log.error("Case of request {} not opened", id, e);
             }
         }
-        List<UUID> open = jdbc.sql("SELECT DISTINCT case_id FROM tickets WHERE case_id IS NOT NULL AND status NOT IN ('RESOLVED', 'CLOSED')").query(UUID.class).list();
+        List<Asked> requests = jdbc.sql("SELECT id, case_id, version FROM tickets WHERE case_id IS NOT NULL AND status NOT IN ('RESOLVED', 'CLOSED')").query(Asked.class).list();
+        List<UUID> open = requests.stream().map(Asked::caseId).distinct().toList();
         for (int from = 0; from < open.size(); from += 100) {
             List<CaseState> states;
             try {
@@ -93,10 +101,8 @@ class CaseSync {
                 return;
             }
             for (CaseState c : states) {
-                for (UUID id : jdbc.sql("SELECT id FROM tickets WHERE case_id = ? AND case_status IS DISTINCT FROM ? AND status NOT IN ('RESOLVED', 'CLOSED')")
-                        .params(c.id(), c.status()).query(UUID.class).list()) {
-                    desk.caseChanged(id, c.status());
-                }
+                // One that changed meanwhile is asked about again next time.
+                requests.stream().filter(t -> t.caseId().equals(c.id())).forEach(t -> desk.caseChanged(t.id(), t.version(), c.status()));
             }
         }
     }

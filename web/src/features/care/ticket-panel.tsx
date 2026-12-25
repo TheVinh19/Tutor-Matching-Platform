@@ -143,7 +143,7 @@ export function TicketPanel({ id, me, admin = false, onOpen, onChanged }: { id: 
             {events.map((e) => <li key={e.id}><span className="text-muted-foreground">{fmtDateTime(e.createdAt)} · {who(e)}</span> · {EVENT[e.action] ?? e.action}{e.note && <span className="text-muted-foreground wrap-anywhere">: {eventNote(e)}</span>}</li>)}
           </ul>
         </details>
-        {!admin && (mine || !open) && <MakeFaq ticket={ticket} answer={[...thread.messages].reverse().find((m) => m.authorRole === "SUPPORT" && !m.file)?.body ?? ""} />}
+        {!admin && (mine || !open) && <MakeFaq ticket={ticket} />}
       </aside>
       <Modal title="Mẫu và câu hỏi thường gặp" open={picking} onClose={() => setPicking(false)}>
         <Picker onPick={(text) => { setReply((now) => (now.trim() ? `${now.trimEnd()}\n${text}` : text)); setPicking(false); }} />
@@ -269,7 +269,8 @@ function Others({ authorId, current, onOpen }: { authorId: string; current: stri
   );
 }
 
-function MakeFaq({ ticket, answer }: { ticket: StaffTicket; answer: string }) {
+/** Starts empty: the conversation may hold names and amounts of one person, so nothing of it is copied. */
+function MakeFaq({ ticket }: { ticket: StaffTicket }) {
   const [open, setOpen] = useState(false);
   const [saved, setSaved] = useState(false);
   const t = ticket.summary;
@@ -278,7 +279,7 @@ function MakeFaq({ ticket, answer }: { ticket: StaffTicket; answer: string }) {
     <div className="border-t pt-3">
       {saved ? <p role="status" className="text-success">Đã lưu vào Kho kiến thức.</p> : <Button size="sm" variant="outline" onClick={() => setOpen(true)}>Tạo FAQ từ yêu cầu</Button>}
       <Modal wide title="Câu hỏi mới từ yêu cầu" open={open} onClose={() => setOpen(false)}>
-        <FaqForm draft={{ ...NEW_FAQ, question: t.subject, answer, category, sourceTicketId: t.id }} onSaved={() => { setOpen(false); setSaved(true); }} />
+        <FaqForm draft={{ ...NEW_FAQ, category, sourceTicketId: t.id }} onSaved={() => { setOpen(false); setSaved(true); }} />
       </Modal>
     </div>
   );

@@ -76,4 +76,26 @@ BEGIN
     WHERE t.id = ANY (seeds);
 END $$;
 
+-- The starter FAQ with their text after V12. Only demo/reset.sql calls it: a restart must not undo what staff edited.
+CREATE OR REPLACE FUNCTION demo_faq_seed() RETURNS void LANGUAGE sql AS $$
+    INSERT INTO faqs (id, question, answer, tags, category, status, created_by) VALUES
+    ('10000000-0000-0000-0000-000000000001', 'Làm sao gửi yêu cầu hỗ trợ?',
+     'Vào mục Hỗ trợ rồi bấm Nhắn nhân viên, hoặc Gửi yêu cầu nếu muốn chọn nhóm vấn đề và gắn kỳ, buổi học. Nhân viên trả lời ngay trong yêu cầu đó; bạn có thể rời trang và quay lại sau.',
+     'hỗ trợ, phiếu, liên hệ, cskh', 'OTHER', 'PUBLISHED', '00000000-0000-0000-0000-000000000000'),
+    ('10000000-0000-0000-0000-000000000002', 'Giờ làm việc của bộ phận hỗ trợ?',
+     'Từ 08:00 đến 17:00, thứ Hai đến thứ Bảy. Phiếu gửi ngoài giờ vẫn được nhận; phản hồi ban đầu trong 1 ngày làm việc.',
+     'giờ làm việc, hỗ trợ, thời gian phản hồi', 'OTHER', 'PUBLISHED', '00000000-0000-0000-0000-000000000000'),
+    ('10000000-0000-0000-0000-000000000003', 'Tôi xem link học online ở đâu?',
+     'Link Google Meet nằm ở thẻ buổi học trong Lịch học (nút Vào lớp học). Gia sư có thể đổi link từng buổi; bạn sẽ nhận thông báo khi link thay đổi.',
+     'meet, link học, online, vào lớp', 'SCHEDULE', 'PUBLISHED', '00000000-0000-0000-0000-000000000000'),
+    ('10000000-0000-0000-0000-000000000004', 'Làm bài kiểm tra gia sư giao ở đâu?',
+     'Vào mục Bài kiểm tra trên thanh menu: bài đầu kỳ, định kỳ và cuối kỳ của mọi kỳ học nằm ở đó, kèm bảng điểm từng kỳ. Bấm Bắt đầu để làm; mỗi bài làm một lần, có giới hạn thời gian, hết giờ bài tự nộp. Nộp xong xem được điểm theo chủ đề và lời giải thích.',
+     'bài kiểm tra, khảo thí, làm bài, điểm', 'EXAM', 'PUBLISHED', '00000000-0000-0000-0000-000000000000'),
+    ('10000000-0000-0000-0000-000000000005', 'Làm sao cập nhật số điện thoại?',
+     'Vào trang kỳ học đã chốt, ô Liên hệ có mục nhập số điện thoại của bạn (10 chữ số, bắt đầu bằng 0). Số chỉ hiện cho bên kia sau khi kế hoạch được chốt.',
+     'số điện thoại, liên hệ, cập nhật', 'PROFILE', 'PUBLISHED', '00000000-0000-0000-0000-000000000000')
+    ON CONFLICT (id) DO UPDATE SET question = excluded.question, answer = excluded.answer, tags = excluded.tags, category = excluded.category,
+        status = excluded.status, source_ticket_id = NULL, replaces_id = NULL, updated_by = NULL;
+$$;
+
 SELECT demo_support_seed(app_now());

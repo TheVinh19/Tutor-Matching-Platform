@@ -13,7 +13,7 @@ DELETE FROM care_tasks;
 DELETE FROM care_contacts;
 DELETE FROM contact_views;
 DELETE FROM faqs WHERE id::text NOT LIKE '10000000-0000-0000-0000-%';
-UPDATE faqs SET status = 'PUBLISHED' WHERE status <> 'PUBLISHED';
+SELECT demo_faq_seed();
 DELETE FROM tickets;
 DELETE FROM support_staff;
 DELETE FROM processed_events;

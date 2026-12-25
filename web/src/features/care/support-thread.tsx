@@ -43,6 +43,7 @@ export function SupportThread({ id, role }: { id: string; role: "LEARNER" | "TUT
         <p className="flex flex-wrap gap-x-3 text-sm text-muted-foreground">
           <span>{t.code} · {TICKET_CATEGORY[t.category]} · gửi {fmtDateTime(t.createdAt)}</span>
           {t.planId && <Link href={`${base}/plans/${t.planId}`} className="text-primary hover:underline">Xem kế hoạch học</Link>}
+          {t.caseId && <Link href={`${base}/cases/${t.caseId}`} className="text-primary hover:underline">Xem vụ việc</Link>}
           {t.previousId && <Link href={`${base}/support/${t.previousId}`} className="text-primary hover:underline">Xem yêu cầu trước</Link>}
         </p>
         {open && <p role="status" className="text-sm text-muted-foreground"><Progress view={view} /></p>}

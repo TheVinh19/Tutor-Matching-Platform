@@ -268,6 +268,7 @@ stateDiagram-v2
     WAITING_ADMIN --> IN_PROGRESS: admin trả lời, hoặc vụ việc có kết luận
     IN_PROGRESS --> RESOLVED: nhân viên kết thúc
     RESOLVED --> IN_PROGRESS: mở lại trong 7 ngày
+    RESOLVED --> WAITING_ADMIN: mở lại khi vụ việc đang bị kháng nghị
     RESOLVED --> CLOSED: người dùng bấm Đã xong, hoặc sau 7 ngày
     CLOSED --> [*]
 ```
@@ -295,4 +296,4 @@ sequenceDiagram
     C-->>U: báo kết quả trong hội thoại
 ```
 
-Care hỏi lại trạng thái vụ việc theo chu kỳ để bù sự kiện bị lỡ. Tiền của buổi học vẫn do booking và payment quyết định theo kết luận của admin.
+Care hỏi lại trạng thái vụ việc theo chu kỳ để bù sự kiện bị lỡ. Yêu cầu đã đổi trong lúc chờ booking thì câu trả lời đó bị bỏ và Care hỏi lại, nên câu trả lời cũ không ghi đè trạng thái mới. Tiền của buổi học vẫn do booking và payment quyết định theo kết luận của admin.

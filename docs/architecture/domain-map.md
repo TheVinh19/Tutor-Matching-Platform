@@ -178,8 +178,8 @@ Mỗi service là chủ database riêng. Không giả định transaction chung 
 | Admin | `/admin/questions` | Ngân hàng câu hỏi: soạn, nhập CSV, chủ đề, duyệt câu gia sư đề xuất, câu bị báo sai. |
 | Admin | `/admin/ai-config`, `/admin/ai-logs` | Provider, hạn mức, prompt, tài khoản được dùng AI; nhật ký và chi phí. |
 | Gia sư | `/tutor/exams`, `/tutor/exams/drafts/[id]`, `/tutor/exams/[id]` | Đề nháp, bài đã giao, chờ chấm; trình soạn đề; kết quả và chấm bài viết. |
-| Người thuê | `/learner/exams`, `/learner/exams/[id]`, `/learner/practice`, `/learner/support`, `/learner/support/[id]` | Làm bài được giao, bảng điểm/tiến bộ, tự luyện, hỗ trợ. |
-| Gia sư | `/tutor/tests`, `/tutor/support`, `/tutor/support/[id]` | Giao bài đầu kỳ/định kỳ/cuối kỳ, xem kết quả học sinh, hỗ trợ. |
+| Người thuê | `/learner/exams`, `/learner/exams/[id]`, `/learner/practice`, `/learner/support`, `/learner/support/[id]`, `/learner/cases/[id]` | Làm bài được giao, bảng điểm/tiến bộ, tự luyện, hỗ trợ. |
+| Gia sư | `/tutor/tests`, `/tutor/support`, `/tutor/support/[id]`, `/tutor/cases/[id]` | Giao bài đầu kỳ/định kỳ/cuối kỳ, xem kết quả học sinh, hỗ trợ. |
 | CSKH | `/support`, `/support/tickets?id=`, `/support/cases`, `/support/faqs` | Tổng quan, yêu cầu hỗ trợ kèm tra cứu, tiếp nhận vụ việc (đề xuất, không kết luận), kho kiến thức. |
 | Admin | `/admin/support` | Yêu cầu được chuyển lên, số liệu, nhân viên, duyệt FAQ, phản ánh, nhật ký tra cứu. |
 | Công khai | `/help` | FAQ và địa chỉ hỗ trợ cho người không đăng nhập được. |

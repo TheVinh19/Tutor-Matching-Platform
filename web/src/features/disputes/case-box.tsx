@@ -21,7 +21,7 @@ const EVENT_LABEL = { OPENED: "Mở vụ việc", DECIDED: "Kết luận", APPEA
 /**
  * One case (P07/P14): reason, evidence links from both sides, history. Parties add evidence and appeal; the admin decides.
  * Support staff (P18, option B) log contacts, look up phones and propose an outcome; they never decide.
- * path: `/v1/bookings/sessions/{id}/case` from a session card, or `/v1/bookings/cases/{id}` on the admin page.
+ * path: `/v1/bookings/sessions/{id}/case` from a session card, or `/v1/bookings/cases/{id}` everywhere else.
  */
 export function CaseBox({ path, viewer, onChange }: { path: string; viewer: Viewer; onChange?: () => void }) {
   const { data, error, reload } = useLoad<CaseDetail>(path);
@@ -30,7 +30,7 @@ export function CaseBox({ path, viewer, onChange }: { path: string; viewer: View
   const [outcome, setOutcome] = useState<CaseOutcome | null>(null);
   const [reason, setReason] = useState("");
   const act = useAction();
-  if (error?.status === 404) return <p className="text-sm text-muted-foreground">Buổi này chưa có vụ việc nào.</p>;
+  if (error?.status === 404) return <p className="text-sm text-muted-foreground">Không tìm thấy vụ việc.</p>;
   if (error) return <ErrorBox error={error} />;
   if (!data) return <p className="text-sm text-muted-foreground">Đang tải vụ việc…</p>;
   const c = data.caseInfo;

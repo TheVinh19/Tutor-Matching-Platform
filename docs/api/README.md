@@ -338,7 +338,7 @@ Trạng thái: `NEW`, `IN_PROGRESS`, `WAITING_USER`, `WAITING_ADMIN`, `RESOLVED`
 | POST | `/api/v1/care/tickets/{id}/read` | người gửi, SUPPORT phụ trách | `{lastId}` tin đã đọc cuối |
 | POST | `/api/v1/care/tickets/{id}/case/confirm` · `/case/decline` | người gửi | `{version}`; đồng ý hoặc từ chối đề nghị mở vụ việc. Vụ việc chỉ mở sau khi người gửi đồng ý với đúng nội dung bên kia sẽ đọc. Booking không trả lời thì `caseConfirming=true` và care tự gọi lại |
 | POST | `/api/v1/care/tickets/{id}/close` | người gửi | `RESOLVED` → `CLOSED`; sau 7 ngày thì tự đóng |
-| POST | `/api/v1/care/tickets/{id}/reopen` | người gửi | `{reason}` trong 7 ngày sau khi giải quyết |
+| POST | `/api/v1/care/tickets/{id}/reopen` | người gửi | `{reason}` trong 7 ngày sau khi giải quyết. Vụ việc còn chờ kết luận (có kháng nghị): về `WAITING_ADMIN`. Đang có 5 yêu cầu chưa xong: 429 `TOO_MANY_OPEN` |
 | PUT | `/api/v1/care/tickets/{id}/rating` | người gửi | `{stars 1-5,comment?,badAttitude?,unresolved?}`, sửa được trong 7 ngày sau khi giải quyết. Không liên quan nhận xét gia sư |
 
 ### Nhân viên
