@@ -59,6 +59,19 @@ class InternalServicesController {
         return new PlanSummary(p.id(), p.learnerId(), p.tutorId(), p.subjectCode(), p.levelCode(), p.status(), p.renewedFrom());
     }
 
+    /** The period with every period before and after it by renewal, oldest first. A renewal that was refused is in the list too. */
+    @GetMapping("/api/v1/bookings/internal/plans/{id}/chain")
+    List<PlanSummary> chain(@PathVariable UUID id) {
+        plans.get(id); // 404 for an unknown period
+        return jdbc.sql("""
+                WITH RECURSIVE chain AS (
+                    SELECT id, renewed_from FROM plans WHERE id = ?
+                    UNION
+                    SELECT p.id, p.renewed_from FROM plans p JOIN chain c ON p.id = c.renewed_from OR p.renewed_from = c.id)
+                SELECT p.id, p.learner_id, p.tutor_id, p.subject_code, p.level_code, p.status, p.renewed_from
+                FROM plans p JOIN chain c ON c.id = p.id ORDER BY p.renewed_from IS NOT NULL, p.created_at, p.id""").param(id).query(PlanSummary.class).list();
+    }
+
     @GetMapping("/api/v1/bookings/internal/plans/{id}/payment-quote")
     PaymentQuote paymentQuote(@PathVariable UUID id) {
         Plans.Plan p = plans.get(id);
