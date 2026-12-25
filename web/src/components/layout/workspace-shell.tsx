@@ -3,17 +3,21 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { Bell, Menu, X } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { AccountMenu } from "@/components/layout/account-menu";
 import { DemoClockBar } from "@/components/layout/demo-clock-bar";
 import { activeHref } from "@/components/layout/active-href";
 import { Logo } from "@/components/layout/logo";
 import { NAV, NOTIFICATIONS_HREF, ROLE_LABEL } from "@/components/layout/nav-config";
 import type { Role, Session } from "@/lib/session";
+import { DutyProvider, useDuty } from "@/features/care/duty";
 import { AssistantChat } from "@/features/ai/assistant-chat";
 import { cn } from "@/lib/utils";
 
 function SideNav({ role, label, onNavigate }: { role: Role; label: string; onNavigate?: () => void }) {
   const groups = NAV[role];
+  const { counts, cases } = useDuty();
+  const waiting: Record<string, number> = { "/support/tickets": counts ? counts.queue + counts.mine : 0, "/support/cases": cases ?? 0 };
   const active = activeHref(usePathname(), groups.flatMap((g) => g.items.map((i) => i.href)));
   return (
     <nav aria-label={label} className="grid content-start gap-0.5 p-3">
@@ -24,7 +28,8 @@ function SideNav({ role, label, onNavigate }: { role: Role; label: string; onNav
             <Link key={href} href={href} onClick={onNavigate} aria-current={href === active ? "page" : undefined}
               className={cn("flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
                 href === active ? "bg-accent text-primary hover:bg-accent" : "text-heading")}>
-              <Icon className="size-4.5 shrink-0" aria-hidden /> {text}
+              <Icon className="size-4.5 shrink-0" aria-hidden /> <span className="min-w-0 flex-1">{text}</span>
+              {waiting[href] > 0 && <Badge aria-label={`${waiting[href]} việc đang chờ`}>{waiting[href]}</Badge>}
             </Link>
           ))}
         </div>
@@ -37,7 +42,9 @@ export function WorkspaceShell({ accountId, email, role, children }: Pick<Sessio
   const [open, setOpen] = useState(false);
   const notifications = NOTIFICATIONS_HREF[role];
   const asks = role === "LEARNER" || role === "TUTOR";
+  const wide = usePathname() === "/support/tickets"; // three columns
   return (
+    <DutyProvider on={role === "SUPPORT"}>
     <div className="min-h-screen bg-page lg:grid lg:grid-cols-[240px_1fr]">
       <aside className="sticky top-0 hidden h-screen flex-col border-r bg-white lg:flex">
         <div className="flex h-14 shrink-0 items-center border-b px-4"><Logo /></div>
@@ -67,9 +74,10 @@ export function WorkspaceShell({ accountId, email, role, children }: Pick<Sessio
             <SideNav role={role} label="Điều hướng chính (di động)" onNavigate={() => setOpen(false)} />
           </div>
         )}
-        <main className={cn("min-w-0 flex-1 px-4 py-6 md:px-6 lg:px-8", asks && "pb-24")}><div className="mx-auto max-w-6xl">{children}</div></main>
+        <main className={cn("min-w-0 flex-1 px-4 py-6 md:px-6 lg:px-8", asks && "pb-24")}><div className={cn(!wide && "mx-auto max-w-6xl")}>{children}</div></main>
       </div>
       {asks && <AssistantChat role={role} />}
     </div>
+    </DutyProvider>
   );
 }

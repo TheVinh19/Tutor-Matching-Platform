@@ -1,6 +1,6 @@
 import { Suspense } from "react";
-import { MyTickets } from "@/features/care/my-tickets";
+import { SupportCenter } from "@/features/care/support-center";
 
 export default function Page() {
-  return <Suspense><MyTickets /></Suspense>;
+  return <Suspense><SupportCenter role="TUTOR" /></Suspense>;
 }

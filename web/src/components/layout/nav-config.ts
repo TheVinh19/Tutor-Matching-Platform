@@ -67,12 +67,11 @@ export const NAV: Record<Role, NavGroup[]> = {
   SUPPORT: [
     { title: "Chăm sóc", items: [
       { href: "/support", label: "Tổng quan", icon: LayoutDashboard },
-      { href: "/support/tickets", label: "Phiếu hỗ trợ", icon: Ticket },
+      { href: "/support/tickets", label: "Yêu cầu hỗ trợ", icon: Ticket },
     ] },
     { title: "Xử lý", items: [
-      { href: "/support/cases", label: "Vụ việc", icon: Scale },
-      { href: "/support/payments", label: "Tra cứu thanh toán", icon: ReceiptText },
-      { href: "/support/faqs", label: "FAQ", icon: CircleQuestionMark },
+      { href: "/support/cases", label: "Khiếu nại và tranh chấp", icon: Scale },
+      { href: "/support/faqs", label: "Kho kiến thức", icon: CircleQuestionMark },
     ] },
   ],
 };

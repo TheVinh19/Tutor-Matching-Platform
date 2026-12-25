@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ErrorBox, useAction } from "@/components/common";
 import { AiConsentDialog, useAiStatus } from "@/features/ai/ai-consent";
-import { hidesAssistant } from "@/features/ai/uses";
+import { hidesAssistant, OPEN_ASSISTANT } from "@/features/ai/uses";
 import { useLoad } from "@/hooks/use-load";
 import { api } from "@/lib/api";
 import type { ChatReply, ChatTurn } from "@/types/api";
@@ -25,6 +25,11 @@ type Line = Pick<ChatTurn, "question" | "sources" | "helpful" | "ticketId"> & Pa
 /** The floating button and the chat about rules and how to use Lumi. It does not block the page behind it and stays while pages change. */
 export function AssistantChat({ role }: { role: Role }) {
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const show = () => setOpen(true);
+    window.addEventListener(OPEN_ASSISTANT, show);
+    return () => window.removeEventListener(OPEN_ASSISTANT, show);
+  }, []);
   if (hidesAssistant(usePathname())) return null;
   return (
     <Dialog.Root open={open} onOpenChange={setOpen} modal={false} disablePointerDismissal>
@@ -130,7 +135,7 @@ function Turn({ line, role, busy, onAsk, onLeave, onTerms }: { line: Line; role:
                 </>
               )}
               {helpful === true && <span className="text-muted-foreground">Cảm ơn bạn đã phản hồi.</span>}
-              {ticket ? <span role="status">Đã chuyển CSKH. <Link href={`/${role.toLowerCase()}/support`} onClick={onLeave} className="text-primary underline">Xem phiếu</Link></span>
+              {ticket ? <span role="status">Đã chuyển CSKH. <Link href={`/${role.toLowerCase()}/support/${ticket}`} onClick={onLeave} className="text-primary underline">Xem yêu cầu</Link></span>
                 : (scope !== "ANSWERED" || helpful === false) && <Button size="sm" variant="outline" disabled={pending} onClick={() => void escalate()}>{pending ? "Đang chuyển…" : "Chuyển CSKH"}</Button>}
             </div>
           )}

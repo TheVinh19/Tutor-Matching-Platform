@@ -16,7 +16,7 @@ const eventNote = (note: string) => note.replace(/^(TUTOR_FAULT|LEARNER_WRONG|NO
 const outcomeLabel = (kind: CaseInfo["kind"], o: CaseOutcome) => (kind === "MAKEUP" && o === "LEARNER_WRONG" ? "Lỗi học viên (mất buổi)" : OUTCOME_LABEL[o]);
 
 type Viewer = "LEARNER" | "TUTOR" | "ADMIN" | "SUPPORT";
-const EVENT_LABEL = { OPENED: "Mở vụ việc", DECIDED: "Kết luận", APPEALED: "Kháng nghị", PROPOSED: "CSKH đề xuất", TICKET: "CSKH gắn phiếu hỗ trợ" } as const;
+const EVENT_LABEL = { OPENED: "Mở vụ việc", DECIDED: "Kết luận", APPEALED: "Kháng nghị", PROPOSED: "CSKH đề xuất", TICKET: "CSKH gắn yêu cầu hỗ trợ" } as const;
 
 /**
  * One case (P07/P14): reason, evidence links from both sides, history. Parties add evidence and appeal; the admin decides.

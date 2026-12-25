@@ -297,6 +297,8 @@ services:
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       # Lets the login page offer one-click demo logins (mock login, mục 3). Empty = buttons only fill the email.
       DEMO_PASSWORD: ${DEMO_PASSWORD:-}
+      # Shown on /help for people who cannot sign in. Empty hides it.
+      SUPPORT_EMAIL: ${SUPPORT_EMAIL:-}
     depends_on: [api-gateway]
   nginx:
     profiles: [app]

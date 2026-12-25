@@ -91,6 +91,9 @@ export function LoginForm({ demoPassword, googleClientId, inDialog, next: nextOv
             <p className="text-center text-sm text-muted-foreground">
               Chưa có tài khoản? <Link href="/register" className="font-medium text-primary hover:underline">Đăng ký</Link>
             </p>
+            <p className="text-center text-sm text-muted-foreground">
+              {error instanceof ApiError && error.code === "ACCOUNT_RESTRICTED" ? "Tài khoản bị hạn chế?" : "Không đăng nhập được?"} <Link href="/help" className="font-medium text-primary hover:underline">Xem trợ giúp và cách liên hệ</Link>
+            </p>
           </form>
           {googleClientId && <GoogleLogin clientId={googleClientId} onLogin={finishLogin} />}
         </CardContent>

@@ -30,6 +30,8 @@ export function NotificationsView({ base }: { base: "/learner" | "/tutor" }) {
               {n.refType === "INCOME" && <Link href={`${base}/income`} className="text-sm text-primary hover:underline">Xem</Link>}
               {n.refType === "PROFILE" && <Link href={`${base}/profile`} className="text-sm text-primary hover:underline">Xem</Link>}
               {n.refType === "SESSION" && <Link href={`${base}/schedule`} className="text-sm text-primary hover:underline">Xem lịch</Link>}
+              {n.refType === "TICKET" && n.refId && <Link href={`${base}/support/${n.refId}`} className="text-sm text-primary hover:underline">Xem hội thoại</Link>}
+              {n.refType === "CASE" && <Link href={`${base}/schedule`} className="text-sm text-primary hover:underline">Xem lịch</Link>}
               {!n.readAt && <Button size="sm" variant="ghost" onClick={() => markRead(n.id)}>Đã đọc</Button>}
             </div>
           </li>
