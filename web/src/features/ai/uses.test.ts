@@ -41,6 +41,6 @@ test("a use that is held already can be finished when none is left", () => {
 });
 
 test("the assistant's button leaves the exam pages alone", () => {
-  for (const path of ["/learner/exams/1", "/learner/practice/1", "/tutor/exams/drafts/1"]) assert.equal(hidesAssistant(path), true, path);
-  for (const path of ["/learner", "/learner/exams", "/learner/practice", "/tutor/exams", "/learner/plans/1"]) assert.equal(hidesAssistant(path), false, path);
+  for (const path of ["/learner/exams/1", "/learner/practice/1", "/tutor/exams/drafts/1", "/learner/support/1", "/tutor/support/1"]) assert.equal(hidesAssistant(path), true, path);
+  for (const path of ["/learner", "/learner/exams", "/learner/practice", "/tutor/exams", "/learner/plans/1", "/tutor/support"]) assert.equal(hidesAssistant(path), false, path);
 });
