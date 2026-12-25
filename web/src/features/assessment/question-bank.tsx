@@ -3,18 +3,31 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
-import { Empty, ErrorBox, NativeSelect, PageTitle, ReasonAction, StatusBadge, useAction } from "@/components/common";
+import { Empty, ErrorBox, NativeSelect, PageTitle, ReasonAction, StatusBadge, TabBar, useAction } from "@/components/common";
 import { DIFFICULTY_LABEL, QUESTION_ORIGIN, QUESTION_STATUS } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtDate } from "@/lib/api";
 import { useCatalog } from "@/features/tutors/catalog";
 import { QuestionForm } from "@/features/assessment/question-form";
+import { TopicManager } from "@/features/assessment/topic-manager";
 import type { Question, QuestionStatus } from "@/types/api";
 
 const CSV_HEADER = "subject,level,topic,difficulty,content,a,b,c,d,correct,explanation,source";
 
-/** /admin/questions: the shared bank (P16): write, import CSV (all or nothing), review pending questions. */
+/** /admin/questions: the shared bank (P16) and the topic catalogue it is sorted by. */
 export function QuestionBank() {
+  const [tab, setTab] = useState<"questions" | "topics">("questions");
+  return (
+    <>
+      <PageTitle title="Ngân hàng câu hỏi" description="Nguồn câu đã duyệt để gia sư lấy vào đề và học sinh tự luyện. Câu riêng của gia sư không vào đây." />
+      <TabBar tabs={[["questions", "Câu hỏi"], ["topics", "Chủ đề"]]} value={tab} onChange={setTab} />
+      {tab === "questions" ? <Questions /> : <TopicManager />}
+    </>
+  );
+}
+
+/** Write, import CSV (all or nothing), review pending questions. */
+function Questions() {
   const { catalog, subject, level } = useCatalog();
   const [status, setStatus] = useState<QuestionStatus | "">("");
   const [subjectCode, setSubjectCode] = useState("");
@@ -28,12 +41,10 @@ export function QuestionBank() {
 
   return (
     <>
-      <PageTitle title="Ngân hàng câu hỏi" description="Mỗi môn/cấp nên có 60–100 câu để hai lượt làm ít trùng nhau. Câu riêng của gia sư không vào ngân hàng chung.">
-        <div className="flex gap-2">
-          <Button variant={panel === "new" ? "default" : "outline"} onClick={() => setPanel(panel === "new" ? "" : "new")}>Soạn câu</Button>
-          <Button variant={panel === "import" ? "default" : "outline"} onClick={() => setPanel(panel === "import" ? "" : "import")}>Nhập CSV</Button>
-        </div>
-      </PageTitle>
+      <div className="mb-4 flex gap-2">
+        <Button aria-expanded={panel === "new"} variant="outline" onClick={() => setPanel(panel === "new" ? "" : "new")}>Soạn câu</Button>
+        <Button aria-expanded={panel === "import"} variant="outline" onClick={() => setPanel(panel === "import" ? "" : "import")}>Nhập CSV</Button>
+      </div>
       {panel === "new" && (
         <Card className="mb-4">
           <CardHeader><CardTitle>Soạn câu hỏi</CardTitle></CardHeader>
@@ -97,12 +108,12 @@ function ImportCsv({ onDone }: { onDone: () => void }) {
       <CardHeader><CardTitle>Nhập câu hỏi từ CSV</CardTitle></CardHeader>
       <CardContent className="grid gap-3 text-sm">
         <p className="text-muted-foreground">
-          Dòng đầu là tiêu đề <code className="rounded bg-muted px-1">{CSV_HEADER}</code>. Mã môn/cấp theo danh mục, độ khó 1–3, đáp án đúng A–D.
+          Dòng đầu là tiêu đề <code className="rounded bg-muted px-1">{CSV_HEADER}</code>. Mã môn/cấp và tên chủ đề theo danh mục, độ khó 1–3, đáp án đúng A–D.
           Có dòng lỗi thì không nhập dòng nào. Tối đa 1000 câu mỗi lần; câu nhập vào được duyệt luôn.
         </p>
         <input type="file" accept=".csv,text/csv" aria-label="Chọn tệp CSV" className="text-sm"
           onChange={async (e) => { const file = e.target.files?.[0]; if (file) setCsv(await file.text()); }} />
-        <Textarea aria-label="Nội dung CSV" className="min-h-40 font-mono text-xs" placeholder={`${CSV_HEADER}\nTOAN,THCS,Hệ phương trình,1,"Nghiệm của x+y=2, x-y=0?","(1;1)","(2;0)","(0;2)","(1;-1)",A,Cộng hai phương trình,Tự soạn`}
+        <Textarea aria-label="Nội dung CSV" className="min-h-40 font-mono text-xs" placeholder={`${CSV_HEADER}\nTOAN,THCS,Hệ phương trình bậc nhất hai ẩn,1,"Nghiệm của x+y=2, x-y=0?","(1;1)","(2;0)","(0;2)","(1;-1)",A,Cộng hai phương trình,Tự soạn`}
           value={csv} onChange={(e) => { setCsv(e.target.value); setImported(null); }} />
         <ErrorBox error={act.error} />
         {imported !== null && <p className="text-primary">Đã nhập {imported} câu.</p>}

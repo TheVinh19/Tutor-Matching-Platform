@@ -172,9 +172,14 @@ export type Gradebook = {
   exams: { exam: Exam; attempt: AttemptSummary | null; percent: number | null; byTopic: TopicScore[] }[];
   progress: { topic: string; placementPercent: number | null; latestPercent: number | null; change: number | null }[];
 };
+/** questionCount: approved questions of the shared bank. mergedInto: this name now belongs to another topic. */
+export type Topic = {
+  id: string; subjectCode: string; levelCode: string; grade: number | null; name: string; status: "ACTIVE" | "HIDDEN";
+  mergedInto: string | null; questionCount: number;
+};
 export type QuestionStatus = "PENDING" | "APPROVED" | "REJECTED";
 export type Question = {
-  id: string; subjectCode: string; levelCode: string; topic: string; difficulty: number; content: string;
+  id: string; subjectCode: string; levelCode: string; grade: number | null; topicId: string | null; topic: string; difficulty: number; content: string;
   optionA: string; optionB: string; optionC: string; optionD: string; correct: Choice; explanation: string | null; source: string | null;
   origin: string; status: QuestionStatus; ownerTutorId: string | null; createdBy: string;
   reviewedBy: string | null; reviewNote: string | null; createdAt: string; reviewedAt: string | null;

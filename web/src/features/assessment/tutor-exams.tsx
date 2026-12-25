@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Empty, ErrorBox, NativeSelect, PageTitle, StatusBadge, useAction } from "@/components/common";
+import { Empty, ErrorBox, NativeSelect, PageTitle, StatusBadge, TabBar, useAction } from "@/components/common";
 import { DIFFICULTY_LABEL, EXAM_KIND, PLAN_STATUS, STARTED_PLAN } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtDate, fmtDateTime } from "@/lib/api";
@@ -23,11 +23,7 @@ export function TutorExams() {
   return (
     <>
       <PageTitle title="Khảo thí" description="Giao bài đầu kỳ, định kỳ, cuối kỳ cho kỳ học đã chốt. Điểm chỉ để theo dõi tiến bộ, không ảnh hưởng EXP hay Hạng." />
-      <div className="mb-4 flex gap-1.5" role="tablist">
-        {([["exams", "Bài đã giao"], ["questions", "Câu hỏi của tôi"]] as const).map(([key, label]) => (
-          <Button key={key} role="tab" aria-selected={tab === key} size="sm" variant={tab === key ? "default" : "outline"} onClick={() => setTab(key)}>{label}</Button>
-        ))}
-      </div>
+      <TabBar tabs={[["exams", "Bài đã giao"], ["questions", "Câu hỏi của tôi"]]} value={tab} onChange={setTab} />
       {tab === "exams" ? <AssignedExams /> : <MyQuestions />}
     </>
   );

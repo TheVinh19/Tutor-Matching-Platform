@@ -1,6 +1,6 @@
 import type { ChargeKind, ChargeStatus, EvidenceKind, FundKind, FundStatus, LedgerState, OrderStatus, PayoutLineResult, PayoutStatus, ReceiptStatus, ReconcileKind, ReconcileSource, ReconcileStatus, RecoveryView, Refund, RefundReason, WaitingReceipt,
   AiCallStatus, AiFeature, AiProvider, CaseInfo, CaseOutcome, Channel, ExamKind, ExpEntry, Mode, PlanStatus, ProfileStatus, QuestionStatus, RankFlag, ReviewStatus, SessionStatus, Strike,
-  StrikeProposal, TicketCategory, TicketStatus,
+  StrikeProposal, TicketCategory, TicketStatus, Topic,
 } from "@/types/api";
 
 export type Tone = "default" | "secondary" | "outline" | "destructive" | "success" | "warning" | "info";
@@ -136,6 +136,9 @@ export const DIFFICULTY_LABEL = ["", "Dễ", "Trung bình", "Khó"];
 export const QUESTION_STATUS: Record<QuestionStatus, [string, Tone]> = {
   PENDING: ["Chờ duyệt", "warning"], APPROVED: ["Đã duyệt", "success"], REJECTED: ["Bị từ chối", "destructive"],
 };
+export const TOPIC_STATUS: Record<Topic["status"], [string, Tone]> = { ACTIVE: ["Đang dùng", "success"], HIDDEN: ["Đã ẩn", "outline"] };
+/** School grades of each level. */
+export const GRADES: Record<string, number[]> = { TIEU_HOC: [1, 2, 3, 4, 5], THCS: [6, 7, 8, 9], THPT: [10, 11, 12], LUYEN_THI: [12] };
 export const QUESTION_ORIGIN: Record<string, string> = { MANUAL: "Admin soạn", IMPORT: "Nhập CSV", TUTOR: "Gia sư", AI: "AI nháp" };
 export const TICKET_CATEGORY: Record<TicketCategory, string> = {
   SCHEDULE: "Lịch học", TUTOR: "Gia sư", PAYMENT: "Thanh toán", TECHNICAL: "Lỗi kỹ thuật", FEEDBACK: "Góp ý", OTHER: "Khác",

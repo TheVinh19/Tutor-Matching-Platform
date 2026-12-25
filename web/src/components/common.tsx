@@ -21,6 +21,17 @@ export function PageTitle({ title, description, children }: { title: string; des
   );
 }
 
+/** Row of tabs; the caller renders the panel of the chosen one. */
+export function TabBar<T extends string>({ tabs, value, onChange }: { tabs: readonly (readonly [T, string])[]; value: T; onChange: (tab: T) => void }) {
+  return (
+    <div className="mb-4 flex flex-wrap gap-1.5" role="tablist">
+      {tabs.map(([key, label]) => (
+        <Button key={key} role="tab" aria-selected={value === key} size="sm" variant={value === key ? "default" : "outline"} onClick={() => onChange(key)}>{label}</Button>
+      ))}
+    </div>
+  );
+}
+
 export function StatusBadge({ value }: { value: [string, Tone] }) {
   return <Badge variant={value[1]}>{value[0]}</Badge>;
 }
