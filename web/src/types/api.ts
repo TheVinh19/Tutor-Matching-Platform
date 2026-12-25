@@ -260,19 +260,44 @@ export type AiProvider = "OPENAI" | "GEMINI" | "CLAUDE" | "MOCK";
 export type AiFeature = "CHAT" | "GENERATE" | "EDIT" | "REVIEW" | "REPORT" | "PRACTICE" | "EXPLAIN" | "TEST";
 /** INVALID: the model answered in the wrong form. */
 export type AiCallStatus = "OK" | "ERROR" | "INVALID" | "BLOCKED";
+/** TEST_ACCOUNTS: only the accounts an admin named reach the real provider, all others get the mock. */
+export type AiScope = "TEST_ACCOUNTS" | "EVERYONE";
 export type AiConfig = {
-  /** temperature null: the model uses its own. */
+  /** temperature null: the model uses its own. dailyCostLimitUsd null: no limit. */
   provider: AiProvider; model: string; temperature: number | null; maxTokens: number; dailyLimitPerUser: number; enabled: boolean;
+  rollout: AiScope; hasMinors: boolean; dailyCostLimitUsd: number | null; costTodayUsd: number;
   updatedBy: string | null; updatedAt: string; providers: { provider: AiProvider; defaultModel: string; keyConfigured: boolean }[];
 };
 export type AiLog = {
   id: number; userId: string; accountRole: string | null; feature: AiFeature; step: string | null; operationId: string | null; provider: string; model: string;
-  promptMasked: string; response: string | null; tokensIn: number | null; tokensOut: number | null; tokensThinking: number | null; latencyMs: number | null; status: AiCallStatus; errorMessage: string | null; createdAt: string;
+  promptMasked: string; response: string | null; tokensIn: number | null; tokensOut: number | null; tokensThinking: number | null;
+  /** An estimate; null without a price or without tokens. */
+  costUsd: number | null; latencyMs: number | null; status: AiCallStatus; errorMessage: string | null; createdAt: string;
 };
 export type AiLogPage = { items: AiLog[]; page: number; size: number; total: number };
-/** key: the day in byDay, the feature in byFeature. error counts INVALID calls too. */
-export type AiUsage = { key: string; total: number; ok: number; error: number; blocked: number; tokensIn: number; tokensOut: number };
+/** key: the day in byDay, the feature in byFeature. error counts INVALID calls too. unpriced: calls that costUsd leaves out. */
+export type AiUsage = { key: string; total: number; ok: number; error: number; blocked: number; tokensIn: number; tokensOut: number; costUsd: number; unpriced: number };
 export type AiUsageSummary = { from: string; to: string; total: AiUsage; byDay: AiUsage[]; byFeature: AiUsage[] };
+export type AiFeatureRule = {
+  feature: AiFeature; role: "LEARNER" | "TUTOR"; enabled: boolean; dailyLimit: number; maxItems: number | null; maxOutputTokens: number | null;
+};
+/** What a provider's terms say about people under 18. */
+export type AiMinorsRule = "NOT_ALLOWED" | "GUARDIAN_CONSENT" | "SAFEGUARDS" | "NONE";
+export type AiProviderRule = {
+  provider: AiProvider; minorsRule: AiMinorsRule; termsUrl: string | null; reviewedOn: string | null; note: string | null;
+  confirmedBy: string | null; confirmedAt: string | null;
+};
+export type AiTestAccount = { accountId: string; addedBy: string; addedAt: string };
+export type AiPrice = { provider: AiProvider; model: string; inputUsdPerMillion: number; outputUsdPerMillion: number; effectiveFrom: string };
+/** What AI the signed-in person may use today. simulated: answers come from the mock provider. */
+export type AiStatus = {
+  enabled: boolean; message: string | null; simulated: boolean; consentRequired: boolean; dailyLimit: number; usedToday: number; remainingToday: number; resetAt: string;
+  features: { feature: AiFeature; enabled: boolean; dailyLimit: number; usedToday: number; remainingToday: number; maxItems: number | null }[];
+};
+/** kind and agreedAt are null when this text has not been agreed to. */
+export type AiConsent = { textVersion: string; text: string[]; kind: "ADULT" | "GUARDIAN" | null; agreedAt: string | null };
+/** One line of the admin's list of accounts. */
+export type AdminAccount = { id: string; username: string | null; email: string | null; role: "LEARNER" | "TUTOR" | "SUPPORT" | "ADMIN"; status: "ACTIVE" | "RESTRICTED" };
 
 /** Demo clock (profile demo): business time = real time + shiftSeconds; nextDue = the next deadline a jump stops at. */
 export type DemoClock = { now: string; shiftSeconds: number; nextDue: string | null };

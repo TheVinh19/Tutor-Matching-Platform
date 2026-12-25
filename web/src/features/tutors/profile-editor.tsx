@@ -13,6 +13,7 @@ import { ProfileHeader } from "@/components/profile-header";
 import { MODE_LABEL, PROFILE_STATUS, RANK_LABEL, REVIEW_STATUS } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { api } from "@/lib/api";
+import { AiConsentCard } from "@/features/ai/ai-consent";
 import { AccountInfo } from "@/features/identity/account-info";
 import { PayoutAccount } from "@/features/payments/payout-account";
 import { useCatalog } from "@/features/tutors/catalog";
@@ -92,7 +93,7 @@ function Loading() {
 
 function ContactTab() {
   const { data, error, reload } = useLoad<Me>("/v1/identity/me");
-  return <div className="grid gap-4"><ErrorBox error={error} onRetry={() => void reload()} />{data ? <AccountInfo me={data} reload={reload} /> : !error && <Loading />}</div>;
+  return <div className="grid gap-4"><ErrorBox error={error} onRetry={() => void reload()} />{data ? <><AccountInfo me={data} reload={reload} /><AiConsentCard role="TUTOR" /></> : !error && <Loading />}</div>;
 }
 
 function PayoutTab() {
