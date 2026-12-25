@@ -419,6 +419,9 @@ Springdoc OpenAPI và Postman collection bổ sung ở Task 5. Xem [domain map](
 
 `docs/api/postman/muc3.postman_collection.json`: duyệt gia sư → tìm kiếm → đặt lịch → thanh toán → kiểm tra lịch và thông báo, gồm các ca 400/401/403/409. Cần stack local chạy profile `demo` và Mailpit. Mỗi lần chạy tự đăng ký một gia sư và một học viên mới.
 
+`docs/api/postman/khao-thi-ai.postman_collection.json`: soạn đề có AI → giao → làm → chấm → so sánh → báo cáo, gồm các ca 400/401/403/404/409/422/429. Cần profile `demo` và AI ở chế độ Mock. Mỗi lần chạy để lại hai bài kiểm tra và một báo cáo "Postman: …" trong kỳ học demo của `learner1`, và dùng một lượt tạo đề trong ngày của `tutor1`. Phần 6 hạ hạn mức AI rồi trả lại: nếu dừng giữa chừng, chạy nốt "Admin trả lại hạn mức cũ".
+
 ```powershell
 postman collection run docs/api/postman/muc3.postman_collection.json
+postman collection run docs/api/postman/khao-thi-ai.postman_collection.json
 ```

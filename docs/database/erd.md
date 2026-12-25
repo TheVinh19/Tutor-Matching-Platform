@@ -6,7 +6,7 @@ Sinh từ migration Flyway (`server/services/*/src/main/resources/db/migration`)
 - Không vẽ bảng kỹ thuật `outbox`, `processed_events`, `demo_clock`, và hai bảng cũ `webhook_events`, `charges_legacy` của payment (chỉ để đối chiếu).
 - Nét đứt: liên kết logic bằng ID, không có khóa ngoại (khác database hoặc cố ý không ràng buộc).
 
-Bản ảnh: [erd.png](../diagrams/erd.png), [erd.svg](../diagrams/erd.svg).
+Bản ảnh: [erd.png](../diagrams/erd.png), [erd.svg](../diagrams/erd.svg); ảnh chưa có `assessment_db` và `ai_db`. `care_db` chưa được vẽ.
 
 ```mermaid
 erDiagram
@@ -375,6 +375,392 @@ erDiagram
         text note
     }
 
+    %% ===== assessment_db (assessment-service) =====
+    topics {
+        uuid id PK
+        varchar(32) subject_code
+        varchar(32) level_code
+        smallint grade "nullable, trống: mọi lớp"
+        varchar(100) name
+        varchar(8) status "ACTIVE | HIDDEN"
+        uuid merged_into FK "nullable, chủ đề đích khi đã gộp"
+        timestamptz created_at
+    }
+    questions {
+        uuid id PK
+        varchar(32) subject_code
+        varchar(32) level_code
+        varchar(100) topic
+        smallint difficulty
+        text content
+        text option_a
+        text option_b
+        text option_c
+        text option_d
+        char(1) correct "A | B | C | D"
+        text explanation
+        varchar(300) source
+        varchar(8) origin "MANUAL | IMPORT | AI | TUTOR"
+        varchar(16) status "PENDING | APPROVED | REJECTED"
+        uuid owner_tutor_id "nullable, trống: ngân hàng chung"
+        uuid created_by
+        uuid reviewed_by "nullable"
+        text review_note "nullable"
+        timestamptz created_at
+        timestamptz reviewed_at "nullable"
+        uuid topic_id FK "nullable"
+        smallint grade "nullable"
+    }
+    exam_drafts {
+        uuid id PK
+        uuid tutor_id
+        uuid plan_id "nullable, trống: đề chưa gắn kỳ"
+        varchar(200) title
+        varchar(16) kind "PLACEMENT | PERIODIC | MIDTERM | FINAL | CUSTOM"
+        varchar(32) subject_code
+        varchar(32) level_code
+        smallint grade "nullable"
+        text instructions
+        smallint duration_minutes
+        jsonb config
+        integer revision "chống ghi đè"
+        varchar(16) status "ACTIVE | ARCHIVED"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    draft_questions {
+        uuid id PK
+        uuid draft_id FK
+        smallint position
+        varchar(16) type "MULTIPLE_CHOICE | ESSAY"
+        numeric(4_2) max_points "nullable, chỉ bài viết"
+        uuid topic_id FK "nullable"
+        smallint difficulty
+        text content
+        text option_a
+        text option_b
+        text option_c
+        text option_d
+        char(1) correct "nullable, A | B | C | D"
+        text explanation
+        integer version "chống ghi đè"
+        boolean locked "AI không được sửa"
+        boolean reviewed
+        varchar(8) origin "MANUAL | AI | BANK | REUSED"
+        varchar(8) last_changed_by "TUTOR | AI"
+        boolean edited_by_tutor
+        uuid source_question_id "nullable"
+        uuid ai_task_id "nullable"
+    }
+    draft_versions {
+        uuid id PK
+        uuid draft_id FK
+        integer no
+        varchar(16) reason "MANUAL | BEFORE_AI | BEFORE_RESTORE | ASSIGNED"
+        varchar(200) note "nullable"
+        jsonb snapshot "cả đề tại thời điểm lưu"
+        timestamptz created_at
+    }
+    exams {
+        uuid id PK
+        uuid plan_id
+        uuid tutor_id
+        uuid learner_id
+        varchar(16) kind "PLACEMENT | PERIODIC | MIDTERM | FINAL | CUSTOM"
+        varchar(32) subject_code
+        varchar(32) level_code
+        varchar(200) title
+        text topics "nullable"
+        smallint question_count
+        smallint duration_minutes
+        timestamptz created_at
+        timestamptz open_at "nullable"
+        timestamptz due_at "nullable"
+        text instructions
+        varchar(16) answer_policy "AFTER_SUBMIT | WHEN_RELEASED"
+        timestamptz answers_released_at "nullable"
+        boolean shuffle_options
+        timestamptz cancelled_at "nullable"
+        text tutor_comment "nullable"
+        timestamptz snapshot_at "nullable"
+        uuid chain_id "nullable, chuỗi kỳ gia hạn"
+        uuid draft_version_id FK "nullable"
+        uuid client_request_id "nullable, giao hai lần vẫn là một bài"
+        text client_request "nullable"
+    }
+    exam_questions {
+        uuid id PK
+        uuid exam_id FK
+        smallint position
+        uuid source_question_id "nullable"
+        uuid topic_id FK "nullable"
+        varchar(100) topic
+        smallint difficulty
+        varchar(16) type
+        numeric(4_2) max_points "nullable, chỉ bài viết"
+        text content
+        text option_a "nullable"
+        text option_b "nullable"
+        text option_c "nullable"
+        text option_d "nullable"
+        char(1) correct "nullable"
+        text explanation
+    }
+    attempts {
+        uuid id PK
+        uuid exam_id FK, UK
+        uuid learner_id
+        timestamptz started_at
+        timestamptz deadline_at
+        timestamptz submitted_at "nullable"
+        boolean late
+        integer correct_count "nullable"
+        integer total
+        varchar(8) submit_kind "nullable, LEARNER | AUTO"
+        timestamptz last_saved_at "nullable"
+        numeric(4_2) score "nullable, thang 10, trống khi còn chờ chấm"
+    }
+    attempt_items {
+        uuid attempt_id PK, FK
+        smallint position PK
+        uuid question_id FK "nullable"
+        char(4) option_order "thứ tự phương án đã đảo"
+        char(1) answer "nullable"
+        boolean correct "nullable"
+        uuid exam_question_id FK
+        integer answer_version "chống ghi đè giữa hai máy"
+        varchar(40) answer_id "nullable"
+        text answer_text "nullable, bài viết"
+        numeric(4_2) essay_points "nullable"
+        varchar(2000) essay_comment "nullable"
+        timestamptz graded_at "nullable"
+    }
+    answer_explanations {
+        uuid exam_question_id PK, FK
+        char(1) chosen PK
+        text text
+        timestamptz created_at
+    }
+    learning_reports {
+        uuid id PK
+        uuid plan_id
+        uuid tutor_id
+        uuid learner_id
+        uuid[] exam_ids UK
+        jsonb metrics
+        jsonb ai_content "nullable, chỉ gia sư thấy"
+        uuid ai_log_ref "nullable"
+        jsonb tutor_content
+        text[] sections
+        varchar(16) status "DRAFT | PUBLISHED"
+        jsonb published_content "nullable, phần học sinh thấy"
+        timestamptz published_at "nullable"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    practice_sessions {
+        uuid id PK
+        uuid learner_id
+        varchar(16) mode "PRACTICE | MOCK_EXAM"
+        varchar(32) subject_code
+        varchar(32) level_code
+        smallint grade "nullable"
+        jsonb config
+        varchar(16) status "GENERATING | IN_PROGRESS | DONE | FAILED"
+        varchar(500) note "nullable"
+        timestamptz deadline_at "nullable"
+        integer correct_count "nullable"
+        numeric(4_2) score "nullable"
+        uuid source_session_id FK "nullable"
+        timestamptz created_at
+        timestamptz finished_at "nullable"
+    }
+    practice_questions {
+        uuid id PK
+        uuid session_id FK
+        smallint position
+        varchar(8) source "BANK | AI"
+        uuid source_question_id "nullable"
+        uuid topic_id FK
+        varchar(100) topic
+        smallint difficulty
+        text content
+        text option_a
+        text option_b
+        text option_c
+        text option_d
+        char(1) correct "A | B | C | D"
+        text explanation
+        char(4) option_order
+        char(1) answer "nullable, A | B | C | D"
+        boolean is_correct "nullable"
+        timestamptz answered_at "nullable"
+        jsonb turns
+        varchar(500) reported_reason "nullable"
+        timestamptz reported_at "nullable"
+        timestamptz report_resolved_at "nullable"
+    }
+    ai_tasks {
+        uuid id PK
+        uuid owner_id
+        uuid draft_id FK "nullable"
+        varchar(16) kind "GENERATE | ADD | REPLACE | ADJUST | DISTRACTORS | EXPLANATION | METADATA | REVIEW | REPORT | PRACTICE"
+        uuid client_request_id "cùng owner_id"
+        jsonb request
+        varchar(16) status "RUNNING | SUCCEEDED | PARTIAL | FAILED | CANCELLED"
+        smallint requested
+        smallint produced
+        jsonb result
+        varchar(32) error_code "nullable"
+        varchar(500) message "nullable"
+        varchar(16) provider "nullable"
+        varchar(100) model "nullable"
+        timestamptz created_at
+        timestamptz finished_at "nullable"
+        uuid report_id FK "nullable"
+        uuid practice_id FK "nullable"
+    }
+    ai_proposals {
+        uuid id PK
+        uuid task_id FK
+        smallint no
+        varchar(8) op "ADD | UPDATE"
+        uuid question_id "nullable"
+        text[] fields
+        jsonb before "nullable, câu lúc nhờ AI"
+        jsonb after
+        varchar(8) status "PENDING | ACCEPTED | REJECTED | STALE"
+        timestamptz decided_at "nullable"
+    }
+
+    %% ===== ai_db (ai-service) =====
+    ai_config {
+        smallint id PK "một dòng"
+        varchar(20) provider "OPENAI | GEMINI | CLAUDE | MOCK"
+        varchar(100) model
+        numeric(3_2) temperature "nullable"
+        integer max_tokens
+        integer daily_limit_per_user
+        boolean enabled
+        uuid updated_by "nullable"
+        timestamptz updated_at
+        varchar(13) rollout "TEST_ACCOUNTS | EVERYONE"
+        boolean has_minors
+        numeric(8_2) daily_cost_limit_usd "nullable"
+    }
+    ai_config_history {
+        bigint id PK
+        jsonb snapshot
+        uuid changed_by
+        timestamptz changed_at
+    }
+    ai_features {
+        varchar(20) feature PK "CHAT | GENERATE | EDIT | REVIEW | REPORT | PRACTICE | EXPLAIN"
+        varchar(8) role PK "LEARNER | TUTOR"
+        boolean enabled
+        integer daily_limit
+        integer max_items "nullable"
+        integer max_output_tokens "nullable"
+    }
+    ai_prompts {
+        uuid id PK
+        varchar(20) feature "CHAT | GENERATE | EDIT | REVIEW | REPORT | PRACTICE | EXPLAIN"
+        integer version
+        varchar(4000) guidance
+        varchar(8) status "DRAFT | ACTIVE | ARCHIVED"
+        varchar(500) note "nullable"
+        uuid created_by "nullable"
+        timestamptz created_at
+    }
+    ai_provider_rules {
+        varchar(20) provider PK "OPENAI | GEMINI | CLAUDE | MOCK"
+        varchar(16) minors_rule "NOT_ALLOWED | GUARDIAN_CONSENT | SAFEGUARDS | NONE"
+        varchar(500) terms_url "nullable"
+        date reviewed_on "nullable"
+        varchar(1000) note "nullable"
+        uuid confirmed_by "nullable"
+        timestamptz confirmed_at "nullable"
+    }
+    ai_model_prices {
+        varchar(20) provider PK "OPENAI | GEMINI | CLAUDE"
+        varchar(100) model PK
+        numeric(10_4) input_usd_per_million
+        numeric(10_4) output_usd_per_million
+        date effective_from PK
+    }
+    ai_daily_cost {
+        date usage_date PK
+        numeric(14_8) cost_usd
+    }
+    ai_test_accounts {
+        uuid account_id PK
+        uuid added_by
+        timestamptz added_at
+    }
+    ai_blocked_accounts {
+        uuid account_id PK
+        varchar(500) reason
+        uuid blocked_by
+        timestamptz blocked_at
+    }
+    ai_consents {
+        bigint id PK
+        uuid account_id
+        varchar(8) kind "ADULT | GUARDIAN"
+        varchar(20) text_version
+        timestamptz agreed_at
+        timestamptz revoked_at "nullable"
+    }
+    ai_usage {
+        uuid user_id PK
+        date usage_date PK
+        integer used "số lượt trong ngày"
+        varchar(20) feature PK
+    }
+    ai_operations {
+        uuid operation_id PK
+        uuid user_id
+        varchar(20) feature
+        date usage_date
+        varchar(8) status "HELD | COUNTED | REFUNDED, giữ, dùng hoặc trả lượt"
+        text[] steps
+        timestamptz held_at
+    }
+    ai_logs {
+        bigint id PK
+        uuid user_id
+        varchar(20) feature "CHAT | GENERATE | EDIT | REVIEW | REPORT | PRACTICE | EXPLAIN | TEST"
+        varchar(20) provider
+        varchar(100) model
+        text prompt_masked "đã che thông tin cá nhân"
+        text response "nullable"
+        integer tokens_in "nullable"
+        integer tokens_out "nullable"
+        integer latency_ms "nullable"
+        varchar(10) status "OK | ERROR | INVALID | BLOCKED"
+        varchar(500) error_message "nullable"
+        timestamptz created_at
+        varchar(20) step "nullable"
+        uuid operation_id "nullable"
+        varchar(8) account_role "nullable"
+        integer tokens_thinking "nullable"
+        integer prompt_version "nullable"
+        boolean out_of_scope
+    }
+    chat_turns {
+        uuid id PK
+        uuid conversation_id
+        uuid account_id
+        varchar(8) account_role
+        text question
+        text answer
+        boolean helpful "nullable"
+        uuid ticket_id "nullable"
+        timestamptz created_at
+        varchar(12) scope "ANSWERED | NO_DATA | OUT_OF_SCOPE | UNSURE"
+        jsonb sources
+    }
+
     %% Khóa ngoại thật
     tutor_profiles ||--o{ tutor_subjects : "dạy"
     subjects ||--o{ tutor_subjects : ""
@@ -404,6 +790,27 @@ erDiagram
     session_funds ||--o{ recoveries : "xử lý riêng"
     recoveries ||--o{ recovery_entries : "các bước"
 
+    topics ||--o{ questions : "chủ đề"
+    topics |o--o{ topics : "gộp vào"
+    topics |o--o{ draft_questions : ""
+    topics |o--o{ exam_questions : ""
+    topics ||--o{ practice_questions : ""
+    exam_drafts ||--o{ draft_questions : "câu trong đề nháp"
+    exam_drafts ||--o{ draft_versions : "phiên bản"
+    draft_versions |o--o{ exams : "bản đã giao"
+    exams ||--o{ exam_questions : "bản chụp câu hỏi"
+    exams ||--o| attempts : "một lượt làm"
+    attempts ||--o{ attempt_items : "câu trả lời"
+    exam_questions ||--o{ attempt_items : ""
+    questions |o--o{ attempt_items : "bài cũ"
+    exam_questions ||--o{ answer_explanations : "AI giải thích"
+    practice_sessions ||--o{ practice_questions : "câu luyện tập"
+    practice_sessions |o--o{ practice_sessions : "làm lại từ"
+    exam_drafts |o--o{ ai_tasks : "soạn đề"
+    learning_reports |o--o{ ai_tasks : "viết nhận xét"
+    practice_sessions |o--o{ ai_tasks : "viết câu luyện"
+    ai_tasks ||--o{ ai_proposals : "đề xuất"
+
     %% Liên kết logic (không FK)
     reconciliations ||..o{ reconciliation_issues : "day, source"
     plans ||..o{ charges : "plan_id"
@@ -418,4 +825,18 @@ erDiagram
     plans ||..o| reviews : "plan_id"
     tutor_profiles ||..o{ reviews : "tutor_id"
     accounts ||..o{ notifications : "recipient_id"
+    plans ||..o{ exams : "plan_id"
+    plans |o..o{ exam_drafts : "plan_id"
+    plans ||..o{ learning_reports : "plan_id"
+    exams ||..o{ learning_reports : "exam_ids"
+    draft_questions ||..o{ ai_proposals : "question_id"
+    tutor_profiles ||..o{ exam_drafts : "tutor_id"
+    accounts ||..o{ practice_sessions : "learner_id"
+    accounts ||..o{ ai_usage : "user_id"
+    accounts ||..o{ ai_logs : "user_id"
+    accounts ||..o{ ai_consents : "account_id"
+    accounts ||..o{ chat_turns : "account_id"
+    ai_features ||..o{ ai_usage : "feature"
+    ai_operations ||..o{ ai_logs : "operation_id"
+    ai_prompts ||..o{ ai_logs : "feature, prompt_version"
 ```
