@@ -160,23 +160,30 @@ export type Exam = {
 };
 /** When the learner may see the right answers and explanations: right after submitting, or once the tutor opens them. */
 export type AnswerPolicy = "AFTER_SUBMIT" | "WHEN_RELEASED";
-export type ExamState = "SCHEDULED" | "OPEN" | "IN_PROGRESS" | "SUBMITTED" | "MISSED" | "CANCELLED";
+export type ExamState = "SCHEDULED" | "OPEN" | "IN_PROGRESS" | "GRADING" | "SUBMITTED" | "MISSED" | "CANCELLED";
+/** correctCount, total: multiple-choice questions only. */
 export type AttemptSummary = {
   id: string; startedAt: string; deadlineAt: string; submittedAt: string | null; late: boolean; correctCount: number | null; total: number;
-  submitKind: "LEARNER" | "AUTO" | null; /** Out of 10; null until submitted. */ score: number | null;
+  submitKind: "LEARNER" | "AUTO" | null; /** Out of 10; null until submitted and every essay is graded. */ score: number | null;
 };
 export type ExamView = { exam: Exam; attempt: AttemptSummary | null; state: ExamState };
-export type AttemptItem = { position: number; topic: string; content: string; options: string[]; chosen: Choice | null; version: number; answerId: string | null };
+export type QuestionType = "MULTIPLE_CHOICE" | "ESSAY";
+/** An essay has maxPoints and text, a multiple-choice question options and chosen. */
+export type AttemptItem = {
+  position: number; topic: string; type: QuestionType; maxPoints: number | null; content: string; options: string[]; chosen: Choice | null; text: string | null;
+  version: number; answerId: string | null;
+};
 /** now: the server's business time, because the clock of this device may be wrong. */
 export type AttemptView = { attemptId: string; examId: string; deadlineAt: string; now: string; items: AttemptItem[] };
 export type Choice = "A" | "B" | "C" | "D";
-export type TopicScore = { topic: string; correct: number; total: number; percent: number };
+/** correct, total: multiple-choice questions. points and percent count all questions of the topic; null while an essay is not graded. */
+export type TopicScore = { topic: string; correct: number; total: number; points: number | null; maxPoints: number; percent: number | null };
 export type ResultItem = {
-  position: number; topic: string; content: string; options: string[]; chosen: Choice | null; correctOption: Choice; correct: boolean;
-  explanation: string | null;
+  position: number; topic: string; type: QuestionType; content: string; options: string[]; chosen: Choice | null; correctOption: Choice | null;
+  correct: boolean | null; explanation: string | null; maxPoints: number | null; text: string | null; points: number | null; comment: string | null;
 };
-/** items is empty while answersVisible is false. */
-export type ExamResult = { exam: Exam; attempt: AttemptSummary; percent: number; byTopic: TopicScore[]; answersVisible: boolean; items: ResultItem[] };
+/** items is empty while answersVisible is false. percent is null while an essay is not graded. */
+export type ExamResult = { exam: Exam; attempt: AttemptSummary; percent: number | null; byTopic: TopicScore[]; answersVisible: boolean; items: ResultItem[] };
 export type Gradebook = {
   planChain: string[];
   exams: { exam: Exam; attempt: AttemptSummary | null; percent: number | null }[];
@@ -184,7 +191,8 @@ export type Gradebook = {
 export type Trend = "IMPROVED" | "DECLINED" | "UNCLEAR" | "NOT_ENOUGH_DATA" | "NOT_COMPARABLE";
 /** cells: one per exam, null where it has no question of the topic. change: percentage points from the first exam to the last. */
 export type TopicLine = { topic: string; grade: number | null; cells: (TopicCell | null)[]; change: number | null; trend: Trend };
-export type TopicCell = { correct: number; total: number; percent: number };
+/** correct: null when an essay is among the questions. */
+export type TopicCell = { correct: number | null; total: number; percent: number };
 /** Exams in the order they were submitted. warnings[].exam is an index into it, null when all of them are meant. */
 export type ExamComparison = {
   exams: { exam: Exam; attempt: AttemptSummary; percent: number; averageDifficulty: number }[];
@@ -241,7 +249,7 @@ export type Question = {
 };
 /** version: the draft revision of its last change. reviewed is false for text written by AI that the tutor has not read. */
 export type DraftQuestion = {
-  id: string; position: number; type: "MULTIPLE_CHOICE" | "ESSAY"; maxPoints: number | null; topicId: string | null; topic: string | null;
+  id: string; position: number; type: QuestionType; maxPoints: number | null; topicId: string | null; topic: string | null;
   difficulty: number; content: string; options: string[]; correct: Choice | null; explanation: string; version: number; locked: boolean;
   reviewed: boolean; origin: "MANUAL" | "AI" | "BANK" | "REUSED"; lastChangedBy: "TUTOR" | "AI"; sourceQuestionId: string | null;
 };

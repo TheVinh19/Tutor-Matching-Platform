@@ -12,19 +12,22 @@ import { api, fmtDateTime } from "@/lib/api";
 import { appNow, fromInputTime, toInputTime } from "@/lib/app-time";
 import { examFacts, ExamStateBadge } from "@/features/assessment/learner-exams";
 import { ResultView } from "@/features/assessment/result-view";
+import { HANDED_IN } from "@/features/assessment/take-exam";
 import type { Exam, ExamResult, ExamView } from "@/types/api";
 
-/** /tutor/exams/[id]: an exam I gave. Before the learner starts I can still move its due time or take it back; afterwards I comment on it. */
+/** /tutor/exams/[id]: an exam I gave. Before the learner starts I can still move its due time or take it back; afterwards I grade its essays and comment on it. */
 export function TutorExam({ id }: { id: string }) {
   const { data: view, error, reload } = useLoad<ExamView>(`/v1/assessments/exams/${id}`);
-  const result = useLoad<ExamResult>(view?.state === "SUBMITTED" ? `/v1/assessments/exams/${id}/result` : null);
+  const result = useLoad<ExamResult>(view && HANDED_IN.includes(view.state) ? `/v1/assessments/exams/${id}/result` : null);
+  const [graded, setGraded] = useState<ExamResult | null>(null); // the answer to the last points given
+  const shown = graded ?? result.data;
   const failed = error ?? result.error;
   return (
     <>
       <Link href="/tutor/exams" className="mb-4 inline-block text-sm text-primary hover:underline">← Khảo thí</Link>
       {failed ? <ErrorBox error={failed} onRetry={() => void (error ? reload() : result.reload())} />
-        : !view || (view.state === "SUBMITTED" && !result.data) ? <p role="status" className="text-sm text-muted-foreground">Đang tải…</p>
-          : result.data ? <ResultView result={result.data} tutor><Feedback exam={result.data.exam} onChanged={result.reload} /></ResultView>
+        : !view || (HANDED_IN.includes(view.state) && !shown) ? <p role="status" className="text-sm text-muted-foreground">Đang tải…</p>
+          : shown ? <ResultView result={shown} tutor onGraded={setGraded}><Feedback exam={shown.exam} onChanged={async () => { setGraded(null); await result.reload(); }} /></ResultView>
             : <Unfinished view={view} onChanged={reload} />}
     </>
   );

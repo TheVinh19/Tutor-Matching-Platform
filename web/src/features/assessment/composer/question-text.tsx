@@ -33,12 +33,12 @@ export function Explanation({ text }: { text: string }) {
   );
 }
 
-/** Question, options and, for the tutor, the right answer and the explanation. */
+/** Question, options and, for the tutor, the right answer and the explanation. An essay has no options. */
 export function QuestionText({ q, answers }: { q: Pick<DraftQuestion, "content" | "options" | "correct"> & { explanation: string | null }; answers?: boolean }) {
   return (
     <div className="@container grid gap-2 text-sm">
       {q.content ? <MathText text={q.content} /> : <p className="text-muted-foreground italic">Chưa có nội dung</p>}
-      <OptionList options={q.options} correct={answers ? q.correct : undefined} />
+      {q.options.length > 0 && <OptionList options={q.options} correct={answers ? q.correct : undefined} />}
       {answers && q.explanation && <Explanation text={q.explanation} />}
     </div>
   );

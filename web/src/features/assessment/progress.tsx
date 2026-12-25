@@ -127,7 +127,7 @@ function Compared({ data: { exams, overall, topics, warnings }, base }: { data: 
                 ))}
                 <tr className="border-b">
                   <th scope="row" className="font-medium">Cả bài</th>
-                  {exams.map((e) => <td key={e.exam.id} className="font-medium whitespace-nowrap">{fmtScore(e.percent)}% <span className="font-normal text-muted-foreground">({e.attempt.total})</span></td>)}
+                  {exams.map((e) => <td key={e.exam.id} className="font-medium whitespace-nowrap">{fmtScore(e.percent)}% <span className="font-normal text-muted-foreground">({e.exam.questionCount})</span></td>)}
                   <td><Change value={overall} /></td>
                 </tr>
                 <tr className="text-muted-foreground">

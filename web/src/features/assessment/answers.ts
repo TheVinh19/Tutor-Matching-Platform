@@ -1,7 +1,7 @@
-import type { Choice } from "@/types/api";
+import type { AttemptItem } from "@/types/api";
 
-/** version: how many times the server had changed this answer when it had this choice. */
-export type Answer = { choice: Choice | null; version: number };
+/** version: how many times the server had changed this answer when it had this choice. For an essay the choice is its text. */
+export type Answer = { choice: string | null; version: number };
 /** answerId: new for every choice, so that my B is not taken for the B of another device. */
 export type AnswerAt = Answer & { position: number; answerId: string };
 /** An answer of the final submission. sent: the ids of my earlier choices on the same version that got no reply. */
@@ -26,7 +26,7 @@ const without = <T,>(record: Record<number, T>, position: number): Record<number
 /** Not crypto.randomUUID(): a page opened over plain HTTP in the local network does not have it. */
 const newId = () => Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(36)).join("-");
 
-export const chosen = (sheet: Sheet, position: number): Choice | null => (sheet.unsent[position] ?? sheet.saved[position]).choice;
+export const chosen = (sheet: Sheet, position: number): string | null => (sheet.unsent[position] ?? sheet.saved[position]).choice;
 
 /** What the server does not have yet, without the questions that wait for a choice. */
 export const unsentAnswers = (sheet: Sheet): AnswerAt[] =>
@@ -40,7 +40,7 @@ export const lastAnswers = (sheet: Sheet): LastAnswer[] =>
   unsentAnswers(sheet).map((a) => ({ ...a, sent: sheet.unsent[a.position].sent }));
 
 /** The learner picks an answer; on a question in conflict this also ends the conflict. */
-export function choose(sheet: Sheet, position: number, choice: Choice | null): Sheet {
+export function choose(sheet: Sheet, position: number, choice: string | null): Sheet {
   const { saved, unsent, conflicts } = sheet;
   if (!(position in conflicts) && unsent[position]?.choice === choice) return sheet;
   const sent = position in conflicts ? [] : unsent[position]?.sent ?? [];
@@ -84,15 +84,28 @@ function meet(sheet: Sheet, position: number, { answerId, ...theirs }: Theirs): 
   return { ...sheet, saved, conflicts: { ...sheet.conflicts, [position]: theirs } };
 }
 
+type Item = Pick<AttemptItem, "position" | "type" | "chosen" | "text" | "version" | "answerId">;
+const given = (item: Pick<Item, "type" | "chosen" | "text">) => (item.type === "ESSAY" ? item.text : item.chosen);
+
+/** The server keeps essays and choices apart: an essay goes out as text and comes back as text. */
+export function wire(items: Pick<Item, "position" | "type">[]) {
+  const essays = new Set(items.filter((i) => i.type === "ESSAY").map((i) => i.position));
+  return {
+    out: <T extends AnswerAt>(answers: T[]) => answers.map(({ choice, ...a }) => (essays.has(a.position) ? { ...a, text: choice } : { ...a, choice })),
+    in: ({ saved, conflicts }: { saved: SaveReply["saved"]; conflicts: (SaveReply["conflicts"][number] & { text: string | null })[] }): SaveReply =>
+      ({ saved, conflicts: conflicts.map(({ text, ...c }) => ({ ...c, choice: essays.has(c.position) ? text : c.choice })) }),
+  };
+}
+
 /** The attempt as the server returns it, with the answers this browser kept because they had not been sent. */
-export function openSheet(items: { position: number; chosen: Choice | null; version: number; answerId: string | null }[], kept: unknown): Sheet {
+export function openSheet(items: Item[], kept: unknown): Sheet {
   let sheet: Sheet = { saved: {}, unsent: {}, conflicts: {} };
-  for (const { position, chosen, version } of items) sheet.saved[position] = { choice: chosen, version };
+  for (const { position, version, ...item } of items) sheet.saved[position] = { choice: given(item), version };
   if (kept === null || typeof kept !== "object") return sheet;
-  for (const { position, chosen: choice, version, answerId } of items) {
+  for (const { position, version, answerId, ...item } of items) {
     const mine = (kept as Record<number, Partial<Unsent> | null | undefined>)[position];
-    if (!mine || typeof mine.version !== "number" || !CHOICES.includes(mine.choice) || ![mine.answerId, ...(Array.isArray(mine.sent) ? mine.sent : [null])].every((id) => typeof id === "string")) continue;
-    sheet = meet({ ...sheet, unsent: { ...sheet.unsent, [position]: mine as Unsent } }, position, { choice, version, answerId });
+    if (!mine || typeof mine.version !== "number" || !(item.type === "ESSAY" ? typeof mine.choice === "string" : CHOICES.includes(mine.choice)) || ![mine.answerId, ...(Array.isArray(mine.sent) ? mine.sent : [null])].every((id) => typeof id === "string")) continue;
+    sheet = meet({ ...sheet, unsent: { ...sheet.unsent, [position]: mine as Unsent } }, position, { choice: given(item), version, answerId });
   }
   return sheet;
 }

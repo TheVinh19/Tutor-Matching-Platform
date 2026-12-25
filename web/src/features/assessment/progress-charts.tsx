@@ -64,7 +64,7 @@ export function TopicBars({ exams, topics }: { exams: Exams; topics: TopicLine[]
           {topicName(t)}
           <div className="grid gap-0.5 border-l">
             {t.cells.map((c, i) => c && (
-              <div key={exams[i].exam.id} title={`${examName(exams, i)}: ${c.correct}/${c.total} câu đúng`} className="flex h-3.5 items-center gap-1.5">
+              <div key={exams[i].exam.id} title={`${examName(exams, i)}: ${c.correct === null ? `${fmtScore(c.percent)}% điểm của ${c.total} câu` : `${c.correct}/${c.total} câu đúng`}`} className="flex h-3.5 items-center gap-1.5">
                 <span className="h-3 rounded-r-sm" style={{ width: `${c.percent * 0.85}%`, background: chartColor(i, exams.length) }} />
                 <span className="text-[11px] text-muted-foreground tabular-nums">{fmtScore(c.percent)}%</span>
               </div>

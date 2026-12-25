@@ -135,7 +135,7 @@ export const EXAM_KIND: Record<ExamKind, string> = {
   PLACEMENT: "Đầu kỳ", PERIODIC: "Định kỳ", MIDTERM: "Giữa kỳ", FINAL: "Cuối kỳ", CUSTOM: "Tùy chọn",
 };
 export const EXAM_STATE: Record<ExamState, [string, Tone]> = {
-  SCHEDULED: ["Chưa mở", "secondary"], OPEN: ["Chưa làm", "secondary"], IN_PROGRESS: ["Đang làm", "info"], SUBMITTED: ["Đã nộp", "success"],
+  SCHEDULED: ["Chưa mở", "secondary"], OPEN: ["Chưa làm", "secondary"], IN_PROGRESS: ["Đang làm", "info"], GRADING: ["Chờ chấm bài viết", "warning"], SUBMITTED: ["Đã nộp", "success"],
   MISSED: ["Quá hạn, chưa làm", "destructive"], CANCELLED: ["Đã thu hồi", "outline"],
 };
 /** What the server's comparison rules say about a topic or a whole exam. */

@@ -44,6 +44,7 @@ test("typed back to the saved value while another one is on its way still has to
 test("a topic or a right answer that was emptied is named, because null means not sent", () => {
   assert.deepEqual(patchOf({ version: 3, fields: { topicId: null, content: "x" } }), { version: 3, topicId: null, content: "x", clear: ["TOPIC"] });
   assert.deepEqual(patchOf({ version: 3, fields: { topicId: "t", correct: null }, sent: ["correct"] }), { version: 3, topicId: "t", correct: null, clear: ["CORRECT"] });
+  assert.deepEqual(patchOf({ version: 3, fields: { maxPoints: null } }), { version: 3, maxPoints: null, clear: ["POINTS"] });
 });
 
 test("my own bulk change moves what I am typing to the new version instead of making a conflict", () => {

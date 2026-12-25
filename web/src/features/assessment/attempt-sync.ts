@@ -1,10 +1,12 @@
 import { choose, lastAnswers, received, sending, unsentAnswers, type AnswerAt, type LastAnswer, type SaveReply, type Sheet } from "./answers.ts";
 import type { Saving } from "./composer/use-draft";
-import type { Choice } from "@/types/api";
 
 /** A request without a reply for this long is sent again. The server takes last answers for a minute, which is time for four tries. */
 export const GIVE_UP_MS = 10_000;
 export const RETRY_AFTER_MS = 5000;
+/** An essay goes out when the writer pauses this long, or keeps writing for the longest time. */
+export const PAUSE_MS = 1000;
+export const LONGEST_MS = 10_000;
 
 /** The attempt is closed on the server. Submitting again then returns its result. */
 export const isOver = (e: unknown) => ["TIME_OVER", "ALREADY_SUBMITTED"].includes((e as { code?: string }).code ?? "");
@@ -29,7 +31,7 @@ async function inTime<T>(call: (signal: AbortSignal) => Promise<T>): Promise<T> 
 }
 
 /**
- * Brings the answers of one attempt to the server. Every answer goes out as soon as it is chosen, one request at a time. When the time is up
+ * Brings the answers of one attempt to the server. Every answer goes out as soon as it is chosen, an essay at the next pause, one request at a time. When the time is up
  * nothing can be chosen any more, and the submission carries what the server may lack until it is answered. It waits for no other request: it
  * names the choices still on their way, so the server knows which of the two is the newer one, in whatever order they arrive.
  */
@@ -48,6 +50,8 @@ export function attemptSync<R>({ save, submit, sheet, now, deadline, keep, show,
   let sendingNow: Promise<boolean> | null = null;
   let submitting: Promise<void> | null = null;
   let retry: ReturnType<typeof setTimeout> | undefined;
+  let pause: ReturnType<typeof setTimeout> | undefined;
+  let writingSince: number | null = null;
 
   const set = (patch: Partial<AttemptState>) => {
     state = { ...state, ...patch };
@@ -61,6 +65,8 @@ export function attemptSync<R>({ save, submit, sheet, now, deadline, keep, show,
 
   /** Sends until nothing is left. False when something could not be sent. */
   const send = (): Promise<boolean> => {
+    clearTimeout(pause);
+    writingSince = null;
     const run = async () => {
       for (;;) {
         const batch = unsentAnswers(state.sheet);
@@ -121,13 +127,18 @@ export function attemptSync<R>({ save, submit, sheet, now, deadline, keep, show,
       return () => {
         running = false;
         clearTimeout(retry);
+        if (writingSince !== null && !state.over) void send(); // leaving for another page of the app
       };
     },
     online() { void (state.over ? close() : send()); },
-    pick(position: number, choice: Choice | null) {
+    /** writing: a piece of an essay, more will follow. */
+    pick(position: number, choice: string | null, writing = false) {
       if (state.over || now() >= deadline) return timeUp(); // the clock on the page may be a second late, more in a sleeping tab
       set({ sheet: choose(state.sheet, position, choice) });
-      void send();
+      if (!writing) return void send();
+      writingSince ??= now();
+      clearTimeout(pause);
+      pause = setTimeout(send, Math.min(PAUSE_MS, Math.max(0, writingSince + LONGEST_MS - now())));
     },
     /** The learner's button. Only what the server has counts, so everything must be there first. */
     async submit() {
