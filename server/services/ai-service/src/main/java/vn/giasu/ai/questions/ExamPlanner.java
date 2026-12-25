@@ -18,21 +18,20 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
-import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
-import vn.giasu.ai.control.AiFailure;
-import vn.giasu.ai.control.AiFailure.Kind;
+import vn.giasu.ai.control.AiAnswer;
 import vn.giasu.ai.control.AiFeature;
+import vn.giasu.ai.control.AiSchema;
 import vn.giasu.ai.control.AiService;
 import vn.giasu.ai.control.AiService.Ask;
 import vn.giasu.ai.control.AiService.Work;
 import vn.giasu.ai.control.AiStep;
+import vn.giasu.ai.questions.QuestionWriter.Topic;
 import vn.giasu.common.web.ApiException;
 
 /** Turns a tutor's sentence into the settings of an exam. They fill a form, which the tutor corrects before any question is written. */
 @Component
 class ExamPlanner {
-    record Topic(@NotBlank @Size(max = 10) String code, @NotBlank @Size(max = 200) String name, Integer grade) {}
     record Request(@NotNull UUID operationId, @NotNull UUID userId, @NotNull @Pattern(regexp = "TUTOR") String role, @NotBlank @Size(max = 32) String subject,
                    @NotBlank @Size(max = 32) String level, @Min(1) @Max(12) Integer grade, @NotEmpty @Size(max = 100) List<@NotNull @Valid Topic> topics,
                    @NotBlank @Size(max = 1000) String message) {}
@@ -41,7 +40,8 @@ class ExamPlanner {
     record Plan(Integer questionCount, Integer durationMinutes, Integer easy, Integer medium, Integer hard, List<Weight> topics, String note, boolean simulated) {}
 
     private record Data(String subject, String level, Integer grade, List<Topic> topics) {}
-    private record Answer(String refusal, Integer questionCount, Integer durationMinutes, Integer easy, Integer medium, Integer hard, List<Weight> topics, String note) {}
+    private record Answer(String refusal, Integer questionCount, Integer durationMinutes, Integer easy, Integer medium, Integer hard, List<Weight> topics, String note)
+            implements AiAnswer {}
 
     /** The tutor's browser waits for this, and nginx gives up after 60 seconds: two calls must fit. */
     private static final Duration ONE_CALL = Duration.ofSeconds(25);
@@ -76,24 +76,15 @@ class ExamPlanner {
         String task = "Gia sư mô tả bằng lời một đề trắc nghiệm " + QuestionWriter.course(r.subject(), r.level(), r.grade())
                 + ". Bạn đổi lời mô tả đó thành cấu hình đề, không soạn câu hỏi.";
         List<String> codes = r.topics().stream().map(Topic::code).toList();
-        Answer a = ai.answer(work, new Ask(task, OUTPUT, new Data(r.subject(), r.level(), r.grade(), r.topics()), r.message(), schema(codes)), ONE_CALL, this::read);
-        if ("OUT_OF_SCOPE".equals(a.refusal())) {
+        Answer a = ai.answer(work, new Ask(task, OUTPUT, new Data(r.subject(), r.level(), r.grade(), r.topics()), r.message(), schema(codes)), ONE_CALL,
+                text -> AiAnswer.read(json, text, Answer.class, x -> x.questionCount() != null));
+        if (a.refused()) {
             ai.finish(work, false);
             throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "OUT_OF_SCOPE", "Yêu cầu không phải là soạn đề cho môn học này.");
         }
         int[] mix = percentages(a.easy(), a.medium(), a.hard());
         return new Plan(within(a.questionCount(), 1, MAX_QUESTIONS), within(a.durationMinutes(), MIN_MINUTES, MAX_MINUTES), mix == null ? null : mix[0],
                 mix == null ? null : mix[1], mix == null ? null : mix[2], topics(a.topics(), Set.copyOf(codes)), note(a.note()), work.simulated());
-    }
-
-    private Answer read(String text) {
-        try {
-            Answer a = json.readValue(text, Answer.class);
-            if (a != null && ("OUT_OF_SCOPE".equals(a.refusal()) || a.questionCount() != null)) return a;
-        } catch (JacksonException e) {
-            throw new AiFailure(Kind.BAD_FORMAT, "Câu trả lời không đúng định dạng: " + e.getOriginalMessage());
-        }
-        throw new AiFailure(Kind.BAD_FORMAT, "Câu trả lời thiếu cấu hình đề");
     }
 
     private static Integer within(Integer n, int min, int max) { return n == null || n <= 0 ? null : Math.clamp(n, min, max); }
@@ -128,10 +119,12 @@ class ExamPlanner {
     }
 
     private static Map<String, Object> schema(List<String> codes) {
-        Map<String, Object> number = Map.of("type", "integer");
-        Map<String, Object> topic = QuestionWriter.object(Map.of("code", Map.of("type", "string", "enum", codes), "weight", number));
-        return QuestionWriter.object(Map.of("refusal", Map.of("type", "string", "enum", List.of("NONE", "OUT_OF_SCOPE")), "questionCount", number,
-                "durationMinutes", number, "easy", number, "medium", number, "hard", number, "topics", Map.of("type", "array", "items", topic),
-                "note", Map.of("type", "string")));
+        Map<String, Map<String, Object>> topic = AiSchema.fields(), plan = AiSchema.fields();
+        topic.put("code", AiSchema.oneOf(codes));
+        topic.put("weight", AiSchema.NUMBER);
+        for (String number : List.of("questionCount", "durationMinutes", "easy", "medium", "hard")) plan.put(number, AiSchema.NUMBER);
+        plan.put("topics", AiSchema.listOf(AiSchema.object(topic)));
+        plan.put("note", AiSchema.TEXT);
+        return AiSchema.answer(plan);
     }
 }

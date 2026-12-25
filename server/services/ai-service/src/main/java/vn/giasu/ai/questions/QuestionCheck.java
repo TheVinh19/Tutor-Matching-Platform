@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -41,17 +42,14 @@ final class QuestionCheck {
     }
 
     void add(Raw q) {
-        if (q == null || q.topic() == null || q.difficulty() == null || q.correct() == null || q.correct() < 0 || q.correct() > 3 || q.options() == null
-                || q.options().size() != 4 || !usable(q.content(), MAX_TEXT) || !usable(q.explanation(), MAX_TEXT)
-                || !q.options().stream().allMatch(o -> usable(o, MAX_OPTION))) return;
+        if (q == null || q.topic() == null || q.difficulty() == null) return;
+        String content = text(q.content()), correct = letter(q.correct()), explanation = text(q.explanation());
+        List<String> options = options(q.options());
+        if (content == null || options == null || correct == null || explanation == null) return;
         Place place = new Place(q.topic(), q.difficulty());
         List<Question> there = kept.get(place);
-        if (there == null || there.size() >= wanted.get(place)) return;
-        List<String> options = q.options().stream().map(o -> repair(o).strip()).toList();
-        if (options.stream().map(QuestionCheck::plain).distinct().count() < 4) return;
-        String content = repair(q.content()).strip();
-        if (!seen.add(words(content))) return;
-        there.add(new Question(content, options, String.valueOf("ABCD".charAt(q.correct())), repair(q.explanation()).strip(), q.topic(), q.difficulty()));
+        if (there == null || there.size() >= wanted.get(place) || !seen.add(words(content))) return;
+        there.add(new Question(content, options, correct, explanation, q.topic(), q.difficulty()));
     }
 
     /** In the order of the cells asked for. */
@@ -61,6 +59,18 @@ final class QuestionCheck {
         return wanted.entrySet().stream().map(e -> new Cell(e.getKey().topic(), e.getKey().difficulty(), e.getValue() - kept.get(e.getKey()).size()))
                 .filter(c -> c.count() > 0).toList();
     }
+
+    /** The content or the explanation of a question; null when it cannot be used. */
+    static String text(String s) { return clean(s, MAX_TEXT); }
+
+    /** Null unless there are four that differ. */
+    static List<String> options(List<String> given) {
+        if (given == null || given.size() != 4) return null;
+        List<String> options = given.stream().map(o -> clean(o, MAX_OPTION)).filter(Objects::nonNull).toList();
+        return options.stream().map(QuestionCheck::plain).distinct().count() < 4 ? null : options;
+    }
+
+    static String letter(Integer correct) { return correct == null || correct < 0 || correct > 3 ? null : String.valueOf("ABCD".charAt(correct)); }
 
     /**
      * Puts back the backslash of a formula written as "\frac" instead of "\\frac": JSON reads \f, \b, \t and \r as control characters without
@@ -74,12 +84,17 @@ final class QuestionCheck {
         return String.join("$", parts).replaceAll("[\\p{Cntrl}&&[^\n\t]]", "");
     }
 
-    private static boolean usable(String s, int max) { return s != null && !s.isBlank() && s.length() <= max; }
+    private static String clean(String s, int max) {
+        if (s == null || s.length() > max) return null;
+        String text = repair(s).strip();
+        return text.isEmpty() ? null : text;
+    }
 
     /** Two options are the same when they read the same. Capitals matter: 5 mW is not 5 MW. */
     private static String plain(String s) { return Normalizer.normalize(s, Normalizer.Form.NFC).replace("$", "").strip().replaceAll("\\s+", " "); }
 
-    private static String words(String s) {
+    /** Two questions are the same when their words are. */
+    static String words(String s) {
         return Stream.of(plain(s).toLowerCase(Locale.ROOT).split(" ")).map(w -> w.replaceAll("[.,;:!?]+$", "")).filter(w -> !w.isEmpty())
                 .collect(Collectors.joining(" "));
     }

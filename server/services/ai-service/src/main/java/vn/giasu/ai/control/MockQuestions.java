@@ -115,22 +115,25 @@ final class MockQuestions {
         Set<String> used = new HashSet<>();
         data.path("avoid").forEach(a -> used.add(a.stringValue().replace(MARK, "")));
         for (JsonNode cell : data.path("questions")) {
-            String code = cell.path("topic").stringValue();
-            int difficulty = cell.path("difficulty").intValue();
-            String topic = data.path("topics").valueStream().filter(t -> code.equals(t.path("code").stringValue())).map(t -> t.path("name").stringValue())
-                    .findFirst().orElse(code);
             for (int i = 0; i < cell.path("count").intValue(); i++) {
-                Sample s = sample(r, data.path("subject").asString(""), topic, difficulty);
-                for (int tries = 0; tries < 20 && used.contains(s.content()); tries++) s = sample(r, data.path("subject").asString(""), topic, difficulty);
-                used.add(s.content());
-                List<String> options = new ArrayList<>(s.options());
-                Collections.shuffle(options, r);
-                questions.add(Map.of("content", MARK + s.content(), "options", options, "correct", options.indexOf(s.options().getFirst()),
-                        "explanation", s.explanation(), "topic", code, "difficulty", difficulty));
+                questions.add(question(r, data, cell.path("topic").stringValue(), cell.path("difficulty").intValue(), used));
             }
         }
         if (oneShort) questions.removeLast();
         return JsonMapper.shared().writeValueAsString(Map.of("refusal", "NONE", "questions", questions));
+    }
+
+    /** topic: its code. used: contents that must not come again; the new one is added. */
+    static Map<String, Object> question(Random r, JsonNode data, String topic, int difficulty, Set<String> used) {
+        String subject = data.path("subject").asString("");
+        String name = data.path("topics").valueStream().filter(t -> topic.equals(t.path("code").stringValue())).map(t -> t.path("name").stringValue()).findFirst().orElse(topic);
+        Sample s = sample(r, subject, name, difficulty);
+        for (int tries = 0; tries < 20 && used.contains(s.content()); tries++) s = sample(r, subject, name, difficulty);
+        used.add(s.content());
+        List<String> options = new ArrayList<>(s.options());
+        Collections.shuffle(options, r);
+        return Map.of("content", MARK + s.content(), "options", options, "correct", options.indexOf(s.options().getFirst()),
+                "explanation", s.explanation(), "topic", topic, "difficulty", difficulty);
     }
 
     private static Sample sample(Random r, String subject, String topic, int difficulty) {

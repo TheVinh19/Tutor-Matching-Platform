@@ -165,8 +165,8 @@ class GeneratePostgresTest extends AiPostgresTest {
     @Test
     void doesNotAskAgainWithTooLittleTimeLeft() {
         provider(p -> reply(answer(p, 1)));
-        var writer = new QuestionWriter(ai, json, Duration.ofSeconds(30), Duration.ofSeconds(31));
-        var spec = new QuestionWriter.Spec("TOAN", "THCS", 9, List.of(new QuestionWriter.Topic("t1", "Căn bậc hai")), List.of(new QuestionWriter.Cell("t1", 1, 5)), null);
+        var writer = new QuestionWriter(ai, json, new Batches(Duration.ofSeconds(30), Duration.ofSeconds(31)));
+        var spec = new QuestionWriter.Spec("TOAN", "THCS", 9, List.of(new QuestionWriter.Topic("t1", "Căn bậc hai", null)), List.of(new QuestionWriter.Cell("t1", 1, 5)), null);
         assertEquals(4, writer.write(new QuestionWriter.Request(operation, tutor, "TUTOR", spec, null)).items().size());
         assertEquals(List.of(5), batches);
     }
