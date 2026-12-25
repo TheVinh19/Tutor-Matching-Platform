@@ -56,6 +56,8 @@ import vn.giasu.common.web.ApiException;
 class DraftController {
     enum Kind { PLACEMENT, PERIODIC, MIDTERM, FINAL, CUSTOM }
     enum Status { ACTIVE, ARCHIVED }
+    /** What a change can empty. */
+    enum Clear { TOPIC, CORRECT }
     enum Action { DELETE, DUPLICATE, LOCK, UNLOCK, SET_DIFFICULTY, SET_TOPIC }
 
     record CreateRequest(UUID planId, @Pattern(regexp = "[A-Z0-9_]{2,32}") String subjectCode, @Pattern(regexp = "[A-Z0-9_]{2,32}") String levelCode,
@@ -63,10 +65,13 @@ class DraftController {
     /** A field left out keeps its value. */
     record UpdateRequest(@NotNull Integer revision, UUID planId, @Size(max = 200) @Pattern(regexp = ".*\\S.*", message = "không được để trống") String title, Kind kind, @Min(1) @Max(12) Integer grade,
                          @Size(max = 2000) String instructions, @Min(5) @Max(180) Integer durationMinutes, @Valid DraftConfig config, Status status) {}
-    /** version: the one the tutor started from, for a change. reviewed = false when adding: text written by AI that is still to be read. */
+    /**
+     * A field left out keeps its value; clear names those to empty. version: the one the tutor started from, for a change. reviewed = false when
+     * adding: text written by AI that is still to be read.
+     */
     record QuestionRequest(Integer version, UUID topicId, @Min(1) @Max(3) Integer difficulty, @Size(max = 4000) String content,
                            @Size(min = 4, max = 4) List<@NotNull @Size(max = 1000) String> options, @Pattern(regexp = "[ABCD]") String correct,
-                           @Size(max = 4000) String explanation, Boolean reviewed) {}
+                           @Size(max = 4000) String explanation, Boolean reviewed, Set<Clear> clear) {}
     /** sourceQuestionId: the bank question this text was copied from, for undoing a delete. */
     record AddRequest(@Valid QuestionRequest question, @Min(1) @Max(50) Integer position, @Size(min = 1, max = 50) List<@NotNull UUID> fromQuestionIds,
                       UUID sourceQuestionId) {}
@@ -76,11 +81,11 @@ class DraftController {
     record VersionRequest(@Size(max = 200) String note) {}
     enum AnswerPolicy { AFTER_SUBMIT, WHEN_RELEASED }
     /**
-     * openAt, dueAt: open at once and never due when left out. answerPolicy: when the learner sees the right answers, AFTER_SUBMIT by default.
+     * clientRequestId: made by the browser, the same click sent twice is one exam. openAt, dueAt: open at once and never due when left out. answerPolicy: when the learner sees the right answers, AFTER_SUBMIT by default.
      * acceptMock: the tutor knows that some questions are sample text.
      */
-    record AssignRequest(@NotNull UUID planId, @NotNull Integer revision, @NotNull Boolean shuffleOptions, OffsetDateTime openAt, OffsetDateTime dueAt,
-                         AnswerPolicy answerPolicy, Boolean acceptMock) {}
+    record AssignRequest(@NotNull UUID clientRequestId, @NotNull UUID planId, @NotNull Integer revision, @NotNull Boolean shuffleOptions,
+                         OffsetDateTime openAt, OffsetDateTime dueAt, AnswerPolicy answerPolicy, Boolean acceptMock) {}
     record Assigned(UUID examId) {}
     record RestoreRequest(@NotNull Integer revision) {}
     record DraftView(Draft draft, List<DraftQuestion> questions) {}
@@ -191,7 +196,7 @@ class DraftController {
             drafts.copy(d, r.fromQuestionIds(), version);
         } else {
             drafts.requireRoom(id, 1);
-            QuestionRequest q = r.question() == null ? new QuestionRequest(null, null, null, null, null, null, null, null) : r.question();
+            QuestionRequest q = r.question() == null ? new QuestionRequest(null, null, null, null, null, null, null, null, null) : r.question();
             boolean unread = Boolean.FALSE.equals(q.reviewed());
             UUID source = r.sourceQuestionId() != null && bank.usable(r.sourceQuestionId(), d.subjectCode(), d.levelCode(), d.tutorId()) ? r.sourceQuestionId() : null;
             DraftQuestion filled = edited(d, BLANK, q);
@@ -253,7 +258,7 @@ class DraftController {
                     .param("locked", r.action() == Action.LOCK).param("draft", id).param("ids", r.ids()).update();
             case SET_DIFFICULTY -> {
                 if (r.value() == null || !r.value().matches("[123]")) throw invalidValue("Độ khó phải là 1, 2 hoặc 3");
-                chosen.forEach(q -> drafts.save(id, edited(d, q, new QuestionRequest(null, null, Integer.valueOf(r.value()), null, null, null, null, null)).byTutor(), version));
+                chosen.forEach(q -> drafts.save(id, edited(d, q, new QuestionRequest(null, null, Integer.valueOf(r.value()), null, null, null, null, null, null)).byTutor(), version));
             }
             case SET_TOPIC -> {
                 UUID topic;
@@ -263,7 +268,7 @@ class DraftController {
                     throw invalidValue("Chủ đề không hợp lệ");
                 }
                 topics.require(topic, d.subjectCode(), d.levelCode());
-                chosen.forEach(q -> drafts.save(id, edited(d, q, new QuestionRequest(null, topic, null, null, null, null, null, null)).byTutor(), version));
+                chosen.forEach(q -> drafts.save(id, edited(d, q, new QuestionRequest(null, topic, null, null, null, null, null, null, null)).byTutor(), version));
             }
         }
         return view(id, d.tutorId());
@@ -335,7 +340,11 @@ class DraftController {
         PlanSummary plan = myPlan(tutor, r.planId());
         Exams.requireWindow(r.openAt(), r.dueAt());
         UUID chain = booking.chain(plan.id()).getFirst().id();
-        Draft d = drafts.lock(id, tutor, r.revision());
+        Draft d = drafts.lock(id, tutor);
+        UUID given = jdbc.sql("SELECT id FROM exams WHERE tutor_id = ? AND client_request_id = ?").params(tutor, r.clientRequestId()).query(UUID.class)
+                .optional().orElse(null);
+        if (given != null) return new Assigned(given); // the reply got lost
+        Drafts.sameRevision(d, r.revision());
         requireSameSubject(d, plan);
         if (!(d.kind().equals("FINAL") ? RUNNING_OR_ENDED : RUNNING).contains(plan.status())) {
             throw new ApiException(HttpStatus.CONFLICT, "PLAN_NOT_ACTIVE", "Chỉ giao bài cho kỳ học đã chốt; kỳ đã kết thúc chỉ nhận bài cuối kỳ");
@@ -351,13 +360,13 @@ class DraftController {
         UUID exam = UUID.randomUUID();
         jdbc.sql("""
                 INSERT INTO exams (id, plan_id, tutor_id, learner_id, kind, subject_code, level_code, title, question_count, duration_minutes, instructions,
-                    shuffle_options, open_at, due_at, answer_policy, snapshot_at, chain_id, draft_version_id)
+                    shuffle_options, open_at, due_at, answer_policy, snapshot_at, chain_id, draft_version_id, client_request_id)
                 SELECT :exam, :plan, tutor_id, :learner, kind, subject_code, level_code, title, (SELECT count(*) FROM draft_questions WHERE draft_id = :draft),
-                    duration_minutes, instructions, :shuffle, cast(:open AS timestamptz), cast(:due AS timestamptz), :policy, app_now(), :chain, :version
+                    duration_minutes, instructions, :shuffle, cast(:open AS timestamptz), cast(:due AS timestamptz), :policy, app_now(), :chain, :version, :request
                 FROM exam_drafts WHERE id = :draft""")
                 .param("exam", exam).param("plan", plan.id()).param("learner", plan.learnerId()).param("draft", id).param("shuffle", r.shuffleOptions())
                 .param("open", r.openAt()).param("due", r.dueAt()).param("policy", (r.answerPolicy() == null ? AnswerPolicy.AFTER_SUBMIT : r.answerPolicy()).name())
-                .param("chain", chain).param("version", version).update();
+                .param("chain", chain).param("version", version).param("request", r.clientRequestId()).update();
         jdbc.sql("""
                 INSERT INTO exam_questions (id, exam_id, position, source_question_id, topic_id, topic, difficulty, type, max_points, content,
                     option_a, option_b, option_c, option_d, correct, explanation)
@@ -376,9 +385,12 @@ class DraftController {
     private DraftQuestion edited(Draft d, DraftQuestion q, QuestionRequest r) {
         boolean newTopic = r.topicId() != null && !r.topicId().equals(q.topicId()); // the present one may be hidden by now, and may stay
         Topic topic = newTopic ? topics.require(r.topicId(), d.subjectCode(), d.levelCode()) : null;
-        return new DraftQuestion(q.id(), q.position(), q.type(), q.maxPoints(), newTopic ? topic.id() : q.topicId(), newTopic ? topic.name() : q.topic(),
+        Set<Clear> clear = r.clear() == null ? Set.of() : r.clear();
+        boolean noTopic = clear.contains(Clear.TOPIC);
+        return new DraftQuestion(q.id(), q.position(), q.type(), q.maxPoints(), newTopic ? topic.id() : noTopic ? null : q.topicId(),
+                newTopic ? topic.name() : noTopic ? null : q.topic(),
                 r.difficulty() == null ? q.difficulty() : r.difficulty(), r.content() == null ? q.content() : r.content(),
-                r.options() == null ? q.options() : r.options(), r.correct() == null ? q.correct() : r.correct(),
+                r.options() == null ? q.options() : r.options(), r.correct() != null ? r.correct() : clear.contains(Clear.CORRECT) ? null : q.correct(),
                 r.explanation() == null ? q.explanation() : r.explanation(), q.version(), q.locked(), r.reviewed() == null ? q.reviewed() : r.reviewed(),
                 q.origin(), q.lastChangedBy(), q.sourceQuestionId(), q.aiTaskId(), q.editedByTutor());
     }

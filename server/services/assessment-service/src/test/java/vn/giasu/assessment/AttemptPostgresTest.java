@@ -57,7 +57,7 @@ class AttemptPostgresTest extends ApiPostgresTest {
                     .formatted(topic, i, i)), "$.draft.revision");
         }
         return call(post(API + "/drafts/" + draft + "/assign"), tutor, "TUTOR",
-                "{\"planId\":\"%s\",\"revision\":%d,\"shuffleOptions\":false%s}".formatted(plan, revision, extra));
+                "{\"clientRequestId\":\"" + UUID.randomUUID() + "\",\"planId\":\"%s\",\"revision\":%d,\"shuffleOptions\":false%s}".formatted(plan, revision, extra));
     }
 
     ResultActions start(String exam) throws Exception { return call(post(API + "/exams/" + exam + "/start"), learner, "LEARNER", null); }
@@ -110,7 +110,8 @@ class AttemptPostgresTest extends ApiPostgresTest {
                 .andExpect(jsonPath("$.items[3].chosen").value("C"));
 
         save(exam, "5A0").andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_POSITION"));
-        call(put(API + "/exams/" + exam + "/answers"), UUID.randomUUID(), "LEARNER", answers("1C3")).andExpect(status().isForbidden());
+        call(put(API + "/exams/" + exam + "/answers"), UUID.randomUUID(), "LEARNER", answers("1C3")).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("EXAM_NOT_FOUND")); // like an exam that does not exist
 
         submit(exam).andExpect(status().isOk()).andExpect(jsonPath("$.attempt.correctCount").value(1)).andExpect(jsonPath("$.attempt.submitKind").value("LEARNER"));
         save(exam, "1C3").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ALREADY_SUBMITTED"));

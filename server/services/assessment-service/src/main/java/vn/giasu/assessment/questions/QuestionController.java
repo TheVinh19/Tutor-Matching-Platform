@@ -14,9 +14,9 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -97,7 +97,7 @@ class QuestionController {
         if (rows.size() - 1 > MAX_IMPORT_ROWS) throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_CSV", "Tối đa 1000 câu mỗi lần nhập");
         List<QuestionRequest> requests = new ArrayList<>();
         List<LineError> errors = new ArrayList<>();
-        Map<List<String>, Optional<Topic>> known = new HashMap<>();
+        Map<List<String>, List<Topic>> known = new HashMap<>();
         for (int i = 1; i < rows.size(); i++) {
             List<String> c = rows.get(i);
             if (c.size() == 1 && c.get(0).isBlank()) continue;
@@ -115,8 +115,14 @@ class QuestionController {
             String subject = c.get(0).strip().toUpperCase();
             String level = c.get(1).strip().toUpperCase();
             String topicName = c.get(2).strip();
-            Topic topic = known.computeIfAbsent(List.of(subject, level, topicName), k -> topics.byName(subject, level, topicName)).orElse(null);
-            if (topic == null) errors.add(new LineError(line, "topic: \"" + topicName + "\" không có trong danh mục " + subject + " " + level));
+            List<Topic> named = known.computeIfAbsent(List.of(subject, level, topicName), k -> topics.byName(subject, level, topicName));
+            Topic topic = named.isEmpty() ? null : named.getFirst();
+            if (named.isEmpty()) errors.add(new LineError(line, "topic: \"" + topicName + "\" không có trong danh mục " + subject + " " + level));
+            if (named.size() > 1) {
+                errors.add(new LineError(line, "topic: \"" + topicName + "\" có ở nhiều lớp ("
+                        + named.stream().map(t -> t.grade() == null ? "mọi lớp" : "lớp " + t.grade()).collect(Collectors.joining(", "))
+                        + "). Đổi tên các chủ đề cho khác nhau, hoặc nhập câu này bằng biểu mẫu"));
+            }
             QuestionRequest q = new QuestionRequest(subject, level, topic == null ? null : topic.id(), difficulty,
                     c.get(4).strip(), List.of(c.get(5).strip(), c.get(6).strip(), c.get(7).strip(), c.get(8).strip()), c.get(9).strip().toUpperCase(),
                     c.size() > 10 ? c.get(10).strip() : "", c.size() > 11 ? c.get(11).strip() : "");

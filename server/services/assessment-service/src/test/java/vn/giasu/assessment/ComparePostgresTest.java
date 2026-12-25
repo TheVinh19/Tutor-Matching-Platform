@@ -40,7 +40,7 @@ class ComparePostgresTest extends ApiPostgresTest {
                         .formatted(topics.get(g.substring(0, cut)), g, i)), "$.draft.revision");
             }
         }
-        return read(call(post(API + "/drafts/" + draft + "/assign"), tutor, "TUTOR", "{\"planId\":\"%s\",\"revision\":%d,\"shuffleOptions\":false}"
+        return read(call(post(API + "/drafts/" + draft + "/assign"), tutor, "TUTOR", "{\"clientRequestId\":\"" + UUID.randomUUID() + "\",\"planId\":\"%s\",\"revision\":%d,\"shuffleOptions\":false}"
                 .formatted(plan, revision)).andExpect(status().isCreated()), "$.examId");
     }
 

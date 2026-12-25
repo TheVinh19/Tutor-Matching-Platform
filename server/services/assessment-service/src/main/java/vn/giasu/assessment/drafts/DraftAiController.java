@@ -69,8 +69,9 @@ class DraftAiController {
     record TaskView(Task task, List<Proposal> proposals) {}
     /** task: the last one. review: the last with remarks, which stay useful while the tutor works on them. proposals: everything still waiting. */
     record WorkView(Task task, Task review, List<Proposal> proposals) {}
-    /** overwrite: the tutor has seen that the question changed since, and wants AI's version. */
-    record DecideRequest(@Size(max = 50) List<@NotNull UUID> accept, @Size(max = 50) List<@NotNull UUID> reject, Boolean overwrite) {}
+    /** overwrite: for questions changed since, the version of the question the tutor sees and gives up for AI's. */
+    record DecideRequest(@Size(max = 50) List<@NotNull UUID> accept, @Size(max = 50) List<@NotNull UUID> reject,
+                         @Size(max = 50) Map<UUID, @NotNull Integer> overwrite) {}
     record Decided(Draft draft, List<DraftQuestion> questions, List<Result> results) {}
     /** Kept with the task. note: the tutor's own words. */
     private record Order(UUID operationId, String note, List<Target> targets) {}
@@ -163,7 +164,8 @@ class DraftAiController {
         if (accept.isEmpty() && reject.isEmpty() || !Collections.disjoint(accept, reject)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DECISION", "Chọn chấp nhận hoặc từ chối cho từng đề xuất");
         }
-        List<Result> results = proposals.decide(drafts.lock(task.draftId(), tutor), id, accept, reject, Boolean.TRUE.equals(r.overwrite()));
+        List<Result> results = proposals.decide(drafts.lock(task.draftId(), tutor), id, accept, reject,
+                Objects.requireNonNullElse(r.overwrite(), Map.of()));
         return new Decided(drafts.get(task.draftId(), tutor), drafts.questions(task.draftId()), results);
     }
 

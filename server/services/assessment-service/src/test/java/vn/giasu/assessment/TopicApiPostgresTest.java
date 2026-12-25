@@ -80,6 +80,34 @@ class TopicApiPostgresTest extends ApiPostgresTest {
                 .andExpect(jsonPath("$.code").value("TOPIC_MERGED"));
     }
 
+    String topic(String subject, int grade, String name) throws Exception {
+        return read(call(post(API + "/admin/topics"), admin, "ADMIN", "{\"subjectCode\":\"%s\",\"levelCode\":\"THCS\",\"grade\":%d,\"name\":\"%s\"}"
+                .formatted(subject, grade, name)).andExpect(status().isCreated()), "$.id");
+    }
+
+    /** A file has no column for the grade, so such a line must not end up under whichever topic comes first. */
+    @Test
+    void aNameThatSeveralGradesShareIsAnErrorOfTheLine() throws Exception {
+        String eighth = topic("TP6", 8, "Đại số");
+        String ninth = topic("TP6", 9, "Đại số");
+        importCsv(csv("TP6", 1)).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_CSV")).andExpect(jsonPath("$.details", hasSize(1)))
+                .andExpect(jsonPath("$.details[0].line").value(2)).andExpect(jsonPath("$.details[0].message", containsString("lớp 8, lớp 9")));
+        // Once merged, both names mean the same topic.
+        call(post(API + "/admin/topics/" + eighth + "/merge"), admin, "ADMIN", "{\"intoId\":\"" + ninth + "\"}").andExpect(status().isOk());
+        importCsv(csv("TP6", 1)).andExpect(status().isOk());
+        assertEquals(ninth, jdbc.sql("SELECT topic_id::text FROM questions WHERE subject_code = 'TP6'").query(String.class).single());
+    }
+
+    @Test
+    void questionsTakeTheGradeOfTheTopicTheyAreMergedInto() throws Exception {
+        String eighth = topic("TP7", 8, "Đại số");
+        importCsv(csv("TP7", 1)).andExpect(status().isOk());
+        String ninth = topic("TP7", 9, "Đại số 9");
+        assertEquals(8, jdbc.sql("SELECT grade FROM questions WHERE subject_code = 'TP7'").query(Integer.class).single());
+        call(post(API + "/admin/topics/" + eighth + "/merge"), admin, "ADMIN", "{\"intoId\":\"" + ninth + "\"}").andExpect(status().isOk());
+        assertEquals(9, jdbc.sql("SELECT grade FROM questions WHERE subject_code = 'TP7'").query(Integer.class).single());
+    }
+
     @Test
     void questionsUseTheCatalogue() throws Exception {
         String mine = topic("TP4", "Từ vựng");

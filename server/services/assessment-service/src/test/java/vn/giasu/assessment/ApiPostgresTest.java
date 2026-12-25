@@ -87,7 +87,7 @@ abstract class ApiPostgresTest {
         int revision = read(call(post(API + "/drafts/" + draft + "/pick-from-bank"), tutor, "TUTOR", "{\"count\":" + count + "}")
                 .andExpect(status().isOk()), "$.draft.revision");
         return read(call(post(API + "/drafts/" + draft + "/assign"), tutor, "TUTOR",
-                "{\"planId\":\"%s\",\"revision\":%d,\"shuffleOptions\":true}".formatted(plan, revision)).andExpect(status().isCreated()), "$.examId");
+                "{\"clientRequestId\":\"" + UUID.randomUUID() + "\",\"planId\":\"%s\",\"revision\":%d,\"shuffleOptions\":true}".formatted(plan, revision)).andExpect(status().isCreated()), "$.examId");
     }
 
     /** Creates a topic of the subject at level THCS and returns its id. */

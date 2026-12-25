@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -51,7 +52,7 @@ class AssignPostgresTest extends ApiPostgresTest {
 
     ResultActions send(String draft, UUID to, int revision, boolean shuffle) throws Exception {
         return call(post(API + "/drafts/" + draft + "/assign"), tutor, "TUTOR",
-                "{\"planId\":\"%s\",\"revision\":%d,\"shuffleOptions\":%b}".formatted(to, revision, shuffle));
+                "{\"clientRequestId\":\"" + UUID.randomUUID() + "\",\"planId\":\"%s\",\"revision\":%d,\"shuffleOptions\":%b}".formatted(to, revision, shuffle));
     }
 
     @Test
@@ -125,6 +126,37 @@ class AssignPostgresTest extends ApiPostgresTest {
         call(post(API + "/drafts/" + draft + "/questions/bulk"), tutor, "TUTOR",
                 "{\"revision\":%d,\"action\":\"DELETE\",\"ids\":[\"%s\"]}".formatted(revision(draft), questions.get(1))).andExpect(status().isOk());
         send(draft, plan, revision(draft), true).andExpect(status().isCreated());
+    }
+
+    ResultActions send(String draft, int revision, UUID request) throws Exception {
+        return call(post(API + "/drafts/" + draft + "/assign"), tutor, "TUTOR",
+                "{\"clientRequestId\":\"%s\",\"planId\":\"%s\",\"revision\":%d,\"shuffleOptions\":true}".formatted(request, plan, revision));
+    }
+
+    /** The answer may get lost on the way to the browser, and the tutor presses the button again. */
+    @Test
+    void theSameRequestSentAgainIsOneExam() throws Exception {
+        plan(plan, learner, tutor, "AS4", "CONFIRMED", null);
+        String draft = draft(topic("AS4", "Đại số"), 1);
+        int revision = revision(draft);
+        UUID request = UUID.randomUUID();
+        List<Future<String>> answers = new ArrayList<>();
+        try (ExecutorService pool = Executors.newFixedThreadPool(4)) {
+            for (int i = 0; i < 4; i++) answers.add(pool.submit(() -> read(send(draft, revision, request).andExpect(status().isCreated()), "$.examId")));
+        }
+        String exam = answers.getFirst().get();
+        for (Future<String> answer : answers) assertEquals(exam, answer.get());
+        settings(draft, "\"title\":\"Đổi tên\"");
+        send(draft, revision, request).andExpect(status().isCreated()).andExpect(jsonPath("$.examId").value(exam)); // the draft has moved on since
+
+        call(get(API + "/exams?planId=" + plan), tutor, "TUTOR", null).andExpect(jsonPath("$", hasSize(1)));
+        assertEquals(1, jdbc.sql("SELECT count(*) FROM outbox WHERE event_key = ?").param(exam).query(Integer.class).single());
+        assertEquals(1, jdbc.sql("SELECT count(*) FROM draft_versions WHERE draft_id = ?::uuid").param(draft).query(Integer.class).single());
+
+        // Giving the same draft again on purpose is another request.
+        send(draft, revision(draft), UUID.randomUUID()).andExpect(status().isCreated());
+        call(get(API + "/exams?planId=" + plan), tutor, "TUTOR", null).andExpect(jsonPath("$", hasSize(2)));
+        send(draft, revision(draft), null).andExpect(status().isBadRequest());
     }
 
     @Test

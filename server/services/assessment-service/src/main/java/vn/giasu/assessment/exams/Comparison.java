@@ -22,6 +22,8 @@ record Comparison(List<Double> averageDifficulty, Change overall, List<Line> top
     static final int SHARED_PERCENT = 60;
     /** How far the average difficulty (1 easy to 3 hard) may lie from that of the first exam before a warning. */
     static final double DIFFICULTY_GAP = 0.4;
+    /** Exact numbers meet the thresholds, not rounded ones. This keeps 70% - 50% from falling below 20 in binary. */
+    private static final double EPSILON = 1e-9;
 
     enum Trend { IMPROVED, DECLINED, UNCLEAR, NOT_ENOUGH_DATA, NOT_COMPARABLE }
     /** change: percentage points, empty when the exams cannot be compared. */
@@ -49,8 +51,8 @@ record Comparison(List<Double> averageDifficulty, Change overall, List<Line> top
         }
         List<Double> difficulty = exams.stream().map(e -> e.stream().mapToInt(Graded::difficulty).average().orElse(0)).toList();
         for (int i = 1; i < exams.size(); i++) {
-            double gap = Scoring.round(difficulty.get(i) - difficulty.getFirst(), 100);
-            if (Math.abs(gap) > DIFFICULTY_GAP) warnings.add(new Warning(gap > 0 ? "HARDER" : "EASIER", i));
+            double gap = difficulty.get(i) - difficulty.getFirst();
+            if (Math.abs(gap) > DIFFICULTY_GAP + EPSILON) warnings.add(new Warning(gap > 0 ? "HARDER" : "EASIER", i));
         }
         return new Comparison(difficulty.stream().map(d -> Scoring.round(d, 10)).toList(), overall, lines, warnings);
     }
@@ -62,9 +64,12 @@ record Comparison(List<Double> averageDifficulty, Change overall, List<Line> top
 
     private static Change change(List<Cell> cells) {
         if (cells.stream().anyMatch(c -> c == null || c.total() < MIN_QUESTIONS)) return new Change(null, Trend.NOT_ENOUGH_DATA);
-        double change = Scoring.round(cells.getLast().percent() - cells.getFirst().percent(), 10);
-        return new Change(change, change >= MIN_CHANGE ? Trend.IMPROVED : change <= -MIN_CHANGE ? Trend.DECLINED : Trend.UNCLEAR);
+        double change = share(cells.getLast()) - share(cells.getFirst());
+        Trend trend = Math.abs(change) < MIN_CHANGE - EPSILON ? Trend.UNCLEAR : change > 0 ? Trend.IMPROVED : Trend.DECLINED;
+        return new Change(Scoring.round(change, 10), trend);
     }
+
+    private static double share(Cell c) { return 100.0 * c.correct() / c.total(); }
 
     private static boolean sameScope(List<List<Graded>> exams, List<Line> lines) {
         List<List<Cell>> shared = lines.stream().map(Line::cells).filter(cells -> !cells.contains(null)).toList();

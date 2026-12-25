@@ -104,20 +104,21 @@ class Proposals {
     /**
      * The caller has locked the draft. A question accepted by itself counts as read; several at once still have to be read one by one. What was
      * decided before keeps its answer, so a request sent twice changes nothing. Not taken: a proposal for a locked question, which goes on waiting,
-     * and a stale one, unless the tutor has seen both and overwrites: then the question becomes all of `after`, because the new parts were
-     * written for the rest of it.
+     * and a stale one, unless overwrite has the version the question is at now, so the tutor has seen both: then the question becomes all of
+     * `after`, because the new parts were written for the rest of it.
      */
-    List<Result> decide(Draft d, UUID task, List<UUID> accept, List<UUID> reject, boolean overwrite) {
+    List<Result> decide(Draft d, UUID task, List<UUID> accept, List<UUID> reject, Map<UUID, Integer> overwrite) {
         List<UUID> ids = Stream.concat(accept.stream(), reject.stream()).distinct().toList();
         Map<UUID, DraftQuestion> now = now(d.id());
         List<Proposal> chosen = all(task, now).stream().filter(p -> ids.contains(p.id())).toList();
         if (chosen.size() != ids.size()) throw new ApiException(HttpStatus.NOT_FOUND, "PROPOSAL_NOT_FOUND", "Không tìm thấy đề xuất");
         List<Proposal> taken = chosen.stream().filter(p -> accept.contains(p.id()))
-                .filter(p -> p.status().equals("PENDING") || overwrite && p.status().equals("STALE"))
-                .filter(p -> p.op().equals("ADD") || now.containsKey(p.questionId()) && !now.get(p.questionId()).locked()).toList();
+                .filter(p -> p.op().equals("ADD") || now.containsKey(p.questionId()) && !now.get(p.questionId()).locked())
+                .filter(p -> p.status().equals("PENDING")
+                        || p.status().equals("STALE") && Objects.equals(overwrite.get(p.questionId()), now.get(p.questionId()).version())).toList();
         if (!taken.isEmpty()) {
             drafts.requireRoom(d.id(), (int) taken.stream().filter(p -> p.op().equals("ADD")).count());
-            if (taken.size() > 1) drafts.saveVersion(d, "BEFORE_AI", null);
+            if (taken.size() > 1 || taken.getFirst().status().equals("STALE")) drafts.saveVersion(d, "BEFORE_AI", null);
             int version = drafts.bump(d.id());
             for (Proposal p : taken) {
                 DraftQuestion q = accepted(p, now.get(p.questionId()), taken.size() == 1);

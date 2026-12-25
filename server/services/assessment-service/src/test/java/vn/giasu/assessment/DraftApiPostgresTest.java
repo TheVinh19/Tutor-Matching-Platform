@@ -79,6 +79,25 @@ class DraftApiPostgresTest extends ApiPostgresTest {
         edit(id, UUID.randomUUID().toString(), v3, "\"content\":\"x\"").andExpect(status().isNotFound());
     }
 
+    /** Taking back the first choice of a topic or a right answer; null alone means "not sent". */
+    @Test
+    void aTopicAndARightAnswerCanBeEmptiedAgain() throws Exception {
+        String topic = topic("DR10", "Đại số");
+        String id = draft("DR10");
+        call(post(API + "/drafts/" + id + "/questions"), tutor, "TUTOR", "{\"question\":{}}").andExpect(status().isCreated());
+        String q = ids(id).getFirst();
+        int version = read(edit(id, q, read(view(id), "$.questions[0].version"), "\"topicId\":\"" + topic + "\",\"correct\":\"B\",\"content\":\"Tính\""), "$.question.version");
+        version = read(edit(id, q, version, "\"topicId\":null,\"correct\":null,\"content\":\"Tính 1\"").andExpect(jsonPath("$.question.topicId").value(topic))
+                .andExpect(jsonPath("$.question.correct").value("B")), "$.question.version");
+        version = read(edit(id, q, version, "\"clear\":[\"CORRECT\"]").andExpect(status().isOk()).andExpect(jsonPath("$.question.correct").isEmpty())
+                .andExpect(jsonPath("$.question.topicId").value(topic)), "$.question.version");
+        edit(id, q, version, "\"clear\":[\"TOPIC\",\"CORRECT\"],\"difficulty\":3").andExpect(status().isOk()).andExpect(jsonPath("$.question.topicId").isEmpty())
+                .andExpect(jsonPath("$.question.topic").isEmpty()).andExpect(jsonPath("$.question.difficulty").value(3)).andExpect(jsonPath("$.question.content").value("Tính 1"));
+        edit(id, q, version, "\"clear\":[\"TOPIC\"]").andExpect(status().isOk()); // sent again after a lost reply: nothing left to do
+        edit(id, q, version + 1, "\"clear\":[\"CONTENT\"]").andExpect(status().isBadRequest());
+        view(id).andExpect(jsonPath("$.questions[0].topicId").isEmpty()).andExpect(jsonPath("$.questions[0].content").value("Tính 1"));
+    }
+
     @Test
     void anotherTutorCannotTellThatTheDraftExists() throws Exception {
         String id = draft("DR2");

@@ -187,7 +187,7 @@ class EditTaskPostgresTest extends ApiPostgresTest {
         // Locked after AI was asked: accepting does not get past it, not even by force, and the proposal waits for the lock to go.
         bulk(draft, "LOCK", ids.subList(20, 21));
         List<String> proposals = proposals(task);
-        decide(task, proposals, List.of(), ",\"overwrite\":true").andExpect(status().isOk()).andExpect(jsonPath("$.results[0].status").value("PENDING"))
+        decide(task, proposals, List.of(), overwrite(draft, ids.subList(20, 30))).andExpect(status().isOk()).andExpect(jsonPath("$.results[0].status").value("PENDING"))
                 .andExpect(jsonPath("$.results[1].status").value("ACCEPTED"));
         Map<String, String> after = rows(draft);
         ids.subList(0, 20).forEach(id -> assertEquals(before.get(id), after.get(id)));
@@ -252,6 +252,13 @@ class EditTaskPostgresTest extends ApiPostgresTest {
         assertEquals(List.of("Hình học", "Đại số"), asked.stream().filter(r -> r.action().equals("METADATA")).findFirst().orElseThrow().topics().stream().map(Topic::name).sorted().toList());
     }
 
+    /** For decide: take AI's version of these questions over what the tutor sees now. */
+    String overwrite(String draft, List<String> ids) throws Exception {
+        List<String> seen = new ArrayList<>();
+        for (String id : ids) seen.add("\"" + id + "\":" + text(draft, id, "version"));
+        return ",\"overwrite\":{" + String.join(",", seen) + "}";
+    }
+
     static String difficultyOtherThan(int d) { return String.valueOf(d % 3 + 1); }
 
     String topicId(String subject, String name) {
@@ -289,9 +296,17 @@ class EditTaskPostgresTest extends ApiPostgresTest {
 
         // The tutor wants AI's version after all: the question it was written for comes back with it, or the two would not fit.
         String old = asked.getFirst().targets().getFirst().content();
-        decide(task, all.subList(0, 1), List.of(), ",\"overwrite\":true").andExpect(jsonPath("$.results[0].status").value("ACCEPTED"));
+        String seen = overwrite(draft, ids.subList(0, 1));
+        question(draft, ids.getFirst(), "\"content\":\"Sửa tiếp ở tab khác\"");
+        row = rows(draft).get(ids.getFirst());
+        for (String notSeen : List.of(seen, "", ",\"overwrite\":{}")) {
+            decide(task, all.subList(0, 1), List.of(), notSeen).andExpect(status().isOk()).andExpect(jsonPath("$.results[0].status").value("STALE"));
+        }
+        assertEquals(row, rows(draft).get(ids.getFirst()), "nobody agreed to lose this text");
+        decide(task, all.subList(0, 1), List.of(), overwrite(draft, ids.subList(0, 1))).andExpect(jsonPath("$.results[0].status").value("ACCEPTED"));
+        call(get(API + "/drafts/" + draft + "/versions"), tutor, "TUTOR", null).andExpect(jsonPath("$[*].reason", contains("BEFORE_AI"))); // what was given up
         assertEquals(List.of(old, "Giải mới q1", "AI"), List.of(text(draft, ids.getFirst(), "content"), text(draft, ids.getFirst(), "explanation"), text(draft, ids.getFirst(), "lastChangedBy")));
-        decide(task, all.subList(2, 3), List.of(), ",\"overwrite\":true").andExpect(jsonPath("$.results[0].status").value("STALE")).andExpect(jsonPath("$.questions", hasSize(2)));
+        decide(task, all.subList(2, 3), List.of(), ",\"overwrite\":{\"" + ids.get(2) + "\":1}").andExpect(jsonPath("$.results[0].status").value("STALE")).andExpect(jsonPath("$.questions", hasSize(2)));
     }
 
     @Test
@@ -346,7 +361,7 @@ class EditTaskPostgresTest extends ApiPostgresTest {
 
         // The same decision again changes nothing, and a rejected proposal cannot be taken afterwards.
         int revision = revision(draft);
-        decide(task, List.of(p.get(0), p.get(1)), List.of(), ",\"overwrite\":true").andExpect(jsonPath("$.results[*].status", contains("ACCEPTED", "REJECTED")));
+        decide(task, List.of(p.get(0), p.get(1)), List.of(), overwrite(draft, ids.subList(0, 2))).andExpect(jsonPath("$.results[*].status", contains("ACCEPTED", "REJECTED")));
         assertEquals(revision, revision(draft));
         assertEquals(after, rows(draft));
 

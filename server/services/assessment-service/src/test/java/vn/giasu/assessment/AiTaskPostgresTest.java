@@ -299,7 +299,7 @@ class AiTaskPostgresTest extends ApiPostgresTest {
         String topic = jdbc.sql("SELECT id::text FROM topics WHERE subject_code = 'AI7'").query(String.class).single();
         call(post(API + "/drafts/" + draft + "/questions"), tutor, "TUTOR", """
                 {"question":{"topicId":"%s","difficulty":1,"content":"Tự viết","options":["1","2","3","4"],"correct":"A"}}""".formatted(topic)).andExpect(status().isCreated());
-        call(post(API + "/drafts/" + draft + "/assign"), tutor, "TUTOR", "{\"planId\":\"%s\",\"revision\":%d,\"shuffleOptions\":true}".formatted(plan, revision(draft)))
+        call(post(API + "/drafts/" + draft + "/assign"), tutor, "TUTOR", "{\"clientRequestId\":\"" + UUID.randomUUID() + "\",\"planId\":\"%s\",\"revision\":%d,\"shuffleOptions\":true}".formatted(plan, revision(draft)))
                 .andExpect(status().isCreated());
     }
 
@@ -403,7 +403,7 @@ class AiTaskPostgresTest extends ApiPostgresTest {
                 {"question":{"topicId":"%s","difficulty":1,"content":"[Mock] Tính 2 + 3","options":["5","6","7","8"],"correct":"A"}}"""
                 .formatted(jdbc.sql("SELECT id::text FROM topics WHERE subject_code = 'AI15'").query(String.class).single())).andExpect(status().isCreated());
         String url = API + "/drafts/" + draft + "/assign";
-        String body = "{\"planId\":\"" + plan + "\",\"revision\":" + revision(draft) + ",\"shuffleOptions\":true";
+        String body = "{\"clientRequestId\":\"" + UUID.randomUUID() + "\",\"planId\":\"" + plan + "\",\"revision\":" + revision(draft) + ",\"shuffleOptions\":true";
         for (String more : List.of("}", ",\"acceptMock\":false}")) {
             call(post(url), tutor, "TUTOR", body + more).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("MOCK_QUESTIONS"));
         }

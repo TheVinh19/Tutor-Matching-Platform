@@ -132,11 +132,11 @@ class ExamController {
         return attempts.start(id);
     }
 
-    /** Only the answers changed since the last call. */
+    /** Only the answers changed since the last call. An exam of somebody else looks the same as none. */
     @PutMapping("/api/v1/assessments/exams/{id}/answers")
     @PreAuthorize("hasRole('LEARNER')")
     SaveResult save(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody SaveRequest r) {
-        requireLearner(jwt, id);
+        if (!caller(jwt).equals(exams.get(id).learnerId())) throw Exams.notFound();
         return attempts.save(id, r.answers());
     }
 

@@ -47,6 +47,19 @@ class ComparisonTest {
         assertEquals(List.of(), warnings(c));
     }
 
+    /** 57.1% and 77.1% on the page, but less than 20 points apart. */
+    @Test
+    void theThresholdsApplyToTheExactNumbers() {
+        Comparison c = Comparison.of(List.of(exam("A 4/7"), exam("A 37/48")));
+        assertEquals(List.of(57.1, 77.1), topic("A", c).cells().stream().map(Comparison.Cell::percent).toList());
+        assertEquals(new Comparison.Change(19.9, Trend.UNCLEAR), c.overall());
+        assertEquals(Trend.UNCLEAR, topic("A", c).trend());
+        assertEquals(Trend.DECLINED, Comparison.of(List.of(exam("A 7/10"), exam("A 5/10"))).overall().trend());
+
+        // 17 of 42 questions are one level harder: 0.405 above the first exam.
+        assertEquals(List.of("HARDER 1"), warnings(Comparison.of(List.of(exam("A 5/10 1"), exam("A 9/25 1", "A 9/17 2")))));
+    }
+
     @Test
     void aTopicNeedsFourQuestionsInEveryExam() {
         Comparison c = Comparison.of(List.of(exam("A 0/4", "B 0/3"), exam("A 4/4", "B 3/3")));
