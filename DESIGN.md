@@ -59,6 +59,9 @@ Breakpoint: dưới 768px một cột, `px-4`; từ 768px `px-6`; từ 1024px hi
 | `ProfileHeader` | `components/profile-header.tsx` | Đầu trang hồ sơ của chính người dùng: chữ cái đầu, tên là `h1`, mô tả, badge. Dùng thay `PageTitle`. |
 | `StatCard` | `components/common.tsx` | Thẻ số liệu pastel; có `href` thì cả thẻ là link. |
 | `TabBar` | `components/common.tsx` | Hàng tab trong một trang; tab đang chọn là nút đặc. Nơi dùng tự dựng phần nội dung. |
+| `Modal` | `components/modal.tsx` | Hộp thoại có tiêu đề, nội dung cuộn bên trong, `wide` cho danh sách dài. Nội dung chỉ được dựng khi mở. Đóng thì trả focus về nút đã mở, hoặc về phần tử `focusAfter` chỉ ra. |
+| `MathText` | `components/math-text.tsx` | Mọi chỗ hiện nội dung câu hỏi, phương án, lời giải. Vẽ công thức giữa hai dấu `$`, giữ xuống dòng; công thức dài cuộn trong khung của nó, không kéo rộng trang. Không tự dựng HTML từ nội dung. |
+| `QuestionText` | `features/assessment/composer/question-card.tsx` | Một câu hỏi với bốn phương án; `answers` thêm dấu đáp án đúng và lời giải, chỉ dùng cho gia sư và quản trị. |
 | `StatusBadge` | `components/common.tsx` | Nhận `[nhãn, Tone]` từ `config/labels.ts`. |
 | `ErrorBox` | `components/common.tsx` | Lỗi từ backend; truyền `onRetry` khi lỗi tải dữ liệu để có nút "Thử lại". |
 | `Skeleton` | `components/common.tsx` | Khung chờ; đi kèm một chữ `role="status"` cho trình đọc màn hình. |

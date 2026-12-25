@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -127,7 +127,7 @@ export function Field({ label, optional, hint, children }: { label: string; opti
 export function useAction() {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<Error | null>(null);
-  async function run(fn: () => Promise<unknown>) {
+  const run = useCallback(async (fn: () => Promise<unknown>) => {
     setPending(true);
     setError(null);
     try {
@@ -139,7 +139,7 @@ export function useAction() {
     } finally {
       setPending(false);
     }
-  }
+  }, []);
   return { pending, error, run };
 }
 

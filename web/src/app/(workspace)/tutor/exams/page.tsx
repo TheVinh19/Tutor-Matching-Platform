@@ -1,5 +1,5 @@
 import { TutorExams } from "@/features/assessment/tutor-exams";
 
-export default function Page() {
-  return <TutorExams />;
+export default async function Page({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
+  return <TutorExams tab={(await searchParams).tab} />;
 }

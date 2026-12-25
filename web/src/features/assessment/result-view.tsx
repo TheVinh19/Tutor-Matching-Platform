@@ -2,6 +2,7 @@
 import { Check, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { MathText } from "@/components/math-text";
 import { EXAM_KIND } from "@/config/labels";
 import { fmtDateTime, fmtScore } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -47,10 +48,10 @@ export function ResultView({ result: r, tutor }: { result: ExamResult; tutor?: b
       </Card>
       <ol className="grid gap-3">
         {r.items.map((item) => (
-          <li key={item.position} className="grid gap-2 rounded-lg border p-3 text-sm">
+          <li key={item.position} className="grid gap-2 rounded-lg border bg-white p-3 text-sm">
             <div className="flex items-start justify-between gap-2">
-              <p className="whitespace-pre-line"><span className="font-medium">Câu {item.position}.</span> {item.content}</p>
-              {item.correct ? <Check className="size-5 shrink-0 text-primary" aria-label="Đúng" /> : <X className="size-5 shrink-0 text-destructive" aria-label="Sai" />}
+              <div className="grid min-w-0 gap-1"><span className="font-medium">Câu {item.position}</span><MathText text={item.content} /></div>
+              {item.correct ? <Check className="size-5 shrink-0 text-success" aria-label="Đúng" /> : <X className="size-5 shrink-0 text-destructive" aria-label="Sai" />}
             </div>
             <ul className="grid gap-1">
               {item.options.map((o, i) => {
@@ -59,16 +60,19 @@ export function ResultView({ result: r, tutor }: { result: ExamResult; tutor?: b
                 const chosen = letter === item.chosen;
                 return (
                   <li key={letter} className={cn("rounded-md border px-2 py-1",
-                    right && "border-primary bg-primary/5", chosen && !right && "border-destructive bg-destructive/5")}>
-                    <span className="font-medium">{letter}.</span> {o}
-                    {chosen && <span className="text-xs text-muted-foreground"> · {tutor ? "học sinh chọn" : "bạn chọn"}</span>}
-                    {right && <span className="text-xs text-primary"> · đáp án đúng</span>}
+                    right && "border-success bg-success-soft", chosen && !right && "border-destructive bg-destructive/5")}>
+                    <div className="flex gap-1.5"><span className="font-medium">{letter}.</span> <MathText text={o} className="min-w-0" /></div>
+                    {(chosen || right) && (
+                      <span className="text-xs text-muted-foreground">
+                        {[chosen && (tutor ? "Học sinh chọn" : "Bạn chọn"), right && "Đáp án đúng"].filter(Boolean).join(" · ")}
+                      </span>
+                    )}
                   </li>
                 );
               })}
             </ul>
             {!item.chosen && <p className="text-xs text-muted-foreground">Không trả lời.</p>}
-            {item.explanation && <p className="rounded-md bg-muted px-2 py-1.5 text-muted-foreground">Giải thích: {item.explanation}</p>}
+            {item.explanation && <div className="rounded-md bg-muted px-2 py-1.5 text-muted-foreground">Giải thích: <MathText text={item.explanation} /></div>}
             <span className="text-xs text-muted-foreground">Chủ đề: {item.topic}</span>
           </li>
         ))}

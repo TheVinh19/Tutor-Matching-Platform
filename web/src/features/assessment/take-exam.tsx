@@ -5,6 +5,7 @@ import { Timer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ErrorBox, useAction } from "@/components/common";
+import { MathText } from "@/components/math-text";
 import { EXAM_KIND } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { api, ApiError } from "@/lib/api";
@@ -62,6 +63,7 @@ export function TakeExam({ id, planId }: { id: string; planId: string | undefine
         <CardHeader><CardTitle>{EXAM_KIND[e.kind]} · {e.title}</CardTitle></CardHeader>
         <CardContent className="grid gap-3 text-sm">
           <p>{e.questionCount} câu trắc nghiệm, {e.durationMinutes} phút{e.topics && <> · chủ đề: {e.topics.split("\n").join(", ")}</>}.</p>
+          {e.instructions && <p className="rounded-lg bg-muted px-3 py-2 whitespace-pre-line">{e.instructions}</p>}
           <ul className="list-disc pl-5 text-muted-foreground">
             <li>Chỉ làm một lượt. Đồng hồ chạy từ lúc bấm bắt đầu, kể cả khi bạn đóng trang.</li>
             <li>Hết giờ bài tự nộp. Bài nộp sau hạn vẫn được chấm nhưng ghi là nộp muộn.</li>
@@ -145,8 +147,8 @@ function AttemptForm({ examId, attempt, onDone }: { examId: string; attempt: Att
       </div>
       <ol className="grid gap-3">
         {attempt.items.map((item) => (
-          <li key={item.position} id={`q${item.position}`} className="grid scroll-mt-32 gap-2 rounded-lg border p-3 text-sm">
-            <p className="whitespace-pre-line"><span className="font-medium">Câu {item.position}.</span> {item.content}</p>
+          <li key={item.position} id={`q${item.position}`} className="grid scroll-mt-32 gap-2 rounded-lg border bg-white p-3 text-sm">
+            <div className="grid gap-1"><span className="font-medium">Câu {item.position}</span><MathText text={item.content} /></div>
             <div role="radiogroup" aria-label={`Câu ${item.position}`} className="grid gap-1.5">
               {item.options.map((o, i) => {
                 const letter = LETTERS[i];
@@ -154,8 +156,8 @@ function AttemptForm({ examId, attempt, onDone }: { examId: string; attempt: Att
                 return (
                   <button key={letter} type="button" role="radio" aria-checked={on} disabled={submit.pending}
                     onClick={() => choose(item.position, letter)}
-                    className={cn("rounded-md border px-3 py-2 text-left hover:bg-accent", on && "border-primary bg-primary/10")}>
-                    <span className="font-medium">{letter}.</span> {o}
+                    className={cn("flex min-w-0 gap-1.5 rounded-md border px-3 py-2 text-left hover:bg-accent", on && "border-primary bg-primary/10")}>
+                    <span className="font-medium">{letter}.</span> <MathText text={o} className="min-w-0" />
                   </button>
                 );
               })}

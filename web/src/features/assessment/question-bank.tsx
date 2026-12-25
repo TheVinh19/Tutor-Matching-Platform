@@ -8,6 +8,7 @@ import { DIFFICULTY_LABEL, QUESTION_ORIGIN, QUESTION_STATUS } from "@/config/lab
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtDate } from "@/lib/api";
 import { useCatalog } from "@/features/tutors/catalog";
+import { LETTERS, QuestionText } from "@/features/assessment/composer/question-card";
 import { QuestionForm } from "@/features/assessment/question-form";
 import { TopicManager } from "@/features/assessment/topic-manager";
 import type { Question, QuestionStatus } from "@/types/api";
@@ -77,13 +78,7 @@ function Questions() {
               <span>{subject(q.subjectCode)} {level(q.levelCode)} · {q.topic} · {DIFFICULTY_LABEL[q.difficulty]} · {QUESTION_ORIGIN[q.origin] ?? q.origin} · {fmtDate(q.createdAt)}</span>
               <StatusBadge value={QUESTION_STATUS[q.status]} />
             </div>
-            <p className="whitespace-pre-line">{q.content}</p>
-            <ol className="grid gap-0.5 sm:grid-cols-2">
-              {(["A", "B", "C", "D"] as const).map((l) => (
-                <li key={l} className={l === q.correct ? "font-medium text-primary" : ""}>{l}. {q[`option${l}`]}</li>
-              ))}
-            </ol>
-            {q.explanation && <p className="text-muted-foreground">Giải thích: {q.explanation}</p>}
+            <QuestionText q={{ ...q, options: LETTERS.map((l) => q[`option${l}`]) }} answers />
             {q.source && <p className="text-xs text-muted-foreground">Nguồn: {q.source}</p>}
             {q.reviewNote && <p className="text-xs text-muted-foreground">Ghi chú duyệt: {q.reviewNote}</p>}
             {q.status === "PENDING" && (

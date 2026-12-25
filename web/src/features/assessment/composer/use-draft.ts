@@ -1,0 +1,323 @@
+"use client";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api, ApiError } from "@/lib/api";
+import { change, rebase, reopen, saved, withEdit, without, type Edits, type QuestionFields } from "./edits";
+import { completeOrder, EMPTY_HISTORY, moved, push, remap, takeRedo, takeUndo, type History, type Op, type Step } from "./history";
+import type { Draft, DraftQuestion, DraftView } from "@/types/api";
+
+type State = {
+  view: DraftView | null;
+  edits: Edits;
+  /** Questions changed elsewhere while I was changing them: the version saved there. They wait for the tutor to choose. */
+  conflicts: Record<string, DraftQuestion>;
+  history: History;
+};
+export type Saving = { kind: "saved"; at: number | null } | { kind: "saving" } | { kind: "offline" } | { kind: "refused"; message: string };
+type BulkAction = "DELETE" | "DUPLICATE" | "LOCK" | "UNLOCK" | "SET_DIFFICULTY" | "SET_TOPIC";
+
+const SAVE_AFTER_MS = 800;
+const RETRY_AFTER_MS = 5000;
+
+// Unsaved changes stay in the browser until the server has them, so a closed tab or a lost connection loses nothing.
+function keep(key: string, edits: Edits): boolean {
+  try {
+    if (Object.keys(edits).length > 0) localStorage.setItem(key, JSON.stringify(edits));
+    else localStorage.removeItem(key);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function kept(key: string): unknown {
+  try { return JSON.parse(localStorage.getItem(key) ?? "null"); } catch { return null; }
+}
+
+const idsOf = (view: DraftView) => view.questions.map((q) => q.id);
+const only = <T,>(record: Record<string, T>, test: (id: string) => boolean) => Object.fromEntries(Object.entries(record).filter(([id]) => test(id)));
+
+/**
+ * A draft open in the composer. Typing is saved question by question; everything else is sent at once and answers with the whole draft.
+ * All requests go one after another, so each one starts from the version the last one returned.
+ */
+export function useDraft(id: string, accountId: string) {
+  const base = `/v1/assessments/drafts/${id}`;
+  const key = `draft-edits:${accountId}:${id}`;
+  const [state, setState] = useState<State>({ view: null, edits: {}, conflicts: {}, history: EMPTY_HISTORY });
+  const now = useRef(state); // what the next request starts from; React may render later
+  const [saving, setSaving] = useState<Saving>({ kind: "saved", at: null });
+  const [loadError, setLoadError] = useState<Error | null>(null);
+  const [busy, setBusy] = useState(false);
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const stored = useRef(true);
+
+  const update = useCallback((patch: Partial<State>) => {
+    now.current = { ...now.current, ...patch };
+    if (patch.edits) stored.current = keep(key, patch.edits);
+    setState(now.current);
+  }, [key]);
+
+  const enqueue = useCallback(<T,>(task: () => Promise<T>): Promise<T> => {
+    const next = queue.current.then(task);
+    queue.current = next.catch(() => undefined);
+    return next;
+  }, []);
+
+  /** The draft as the server has it now. mine: I made the last change and nobody else changed anything before it. */
+  const accept = useCallback((view: DraftView, mine: boolean) => {
+    const { edits, conflicts } = now.current;
+    const here = idsOf(view);
+    const waiting = only(conflicts, (q) => here.includes(q));
+    const free = only(edits, (q) => here.includes(q) && !waiting[q]);
+    update({ view, conflicts: waiting, edits: { ...(mine ? rebase(free, view.questions) : free), ...only(edits, (q) => q in waiting) } });
+  }, [update]);
+
+  const load = useCallback(async () => {
+    const view = await api<DraftView>(base);
+    if (now.current.view) accept(view, false);
+    else update({ view, ...reopen(kept(key), view.questions) });
+  }, [accept, base, key, update]);
+
+  /** Sends unsaved changes one question at a time. False if one of them could not be sent. */
+  const send = useCallback(async (): Promise<boolean> => {
+    for (;;) {
+      const { view, edits, conflicts } = now.current;
+      const qid = Object.keys(edits).find((q) => !conflicts[q]);
+      if (!view || !qid) return true;
+      const sent = edits[qid];
+      setSaving({ kind: "saving" });
+      try {
+        const answer = await api<{ question: DraftQuestion; revision: number }>(`${base}/questions/${qid}`, { method: "PATCH", body: { version: sent.version, ...sent.fields } });
+        const { draft, questions } = now.current.view!;
+        update({
+          view: { draft: { ...draft, revision: answer.revision }, questions: questions.map((q) => (q.id === qid ? answer.question : q)) },
+          edits: saved(now.current.edits, sent, answer.question),
+        });
+        if (answer.revision > draft.revision + 1) await load(); // somebody else changed the draft too
+        setSaving({ kind: "saved", at: Date.now() });
+      } catch (e) {
+        if (e instanceof ApiError && e.code === "QUESTION_CHANGED") {
+          const theirs = e.details as DraftQuestion;
+          const { draft, questions } = now.current.view!;
+          update({ view: { draft, questions: questions.map((q) => (q.id === qid ? theirs : q)) }, conflicts: { ...now.current.conflicts, [qid]: theirs } });
+          setSaving({ kind: "saved", at: null });
+        } else if (e instanceof ApiError && e.code === "QUESTION_NOT_FOUND") {
+          update({ edits: without(now.current.edits, qid) });
+          await load();
+        } else if (e instanceof ApiError && e.status < 500) {
+          setSaving({ kind: "refused", message: e.message });
+          return false;
+        } else {
+          setSaving({ kind: "offline" });
+          clearTimeout(timer.current);
+          timer.current = setTimeout(() => void enqueue(send), RETRY_AFTER_MS);
+          return false;
+        }
+      }
+    }
+  }, [base, enqueue, load, update]);
+
+  const soon = useCallback(() => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => void enqueue(send), SAVE_AFTER_MS);
+  }, [enqueue, send]);
+
+  useEffect(() => {
+    enqueue(load).then(soon, setLoadError);
+    const online = () => soon();
+    const leaving = (e: BeforeUnloadEvent) => { if (!stored.current && Object.keys(now.current.edits).length > 0) e.preventDefault(); };
+    window.addEventListener("online", online);
+    window.addEventListener("beforeunload", leaving);
+    return () => {
+      clearTimeout(timer.current);
+      if (Object.keys(now.current.edits).length > 0) void enqueue(send); // leaving for another page of the app
+      window.removeEventListener("online", online);
+      window.removeEventListener("beforeunload", leaving);
+    };
+  }, [enqueue, load, send, soon]);
+  const reload = useCallback(() => enqueue(load).then(() => setLoadError(null), setLoadError), [enqueue, load]);
+
+  /** Changes fields of one question now and saves them soon. typing names the field, so one burst of typing is one step to undo. */
+  const edit = useCallback((qid: string, fields: QuestionFields, typing?: string) => {
+    const { view, edits, history } = now.current;
+    const q = view?.questions.find((x) => x.id === qid);
+    if (!q) return;
+    const before = withEdit(q, edits[qid]);
+    const old = Object.fromEntries(Object.keys(fields).map((f) => [f, before[f as keyof DraftQuestion]])) as QuestionFields;
+    update({
+      edits: change(edits, q, fields),
+      history: push(history, {
+        key: typing && `${typing}:${qid}`, at: Date.now(), undo: { type: "edit", changes: [{ id: qid, fields: old }] }, redo: { type: "edit", changes: [{ id: qid, fields }] },
+      }),
+    });
+    soon();
+  }, [soon, update]);
+
+  /**
+   * Any other request about the draft; unsaved text goes first. strict: refuse to go on while something is still unsaved, because
+   * the request copies the draft as the server has it.
+   */
+  const request = useCallback(async <T,>(call: (draft: Draft) => Promise<T>, strict = false): Promise<T> => {
+    setBusy(true);
+    clearTimeout(timer.current);
+    try {
+      return await enqueue(async () => {
+        await send();
+        if (strict && Object.keys(now.current.edits).length > 0) {
+          throw new Error(Object.keys(now.current.conflicts).length > 0 ? "Có câu vừa được sửa ở nơi khác. Chọn bản muốn giữ rồi làm lại" : "Còn thay đổi chưa lưu được. Kiểm tra kết nối rồi làm lại");
+        }
+        try {
+          return await call(now.current.view!.draft);
+        } catch (e) {
+          if (e instanceof ApiError && ["DRAFT_CHANGED", "QUESTION_NOT_FOUND"].includes(e.code)) await load();
+          throw e;
+        }
+      });
+    } finally {
+      setBusy(false);
+      soon(); // what was typed while the request was on its way
+    }
+  }, [enqueue, load, send, soon]);
+
+  /** A change that answers with the whole draft. */
+  const act = useCallback((call: (draft: Draft) => Promise<DraftView>, strict = false) => request(async (draft) => {
+    setSaving({ kind: "saving" });
+    try {
+      const view = await call(draft);
+      accept(view, view.draft.revision === draft.revision + 1);
+      return view;
+    } finally {
+      setSaving({ kind: "saved", at: Date.now() });
+    }
+  }, strict), [accept, request]);
+
+  const remember = useCallback((step: Omit<Step, "at">) => update({ history: push(now.current.history, { ...step, at: Date.now() }) }), [update]);
+  const bulk = useCallback((action: BulkAction, ids: string[], value?: string) =>
+    act((draft) => api(`${base}/questions/bulk`, { method: "POST", body: { revision: draft.revision, action, ids, value } })), [act, base]);
+
+  /** Runs a change that adds questions; returns their ids and remembers how to take them away again. */
+  const adding = useCallback(async (call: (draft: Draft) => Promise<DraftView>) => {
+    let before: string[] = [];
+    const view = await act((draft) => { before = idsOf(now.current.view!); return call(draft); });
+    const added = view.questions.filter((q) => !before.includes(q.id));
+    if (added.length > 0) {
+      remember({ undo: { type: "delete", ids: added.map((q) => q.id) }, redo: { type: "add", questions: added.map((q) => ({ question: q, position: q.position })) } });
+    }
+    return added.map((q) => q.id);
+  }, [act, remember]);
+
+  const addBlank = useCallback(() => adding(() => api(`${base}/questions`, { method: "POST", body: {} })), [adding, base]);
+  const copyFrom = useCallback((ids: string[]) => adding(() => api(`${base}/questions`, { method: "POST", body: { fromQuestionIds: ids } })), [adding, base]);
+  const pick = useCallback((count: number, topicIds: string[]) =>
+    adding(() => api(`${base}/pick-from-bank`, { method: "POST", body: { count, topicIds } })), [adding, base]);
+  const duplicate = useCallback((ids: string[]) => adding((draft) =>
+    api(`${base}/questions/bulk`, { method: "POST", body: { revision: draft.revision, action: "DUPLICATE", ids } })), [adding, base]);
+
+  const remove = useCallback(async (ids: string[]) => {
+    const { view, edits } = now.current;
+    const gone = view!.questions.filter((q) => ids.includes(q.id)).map((q) => ({ question: withEdit(q, edits[q.id]), position: q.position }));
+    await bulk("DELETE", ids);
+    remember({ undo: { type: "add", questions: gone }, redo: { type: "delete", ids } });
+  }, [bulk, remember]);
+
+  /** position counts from 1. */
+  const move = useCallback(async (qid: string, position: number) => {
+    let before: string[] = [], after: string[] = [];
+    await act((draft) => {
+      before = idsOf(now.current.view!);
+      after = moved(before, qid, position);
+      return api(`${base}/order`, { method: "PUT", body: { revision: draft.revision, questionIds: after } });
+    });
+    remember({ undo: { type: "order", ids: before }, redo: { type: "order", ids: after } });
+  }, [act, base, remember]);
+
+  const lock = useCallback((ids: string[], on: boolean) => bulk(on ? "LOCK" : "UNLOCK", ids), [bulk]);
+
+  const setAll = useCallback(async (ids: string[], field: "difficulty" | "topicId", value: number | string) => {
+    const { view, edits } = now.current;
+    const old = view!.questions.filter((q) => ids.includes(q.id)).map((q) => ({ id: q.id, fields: { [field]: withEdit(q, edits[q.id])[field] } as QuestionFields }));
+    await bulk(field === "difficulty" ? "SET_DIFFICULTY" : "SET_TOPIC", ids, String(value));
+    remember({ undo: { type: "edit", changes: old }, redo: { type: "edit", changes: ids.map((q) => ({ id: q, fields: { [field]: value } as QuestionFields })) } });
+  }, [bulk, remember]);
+
+  const play = useCallback(async (op: Op) => {
+    const here = () => idsOf(now.current.view!);
+    switch (op.type) {
+      case "edit": {
+        let { edits } = now.current;
+        for (const c of op.changes) {
+          const q = now.current.view!.questions.find((x) => x.id === c.id);
+          if (q) edits = change(edits, q, c.fields);
+        }
+        update({ edits });
+        soon();
+        return;
+      }
+      case "add":
+        for (const { question: q, position } of op.questions) {
+          const before = here();
+          const { topicId, difficulty, content, options, correct, explanation, reviewed } = q;
+          const view = await act(() => api(`${base}/questions`, {
+            method: "POST", body: { question: { topicId, difficulty, content, options, correct, explanation, reviewed }, position, sourceQuestionId: q.sourceQuestionId },
+          }));
+          const added = view.questions.find((x) => !before.includes(x.id))!.id;
+          update({ history: remap(now.current.history, q.id, added) });
+          if (q.locked) await lock([added], true);
+        }
+        return;
+      case "delete": {
+        const ids = op.ids.filter((x) => here().includes(x));
+        if (ids.length > 0) await bulk("DELETE", ids);
+        return;
+      }
+      case "order":
+        await act((draft) => api(`${base}/order`, { method: "PUT", body: { revision: draft.revision, questionIds: completeOrder(op.ids, here()) } }));
+    }
+  }, [act, base, bulk, lock, soon, update]);
+
+  const step = useCallback(async (taken: [Step, History] | null, side: "undo" | "redo") => {
+    if (!taken) return;
+    const before = now.current.history;
+    update({ history: taken[1] });
+    try {
+      await play(taken[0][side]);
+    } catch (e) {
+      update({ history: before });
+      throw e;
+    }
+  }, [play, update]);
+  const undo = useCallback(() => step(takeUndo(now.current.history), "undo"), [step]);
+  const redo = useCallback(() => step(takeRedo(now.current.history), "redo"), [step]);
+
+  /** Ends a conflict: my text goes on top of the version saved elsewhere, or is dropped. */
+  const resolve = useCallback((qid: string, mine: boolean) => {
+    const { edits, conflicts } = now.current;
+    const theirs = conflicts[qid];
+    if (!theirs) return;
+    const rest = without(edits, qid);
+    update({ conflicts: only(conflicts, (q) => q !== qid), edits: mine ? change(rest, theirs, edits[qid]?.fields ?? {}) : rest });
+    soon();
+  }, [soon, update]);
+
+  const settings = useCallback((fields: Partial<Draft>) =>
+    act((draft) => api(base, { method: "PATCH", body: { revision: draft.revision, ...fields } })), [act, base]);
+  const saveVersion = useCallback((note: string) => request(() => api(`${base}/versions`, { method: "POST", body: { note } }), true), [base, request]);
+  const restore = useCallback(async (no: number) => {
+    await act((draft) => api(`${base}/versions/${no}/restore`, { method: "POST", body: { revision: draft.revision } }), true);
+    update({ history: EMPTY_HISTORY });
+  }, [act, base, update]);
+  const assign = useCallback((planId: string, shuffleOptions: boolean) =>
+    request((draft) => api<{ examId: string }>(`${base}/assign`, { method: "POST", body: { revision: draft.revision, planId, shuffleOptions } }), true), [base, request]);
+
+  const { view, edits, conflicts, history } = state;
+  return useMemo(() => ({
+    draft: view?.draft ?? null,
+    questions: view?.questions.map((q) => withEdit(q, edits[q.id])) ?? null,
+    edits, conflicts, saving, loadError, busy,
+    unsaved: Object.keys(edits).length > 0,
+    canUndo: history.past.length > 0 && !busy, canRedo: history.future.length > 0 && !busy,
+    reload, edit, addBlank, copyFrom, pick, duplicate, remove, move, lock, setAll, undo, redo, resolve, settings, saveVersion, restore, assign,
+  }), [view, edits, conflicts, saving, loadError, busy, history, reload, edit, addBlank, copyFrom, pick, duplicate, remove, move, lock, setAll, undo, redo, resolve,
+    settings, saveVersion, restore, assign]);
+}
+export type DraftStore = ReturnType<typeof useDraft>;

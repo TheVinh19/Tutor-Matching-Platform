@@ -153,7 +153,7 @@ export type ExamKind = "PLACEMENT" | "PERIODIC" | "MIDTERM" | "FINAL" | "CUSTOM"
 export type Exam = {
   id: string; planId: string; tutorId: string; learnerId: string; kind: ExamKind; subjectCode: string; levelCode: string; title: string;
   /** Newline-separated; null = every topic. */
-  topics: string | null; questionCount: number; durationMinutes: number; createdAt: string;
+  topics: string | null; questionCount: number; durationMinutes: number; instructions: string; shuffleOptions: boolean; createdAt: string;
 };
 export type AttemptSummary = {
   id: string; startedAt: string; deadlineAt: string; submittedAt: string | null; late: boolean; correctCount: number | null; total: number;
@@ -184,6 +184,26 @@ export type Question = {
   optionA: string; optionB: string; optionC: string; optionD: string; correct: Choice; explanation: string | null; source: string | null;
   origin: string; status: QuestionStatus; ownerTutorId: string | null; createdBy: string;
   reviewedBy: string | null; reviewNote: string | null; createdAt: string; reviewedAt: string | null;
+};
+/** version: the draft revision of its last change. reviewed is false for text written by AI that the tutor has not read. */
+export type DraftQuestion = {
+  id: string; position: number; type: "MULTIPLE_CHOICE" | "ESSAY"; maxPoints: number | null; topicId: string | null; topic: string | null;
+  difficulty: number; content: string; options: string[]; correct: Choice | null; explanation: string; version: number; locked: boolean;
+  reviewed: boolean; origin: "MANUAL" | "AI" | "BANK" | "REUSED"; lastChangedBy: "TUTOR" | "AI"; sourceQuestionId: string | null;
+};
+export type DraftStatus = "ACTIVE" | "ARCHIVED";
+/** revision grows with every change of the draft. */
+export type Draft = {
+  id: string; planId: string | null; title: string; kind: ExamKind; subjectCode: string; levelCode: string; grade: number | null;
+  instructions: string; durationMinutes: number; revision: number; status: DraftStatus; createdAt: string; updatedAt: string;
+};
+export type DraftView = { draft: Draft; questions: DraftQuestion[] };
+export type DraftSummary = Omit<Draft, "instructions" | "createdAt"> & { questionCount: number };
+export type Page<T> = { items: T[]; page: number; size: number; total: number };
+/** questionId and position are null for a problem of the whole draft. */
+export type DraftIssue = { questionId: string | null; position: number | null; level: "ERROR" | "WARNING"; code: string; message: string };
+export type DraftVersion = {
+  no: number; reason: "MANUAL" | "BEFORE_AI" | "BEFORE_RESTORE" | "ASSIGNED"; note: string | null; questionCount: number; createdAt: string;
 };
 
 // ---- Customer care (P18) ----
