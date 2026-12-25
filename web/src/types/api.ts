@@ -364,6 +364,18 @@ export type AiStatus = {
   /** Operations that have taken a use and not spent it yet. After ten minutes the use goes back. */
   heldOperations: string[];
 };
+/** ANSWERED: from the sources. NO_DATA: about Lumi, but nothing to answer from. UNSURE: AI could not tell what it is about. */
+export type ChatScope = "ANSWERED" | "NO_DATA" | "OUT_OF_SCOPE" | "UNSURE";
+export type ChatSource = { type: "FAQ" | "POLICY"; ref: string; title: string };
+export type ChatTurn = {
+  id: string; conversationId: string; question: string; answer: string; scope: ChatScope; sources: ChatSource[]; helpful: boolean | null; ticketId: string | null;
+  createdAt: string;
+};
+/** note: why AI took no part, the stored text of the source then answers. */
+export type ChatReply = {
+  turnId: string; conversationId: string; scope: ChatScope; answer: string; sources: ChatSource[]; related: string[]; note: { code: string; message: string } | null;
+  remainingToday: number;
+};
 /** kind and agreedAt are null when this text has not been agreed to. */
 export type AiConsent = { textVersion: string; text: string[]; kind: "ADULT" | "GUARDIAN" | null; agreedAt: string | null };
 /** One line of the admin's list of accounts. */

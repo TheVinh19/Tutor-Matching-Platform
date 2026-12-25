@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { blocked, isHeld, usesLeft } from "./uses.ts";
+import { blocked, hidesAssistant, isHeld, usesLeft } from "./uses.ts";
 import type { AiStatus } from "@/types/api";
 
 const status = (change: Partial<AiStatus>, own: Partial<AiStatus["features"][number]> = {}): AiStatus => ({
@@ -38,4 +38,9 @@ test("a use that is held already can be finished when none is left", () => {
   assert.equal(blocked(status({ remainingToday: 0 }, { remainingToday: 0 }), "GENERATE", true), null);
   assert.equal(blocked(status({ enabled: false }), "GENERATE", true), "OFF");
   assert.equal(blocked(status({}, { enabled: false }), "GENERATE", true), "FEATURE_OFF");
+});
+
+test("the assistant's button leaves the exam pages alone", () => {
+  for (const path of ["/learner/exams/1", "/learner/practice/1", "/tutor/exams/drafts/1"]) assert.equal(hidesAssistant(path), true, path);
+  for (const path of ["/learner", "/learner/exams", "/learner/practice", "/tutor/exams", "/learner/plans/1"]) assert.equal(hidesAssistant(path), false, path);
 });
