@@ -10,16 +10,6 @@ import type { ExamResult } from "@/types/api";
 
 const LETTERS = ["A", "B", "C", "D"] as const;
 
-/** One bar 0–100%; used for topic scores and the progress chart (no chart library). */
-export function PercentBar({ value, muted }: { value: number | null; muted?: boolean }) {
-  const v = value ?? 0;
-  return (
-    <div className="h-2 w-full overflow-hidden rounded-full bg-muted" role="img" aria-label={value == null ? "Chưa có" : `${v}%`}>
-      <div className={cn("h-full rounded-full", muted ? "bg-muted-foreground/40" : "bg-primary")} style={{ width: `${Math.min(100, Math.max(0, v))}%` }} />
-    </div>
-  );
-}
-
 /**
  * Graded attempt (P16): score, per-topic scores, the tutor's comment, then every question with the chosen and the correct answer and the
  * explanation, unless the tutor keeps the answers closed. children go between the scores and the questions.
@@ -43,7 +33,7 @@ export function ResultView({ result: r, tutor, children }: { result: ExamResult;
             {r.byTopic.map((t) => (
               <div key={t.topic} className="grid grid-cols-[minmax(0,10rem)_1fr_auto] items-center gap-3">
                 <span className="truncate" title={t.topic}>{t.topic}</span>
-                <PercentBar value={t.percent} />
+                <div aria-hidden className="h-2 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary" style={{ width: `${t.percent}%` }} /></div>
                 <span className="w-24 text-right tabular-nums text-muted-foreground">{t.correct}/{t.total} · {fmtScore(t.percent)}%</span>
               </div>
             ))}

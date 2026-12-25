@@ -182,6 +182,17 @@ export type Gradebook = {
   exams: { exam: Exam; attempt: AttemptSummary | null; percent: number | null; byTopic: TopicScore[] }[];
   progress: { topic: string; placementPercent: number | null; latestPercent: number | null; change: number | null }[];
 };
+export type Trend = "IMPROVED" | "DECLINED" | "UNCLEAR" | "NOT_ENOUGH_DATA" | "NOT_COMPARABLE";
+/** cells: one per exam, null where it has no question of the topic. change: percentage points from the first exam to the last. */
+export type TopicLine = { topic: string; grade: number | null; cells: (TopicCell | null)[]; change: number | null; trend: Trend };
+export type TopicCell = { correct: number; total: number; percent: number };
+/** Exams in the order they were submitted. warnings[].exam is an index into it, null when all of them are meant. */
+export type ExamComparison = {
+  exams: { exam: Exam; attempt: AttemptSummary; percent: number; averageDifficulty: number }[];
+  overall: { change: number | null; trend: Trend };
+  topics: TopicLine[];
+  warnings: { code: "DIFFERENT_TOPICS" | "HARDER" | "EASIER"; exam: number | null }[];
+};
 /** questionCount: approved questions of the shared bank. mergedInto: this name now belongs to another topic. */
 export type Topic = {
   id: string; subjectCode: string; levelCode: string; grade: number | null; name: string; status: "ACTIVE" | "HIDDEN";

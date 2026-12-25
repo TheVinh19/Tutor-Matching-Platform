@@ -1,6 +1,6 @@
 import type { ChargeKind, ChargeStatus, EvidenceKind, FundKind, FundStatus, LedgerState, OrderStatus, PayoutLineResult, PayoutStatus, ReceiptStatus, ReconcileKind, ReconcileSource, ReconcileStatus, RecoveryView, Refund, RefundReason, WaitingReceipt,
   AiCallStatus, AiFeature, AiProvider, AnswerPolicy, CaseInfo, CaseOutcome, Channel, DraftVersion, ExamKind, ExamState, ExpEntry, Mode, PlanStatus, ProfileStatus, QuestionStatus, RankFlag, ReviewStatus, SessionStatus, Strike,
-  StrikeProposal, TicketCategory, TicketStatus, Topic,
+  StrikeProposal, TicketCategory, TicketStatus, Topic, Trend,
 } from "@/types/api";
 
 export type Tone = "default" | "secondary" | "outline" | "destructive" | "success" | "warning" | "info";
@@ -137,6 +137,10 @@ export const EXAM_KIND: Record<ExamKind, string> = {
 export const EXAM_STATE: Record<ExamState, [string, Tone]> = {
   SCHEDULED: ["Chưa mở", "secondary"], OPEN: ["Chưa làm", "secondary"], IN_PROGRESS: ["Đang làm", "info"], SUBMITTED: ["Đã nộp", "success"],
   MISSED: ["Quá hạn, chưa làm", "destructive"], CANCELLED: ["Đã thu hồi", "outline"],
+};
+/** What the server's comparison rules say about a topic or a whole exam. */
+export const TREND: Record<Trend, string> = {
+  IMPROVED: "Tiến bộ", DECLINED: "Giảm", UNCLEAR: "Chưa rõ thay đổi", NOT_ENOUGH_DATA: "Chưa đủ dữ liệu", NOT_COMPARABLE: "Không so được",
 };
 export const ANSWER_POLICY: Record<AnswerPolicy, string> = { AFTER_SUBMIT: "Ngay sau khi nộp", WHEN_RELEASED: "Khi tôi mở đáp án" };
 export const VERSION_REASON: Record<DraftVersion["reason"], string> = {

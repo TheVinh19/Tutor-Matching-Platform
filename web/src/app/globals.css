@@ -82,11 +82,13 @@
     /* Darker than --border so form controls reach 3:1 against white (WCAG 1.4.11). */
     --input: #8C939E;
     --ring: #C2410C;
-    --chart-1: oklch(0.705 0.213 47.604);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
+    /* One ramp for things in an order of time: the oldest is 1, the newest 6. */
+    --chart-1: #F2A27C;
+    --chart-2: #E07F4F;
+    --chart-3: #D05A22;
+    --chart-4: #A83409;
+    --chart-5: #822606;
+    --chart-6: #5C1A04;
     --radius: 0.5rem;
     --page: #F5F7F9;
     --heading: #24292D;
