@@ -115,7 +115,7 @@ Chăm sóc khách hàng theo P18, dùng vai trò `SUPPORT`.
 Trợ lý AI mức 2 theo P17; mô tả trong `server/services/ai-service/README.md`.
 
 - Không gọi ngược sang assessment hay booking: bên cần nội dung gửi đủ dữ liệu trong yêu cầu.
-- Hỏi đáp dựa trên FAQ (từ care) và quy định đã duyệt, có dẫn nguồn; không chắc thì tạo phiếu ở care.
+- Hỏi đáp dựa trên FAQ (từ care) và quy định đã duyệt, có dẫn nguồn; chưa có dữ liệu thì cho tạo phiếu ở care, ngoài phạm vi thì từ chối và không tạo phiếu.
 - Sinh nội dung cho assessment qua API nội bộ: đề, sửa câu, báo cáo, tự luyện. Kết quả đúng cấu trúc JSON và được kiểm tra; con người duyệt trước khi dùng cho bài chính thức.
 - So khớp câu hỏi với bộ quy định có sẵn và FAQ, dưới ngưỡng thì không đoán; tìm thấy thì mô hình diễn đạt lại, mô hình lỗi thì trả nguyên văn. Giới hạn lượt/người/ngày theo từng chức năng và chung cho tài khoản; che số điện thoại/email/CCCD trước khi gửi mô hình và trước khi lưu.
 - Admin đổi provider, model, hạn mức, bật/tắt, giá và trần chi phí ở `/admin/ai-config`, xem nhật ký và chi phí ở `/admin/ai-logs`. Mặc định provider Mock, không gọi mạng.

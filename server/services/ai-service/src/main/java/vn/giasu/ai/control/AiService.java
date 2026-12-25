@@ -2,7 +2,6 @@ package vn.giasu.ai.control;
 
 import java.time.Duration;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 import org.slf4j.Logger;
@@ -24,8 +23,8 @@ import vn.giasu.common.web.ApiException;
 
 /**
  * The only way to the model: every call passes the checks, is masked, is logged and counts towards the cost of the day. The checks, in this order:
- * the switches (503), who reaches the real provider (403), the budget (503), the limits (429). One question at a time goes through {@link #admit}
- * and {@link #ask}; an operation of several calls through {@link #begin}, {@link #call} or {@link #answer}, and {@link #finish}.
+ * the switches (503), who reaches the real provider (403), the budget (503), the limits (429). An operation goes through {@link #begin},
+ * {@link #call} or {@link #answer}, and {@link #finish}.
  */
 @Service
 public class AiService {
@@ -74,27 +73,6 @@ public class AiService {
         this.timeout = Duration.ofSeconds(timeoutSeconds);
     }
 
-    /** Takes one of today's uses and returns how many are left. A refusal is logged as BLOCKED. */
-    public int admit(UUID user, String role, AiFeature feature, String prompt) {
-        try {
-            open(user, role, feature);
-            return limits.take(user, role, feature);
-        } catch (ApiException e) {
-            save(single(settings.current(), user, role, feature), plain(feature, prompt), null, null, Status.BLOCKED, e.getMessage());
-            throw e;
-        }
-    }
-
-    /** Empty when the model fails or times out, so the caller can fall back. */
-    public Optional<String> ask(UUID user, String role, AiFeature feature, String prompt) {
-        try {
-            Config c = rollout.pick(settings.current(), user);
-            return Optional.of(run(single(c, user, role, feature), plain(feature, prompt), timeout, Function.identity()));
-        } catch (AiFailure e) {
-            return Optional.empty();
-        }
-    }
-
     /** An admin tries settings that may not be saved yet, so neither rollout nor consent apply. It takes a use, and the budget holds. */
     String tryOut(UUID admin, Config c, String prompt) {
         Work w = single(c, admin, "ADMIN", AiFeature.TEST);
@@ -111,7 +89,7 @@ public class AiService {
         return run(w, p, timeout, Function.identity());
     }
 
-    /** Holds one use for all calls of this operation; refused as in {@link #admit}, 400 TOO_MANY_ITEMS, 409 OPERATION_REPEATED. */
+    /** Holds one use for all calls of this operation; refused by the checks above and logged as BLOCKED, 400 TOO_MANY_ITEMS, 409 OPERATION_REPEATED. */
     public Work begin(UUID operation, UUID user, String role, AiFeature feature, AiStep step, int items) {
         return begin(operation, user, role, feature, step, items, null);
     }
@@ -166,6 +144,11 @@ public class AiService {
 
     /** The use counts when something came of the operation, otherwise it goes back. */
     public void finish(Work w, boolean usable) { limits.settle(w.operation(), usable); }
+
+    /** Uses of this feature left today, 0 when the role does not have it. */
+    public int left(UUID user, String role, AiFeature feature) {
+        return limits.states(user, role).stream().filter(s -> s.feature() == feature).mapToInt(AiLimits.State::remainingToday).findFirst().orElse(0);
+    }
 
     /** The settings this account's calls go out with, after the checks that do not take a use. */
     private Config open(UUID user, String role, AiFeature feature) {

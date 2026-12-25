@@ -4,6 +4,8 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.endsWith;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -177,8 +179,7 @@ class AiLimitsPostgresTest extends AiPostgresTest {
         configure(100, true).andExpect(status().isOk());
         rule("CHAT", "LEARNER", false, 30);
         String question = "{\"question\":\"Gia sư vào lớp trễ 15 phút thì sao?\"}";
-        call(post("/api/v1/ai/chat"), UUID.randomUUID(), "LEARNER", question).andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.code").value("FEATURE_DISABLED"));
+        call(post("/api/v1/ai/chat"), UUID.randomUUID(), "LEARNER", question).andExpect(jsonPath("$.note.code").value("FEATURE_DISABLED"));
         call(post("/api/v1/ai/chat"), UUID.randomUUID(), "TUTOR", question).andExpect(status().isOk());
         admin(get("/api/v1/ai/admin/logs?status=BLOCKED"), null).andExpect(jsonPath("$.total").value(1))
                 .andExpect(jsonPath("$.items[0].errorMessage").value(containsString("đang tạm tắt"))).andExpect(jsonPath("$.items[0].accountRole").value("LEARNER"));
@@ -237,11 +238,16 @@ class AiLimitsPostgresTest extends AiPostgresTest {
 
     @Test
     void theAnswerOverTheLimitSaysWhenNewUsesCome() throws Exception {
-        rule("CHAT", "LEARNER", true, 1);
+        rule("EXPLAIN", "LEARNER", true, 1);
+        when(model.complete(any(), any())).thenReturn(reply("{\"refusal\":\"NONE\",\"text\":\"vì 1 + 1 = 2\"}"));
         UUID learner = UUID.randomUUID();
-        String question = "{\"question\":\"Gia sư vào lớp trễ 15 phút thì sao?\"}";
-        call(post("/api/v1/ai/chat"), learner, "LEARNER", question).andExpect(jsonPath("$.remainingToday").value(0));
-        call(post("/api/v1/ai/chat"), learner, "LEARNER", question).andExpect(status().isTooManyRequests()).andExpect(jsonPath("$.code").value("DAILY_LIMIT"))
+        for (int asked = 1; asked <= 2; asked++) {
+            ResultActions r = call(post("/api/v1/ai/internal/questions/explain"), UUID.randomUUID(), "SERVICE", "{\"operationId\":\"" + UUID.randomUUID() + "\",\"userId\":\""
+                    + learner + "\",\"role\":\"LEARNER\",\"subject\":\"TOAN\",\"level\":\"THCS\",\"question\":{\"ref\":\"q1\",\"content\":\"1 + 1 = ?\","
+                    + "\"options\":[\"1\",\"2\",\"3\",\"4\"],\"correct\":\"B\"}}");
+            if (asked == 1) r.andExpect(status().isOk());
+            else r.andExpect(status().isTooManyRequests()).andExpect(jsonPath("$.code").value("DAILY_LIMIT"))
                 .andExpect(jsonPath("$.details.resetAt").value(containsString("T00:00:00+07:00")));
+        }
     }
 }

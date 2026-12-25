@@ -1,7 +1,5 @@
 package vn.giasu.ai.control;
 
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import org.springframework.stereotype.Component;
 import vn.giasu.ai.control.AiClient.Prompt;
 import vn.giasu.ai.control.AiClient.Reply;
@@ -14,13 +12,12 @@ import vn.giasu.ai.control.AiClient.Stop;
 @Component
 public class MockAi {
     static final String REPLY = "[Mock] Đây là câu trả lời mẫu. Đặt API key và chọn provider ở màn Cấu hình AI để dùng AI thật.";
-    private static final Pattern SOURCE = Pattern.compile("^Nguồn: [^\\n]*\\n(.+?)\\n\\nCâu hỏi: ", Pattern.DOTALL | Pattern.MULTILINE);
 
     public Reply reply(Prompt p) {
         String asked = p.user();
         if (asked.contains("#mock-qua-gio")) throw new IllegalStateException("[Mock] Quá thời gian chờ");
         String text;
-        if (p.schema() == null) text = chat(asked);
+        if (p.schema() == null) text = REPLY;
         else if (asked.contains("#mock-sai-dinh-dang")) text = "{\"questions\": [";
         else if (asked.contains("#mock-ngoai-pham-vi")) text = "{\"refusal\":\"OUT_OF_SCOPE\"}";
         else text = switch (p.step()) {
@@ -32,7 +29,9 @@ public class MockAi {
             case QUESTION_REVIEW -> MockEdit.remarks(p.data());
             case EXAM_ANALYSIS, REPORT -> MockReport.write(p.data());
             case EXPLAIN, PRACTICE_ASK -> MockReport.explain(p.data(), message(asked));
-            case CHAT, TEST -> REPLY;
+            case CHAT -> MockChat.answer(p.data());
+            case CHAT_CLASSIFY -> MockChat.classify(message(asked));
+            case TEST -> REPLY;
         };
         // Roughly 4 characters per token, so the usage figures are not empty in a demo.
         int in = Math.ceilDiv(asked.length() + (p.system() == null ? 0 : p.system().length()), 4);
@@ -43,11 +42,5 @@ public class MockAi {
     private static String message(String prompt) {
         int start = prompt.lastIndexOf("<<<");
         return start < 0 ? "" : prompt.substring(start + 3, prompt.length() - 3);
-    }
-
-    /** A chat prompt is answered with its own source text, so the assistant works without a provider. */
-    private static String chat(String prompt) {
-        Matcher source = SOURCE.matcher(prompt);
-        return source.find() ? source.group(1) : REPLY;
     }
 }

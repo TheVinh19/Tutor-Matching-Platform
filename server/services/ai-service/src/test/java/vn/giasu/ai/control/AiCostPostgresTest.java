@@ -85,8 +85,8 @@ class AiCostPostgresTest extends AiPostgresTest {
         configure("provider", "OPENAI", "dailyCostLimitUsd", 0.03).andExpect(status().isOk()).andExpect(jsonPath("$.dailyCostLimitUsd").value(0.03));
         chat(tester, "LEARNER").andExpect(status().isOk());
         chat(tester, "LEARNER").andExpect(status().isOk());
-        chat(tester, "LEARNER").andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("AI_DISABLED"))
-                .andExpect(jsonPath("$.message").value(containsString("ngân sách")));
+        chat(tester, "LEARNER").andExpect(jsonPath("$.note.code").value("AI_DISABLED"))
+                .andExpect(jsonPath("$.note.message").value(containsString("ngân sách")));
         chat(UUID.randomUUID(), "LEARNER").andExpect(status().isOk());
         admin(post("/api/v1/ai/admin/config/test-prompt"), "{\"prompt\":\"hi\"}").andExpect(status().isServiceUnavailable());
         assertEquals(3, used("CHAT")); // a blocked call takes no use

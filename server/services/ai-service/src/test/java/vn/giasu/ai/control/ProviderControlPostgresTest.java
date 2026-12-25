@@ -33,7 +33,7 @@ class ProviderControlPostgresTest extends AiPostgresTest {
     final List<Options> called = Collections.synchronizedList(new ArrayList<>());
 
     @BeforeEach
-    void provider() { answering(o -> reply("câu trả lời của AI")); }
+    void provider() { answering(o -> reply(CHAT_ANSWER)); }
 
     void answering(Function<Options, Reply> answers) {
         doAnswer(i -> {
@@ -141,7 +141,7 @@ class ProviderControlPostgresTest extends AiPostgresTest {
     void onceOpenToEveryoneEachPersonMustAgreeFirstAndMayTakeItBack() throws Exception {
         openToEveryone(AiProvider.OPENAI);
         myStatus(someone).andExpect(jsonPath("$.consentRequired").value(true)).andExpect(jsonPath("$.simulated").value(false));
-        chat(someone, "LEARNER").andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("AI_CONSENT_REQUIRED"));
+        chat(someone, "LEARNER").andExpect(jsonPath("$.note.code").value("AI_CONSENT_REQUIRED"));
         assertEquals(List.of(), providers());
         assertEquals(0, used("CHAT"));
         admin(get("/api/v1/ai/status"), null).andExpect(jsonPath("$.consentRequired").value(false)); // has nothing to use AI for
@@ -156,12 +156,12 @@ class ProviderControlPostgresTest extends AiPostgresTest {
         assertEquals(1, jdbc.sql("SELECT count(*) FROM ai_consents WHERE revoked_at IS NULL").query(Integer.class).single());
 
         call(delete("/api/v1/ai/consent"), someone, "LEARNER", null).andExpect(status().isNoContent());
-        chat(someone, "LEARNER").andExpect(status().isForbidden());
+        chat(someone, "LEARNER").andExpect(jsonPath("$.note.code").value("AI_CONSENT_REQUIRED"));
         assertEquals(2, jdbc.sql("SELECT count(DISTINCT revoked_at) FROM ai_consents").query(Integer.class).single()); // kept as evidence, each with its own time
 
         consent(someone, "LEARNER", "ADULT").andExpect(status().isOk());
         jdbc.sql("UPDATE ai_consents SET text_version = 'cũ'").update();
-        chat(someone, "LEARNER").andExpect(status().isForbidden()); // agreed to another text
+        chat(someone, "LEARNER").andExpect(jsonPath("$.note.code").value("AI_CONSENT_REQUIRED")); // agreed to another text
         testAccount(tester);
         chat(tester, "TUTOR").andExpect(status().isOk()); // the admin has vouched for test accounts
         assertEquals(List.of("OPENAI gpt-6-luna", "OPENAI gpt-6-luna"), providers());

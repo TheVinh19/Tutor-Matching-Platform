@@ -22,7 +22,7 @@ public class Clients {
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record Faq(UUID id, String question, String answer, String tags) {}
     record Gap(String question, String reason, UUID accountId) {}
-    record TicketRequest(UUID authorId, String authorRole, String subject, String body) {}
+    record TicketRequest(UUID authorId, String authorRole, String subject, String body, UUID sourceRef) {}
     @JsonIgnoreProperties(ignoreUnknown = true)
     record TicketRef(UUID id) {}
 
@@ -49,9 +49,10 @@ public class Clients {
         }
     }
 
-    public UUID openTicket(UUID authorId, String authorRole, String subject, String body) {
+    /** sourceRef: what the ticket comes from; asked again with the same one, care gives back the ticket it already has. */
+    public UUID openTicket(UUID authorId, String authorRole, String subject, String body, UUID sourceRef) {
         try {
-            TicketRef ref = care.post().uri("/api/v1/care/internal/tickets").body(new TicketRequest(authorId, authorRole, subject, body))
+            TicketRef ref = care.post().uri("/api/v1/care/internal/tickets").body(new TicketRequest(authorId, authorRole, subject, body, sourceRef))
                     .retrieve().body(TicketRef.class);
             return ref == null ? null : ref.id();
         } catch (RestClientException e) {
