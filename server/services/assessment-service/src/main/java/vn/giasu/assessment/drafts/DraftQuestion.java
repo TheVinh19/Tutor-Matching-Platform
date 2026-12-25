@@ -4,10 +4,15 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
-/** One question of a draft. The options are A to D; correct is the letter of the right one, null while the tutor has not chosen it. */
+/**
+ * One question of a draft. The options are A to D; correct is the letter of the right one, null while the tutor has not chosen it. An essay has
+ * maxPoints and no options; for multiple choice maxPoints is empty.
+ */
 public record DraftQuestion(UUID id, int position, String type, Double maxPoints, UUID topicId, String topic, int difficulty, String content,
                             List<String> options, String correct, String explanation, int version, boolean locked, boolean reviewed,
                             String origin, String lastChangedBy, UUID sourceQuestionId, UUID aiTaskId, boolean editedByTutor) {
+    boolean essay() { return type.equals("ESSAY"); }
+
     /** Whether both say the same to a learner. Position, lock and history do not count. */
     boolean sameText(DraftQuestion o) {
         return type.equals(o.type) && Objects.equals(maxPoints, o.maxPoints) && Objects.equals(topicId, o.topicId) && difficulty == o.difficulty

@@ -183,7 +183,7 @@ class Reports {
         });
     }
 
-    /** One wrong answer under the topic it counts for today, as in {@link Comparison}. */
+    /** One wrong answer to a multiple-choice question; essays never go to AI. It stands under the topic it counts for today, as in {@link Comparison}. */
     private record Mistake(Row row, UUID topic) {
         String text(String letter) { return letter == null ? null : row.text(letter.charAt(0)); }
     }
@@ -191,7 +191,7 @@ class Reports {
     private List<Mistake> mistakes(UUID attempt) {
         List<Row> rows = exams.rows(attempt);
         List<Exams.Graded> graded = exams.graded(attempt);
-        return IntStream.range(0, rows.size()).filter(i -> !graded.get(i).correct()).mapToObj(i -> new Mistake(rows.get(i), graded.get(i).topicId())).toList();
+        return IntStream.range(0, rows.size()).filter(i -> Boolean.FALSE.equals(graded.get(i).correct())).mapToObj(i -> new Mistake(rows.get(i), graded.get(i).topicId())).toList();
     }
 
     private static List<Finding> named(List<Finding> findings, List<Line> lines, List<String> places) {

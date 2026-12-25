@@ -36,7 +36,8 @@ import vn.giasu.common.web.ApiException;
 /** Puts the results of one or more exams into words for the tutor, who edits them. The numbers are the caller's and stay as they are. */
 @Component
 class ReportWriter {
-    record Result(@Min(0) int correct, @Min(1) int total, double percent) {}
+    /** correct: null when an essay is among the questions; only percent counts then. */
+    record Result(@Min(0) Integer correct, @Min(1) int total, double percent) {}
     /** results: one per exam, the oldest first, null where the exam has no question of the topic. trend: the caller's judgement of the change. */
     record Line(@NotBlank @Size(max = 10) String code, @NotBlank @Size(max = 200) String name, @NotEmpty @Size(max = 6) List<@Valid Result> results, Double change,
                 @NotBlank @Size(max = 20) String trend) {}
@@ -69,6 +70,7 @@ class ReportWriter {
             - advice: tối đa 5 việc nên làm tiếp, mỗi việc một câu.
             - summary: hai đến bốn câu cho phụ huynh đọc.
             - Chỉ dùng số liệu đã cho, không tự tính và không nêu con số khác. Không ghi mã trong text, advice và summary: gọi chủ đề bằng tên.
+            - correct là null khi chủ đề có bài viết do gia sư chấm: khi đó chỉ nói theo percent, là phần trăm điểm đạt được.
             - Chủ đề có trend NOT_ENOUGH_DATA thì không kết luận gì. Không đủ câu sai để biết nguyên nhân thì chỉ mô tả kết quả.
             - refusal: "NONE" khi viết được. "OUT_OF_SCOPE" khi yêu cầu của gia sư không phải là nhận xét kết quả học tập này, khi đó các mục khác để trống.
             """;

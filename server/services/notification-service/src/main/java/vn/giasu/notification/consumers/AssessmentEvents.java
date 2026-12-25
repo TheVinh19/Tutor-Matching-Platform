@@ -12,7 +12,7 @@ import vn.giasu.common.events.ProcessedEvents;
 import vn.giasu.common.events.ProcessedEvents.Event;
 import vn.giasu.common.time.AppTime;
 
-/** assessment.events: tells the learner about a new or withdrawn exam and a published report, and the tutor about a submitted exam. */
+/** assessment.events: tells the learner about a new, withdrawn or graded exam and a published report, and the tutor about a submitted exam. */
 @Component
 class AssessmentEvents {
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy").withZone(AppTime.VN);
@@ -37,7 +37,10 @@ class AssessmentEvents {
             case "EXAM_CANCELLED" -> notify(p, "learnerId", event.type(), "Gia sư đã thu hồi bài kiểm tra", title(p));
             case "EXAM_SUBMITTED" -> notify(p, "tutorId", event.type(),
                     "AUTO".equals(p.path("submitKind").asString("")) ? "Bài kiểm tra tự nộp khi hết giờ" : "Học sinh đã nộp bài",
-                    title(p) + ": " + p.required("correctCount").asInt() + "/" + p.required("total").asInt());
+                    title(p) + (p.required("total").asInt() == 0 ? "" : ": " + p.required("correctCount").asInt() + "/" + p.required("total").asInt())
+                            + (p.path("needsGrading").asBoolean(false) ? ". Có bài viết chờ bạn chấm" : ""));
+            case "EXAM_GRADED" -> notify(p, "learnerId", event.type(), "Gia sư đã chấm bài viết", title(p) + ": "
+                    + p.required("score").decimalValue().stripTrailingZeros().toPlainString().replace('.', ',') + "/10 điểm");
             case "REPORT_PUBLISHED" -> notify(p, "learnerId", event.type(), "Gia sư đã gửi báo cáo học tập", title(p), "PROGRESS", "planId");
             default -> {} // a type added by a later version of assessment-service
         }

@@ -9,6 +9,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import vn.giasu.assessment.exams.Scoring;
 
 /** What is wrong with a draft. It checks form only; whether the content is right is for the tutor to judge. */
 public final class DraftRules {
@@ -40,10 +41,11 @@ public final class DraftRules {
         }
         for (int i = 0; i < questions.size(); i++) {
             DraftQuestion q = questions.get(i);
+            if (q.essay() && q.maxPoints() == null) add(issues, q, Level.ERROR, "POINTS_MISSING", "Chưa đặt điểm tối đa cho bài viết");
             if (q.content().isBlank()) add(issues, q, Level.ERROR, "CONTENT_MISSING", "Chưa có nội dung câu hỏi");
             if (q.topicId() == null) add(issues, q, Level.ERROR, "TOPIC_MISSING", "Chưa chọn chủ đề");
             options(issues, q);
-            if (q.correct() == null) add(issues, q, Level.ERROR, "CORRECT_MISSING", "Chưa chọn đáp án đúng");
+            if (!q.essay() && q.correct() == null) add(issues, q, Level.ERROR, "CORRECT_MISSING", "Chưa chọn đáp án đúng");
             if (!q.reviewed()) add(issues, q, Level.ERROR, "NOT_REVIEWED", "Câu do AI soạn, bạn chưa đánh dấu đã xem");
             if (sample(q)) add(issues, q, Level.WARNING, "MOCK", "Câu mô phỏng, chưa phải nội dung thật");
             formulas(issues, q);
@@ -59,7 +61,19 @@ public final class DraftRules {
             }
             repeated(issues, q, questions.subList(0, i));
         }
+        essayPoints(issues, questions);
         return issues;
+    }
+
+    /** The multiple-choice questions share what the essays leave of the 10 points, so something must be left for them. */
+    private static void essayPoints(List<Issue> issues, List<DraftQuestion> questions) {
+        List<DraftQuestion> essays = questions.stream().filter(DraftQuestion::essay).toList();
+        if (essays.isEmpty() || essays.stream().anyMatch(q -> q.maxPoints() == null)) return;
+        double sum = Scoring.score(essays.stream().mapToDouble(DraftQuestion::maxPoints).sum());
+        boolean only = essays.size() == questions.size();
+        if (only ? sum == Scoring.FULL : sum < Scoring.FULL) return;
+        issues.add(new Issue(null, null, Level.ERROR, "ESSAY_POINTS", (only ? "Đề chỉ có bài viết thì tổng điểm phải đúng 10"
+                : "Tổng điểm bài viết phải nhỏ hơn 10 để còn điểm cho câu trắc nghiệm") + ", hiện là " + Scoring.text(sum)));
     }
 
     /** Whether the text stops being right when the options are shown in another order. */

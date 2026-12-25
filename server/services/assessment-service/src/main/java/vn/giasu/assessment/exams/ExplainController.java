@@ -47,7 +47,8 @@ class ExplainController {
         if (!Exams.answersVisible(e, a, learner)) throw new ApiException(HttpStatus.CONFLICT, "ANSWERS_CLOSED", "Đáp án của bài này chưa được mở");
         Question q = jdbc.sql("""
                 SELECT q.id, q.content, q.option_a, q.option_b, q.option_c, q.option_d, q.correct, q.explanation, i.answer
-                FROM attempt_items i JOIN exam_questions q ON q.id = i.exam_question_id WHERE i.attempt_id = ? AND i.position = ?""")
+                FROM attempt_items i JOIN exam_questions q ON q.id = i.exam_question_id 
+                WHERE i.attempt_id = ? AND i.position = ? AND q.type = 'MULTIPLE_CHOICE'""")
                 .params(a.id(), position).query(Question.class).optional()
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "QUESTION_NOT_FOUND", "Không tìm thấy câu hỏi này"));
         String chosen = q.answer() == null ? "-" : q.answer();

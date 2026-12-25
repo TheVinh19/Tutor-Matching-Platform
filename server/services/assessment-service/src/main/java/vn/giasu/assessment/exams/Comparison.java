@@ -30,7 +30,18 @@ public record Comparison(List<Double> averageDifficulty, Change overall, List<Li
     public enum Trend { IMPROVED, DECLINED, UNCLEAR, NOT_ENOUGH_DATA, NOT_COMPARABLE }
     /** change: percentage points, empty when the exams cannot be compared. */
     record Change(Double change, Trend trend) {}
-    record Cell(int correct, int total, double percent) {}
+    /** correct: empty when an essay is among the questions, because an essay is not right or wrong. percent: of the points. */
+    record Cell(Integer correct, int total, double percent) {}
+    /** Points earned and available, exact. */
+    private record Sum(Integer correct, int total, double points, double max) {
+        static Sum of(List<Graded> questions) {
+            if (questions.isEmpty()) return null;
+            Integer correct = questions.stream().anyMatch(q -> q.correct() == null) ? null : (int) questions.stream().filter(Graded::correct).count();
+            return new Sum(correct, questions.size(), questions.stream().mapToDouble(Graded::points).sum(), questions.stream().mapToDouble(Graded::maxPoints).sum());
+        }
+        double share() { return correct == null ? 100 * points / max : 100.0 * correct / total; } // counts are exact, points may not be
+        Cell cell() { return new Cell(correct, total, Scoring.round(share(), 10)); }
+    }
     /** One cell per exam, null where the exam has no question of the topic. */
     record Line(UUID topicId, String topic, Integer grade, List<Cell> cells, Double change, Trend trend) {}
     /** Where a learner stands in a topic: the last exam with enough questions of it, and the change since the first such exam. */
@@ -42,13 +53,13 @@ public record Comparison(List<Double> averageDifficulty, Change overall, List<Li
         Map<UUID, Graded> topics = new LinkedHashMap<>();
         exams.forEach(e -> e.forEach(q -> topics.putIfAbsent(q.topicId(), q)));
         List<Line> lines = topics.values().stream().map(t -> {
-            List<Cell> cells = exams.stream().map(e -> cell(e.stream().filter(q -> Objects.equals(q.topicId(), t.topicId())).toList())).toList();
-            Change c = change(cells);
-            return new Line(t.topicId(), t.topic(), t.grade(), cells, c.change(), c.trend());
+            List<Sum> sums = sums(exams, t.topicId());
+            Change c = change(sums);
+            return new Line(t.topicId(), t.topic(), t.grade(), sums.stream().map(s -> s == null ? null : s.cell()).toList(), c.change(), c.trend());
         }).sorted(Comparator.comparing(l -> l.trend() == Trend.NOT_ENOUGH_DATA)).toList(); // comparable ones first, else in the order of the exams
 
         List<Warning> warnings = new ArrayList<>();
-        Change overall = change(exams.stream().map(Comparison::cell).toList());
+        Change overall = change(exams.stream().map(Sum::of).toList());
         if (!sameScope(exams, lines)) {
             overall = new Change(null, Trend.NOT_COMPARABLE);
             warnings.add(new Warning("DIFFERENT_TOPICS", null));
@@ -65,28 +76,27 @@ public record Comparison(List<Double> averageDifficulty, Change overall, List<Li
     static List<Standing> standings(List<List<Graded>> exams) {
         if (exams.isEmpty()) return List.of();
         return of(exams).topics().stream().map(l -> {
-            List<Cell> cells = l.cells().stream().filter(c -> c != null && c.total() >= MIN_QUESTIONS).toList();
-            return cells.isEmpty() ? null : new Standing(l.topicId(), l.topic(), cells.getLast().percent(), change(cells).trend(), share(cells.getLast()) < WEAK_PERCENT);
+            List<Sum> sums = sums(exams, l.topicId()).stream().filter(s -> s != null && s.total() >= MIN_QUESTIONS).toList();
+            return sums.isEmpty() ? null : new Standing(l.topicId(), l.topic(), sums.getLast().cell().percent(), change(sums).trend(),
+                    sums.getLast().share() < WEAK_PERCENT - EPSILON);
         }).filter(Objects::nonNull).toList();
     }
 
-    private static Cell cell(List<Graded> questions) {
-        int correct = (int) questions.stream().filter(Graded::correct).count();
-        return questions.isEmpty() ? null : new Cell(correct, questions.size(), Scoring.percent(correct, questions.size()));
+    /** One per exam, null where the exam has no question of the topic. */
+    private static List<Sum> sums(List<List<Graded>> exams, UUID topic) {
+        return exams.stream().map(e -> Sum.of(e.stream().filter(q -> Objects.equals(q.topicId(), topic)).toList())).toList();
     }
 
-    private static Change change(List<Cell> cells) {
-        if (cells.stream().anyMatch(c -> c == null || c.total() < MIN_QUESTIONS)) return new Change(null, Trend.NOT_ENOUGH_DATA);
-        if (cells.size() == 1) return new Change(null, Trend.NOT_COMPARABLE); // one exam shows no progress
-        double change = share(cells.getLast()) - share(cells.getFirst());
+    private static Change change(List<Sum> sums) {
+        if (sums.stream().anyMatch(s -> s == null || s.total() < MIN_QUESTIONS)) return new Change(null, Trend.NOT_ENOUGH_DATA);
+        if (sums.size() == 1) return new Change(null, Trend.NOT_COMPARABLE); // one exam shows no progress
+        double change = sums.getLast().share() - sums.getFirst().share();
         Trend trend = Math.abs(change) < MIN_CHANGE - EPSILON ? Trend.UNCLEAR : change > 0 ? Trend.IMPROVED : Trend.DECLINED;
         double shown = Scoring.round(change, 10);
         // 19.95 is below the threshold, so the page must not say 20.
         if (trend == Trend.UNCLEAR && Math.abs(shown) >= MIN_CHANGE) shown = Math.copySign(MIN_CHANGE - 0.1, change);
         return new Change(shown, trend);
     }
-
-    private static double share(Cell c) { return 100.0 * c.correct() / c.total(); }
 
     private static boolean sameScope(List<List<Graded>> exams, List<Line> lines) {
         List<List<Cell>> shared = lines.stream().map(Line::cells).filter(cells -> !cells.contains(null)).toList();

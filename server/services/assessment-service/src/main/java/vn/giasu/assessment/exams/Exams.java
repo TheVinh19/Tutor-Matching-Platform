@@ -6,10 +6,11 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Random;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -27,25 +28,41 @@ public class Exams {
                 String topics, int questionCount, int durationMinutes, String instructions, boolean shuffleOptions, OffsetDateTime openAt,
                 OffsetDateTime dueAt, String answerPolicy, OffsetDateTime answersReleasedAt, OffsetDateTime cancelledAt, String tutorComment,
                 OffsetDateTime createdAt) {}
+    /** correctCount, total: multiple-choice questions only. score: out of 10, empty until every essay is graded. */
     record AttemptSummary(UUID id, OffsetDateTime startedAt, OffsetDateTime deadlineAt, OffsetDateTime submittedAt, boolean late,
                           Integer correctCount, int total, String submitKind, Double score) {
         boolean submitted() { return submittedAt != null; }
+        boolean graded() { return score != null; }
+        /** Percent of the 10 points; for an exam without essays the share of right answers. */
+        Double percent() { return score == null ? null : Scoring.percent(score, Scoring.FULL); }
     }
-    enum State { SCHEDULED, OPEN, IN_PROGRESS, SUBMITTED, MISSED, CANCELLED }
+    /** GRADING: submitted, but an essay still waits for the tutor, so there is no score yet and the exam counts nowhere. */
+    enum State { SCHEDULED, OPEN, IN_PROGRESS, GRADING, SUBMITTED, MISSED, CANCELLED }
     record ExamView(Exam exam, AttemptSummary attempt, State state) {}
-    record TopicScore(String topic, int correct, int total, double percent) {}
+    /** correct, total: multiple-choice questions. points, percent: all questions of the topic, empty while one of its essays is not graded. */
+    record TopicScore(String topic, int correct, int total, Double points, double maxPoints, Double percent) {}
     record Compared(List<Taken> exams, Change overall, List<Line> topics, List<Warning> warnings) {}
     record Taken(Exam exam, AttemptSummary attempt, double percent, double averageDifficulty) {}
-    /** One question of an attempt under the topic it counts for today: a merged topic counts as the one that replaced it. */
-    record Graded(UUID topicId, String topic, Integer grade, int difficulty, boolean correct) {}
-    /** One question of an attempt. answer and rightAnswer are original letters; the learner sees them through optionOrder. */
+    /**
+     * One question of a graded attempt under the topic it counts for today: a merged topic counts as the one that replaced it. correct is empty
+     * for an essay.
+     */
+    record Graded(UUID topicId, String topic, Integer grade, int difficulty, Boolean correct, double points, double maxPoints) {}
+    private record Mark(UUID topicId, String topic, Integer grade, int difficulty, Boolean correct, Double essayPoints, Double maxPoints) {}
+    /**
+     * One question of an attempt. answer and rightAnswer are original letters; the learner sees them through optionOrder. An essay has maxPoints
+     * and text instead of options and letters.
+     */
     record Row(int position, String optionOrder, String answer, int answerVersion, String answerId, Boolean correct, String topic, String content,
-               String optionA, String optionB, String optionC, String optionD, String rightAnswer, String explanation) {
+               String optionA, String optionB, String optionC, String optionD, String rightAnswer, String explanation, String type, Double maxPoints,
+               String answerText, Double essayPoints, String essayComment) {
+        boolean essay() { return type.equals("ESSAY"); }
+        boolean ungraded() { return essay() && essayPoints == null; }
         String text(char original) {
             return switch (original) { case 'A' -> optionA; case 'B' -> optionB; case 'C' -> optionC; default -> optionD; };
         }
         List<String> displayed() {
-            return List.of(text(optionOrder.charAt(0)), text(optionOrder.charAt(1)), text(optionOrder.charAt(2)), text(optionOrder.charAt(3)));
+            return essay() ? List.of() : List.of(text(optionOrder.charAt(0)), text(optionOrder.charAt(1)), text(optionOrder.charAt(2)), text(optionOrder.charAt(3)));
         }
         String shown(String original) {
             return original == null ? null : String.valueOf(LETTERS.charAt(optionOrder.indexOf(original)));
@@ -65,12 +82,12 @@ public class Exams {
             SELECT id, started_at, deadline_at, submitted_at, late, correct_count, total, submit_kind, score FROM attempts""";
     private static final String ROWS = """
             SELECT i.position, i.option_order, i.answer, i.answer_version, i.answer_id, i.correct, q.topic, q.content, q.option_a, q.option_b, q.option_c,
-                   q.option_d, q.correct AS right_answer, q.explanation
+                   q.option_d, q.correct AS right_answer, q.explanation, q.type, q.max_points, i.answer_text, i.essay_points, i.essay_comment
             FROM attempt_items i JOIN exam_questions q ON q.id = i.exam_question_id WHERE i.attempt_id = ? ORDER BY i.position""";
 
     private static final String GRADED = """
             SELECT coalesce(m.id, t.id) AS topic_id, coalesce(m.name, t.name, q.topic) AS topic, coalesce(m.grade, t.grade) AS grade,
-                   q.difficulty, coalesce(i.correct, false) AS correct
+                   q.difficulty, CASE q.type WHEN 'MULTIPLE_CHOICE' THEN coalesce(i.correct, false) END AS correct, i.essay_points, q.max_points
             FROM attempt_items i JOIN exam_questions q ON q.id = i.exam_question_id LEFT JOIN topics t ON t.id = q.topic_id
             LEFT JOIN topics m ON m.id = t.merged_into WHERE i.attempt_id = ? ORDER BY i.position""";
     static final int MAX_COMPARED = 6;
@@ -112,8 +129,25 @@ public class Exams {
 
     List<Row> rows(UUID attemptId) { return jdbc.sql(ROWS).param(attemptId).query(Row.class).list(); }
 
-    /** In the order of {@link #rows}. */
-    List<Graded> graded(UUID attemptId) { return jdbc.sql(GRADED).param(attemptId).query(Graded.class).list(); }
+    /** In the order of {@link #rows}. The one place that gives points to a question. */
+    List<Graded> graded(UUID attemptId) {
+        List<Mark> marks = jdbc.sql(GRADED).param(attemptId).query(Mark.class).list();
+        double each = perChoice(marks.stream().map(Mark::maxPoints).toList());
+        return marks.stream().map(m -> new Graded(m.topicId(), m.topic(), m.grade(), m.difficulty(), m.correct(),
+                m.correct() == null ? m.essayPoints() == null ? 0 : m.essayPoints() : m.correct() ? each : 0, m.maxPoints() == null ? each : m.maxPoints())).toList();
+    }
+
+    /** essayMax: one entry per question, empty for multiple choice. */
+    private static double perChoice(List<Double> essayMax) {
+        return Scoring.pointsPerChoice((int) essayMax.stream().filter(Objects::isNull).count(),
+                essayMax.stream().filter(Objects::nonNull).mapToDouble(Double::doubleValue).sum());
+    }
+
+    /** Exams of this tutor that wait for essays to be graded, the longest waiting first. */
+    List<ExamView> toGrade(UUID tutor) {
+        return jdbc.sql(EXAM + " WHERE tutor_id = ? AND id IN (SELECT exam_id FROM attempts WHERE submitted_at IS NOT NULL AND score IS NULL)")
+                .param(tutor).query(Exam.class).list().stream().map(this::view).sorted(Comparator.comparing(v -> v.attempt().submittedAt())).toList();
+    }
 
     ExamView view(Exam e) {
         AttemptSummary a = attempt(e.id()).orElse(null);
@@ -135,7 +169,7 @@ public class Exams {
         List<Taken> exams = new ArrayList<>();
         for (int i = 0; i < taken.size(); i++) {
             AttemptSummary a = taken.get(i).attempt();
-            exams.add(new Taken(taken.get(i).exam(), a, Scoring.percent(a.correctCount(), a.total()), c.averageDifficulty().get(i)));
+            exams.add(new Taken(taken.get(i).exam(), a, a.percent(), c.averageDifficulty().get(i)));
         }
         return new Compared(exams, c.overall(), c.topics(), c.warnings());
     }
@@ -148,7 +182,7 @@ public class Exams {
     }
 
     static State state(Exam e, AttemptSummary a) {
-        if (a != null) return a.submitted() ? State.SUBMITTED : State.IN_PROGRESS;
+        if (a != null) return !a.submitted() ? State.IN_PROGRESS : a.graded() ? State.SUBMITTED : State.GRADING;
         if (e.cancelledAt() != null) return State.CANCELLED;
         OffsetDateTime now = AppTime.now();
         if (e.openAt() != null && now.isBefore(e.openAt())) return State.SCHEDULED;
@@ -163,15 +197,18 @@ public class Exams {
         return a != null && a.submitted() && (!learner || !e.answerPolicy().equals("WHEN_RELEASED") || e.answersReleasedAt() != null);
     }
 
-    static List<TopicScore> byTopic(List<Row> rows) {
-        Map<String, int[]> counts = new LinkedHashMap<>();
-        for (Row r : rows) {
-            int[] c = counts.computeIfAbsent(r.topic(), k -> new int[2]);
-            if (Boolean.TRUE.equals(r.correct())) c[0]++;
-            c[1]++;
-        }
-        return counts.entrySet().stream().map(t -> new TopicScore(t.getKey(), t.getValue()[0], t.getValue()[1],
-                Scoring.percent(t.getValue()[0], t.getValue()[1]))).toList();
+    /** graded: every essay has its points. */
+    static List<TopicScore> byTopic(List<Row> rows, boolean graded) {
+        double each = perChoice(rows.stream().map(Row::maxPoints).toList());
+        return rows.stream().collect(Collectors.groupingBy(Row::topic, LinkedHashMap::new, Collectors.toList())).entrySet().stream().map(t -> {
+            int correct = (int) t.getValue().stream().filter(r -> Boolean.TRUE.equals(r.correct())).count();
+            List<Row> essays = t.getValue().stream().filter(Row::essay).toList();
+            int choices = t.getValue().size() - essays.size();
+            double max = choices * each + essays.stream().mapToDouble(Row::maxPoints).sum();
+            Double points = !graded && !essays.isEmpty() ? null : correct * each + essays.stream().mapToDouble(Row::essayPoints).sum();
+            return new TopicScore(t.getKey(), correct, choices, points == null ? null : Scoring.score(points), Scoring.score(max),
+                    points == null ? null : essays.isEmpty() ? Scoring.percent(correct, choices) : Scoring.percent(points, max));
+        }).toList();
     }
 
     public static void requireWindow(OffsetDateTime openAt, OffsetDateTime dueAt) {

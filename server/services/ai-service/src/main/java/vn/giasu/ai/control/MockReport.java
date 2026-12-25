@@ -24,8 +24,9 @@ final class MockReport {
             String change = switch (trend) { case "IMPROVED" -> ", tiến bộ so với bài đầu"; case "DECLINED" -> ", giảm so với bài đầu"; default -> ""; };
             List<String> evidence = new ArrayList<>(List.of(t.path("code").stringValue()));
             data.path("wrongQuestions").valueStream().filter(q -> !strong && q.path("topic").equals(t.path("code"))).limit(3).forEach(q -> evidence.add(q.path("code").stringValue()));
-            (strong ? strengths : weaknesses).add(Map.of("topic", t.path("code").stringValue(), "evidence", evidence, "text", MARK + t.path("name").stringValue() + ": đúng "
-                    + last.path("correct").intValue() + "/" + last.path("total").intValue() + " câu ở bài gần nhất" + change + "."));
+            (strong ? strengths : weaknesses).add(Map.of("topic", t.path("code").stringValue(), "evidence", evidence, "text", MARK + t.path("name").stringValue() + ": "
+                    + (last.path("correct").isNumber() ? "đúng " + last.path("correct").intValue() + "/" + last.path("total").intValue() + " câu" : "đạt " + last.path("percent").doubleValue() + "% điểm")
+                    + " ở bài gần nhất" + change + "."));
         }
         List<String> advice = weaknesses.isEmpty() ? List.of(MARK + "Giữ nhịp ôn hiện tại và thử bài khó hơn.") : List.of(MARK + "Ôn lại các chủ đề cần cải thiện rồi làm một bài ngắn.");
         return JsonMapper.shared().writeValueAsString(Map.of("refusal", "NONE", "strengths", strengths, "weaknesses", weaknesses, "advice", advice,

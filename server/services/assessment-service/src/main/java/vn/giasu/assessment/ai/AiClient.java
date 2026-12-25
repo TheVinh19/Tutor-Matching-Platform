@@ -53,7 +53,8 @@ public class AiClient {
                                 List<Target> questions) {}
     public record Remark(String ref, String text) {}
     public record Reviewed(List<Remark> remarks, List<String> untouched, String provider, String model) {}
-    public record Result(int correct, int total, double percent) {}
+    /** correct: empty when an essay is among the questions. */
+    public record Result(Integer correct, int total, double percent) {}
     /** results: one per exam, null where it has no question of the topic. */
     public record TopicLine(String code, String name, List<Result> results, Double change, String trend) {}
     /** exam: its number, from 1. chosen and correct: the texts of the options. */
