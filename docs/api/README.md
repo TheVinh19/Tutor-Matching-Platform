@@ -228,7 +228,7 @@ Tiền đến muộn, sai số tiền, trả trùng hoặc kế hoạch không c
 
 ## Assessment
 
-Khảo thí mức 2 (P16). Kỳ học và hai bên đọc từ booking (`/internal/plans/{id}/summary`).
+Khảo thí mức 2 (P16). Kỳ học và hai bên đọc từ booking (`/internal/plans/{id}/summary`). Đề nháp của người khác trả `404`, không trả `403`.
 
 | Method | Path | Quyền | Ghi chú |
 |---|---|---|---|
@@ -242,6 +242,17 @@ Khảo thí mức 2 (P16). Kỳ học và hai bên đọc từ booking (`/intern
 | POST | `/api/v1/assessments/admin/questions/{id}/approve` · `/reject` | ADMIN | reject cần `{note}` |
 | POST | `/api/v1/assessments/questions` | TUTOR | câu riêng của gia sư, cùng nội dung như trên; dùng được ngay nhưng chỉ trong bài của gia sư đó |
 | GET | `/api/v1/assessments/questions/mine` | TUTOR | |
+| GET | `/api/v1/assessments/questions/bank?subject&level&topicId&difficulty&q&page&size` | TUTOR | câu đã duyệt của ngân hàng chung và câu riêng của mình; `{items,page,size,total}` |
+| GET, POST | `/api/v1/assessments/drafts` | TUTOR | GET `?status=ACTIVE\|ARCHIVED&page&size`, chỉ đề của mình. POST tạo đề trống `{planId}` hoặc `{subjectCode,levelCode}` (thêm `title?,kind?,grade?`), hoặc bản sao `{fromDraftId}`, `{fromExamId}` → `{draft,questions}` |
+| GET, PATCH | `/api/v1/assessments/drafts/{id}` | TUTOR của đề | PATCH `{revision,title?,kind?,grade?,instructions?,durationMinutes?,planId?,config?,status?}`; môn và cấp không đổi được. Lệch `revision` → `409 DRAFT_CHANGED` (`details.revision`); đề đã lưu trữ chỉ nhận `status: ACTIVE`, còn lại `409 DRAFT_ARCHIVED` |
+| POST | `/api/v1/assessments/drafts/{id}/questions` | TUTOR của đề | `{question,position?}` thêm một câu (được để trống), hoặc `{fromQuestionIds}` chép câu từ ngân hàng, đề và bài của mình cùng môn, cấp. Quá 50 câu → `409 DRAFT_FULL` |
+| PATCH | `/api/v1/assessments/drafts/{id}/questions/{qid}` | TUTOR của đề | `{version, ...}` chỉ các trường thay đổi: `topicId,difficulty,content,options[4],correct,explanation,reviewed` → `{question,revision}`. Lệch `version` → `409 QUESTION_CHANGED`, `details` là câu hiện tại; gửi lại đúng nội dung đã lưu thì thành công |
+| POST | `/api/v1/assessments/drafts/{id}/questions/bulk` | TUTOR của đề | `{revision,action: DELETE\|DUPLICATE\|LOCK\|UNLOCK\|SET_DIFFICULTY\|SET_TOPIC,ids,value?}`. Khóa chỉ chặn AI, gia sư vẫn sửa được. Không có đánh dấu đã xem hàng loạt |
+| PUT | `/api/v1/assessments/drafts/{id}/order` | TUTOR của đề | `{revision,questionIds}`, phải đủ và đúng tập câu |
+| POST | `/api/v1/assessments/drafts/{id}/pick-from-bank` | TUTOR của đề | `{count,topicIds?}`: bốc ngẫu nhiên dễ/vừa/khó 30/50/20, bỏ câu đã có trong đề; thiếu → `409 NOT_ENOUGH_QUESTIONS` |
+| GET | `/api/v1/assessments/drafts/{id}/validation?shuffle` | TUTOR của đề | `{ready,issues:[{questionId,position,level: ERROR\|WARNING,code,message}]}`; `shuffle=true` thì câu nhắc chữ cái phương án là lỗi |
+| GET, POST | `/api/v1/assessments/drafts/{id}/versions` | TUTOR của đề | POST `{note?}`; giữ 30 bản gần nhất, bản đã giao không bị xóa |
+| POST | `/api/v1/assessments/drafts/{id}/versions/{no}/restore` | TUTOR của đề | `{revision}`; tự lưu bản hiện tại trước, giữ nguyên ID câu |
 | POST | `/api/v1/assessments/exams` | TUTOR của kỳ | `{planId,kind: PLACEMENT\|PERIODIC\|MIDTERM\|FINAL\|CUSTOM,title,questionCount 5-50,durationMinutes 5-180,topics?}`; kỳ CONFIRMED (FINAL cho cả kỳ đã đóng) nếu không `409 PLAN_NOT_ACTIVE`; mỗi loại giao bao nhiêu bài cũng được; thiếu câu đã duyệt → `409 NOT_ENOUGH_QUESTIONS`. Đề bốc dễ/vừa/khó 30/50/20, báo học sinh |
 | GET | `/api/v1/assessments/exams?planId=` | 2 bên, ADMIN, SUPPORT | |
 | POST | `/api/v1/assessments/exams/{id}/start` | LEARNER của bài | tạo hoặc tiếp tục lượt làm, đáp án đã đảo thứ tự, không lộ đáp án đúng; câu hỏi lấy từ bản chụp của bài, sửa ngân hàng sau đó không ảnh hưởng; đã nộp → `409 ALREADY_SUBMITTED` |

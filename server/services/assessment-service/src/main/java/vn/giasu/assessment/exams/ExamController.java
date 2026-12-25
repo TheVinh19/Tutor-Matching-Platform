@@ -35,6 +35,8 @@ import org.springframework.web.bind.annotation.RestController;
 import vn.giasu.assessment.BookingClient;
 import vn.giasu.assessment.BookingClient.PlanSummary;
 import vn.giasu.assessment.Notifier;
+import vn.giasu.assessment.questions.QuestionBank;
+import vn.giasu.assessment.questions.QuestionBank.Candidate;
 import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
 
@@ -67,7 +69,6 @@ class ExamController {
     record Progress(String topic, Double placementPercent, Double latestPercent, Double change) {}
     record Gradebook(List<UUID> planChain, List<GradebookEntry> exams, List<Progress> progress) {}
     record Signal(UUID learnerId, Double placementPercent, Double previousPercent, Double latestPercent) {}
-    record Candidate(UUID id, int difficulty) {}
     record Row(int position, String optionOrder, String answer, Boolean correct, String topic, String content,
                String optionA, String optionB, String optionC, String optionD, String rightAnswer, String explanation) {
         String text(char original) {
@@ -166,7 +167,7 @@ class ExamController {
     /** An exam assigned without its questions: pick them from the bank once and keep the copy. */
     private void copyPicked(Exam e) {
         List<String> topics = e.topics() == null ? List.of() : List.of(e.topics().split("\n"));
-        List<UUID> picked = pick(candidates(e.subjectCode(), e.levelCode(), e.tutorId(), topics), e.questionCount(), ThreadLocalRandom.current());
+        List<UUID> picked = QuestionBank.pick(candidates(e.subjectCode(), e.levelCode(), e.tutorId(), topics), e.questionCount(), ThreadLocalRandom.current());
         if (picked.size() < e.questionCount()) {
             throw new ApiException(HttpStatus.CONFLICT, "NOT_ENOUGH_QUESTIONS", "Ngân hàng câu hỏi không còn đủ câu cho bài này");
         }
@@ -255,28 +256,6 @@ class ExamController {
     }
 
     // ---- helpers ----
-
-    /** Easy/medium/hard targets 30/50/20%; a short bucket is filled from the others; final order shuffled. */
-    static List<UUID> pick(List<Candidate> candidates, int n, Random rnd) {
-        Map<Integer, List<Candidate>> buckets = new HashMap<>();
-        for (Candidate c : candidates) buckets.computeIfAbsent(c.difficulty(), k -> new ArrayList<>()).add(c);
-        buckets.values().forEach(b -> Collections.shuffle(b, rnd));
-        int easy = Math.round(n * 0.3f);
-        int hard = Math.round(n * 0.2f);
-        int[] target = {0, easy, n - easy - hard, hard};
-        List<UUID> picked = new ArrayList<>();
-        List<Candidate> rest = new ArrayList<>();
-        for (int d = 1; d <= 3; d++) {
-            List<Candidate> b = buckets.getOrDefault(d, List.of());
-            int take = Math.min(target[d], b.size());
-            b.subList(0, take).forEach(c -> picked.add(c.id()));
-            rest.addAll(b.subList(take, b.size()));
-        }
-        Collections.shuffle(rest, rnd);
-        for (int i = 0; picked.size() < n && i < rest.size(); i++) picked.add(rest.get(i).id());
-        Collections.shuffle(picked, rnd);
-        return picked;
-    }
 
     static String shuffledOrder(Random rnd) {
         List<Character> order = new ArrayList<>(List.of('A', 'B', 'C', 'D'));

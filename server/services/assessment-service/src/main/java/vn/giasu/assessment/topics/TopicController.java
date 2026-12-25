@@ -92,6 +92,7 @@ class TopicController {
         if (into.id().equals(id) || !into.status().equals("ACTIVE") || !into.subjectCode().equals(from.subjectCode())
                 || !into.levelCode().equals(from.levelCode())) throw Topics.invalid();
         jdbc.sql("UPDATE questions SET topic_id = ?, topic = ? WHERE topic_id = ?").params(into.id(), into.name(), id).update();
+        jdbc.sql("UPDATE draft_questions SET topic_id = ? WHERE topic_id = ?").params(into.id(), id).update();
         jdbc.sql("UPDATE topics SET status = 'HIDDEN', merged_into = ? WHERE id = ? OR merged_into = ?").params(into.id(), id, id).update();
         renameInWaitingExams(from, into.name());
         return get(into.id());

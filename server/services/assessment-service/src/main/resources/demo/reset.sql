@@ -5,4 +5,7 @@ DELETE FROM attempt_items;
 DELETE FROM attempts;
 DELETE FROM exam_questions;
 DELETE FROM exams;
+DELETE FROM draft_versions;
+DELETE FROM draft_questions;
+DELETE FROM exam_drafts;
 DELETE FROM questions WHERE id::text NOT LIKE '20000000-0000-0000-0000-%';
