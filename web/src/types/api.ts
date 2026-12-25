@@ -340,8 +340,21 @@ export type AiLog = {
   id: number; userId: string; accountRole: string | null; feature: AiFeature; step: string | null; operationId: string | null; provider: string; model: string;
   promptMasked: string; response: string | null; tokensIn: number | null; tokensOut: number | null; tokensThinking: number | null;
   /** An estimate; null without a price or without tokens. */
-  costUsd: number | null; latencyMs: number | null; status: AiCallStatus; errorMessage: string | null; createdAt: string;
+  costUsd: number | null; latencyMs: number | null; status: AiCallStatus; errorMessage: string | null;
+  /** Of the admin's guidance; null for a prompt test and for old calls. */
+  promptVersion: number | null; outOfScope: boolean; createdAt: string;
 };
+/** Content guidance of one feature. Exactly one version of each is ACTIVE. */
+export type AiPrompt = {
+  id: string; feature: AiFeature; version: number; guidance: string; status: "DRAFT" | "ACTIVE" | "ARCHIVED"; note: string | null; createdBy: string | null; createdAt: string;
+};
+export type AiFailure = { feature: AiFeature; step: string | null; provider: string; status: AiCallStatus; total: number; lastReason: string | null; lastAt: string };
+export type AiAccountUsage = { accountId: string; total: number; blocked: number; outOfScope: number; blockedByAdmin: boolean };
+export type AiBlockedAccount = { accountId: string; reason: string; blockedBy: string; blockedAt: string };
+export type AiTaskKind = Exclude<AiAction, "REVIEW"> | "ADD" | "TOTAL";
+/** acceptedPercent: of the decided proposals, null when there are none. */
+export type AiProposalLine = { kind: AiTaskKind; tasks: number; failedTasks: number; accepted: number; rejected: number; pending: number; acceptedPercent: number | null };
+export type AiProposalStats = { from: string; to: string; total: AiProposalLine; byKind: AiProposalLine[] };
 export type AiLogPage = { items: AiLog[]; page: number; size: number; total: number };
 /** key: the day in byDay, the feature in byFeature. error counts INVALID calls too. unpriced: calls that costUsd leaves out. */
 export type AiUsage = { key: string; total: number; ok: number; error: number; blocked: number; tokensIn: number; tokensOut: number; costUsd: number; unpriced: number };

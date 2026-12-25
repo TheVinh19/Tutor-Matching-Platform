@@ -59,8 +59,8 @@ public abstract class AiPostgresTest {
     @BeforeEach
     void reset() {
         for (String table : List.of("ai_config", "ai_logs", "ai_usage", "ai_operations", "ai_config_history", "ai_test_accounts", "ai_consents", "ai_model_prices",
-                "ai_daily_cost")) jdbc.sql("DELETE FROM " + table).update();
-        for (String table : List.of("ai_features", "ai_provider_rules")) { // back to what the migrations put there
+                "ai_daily_cost", "ai_blocked_accounts", "chat_turns")) jdbc.sql("DELETE FROM " + table).update();
+        for (String table : List.of("ai_features", "ai_provider_rules", "ai_prompts")) { // back to what the migrations put there
             jdbc.sql("CREATE TABLE IF NOT EXISTS first_" + table + " AS SELECT * FROM " + table).update();
             jdbc.sql("DELETE FROM " + table).update();
             jdbc.sql("INSERT INTO " + table + " SELECT * FROM first_" + table).update();

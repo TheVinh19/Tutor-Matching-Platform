@@ -195,6 +195,8 @@ export function useDraft(id: string, accountId: string) {
   }, [act, remember]);
 
   const addBlank = useCallback(() => adding(() => api(`${base}/questions`, { method: "POST", body: {} })), [adding, base]);
+  /** Sends the question, as it is saved, to the admins for the bank every tutor uses. */
+  const suggest = useCallback((qid: string) => request(() => api(`${base}/questions/${qid}/suggest-to-bank`, { method: "POST" }), true), [base, request]);
   const copyFrom = useCallback((ids: string[]) => adding(() => api(`${base}/questions`, { method: "POST", body: { fromQuestionIds: ids } })), [adding, base]);
   const pick = useCallback((count: number, topicIds: string[]) =>
     adding(() => api(`${base}/pick-from-bank`, { method: "POST", body: { count, topicIds } })), [adding, base]);
@@ -318,8 +320,8 @@ export function useDraft(id: string, accountId: string) {
     edits, conflicts, saving, loadError, busy,
     unsaved: Object.keys(edits).length > 0,
     canUndo: history.past.length > 0 && !busy, canRedo: history.future.length > 0 && !busy,
-    reload, request, edit, addBlank, copyFrom, pick, decide, duplicate, remove, move, lock, setAll, undo, redo, resolve, settings, saveVersion, restore, assign,
-  }), [view, edits, conflicts, saving, loadError, busy, history, reload, request, edit, addBlank, copyFrom, pick, decide, duplicate, remove, move, lock, setAll,
+    reload, request, edit, addBlank, suggest, copyFrom, pick, decide, duplicate, remove, move, lock, setAll, undo, redo, resolve, settings, saveVersion, restore, assign,
+  }), [view, edits, conflicts, saving, loadError, busy, history, reload, request, edit, addBlank, suggest, copyFrom, pick, decide, duplicate, remove, move, lock, setAll,
     undo, redo, resolve, settings, saveVersion, restore, assign]);
 }
 export type DraftStore = ReturnType<typeof useDraft>;

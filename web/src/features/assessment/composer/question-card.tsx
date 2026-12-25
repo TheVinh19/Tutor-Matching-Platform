@@ -1,12 +1,12 @@
 "use client";
-import { memo, useId } from "react";
-import { ArrowDown, ArrowUp, Check, Lock, Pencil, Sparkles, TriangleAlert } from "lucide-react";
+import { memo, useId, useState } from "react";
+import { ArrowDown, ArrowUp, Check, Library, Lock, Pencil, Sparkles, TriangleAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { NativeSelect } from "@/components/common";
+import { ErrorBox, NativeSelect, useAction } from "@/components/common";
 import { MathText } from "@/components/math-text";
 import { DIFFICULTY_LABEL } from "@/config/labels";
 import { topicLabel } from "@/features/assessment/topics";
@@ -22,14 +22,14 @@ import type { AiProposal, DraftIssue, DraftQuestion, Topic } from "@/types/api";
  * itself.
  */
 export const QuestionCard = memo(function QuestionCard({
-  q, points, count, topics, issues, theirs, proposal, busy, open, selected, readOnly, onEdit, onResolve, onDecide, onAgain, onOpen, onSelect, onMove,
+  q, points, count, topics, issues, theirs, proposal, busy, open, selected, readOnly, onEdit, onSuggest, onResolve, onDecide, onAgain, onOpen, onSelect, onMove,
 }: {
   q: DraftQuestion; points: string; count: number; topics: Topic[]; issues: DraftIssue[];
   /** The version saved elsewhere while this one was being changed. */
   theirs: DraftQuestion | undefined;
   /** busy: AI is at work for this draft. */
   proposal: AiProposal | undefined; busy: boolean;
-  open: boolean; selected: boolean; readOnly: boolean; onEdit: DraftStore["edit"]; onResolve: DraftStore["resolve"];
+  open: boolean; selected: boolean; readOnly: boolean; onEdit: DraftStore["edit"]; onSuggest: DraftStore["suggest"]; onResolve: DraftStore["resolve"];
   onDecide: Assistant["decide"]; onAgain: Assistant["again"];
   onOpen: (id: string | null) => void; onSelect: (id: string, on: boolean) => void; onMove: (id: string, position: number) => void;
 }) {
@@ -67,7 +67,7 @@ export const QuestionCard = memo(function QuestionCard({
         )}
       </div>
       {theirs && <Conflict mine={q} theirs={theirs} topics={topics} onChoose={(mine) => onResolve(q.id, mine)} />}
-      {open ? <Editor q={q} topics={topics} onEdit={onEdit} />
+      {open ? <Editor q={q} topics={topics} onEdit={onEdit} onSuggest={onSuggest} />
         : proposal ? <Compare q={q} topic={topic} p={proposal} busy={busy} onDecide={onDecide} onAgain={onAgain} onOpen={onOpen} />
           : <div className={readOnly ? undefined : "cursor-text"} onClick={readOnly ? undefined : () => onOpen(q.id)}><QuestionText q={q} answers /></div>}
       {issues.length > 0 && (
@@ -96,8 +96,11 @@ function Preview({ text, className }: { text: string; className?: string }) {
   );
 }
 
-function Editor({ q, topics, onEdit }: { q: DraftQuestion; topics: Topic[]; onEdit: DraftStore["edit"] }) {
+function Editor({ q, topics, onEdit, onSuggest }: { q: DraftQuestion; topics: Topic[]; onEdit: DraftStore["edit"]; onSuggest: DraftStore["suggest"] }) {
   const id = useId();
+  const text = JSON.stringify([q.content, q.options, q.correct, q.explanation, q.topicId, q.difficulty]);
+  const [sent, setSent] = useState<string | null>(null); // the text that was sent; a changed one can be sent too
+  const act = useAction();
   return (
     <div className="grid gap-4 text-sm">
       <div className="grid gap-1.5">
@@ -149,6 +152,17 @@ function Editor({ q, topics, onEdit }: { q: DraftQuestion; topics: Topic[]; onEd
           Tôi đã đọc và kiểm tra câu do AI soạn này
         </label>
       )}
+      <div className="grid gap-2 border-t pt-3">
+        {sent === text ? <p role="status" className="font-medium text-success">Đã gửi câu này. Quản trị viên duyệt xong thì mọi gia sư dùng được.</p> : (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <Button variant="outline" disabled={act.pending} onClick={() => void act.run(async () => { await onSuggest(q.id); setSent(text); })}>
+              <Library aria-hidden /> {act.pending ? "Đang gửi…" : "Đề xuất vào ngân hàng chung"}
+            </Button>
+            <span className="text-xs text-muted-foreground">Gửi một bản sao cho quản trị viên duyệt. Câu trong đề không đổi.</span>
+          </div>
+        )}
+        <ErrorBox error={act.error} />
+      </div>
     </div>
   );
 }

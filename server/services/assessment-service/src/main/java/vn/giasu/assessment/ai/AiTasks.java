@@ -111,6 +111,15 @@ public class AiTasks {
     @Scheduled(fixedDelayString = "${assessment.jobs.delay:60000}", initialDelayString = "${assessment.jobs.delay:60000}")
     public void failOverdue() { jdbc.sql(FAIL_OVERDUE).update(); }
 
+    /** What tutors wrote to AI and what they took or refused goes after 90 days; the numbers stay, and so do proposals that still wait. */
+    @Scheduled(fixedDelayString = "${assessment.retention.delay:3600000}", initialDelayString = "${assessment.jobs.delay:60000}")
+    public void removeOldTexts() {
+        jdbc.sql("DELETE FROM ai_proposals WHERE status <> 'PENDING' AND decided_at < app_now() - interval '90 days'").update();
+        jdbc.sql("""
+                UPDATE ai_tasks t SET request = '{}' WHERE finished_at < clock_timestamp() - interval '90 days' AND request <> '{}'
+                  AND NOT EXISTS (SELECT 1 FROM ai_proposals p WHERE p.task_id = t.id)""").update();
+    }
+
     public static ApiException notFound() { return new ApiException(HttpStatus.NOT_FOUND, "TASK_NOT_FOUND", "Không tìm thấy yêu cầu này"); }
 
     private <T> void run(UUID id, Supplier<T> ask, BiFunction<UUID, T, Outcome> write) {

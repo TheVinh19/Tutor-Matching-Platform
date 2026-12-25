@@ -95,6 +95,7 @@ class DraftController {
         }
     }
     record Assigned(UUID examId) {}
+    record Suggested(UUID questionId) {}
     private record Done(UUID id, String clientRequest) {}
     record RestoreRequest(@NotNull Integer revision) {}
     record DraftView(Draft draft, List<DraftQuestion> questions) {}
@@ -236,6 +237,23 @@ class DraftController {
         int version = drafts.bump(id);
         drafts.save(id, sameText ? wanted : wanted.byTutor(), version);
         return new QuestionView(drafts.question(id, questionId), version);
+    }
+
+    /** The text of now goes to the admins, who decide whether every tutor may use it. The draft stays as it is. */
+    @PostMapping("/{id}/questions/{questionId}/suggest-to-bank")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Transactional
+    Suggested suggest(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @PathVariable UUID questionId) {
+        Draft d = drafts.lock(id, caller(jwt)); // pressed twice: the second one finds the first
+        DraftQuestion q = drafts.question(id, questionId);
+        List<Issue> issues = DraftRules.check(List.of(q), true); // the bank's options are shown in any order
+        if (!DraftRules.ready(issues) || DraftRules.sample(q) || q.content().strip().length() < 5) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "QUESTION_NOT_READY", "Câu này chưa đề xuất được: "
+                    + issues.stream().filter(i -> i.level() == DraftRules.Level.ERROR || i.code().equals("MOCK")).map(Issue::message).findFirst().orElse("nội dung quá ngắn"));
+        }
+        UUID suggested = bank.suggest(questionId, d.tutorId());
+        if (suggested == null) throw new ApiException(HttpStatus.CONFLICT, "ALREADY_IN_BANK", "Câu này đã có trong ngân hàng chung hoặc đang chờ duyệt");
+        return new Suggested(suggested);
     }
 
     @PostMapping("/{id}/questions/bulk")

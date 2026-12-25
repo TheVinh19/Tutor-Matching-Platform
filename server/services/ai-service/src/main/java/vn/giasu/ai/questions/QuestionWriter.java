@@ -131,7 +131,7 @@ public class QuestionWriter {
         Map<String, Map<String, Object>> fields = AiSchema.fields();
         fields.put("ref", AiSchema.oneOf(questions.stream().map(Unsolved::ref).toList()));
         fields.put("correct", AiSchema.NUMBER);
-        Solved solved = ai.call(new Work(work.operation(), work.user(), work.role(), work.feature(), AiStep.QUESTION_SOLVE, work.config(), work.maxTokens()),
+        Solved solved = ai.call(work.at(AiStep.QUESTION_SOLVE),
                 new Ask(task, SOLVE, new ToSolve(spec.subject(), spec.level(), spec.grade(), questions), null,
                         AiSchema.answer(Map.of("answers", AiSchema.listOf(AiSchema.object(fields))))), left,
                 text -> AiAnswer.read(json, text, Solved.class, a -> a.answers() != null));

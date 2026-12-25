@@ -55,23 +55,29 @@ class AiAdminController {
                          @DecimalMin("0.01") @DecimalMax("100000") @Digits(integer = 6, fraction = 2) BigDecimal dailyCostLimitUsd) {}
     record FeatureRequest(@NotNull AiFeature feature, @NotNull @Pattern(regexp = "LEARNER|TUTOR") String role, @NotNull Boolean enabled,
                           @NotNull @Min(1) @Max(10000) Integer dailyLimit, @Min(1) @Max(50) Integer maxItems, @Min(256) @Max(65536) Integer maxOutputTokens) {}
-    /** With a provider: these settings, temperature left out for the model's own. Without: the saved ones. */
+    /** With a provider: these settings, temperature left out for the model's own. Without: the saved ones. guidance: tried with the fixed rules. */
     record PromptRequest(@NotBlank @Size(max = 4000) String prompt, AiProvider provider, @Size(max = 100) String model,
-                         @DecimalMin("0") @DecimalMax("2") @Digits(integer = 1, fraction = 2) BigDecimal temperature, @Min(1) @Max(8192) Integer maxTokens) {}
+                         @DecimalMin("0") @DecimalMax("2") @Digits(integer = 1, fraction = 2) BigDecimal temperature, @Min(1) @Max(8192) Integer maxTokens,
+                         @Size(max = 4000) String guidance) {}
     record PromptReply(String maskedPrompt, String response) {}
     /**
      * step and accountRole are null on rows from before features had steps. tokensOut includes tokensThinking. costUsd: an estimate; null when the
-     * model has no price or the provider named no tokens.
+     * model has no price or the provider named no tokens. promptVersion: the admin's guidance the call went out with. The texts go after 90 days.
      */
     record Entry(long id, UUID userId, String accountRole, AiFeature feature, AiStep step, UUID operationId, String provider, String model, String promptMasked,
                  String response, Integer tokensIn, Integer tokensOut, Integer tokensThinking, BigDecimal costUsd, Integer latencyMs, Status status,
-                 String errorMessage, OffsetDateTime createdAt) {}
+                 String errorMessage, Integer promptVersion, boolean outOfScope, OffsetDateTime createdAt) {}
     record EntryPage(List<Entry> items, int page, int size, long total) {}
     /** key: the day (byDay) or the feature (byFeature). error counts answers in the wrong form too. unpriced: calls costUsd leaves out. */
     record Usage(String key, long total, long ok, long error, long blocked, long tokensIn, long tokensOut, BigDecimal costUsd, long unpriced) {}
+    /** Calls of one kind that failed the same way; lastReason: of the latest one. */
+    record Failures(AiFeature feature, AiStep step, String provider, Status status, long total, String lastReason, OffsetDateTime lastAt) {}
+    record Days(LocalDate from, LocalDate to) {
+        Map<String, Object> params() { return range(from, to); }
+    }
     record Summary(LocalDate from, LocalDate to, Usage total, List<Usage> byDay, List<Usage> byFeature) {}
     /**
-     * The counts are for all features together; features holds the caller's own. simulated: the caller gets the mock provider's answers.
+     * enabled: false for an account an admin has blocked too, message says which. The counts are for all features together; features holds the caller's own. simulated: the caller gets the mock provider's answers.
      * consentRequired: the caller has to agree to the AI terms first. heldOperations: those with a use that is taken but neither spent nor given back.
      */
     record StatusView(boolean enabled, String message, boolean simulated, boolean consentRequired, int dailyLimit, int usedToday, int remainingToday,
@@ -107,7 +113,8 @@ class AiAdminController {
         int used = limits.usedToday(caller(jwt));
         List<State> features = limits.states(caller(jwt), jwt.getClaimAsString("role"));
         boolean asked = rollout.needsConsent(c, caller(jwt));
-        return new StatusView(c.enabled(), c.enabled() ? null : AiLimits.DISABLED, !asked && rollout.pick(c, caller(jwt)).simulated(),
+        boolean blocked = limits.isBlocked(caller(jwt));
+        return new StatusView(c.enabled() && !blocked, !c.enabled() ? AiLimits.DISABLED : blocked ? AiLimits.BLOCKED : null, !asked && rollout.pick(c, caller(jwt)).simulated(),
                 asked && !features.isEmpty(), c.dailyLimitPerUser(), used, Math.max(0, c.dailyLimitPerUser() - used), AiLimits.resetAt(), features,
                 limits.held(caller(jwt)));
     }
@@ -145,7 +152,7 @@ class AiAdminController {
             c = c.with(r.provider(), r.model(), r.temperature(), r.maxTokens() == null ? c.maxTokens() : r.maxTokens());
         }
         try {
-            return new PromptReply(PiiMasker.mask(r.prompt()), ai.tryOut(caller(jwt), c, r.prompt()));
+            return new PromptReply(PiiMasker.mask(r.prompt()), ai.tryOut(caller(jwt), c, r.prompt(), r.guidance()));
         } catch (AiFailure e) {
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "AI_UNAVAILABLE", "AI đang gặp sự cố, vui lòng thử lại sau.",
                     Map.of("reason", PiiMasker.mask(e.getMessage())));
@@ -178,12 +185,8 @@ class AiAdminController {
     @PreAuthorize("hasRole('ADMIN')")
     Summary summary(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
                     @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
-        LocalDate end = to != null ? to : LocalDate.now(AiLimits.ZONE);
-        LocalDate start = from != null ? from : end.minusDays(SUMMARY_DAYS - 1);
-        if (end.isBefore(start) || ChronoUnit.DAYS.between(start, end) >= MAX_SUMMARY_DAYS) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_RANGE", "Khoảng ngày phải từ 1 đến " + MAX_SUMMARY_DAYS + " ngày");
-        }
-        Map<String, Object> range = range(start, end);
+        Days days = lastDays(from, to);
+        Map<String, Object> range = days.params();
         String priced = LOGS + AiCosts.PRICE + RANGE;
         Usage total = jdbc.sql("SELECT 'TOTAL' AS key, " + COUNTS + priced).params(range).query(Usage.class).single();
         List<Usage> byFeature = jdbc.sql("SELECT l.feature AS key, " + COUNTS + priced + " GROUP BY l.feature ORDER BY l.feature").params(range)
@@ -192,8 +195,28 @@ class AiAdminController {
                  FROM generate_series(cast(:from AS timestamp), cast(:to AS timestamp), interval '1 day') d
                  LEFT JOIN ai_logs l ON l.created_at >= d AT TIME ZONE 'Asia/Ho_Chi_Minh'
                                     AND l.created_at < (d + interval '1 day') AT TIME ZONE 'Asia/Ho_Chi_Minh'
-                """ + AiCosts.PRICE + " GROUP BY d ORDER BY d").param("from", start).param("to", end).query(Usage.class).list();
-        return new Summary(start, end, total, byDay, byFeature);
+                """ + AiCosts.PRICE + " GROUP BY d ORDER BY d").param("from", days.from()).param("to", days.to()).query(Usage.class).list();
+        return new Summary(days.from(), days.to(), total, byDay, byFeature);
+    }
+
+    /** What failed, the most frequent first; the same days as the summary. */
+    @GetMapping("/api/v1/ai/admin/usage/errors")
+    @PreAuthorize("hasRole('ADMIN')")
+    List<Failures> errors(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+                          @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        return jdbc.sql("SELECT l.feature, l.step, l.provider, l.status, count(*) AS total, (array_agg(l.error_message ORDER BY l.created_at DESC))[1] AS last_reason,"
+                + " max(l.created_at) AS last_at" + LOGS + RANGE + " AND l.status IN ('ERROR', 'INVALID') GROUP BY l.feature, l.step, l.provider, l.status"
+                + " ORDER BY total DESC, last_at DESC").params(lastDays(from, to).params()).query(Failures.class).list();
+    }
+
+    /** The last 14 days unless given; 400 INVALID_RANGE for more than 92. */
+    static Days lastDays(LocalDate from, LocalDate to) {
+        LocalDate end = to != null ? to : LocalDate.now(AiLimits.ZONE);
+        LocalDate start = from != null ? from : end.minusDays(SUMMARY_DAYS - 1);
+        if (end.isBefore(start) || ChronoUnit.DAYS.between(start, end) >= MAX_SUMMARY_DAYS) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_RANGE", "Khoảng ngày phải từ 1 đến " + MAX_SUMMARY_DAYS + " ngày");
+        }
+        return new Days(start, end);
     }
 
     private ConfigView view(Config c) {

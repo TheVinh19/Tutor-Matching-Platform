@@ -24,11 +24,13 @@ import vn.giasu.common.web.ApiException;
 class AiLimits {
     static final ZoneId ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
     static final String DISABLED = "AI đang tạm tắt, vui lòng thử lại sau.";
+    static final String BLOCKED = "Tài khoản của bạn đang bị khóa chức năng AI. Liên hệ CSKH nếu bạn cần hỗ trợ.";
 
     /** maxItems and maxOutputTokens as in ai_features, null when not set. */
     record Rule(AiFeature feature, String role, boolean enabled, int dailyLimit, Integer maxItems, Integer maxOutputTokens) {}
     /** What is left today for one feature, the account's own limit included. */
     record State(AiFeature feature, boolean enabled, int dailyLimit, int usedToday, int remainingToday, Integer maxItems) {}
+    record BlockedAccount(UUID accountId, String reason, UUID blockedBy, OffsetDateTime blockedAt) {}
     private record Used(int all, int feature) {}
     private record Operation(UUID userId, AiFeature feature, String status, String[] steps) {}
 
@@ -66,6 +68,24 @@ class AiLimits {
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "FEATURE_DISABLED", "Chức năng AI này đang tạm tắt.");
         }
     }
+
+    /** 403 AI_BLOCKED for an account an admin keeps away from AI. The reason is for admins only. */
+    void requireNotBlocked(UUID user) { if (isBlocked(user)) throw new ApiException(HttpStatus.FORBIDDEN, "AI_BLOCKED", BLOCKED); }
+
+    boolean isBlocked(UUID user) {
+        return jdbc.sql("SELECT EXISTS (SELECT 1 FROM ai_blocked_accounts WHERE account_id = ?)").param(user).query(Boolean.class).single();
+    }
+
+    List<BlockedAccount> blockedAccounts() {
+        return jdbc.sql("SELECT account_id, reason, blocked_by, blocked_at FROM ai_blocked_accounts ORDER BY blocked_at DESC").query(BlockedAccount.class).list();
+    }
+
+    void block(UUID account, String reason, UUID by) {
+        jdbc.sql("INSERT INTO ai_blocked_accounts (account_id, reason, blocked_by) VALUES (?, ?, ?) ON CONFLICT (account_id) DO UPDATE SET reason = excluded.reason")
+                .params(account, reason, by).update();
+    }
+
+    void unblock(UUID account) { jdbc.sql("DELETE FROM ai_blocked_accounts WHERE account_id = ?").param(account).update(); }
 
     /** Takes one of today's uses and returns how many are left; 429 DAILY_LIMIT when there is none. */
     @Transactional

@@ -38,6 +38,20 @@ public class QuestionBank {
                 .param("level", level).param("tutor", tutor).query(Integer.class).single() > 0;
     }
 
+    /** Puts a copy of a complete draft question into the shared bank, waiting for an admin. Null when the bank already has it, waiting or approved. */
+    public UUID suggest(UUID draftQuestion, UUID tutor) {
+        return jdbc.sql("""
+                INSERT INTO questions (id, subject_code, level_code, grade, topic_id, topic, difficulty, content, option_a, option_b, option_c, option_d, correct,
+                    explanation, source, origin, status, created_by)
+                SELECT gen_random_uuid(), d.subject_code, d.level_code, t.grade, t.id, t.name, q.difficulty, q.content, q.option_a, q.option_b, q.option_c, q.option_d,
+                    q.correct, q.explanation, 'Gia sư đề xuất', CASE WHEN q.origin = 'AI' THEN 'AI' ELSE 'TUTOR' END, 'PENDING', :tutor
+                FROM draft_questions q JOIN exam_drafts d ON d.id = q.draft_id JOIN topics t ON t.id = q.topic_id
+                WHERE q.id = :question AND NOT EXISTS (SELECT 1 FROM questions b WHERE b.owner_tutor_id IS NULL AND b.status IN ('PENDING', 'APPROVED')
+                    AND b.subject_code = d.subject_code AND b.level_code = d.level_code AND b.content = q.content
+                    AND ARRAY[b.option_a, b.option_b, b.option_c, b.option_d] @> ARRAY[q.option_a, q.option_b, q.option_c, q.option_d])
+                RETURNING id""").param("tutor", tutor).param("question", draftQuestion).query(UUID.class).optional().orElse(null);
+    }
+
     /** Easy/medium/hard targets 30/50/20%; a short bucket is filled from the others; final order shuffled. */
     public static List<UUID> pick(List<Candidate> candidates, int n, Random rnd) {
         Map<Integer, List<Candidate>> buckets = new HashMap<>();

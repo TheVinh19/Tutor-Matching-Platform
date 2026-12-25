@@ -168,7 +168,7 @@ function Workbench({ store, draft, questions }: { store: DraftStore; draft: Draf
               <QuestionCard key={q.id} q={q} points={`${fmtScore(Math.round((q.maxPoints ?? (10 - essay) / choiceCount) * 100) / 100)}đ`} count={questions.length} topics={topics}
                 issues={byQuestion[q.id] ?? NO_ISSUES} theirs={store.conflicts[q.id]} proposal={changes.get(q.id)} busy={assistant.running !== null}
                 open={open === q.id && !readOnly} selected={chosen.includes(q.id)} readOnly={readOnly}
-                onEdit={store.edit} onResolve={store.resolve} onDecide={assistant.decide} onAgain={assistant.again} onOpen={setOpen} onSelect={select} onMove={onMove} />
+                onEdit={store.edit} onSuggest={store.suggest} onResolve={store.resolve} onDecide={assistant.decide} onAgain={assistant.again} onOpen={setOpen} onSelect={select} onMove={onMove} />
             ))}
           </ol>
           {!readOnly && byTask.length > 0 && (

@@ -1,5 +1,5 @@
 import type { ChargeKind, ChargeStatus, EvidenceKind, FundKind, FundStatus, LedgerState, OrderStatus, PayoutLineResult, PayoutStatus, PracticeMode, PracticeSession, ReceiptStatus, ReconcileKind, ReconcileSource, ReconcileStatus, RecoveryView, Refund, RefundReason, WaitingReceipt,
-  AiCallStatus, AiFeature, AiMinorsRule, AiProvider, AnswerPolicy, CaseInfo, CaseOutcome, Channel, DraftVersion, ExamKind, ExamState, ExpEntry, LearningReport, Mode, PlanStatus, ProfileStatus, QuestionStatus, RankFlag, ReportSection, ReviewStatus, SessionStatus, Strike,
+  AiCallStatus, AiFeature, AiMinorsRule, AiPrompt, AiProvider, AiTaskKind, AnswerPolicy, CaseInfo, CaseOutcome, Channel, DraftVersion, ExamKind, ExamState, ExpEntry, LearningReport, Mode, PlanStatus, ProfileStatus, QuestionStatus, RankFlag, ReportSection, ReviewStatus, SessionStatus, Strike,
   StrikeProposal, TicketCategory, TicketStatus, Topic, Trend,
 } from "@/types/api";
 
@@ -192,5 +192,11 @@ export const AI_FEATURE: Record<AiFeature, string> = {
 export const AI_MINORS_RULE: Record<AiMinorsRule, string> = {
   NOT_ALLOWED: "Không cho người dưới 18 tuổi dùng", GUARDIAN_CONSENT: "Cần cha mẹ hoặc người giám hộ đồng ý", SAFEGUARDS: "Cần biện pháp bảo vệ người dưới 18 tuổi",
   NONE: "Không có điều kiện về tuổi",
+};
+export const AI_PROMPT_STATUS: Record<AiPrompt["status"], [string, Tone]> = {
+  DRAFT: ["Nháp", "warning"], ACTIVE: ["Đang dùng", "success"], ARCHIVED: ["Đã thay", "outline"],
+};
+export const AI_TASK_KIND: Record<AiTaskKind, string> = {
+  GENERATE: "Tạo câu mới", ADD: "Thêm câu", REPLACE: "Thay câu", ADJUST: "Chỉnh câu", DISTRACTORS: "Đáp án nhiễu", EXPLANATION: "Lời giải", METADATA: "Chủ đề, độ khó", TOTAL: "Tất cả",
 };
 export const AI_STATUS: Record<AiCallStatus, string> = { OK: "Thành công", ERROR: "Lỗi", INVALID: "Sai định dạng", BLOCKED: "Bị chặn" };

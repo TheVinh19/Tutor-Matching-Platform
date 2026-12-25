@@ -73,7 +73,7 @@ public class AiClient {
     /** ai-service stops by itself after 150 seconds and sends what it has. */
     private static final Duration LONGEST = Duration.ofSeconds(180);
     /** Refusals written for the person who asked. Any other error is between the services. */
-    private static final Set<String> FOR_THE_PERSON = Set.of("AI_CONSENT_REQUIRED", "LEARNER_CONSENT_REQUIRED", "OPERATION_REPEATED", "OUT_OF_SCOPE",
+    private static final Set<String> FOR_THE_PERSON = Set.of("AI_BLOCKED", "AI_CONSENT_REQUIRED", "LEARNER_CONSENT_REQUIRED", "OPERATION_REPEATED", "OUT_OF_SCOPE",
             "DAILY_LIMIT", "AI_DISABLED", "FEATURE_DISABLED", "AI_UNAVAILABLE", "AI_BAD_FORMAT", "TOO_MANY_ITEMS");
 
     private final RestClient client;

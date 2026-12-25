@@ -89,7 +89,7 @@ class AiClientTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"403, AI_CONSENT_REQUIRED", "409, OPERATION_REPEATED", "422, OUT_OF_SCOPE", "429, DAILY_LIMIT", "503, AI_DISABLED", "503, FEATURE_DISABLED",
+    @CsvSource({"403, AI_BLOCKED", "403, AI_CONSENT_REQUIRED", "409, OPERATION_REPEATED", "422, OUT_OF_SCOPE", "429, DAILY_LIMIT", "503, AI_DISABLED", "503, FEATURE_DISABLED",
             "503, AI_BAD_FORMAT", "503, AI_UNAVAILABLE", "400, TOO_MANY_ITEMS"})
     void aRefusalMeantForTheTutorIsPassedOn(int code, String reason) {
         status = code;
