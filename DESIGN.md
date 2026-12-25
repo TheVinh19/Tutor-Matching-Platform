@@ -58,7 +58,7 @@ Breakpoint: dưới 768px một cột, `px-4`; từ 768px `px-6`; từ 1024px hi
 |---|---|---|
 | `PageTitle` | `components/common.tsx` | Tiêu đề trang workspace, hành động chính bên phải. |
 | `ProfileHeader` | `components/profile-header.tsx` | Đầu trang hồ sơ của chính người dùng: chữ cái đầu, tên là `h1`, mô tả, badge. Dùng thay `PageTitle`. |
-| `AccountMenu` | `components/layout/account-menu.tsx` | Menu tài khoản ở góc phải. Đăng xuất xóa phần chưa gửi được lên máy chủ của tài khoản đó khỏi trình duyệt (`lib/keep.ts`), nên hỏi lại khi còn phần như vậy. |
+| `AccountMenu` | `components/layout/account-menu.tsx` | Menu tài khoản ở góc phải. Đăng xuất xóa phần chưa gửi được lên máy chủ của tài khoản đó khỏi trình duyệt (`lib/keep.ts`), nên hỏi lại khi còn phần như vậy. Chỉ xóa và rời trang khi máy chủ xác nhận đã đăng xuất (`lib/logout.ts`); chưa được thì ở lại trang và báo lỗi. |
 | `StatCard` | `components/common.tsx` | Thẻ số liệu pastel; có `href` thì cả thẻ là link. |
 | `TabBar` | `components/common.tsx` | Hàng tab trong một trang; tab đang chọn là nút đặc. Nơi dùng tự dựng phần nội dung. |
 | `Modal` | `components/modal.tsx` | Hộp thoại có tiêu đề, nội dung cuộn bên trong, `wide` cho danh sách dài. Nội dung chỉ được dựng khi mở. Đóng thì trả focus về nút đã mở, hoặc về phần tử `focusAfter` chỉ ra. |

@@ -13,7 +13,8 @@ import { appNow } from "@/lib/app-time";
 import { cn } from "@/lib/utils";
 import { chosen, type Answer } from "@/features/assessment/answers";
 import { ResultView } from "@/features/assessment/result-view";
-import { isOver, useAttempt } from "@/features/assessment/use-attempt";
+import { isOver } from "@/features/assessment/attempt-sync";
+import { useAttempt } from "@/features/assessment/use-attempt";
 import type { Saving } from "@/features/assessment/composer/use-draft";
 import type { AttemptItem, AttemptView, Choice, Exam, ExamResult, ExamView } from "@/types/api";
 

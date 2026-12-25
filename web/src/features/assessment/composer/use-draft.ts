@@ -2,9 +2,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { keep, kept } from "@/lib/keep";
+import { assigning, type AssignOptions } from "./assigning";
 import { change, patchOf, rebase, reopen, saved, sending, withEdit, without, type Edits, type QuestionFields } from "./edits";
 import { changeOf, completeOrder, EMPTY_HISTORY, fieldsOf, moved, push, remap, takeRedo, takeUndo, type History, type Op, type Step } from "./history";
-import type { AiDecision, AnswerPolicy, Draft, DraftQuestion, DraftView } from "@/types/api";
+import type { AiDecision, Draft, DraftQuestion, DraftView } from "@/types/api";
 
 type State = {
   view: DraftView | null;
@@ -14,8 +15,6 @@ type State = {
   history: History;
 };
 export type Saving = { kind: "saved"; at: number | null } | { kind: "saving" } | { kind: "offline" } | { kind: "refused"; message: string };
-/** Without openAt the exam is open at once, without dueAt it has no due time. */
-export type AssignOptions = { planId: string; shuffleOptions: boolean; openAt?: string; dueAt?: string; answerPolicy: AnswerPolicy; acceptMock: boolean };
 type BulkAction = "DELETE" | "DUPLICATE" | "LOCK" | "UNLOCK" | "SET_DIFFICULTY" | "SET_TOPIC";
 
 const SAVE_AFTER_MS = 800;
@@ -39,6 +38,7 @@ export function useDraft(id: string, accountId: string) {
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const stored = useRef(true);
+  const [exams] = useState(() => assigning(accountId, id, (body) => api(`${base}/assign`, { method: "POST", body })));
 
   const update = useCallback((patch: Partial<State>) => {
     now.current = { ...now.current, ...patch };
@@ -115,7 +115,7 @@ export function useDraft(id: string, accountId: string) {
   useEffect(() => {
     enqueue(load).then(soon, setLoadError);
     const online = () => soon();
-    const leaving = (e: BeforeUnloadEvent) => { if (!stored.current && Object.keys(now.current.edits).length > 0) e.preventDefault(); };
+    const leaving = (e: BeforeUnloadEvent) => { if ((!stored.current && Object.keys(now.current.edits).length > 0) || exams.onlyHere()) e.preventDefault(); };
     window.addEventListener("online", online);
     window.addEventListener("beforeunload", leaving);
     return () => {
@@ -124,7 +124,7 @@ export function useDraft(id: string, accountId: string) {
       window.removeEventListener("online", online);
       window.removeEventListener("beforeunload", leaving);
     };
-  }, [enqueue, load, send, soon]);
+  }, [enqueue, exams, load, send, soon]);
   const reload = useCallback(() => enqueue(load).then(() => setLoadError(null), setLoadError), [enqueue, load]);
 
   /** Changes fields of one question now and saves them soon. typing names the field, so one burst of typing is one step to undo. */
@@ -304,15 +304,12 @@ export function useDraft(id: string, accountId: string) {
     await act((draft) => api(`${base}/versions/${no}/restore`, { method: "POST", body: { revision: draft.revision } }), true);
     update({ history: EMPTY_HISTORY });
   }, [act, base, update]);
-  /** The button pressed again after a lost reply sends the same id, so the learner gets one exam. */
-  const assigning = useRef<{ what: string; id: string } | null>(null);
-  const assign = useCallback((options: AssignOptions) => request(async (draft) => {
-    const body = { revision: draft.revision, ...options };
-    const what = JSON.stringify(body);
-    if (assigning.current?.what !== what) assigning.current = { what, id: crypto.randomUUID() };
-    await api<{ examId: string }>(`${base}/assign`, { method: "POST", body: { clientRequestId: assigning.current.id, ...body } });
-    assigning.current = null;
-  }, true), [base, request]);
+  /** waiting: the last request while nobody knows whether the learner got the exam; it is sent again or dropped before another one can start. */
+  const assign = useMemo(() => ({
+    waiting: exams.waiting, drop: exams.drop,
+    start: (options: AssignOptions) => request((draft) => exams.start(options, draft.revision), true),
+    again: (requestId: string) => request(() => exams.again(requestId)),
+  }), [exams, request]);
 
   const { view, edits, conflicts, history } = state;
   return useMemo(() => ({

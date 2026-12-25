@@ -156,8 +156,17 @@ function AssignForm({ draft, onClose, issues, shuffle, onShuffle, onAssign, onSh
   const [dueAt, setDueAt] = useState("");
   const [policy, setPolicy] = useState<AnswerPolicy>("AFTER_SUBMIT");
   const [acceptMock, setAcceptMock] = useState(false);
-  const [done, setDone] = useState(false);
+  const [done, setDone] = useState<{ openAt?: string } | null>(null);
+  const [waiting, setWaiting] = useState(onAssign.waiting);
   const assign = useAction();
+  const give = (send: () => Promise<void>, openAt?: string) => void assign.run(async () => {
+    try {
+      await send();
+      setDone({ openAt });
+    } finally {
+      setWaiting(onAssign.waiting());
+    }
+  });
   const now = toInputTime(new Date(appNow()).toISOString());
   const errors = issues.filter((i) => i.level === "ERROR");
   const samples = issues.filter((i) => i.code === "MOCK").length;
@@ -166,12 +175,30 @@ function AssignForm({ draft, onClose, issues, shuffle, onShuffle, onAssign, onSh
     return (
       <div className="grid gap-4 text-sm">
         <p role="status">
-          Đã giao bài. Học sinh nhận được thông báo và làm được bài {openAt > now ? `từ ${fmtDateTime(fromInputTime(openAt))}` : "ngay"}. Sửa đề từ giờ không ảnh hưởng tới bài đã giao.
+          Đã giao bài. Học sinh nhận được thông báo và làm được bài {done.openAt && Date.parse(done.openAt) > appNow() ? `từ ${fmtDateTime(done.openAt)}` : "ngay"}. Sửa đề từ giờ không ảnh hưởng tới bài đã giao.
         </p>
         <div className="flex flex-wrap gap-2">
           <Link href="/tutor/exams" className={buttonVariants()}>Xem bài đã giao</Link>
           <Button variant="outline" onClick={onClose}>Ở lại trang soạn đề</Button>
         </div>
+      </div>
+    );
+  }
+  if (waiting) {
+    const to = periods?.find((p) => p.id === waiting.planId);
+    return (
+      <div className="grid gap-4 text-sm">
+        <div className="grid gap-1 rounded-lg border border-warning/40 bg-warning-soft p-3">
+          <p className="font-medium text-heading">Lần giao trước chưa có phản hồi</p>
+          <p>Chưa rõ học sinh đã nhận bài chưa. Gửi lại đúng lần giao đó thì học sinh vẫn chỉ có một bài.</p>
+          {to && <p>{periodLabel(to)}{waiting.dueAt && ` · Hạn nộp ${fmtDateTime(waiting.dueAt)}`}</p>}
+        </div>
+        <ErrorBox error={assign.error} />
+        <div className="flex flex-wrap gap-2">
+          <Button autoFocus disabled={assign.pending} onClick={() => give(() => onAssign.again(waiting.clientRequestId), waiting.openAt)}>{assign.pending ? "Đang gửi…" : "Gửi lại"}</Button>
+          <Button variant="outline" disabled={assign.pending} onClick={() => { onAssign.drop(waiting.clientRequestId); setWaiting(onAssign.waiting()); }}>Bỏ lần giao này</Button>
+        </div>
+        <p className="text-muted-foreground">Trước khi bỏ, xem <Link href="/tutor/exams" className="text-primary hover:underline">Bài đã giao</Link> để biết học sinh có bài chưa.</p>
       </div>
     );
   }
@@ -186,10 +213,8 @@ function AssignForm({ draft, onClose, issues, shuffle, onShuffle, onAssign, onSh
   return (
     <form className="grid gap-4 text-sm" onSubmit={(e) => {
       e.preventDefault();
-      if (plan) void assign.run(async () => {
-        await onAssign({ planId: plan.id, shuffleOptions: shuffle, openAt: fromInputTime(openAt), dueAt: fromInputTime(dueAt), answerPolicy: policy, acceptMock });
-        setDone(true);
-      });
+      const opens = fromInputTime(openAt);
+      if (plan) give(() => onAssign.start({ planId: plan.id, shuffleOptions: shuffle, openAt: opens, dueAt: fromInputTime(dueAt), answerPolicy: policy, acceptMock }), opens);
     }}>
       <Field label="Kỳ học" hint={lost ? "Kỳ học của đề không còn nhận bài này. Chọn kỳ khác nếu vẫn muốn giao." : undefined}>
         <NativeSelect required value={plan?.id ?? ""} onChange={(e) => setChosen(e.target.value)}>

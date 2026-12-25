@@ -166,7 +166,7 @@ export type AttemptSummary = {
   submitKind: "LEARNER" | "AUTO" | null; /** Out of 10; null until submitted. */ score: number | null;
 };
 export type ExamView = { exam: Exam; attempt: AttemptSummary | null; state: ExamState };
-export type AttemptItem = { position: number; topic: string; content: string; options: string[]; chosen: Choice | null; version: number };
+export type AttemptItem = { position: number; topic: string; content: string; options: string[]; chosen: Choice | null; version: number; answerId: string | null };
 /** now: the server's business time, because the clock of this device may be wrong. */
 export type AttemptView = { attemptId: string; examId: string; deadlineAt: string; now: string; items: AttemptItem[] };
 export type Choice = "A" | "B" | "C" | "D";
@@ -325,6 +325,8 @@ export type AiPrice = { provider: AiProvider; model: string; inputUsdPerMillion:
 export type AiStatus = {
   enabled: boolean; message: string | null; simulated: boolean; consentRequired: boolean; dailyLimit: number; usedToday: number; remainingToday: number; resetAt: string;
   features: { feature: AiFeature; enabled: boolean; dailyLimit: number; usedToday: number; remainingToday: number; maxItems: number | null }[];
+  /** Operations that have taken a use and not spent it yet. After ten minutes the use goes back. */
+  heldOperations: string[];
 };
 /** kind and agreedAt are null when this text has not been agreed to. */
 export type AiConsent = { textVersion: string; text: string[]; kind: "ADULT" | "GUARDIAN" | null; agreedAt: string | null };

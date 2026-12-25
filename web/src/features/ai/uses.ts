@@ -6,7 +6,10 @@ export function usesLeft(status: AiStatus, feature: AiFeature): number {
   return own ? Math.min(own.remainingToday, status.remainingToday) : 0;
 }
 
-/** Why the feature cannot be used now; null when it can. held: an operation under way has its use already. */
+/** Whether the operation still has its use. The id alone does not say so: a use nobody goes on with is given back. */
+export const isHeld = (status: AiStatus, operationId: string | undefined) => operationId !== undefined && status.heldOperations.includes(operationId);
+
+/** Why the feature cannot be used now; null when it can. held: an operation under way has its use already, see isHeld. */
 export function blocked(status: AiStatus, feature: AiFeature, held = false): "OFF" | "FEATURE_OFF" | "NO_USES" | null {
   if (!status.enabled) return "OFF";
   if (!status.features.some((f) => f.feature === feature && f.enabled)) return "FEATURE_OFF";

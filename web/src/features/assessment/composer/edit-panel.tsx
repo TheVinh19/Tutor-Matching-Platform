@@ -6,7 +6,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ErrorBox, useAction } from "@/components/common";
 import { MathText } from "@/components/math-text";
 import { AiClosed } from "@/features/ai/ai-closed";
-import { blocked } from "@/features/ai/uses";
+import { blocked, isHeld } from "@/features/ai/uses";
 import { fmtDateTime } from "@/lib/api";
 import { doing, inWords, runs, scopeOf } from "./scope";
 import type { Assistant } from "./assistant";
@@ -37,6 +37,15 @@ const featureOf = (action: AiAction): AiFeature => (action === "REVIEW" ? "REVIE
 export function EditSection({ ai, status, questions, chosen }: { ai: Assistant; status: AiStatus; questions: DraftQuestion[]; chosen: string[] }) {
   const { edit: { message, ask }, setEdit, start } = ai;
   if (ask) {
+    const held = isHeld(status, ask.operationId);
+    if (blocked(status, featureOf(ask.action), held)) {
+      return (
+        <section aria-label="Sửa câu trong đề" className="grid gap-3">
+          <AiClosed status={status} feature={featureOf(ask.action)} held={held}>Bạn vẫn sửa tay như thường.</AiClosed>
+          <Button variant="outline" className="w-fit" onClick={() => setEdit({ message, ask: null })}>Quay lại</Button>
+        </section>
+      );
+    }
     return (
       <Confirm ask={ask} questions={questions} max={status.features.find((f) => f.feature === featureOf(ask.action))?.maxItems ?? 50} running={ai.running !== null}
         onBack={() => setEdit({ message, ask: null })}

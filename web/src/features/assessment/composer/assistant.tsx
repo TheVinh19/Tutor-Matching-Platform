@@ -9,7 +9,7 @@ import { ErrorBox, Field, Skeleton, useAction } from "@/components/common";
 import { DIFFICULTY_LABEL } from "@/config/labels";
 import { AiClosed } from "@/features/ai/ai-closed";
 import { AiConsentDialog, useAiStatus } from "@/features/ai/ai-consent";
-import { blocked, usesLeft } from "@/features/ai/uses";
+import { blocked, isHeld, usesLeft } from "@/features/ai/uses";
 import { topicLabel } from "@/features/assessment/topics";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtDateTime } from "@/lib/api";
@@ -22,8 +22,10 @@ import type { DraftStore } from "./use-draft";
 import type { AiAction, AiIntent, AiPlan, AiProposal, AiStatus, AiTask, AiWork, Draft, DraftQuestion, Topic } from "@/types/api";
 
 const POLL_MS = 2000;
+/** How often to ask whether a use is still held, while a form counts on it. */
+const HELD_MS = 60_000;
 
-/** operationId: of the sentence AI read for this form; the questions that follow belong to the same use. */
+/** operationId: of the sentence AI read for this form; the questions that follow belong to the same use, as long as it is held. */
 type Form = { sentence: string; changed: Partial<Wish>; operationId?: string };
 /** operationId: of the sentence AI read before. missingOf, with GENERATE: only what that task could not get. The rest goes with the other actions. */
 type Order = { action: AiAction; operationId?: string; missingOf?: string; questionIds?: string[]; instruction?: string };
@@ -67,11 +69,25 @@ export function useAssistant(draft: Draft, store: DraftStore) {
   const { revision } = draft;
   useEffect(() => { if (waiting) void reload(); }, [waiting, revision, reload]);
 
+  // A use that waits for the next step is given back after a while, and another tab may take it.
+  const operationId = form.operationId ?? edit.ask?.operationId;
+  useEffect(() => {
+    if (!operationId) return;
+    const look = () => void reloadStatus();
+    const timer = setInterval(look, HELD_MS);
+    window.addEventListener("focus", look);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", look);
+    };
+  }, [operationId, reloadStatus]);
+
+  // Both wait for the status, which says that the use of this operation is held.
   const plan = useCallback((message: string) =>
-    api<AiPlan>(`${base}/ai-plan`, { method: "POST", body: { message } }).finally(() => void reloadStatus()), [base, reloadStatus]);
+    api<AiPlan>(`${base}/ai-plan`, { method: "POST", body: { message } }).finally(reloadStatus), [base, reloadStatus]);
   /** questionIds: those the tutor named already. */
   const intent = useCallback((message: string, questionIds: string[]) =>
-    api<AiIntent>(`${base}/ai-intent`, { method: "POST", body: { message, questionIds } }).finally(() => void reloadStatus()), [base, reloadStatus]);
+    api<AiIntent>(`${base}/ai-intent`, { method: "POST", body: { message, questionIds } }).finally(reloadStatus), [base, reloadStatus]);
   /** The sentence turned out to ask for new questions. */
   const addInstead = useCallback((sentence: string) => {
     setForm({ sentence, changed: {} });
@@ -86,7 +102,8 @@ export function useAssistant(draft: Draft, store: DraftStore) {
         order.action !== "GENERATE");
       setSeen(taskId);
     } finally {
-      await Promise.all([reload(), reloadStatus()]); // after an error too: the task may have started, here or in another tab
+      await reload(); // after an error too: the task may have started, here or in another tab
+      await reloadStatus(); // last, so that the form is gone before the page can say that its use was the last one
     }
   }, [base, reload, reloadStatus, request]);
   /** The same wish once more, for the question as it is now. */
@@ -128,8 +145,8 @@ export function AssistantPanel({ ai, draft, questions, chosen, topics, onSave, o
   // With AI off, or no use left at all, one reason is enough for everything.
   const nothing = !status.enabled || status.remainingToday === 0;
   // A sentence AI has read holds the use for the step that follows, even when it was the last one.
-  const wishHeld = ai.form.operationId !== undefined;
-  const editHeld = status.enabled && ai.edit.ask?.operationId !== undefined;
+  const wishHeld = isHeld(status, ai.form.operationId);
+  const editHeld = status.enabled && isHeld(status, ai.edit.ask?.operationId);
   const create = (
     <>
       <AiClosed status={status} feature="GENERATE" held={wishHeld}>Bạn vẫn tự soạn và giao đề như thường.</AiClosed>
