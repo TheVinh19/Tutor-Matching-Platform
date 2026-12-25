@@ -27,6 +27,7 @@ import org.springframework.web.context.WebApplicationContext;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.json.JsonMapper;
+import vn.giasu.ai.Clients.Faq;
 import vn.giasu.ai.control.AiClient;
 import vn.giasu.ai.control.AiClient.Reply;
 import vn.giasu.ai.control.AiClient.Stop;
@@ -44,6 +45,7 @@ public abstract class AiPostgresTest {
     static { postgres.start(); } // not @Container: that would stop it after the first class while the cached context still uses it
 
     protected static final UUID ADMIN = UUID.randomUUID();
+    static final UUID MEET_FAQ = UUID.fromString("10000000-0000-0000-0000-000000000003");
 
     @Autowired protected WebApplicationContext context;
     @Autowired JwtIssuer issuer;
@@ -61,6 +63,11 @@ public abstract class AiPostgresTest {
             jdbc.sql("DELETE FROM " + table).update();
             jdbc.sql("INSERT INTO " + table + " SELECT * FROM first_" + table).update();
         }
+        // For every class: the assistant keeps the first FAQ it loads for minutes, and the classes share it in any order.
+        when(clients.faqs()).thenReturn(List.of(new Faq(MEET_FAQ, "Tôi xem link học online ở đâu?",
+                "Link Google Meet nằm ở thẻ buổi học trong Lịch học (nút Vào lớp học).", "meet, link học, online, vào lớp"),
+                // The word a hidden phone number is replaced with must not find this entry.
+                new Faq(UUID.randomUUID(), "Cập nhật phone ở đâu?", "Ô Liên hệ có mục nhập phone của bạn.", "phone, id, email")));
         when(model.complete(any(), any())).thenReturn(reply("câu trả lời của AI"));
         mvc = MockMvcBuilders.webAppContextSetup(context)
                 .addFilters(context.getBean("springSecurityFilterChain", jakarta.servlet.Filter.class)).build();

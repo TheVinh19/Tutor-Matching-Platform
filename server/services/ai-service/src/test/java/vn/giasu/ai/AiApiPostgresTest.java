@@ -18,11 +18,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import java.util.List;
 import java.util.UUID;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.ResultActions;
 import vn.giasu.ai.Clients.Exam;
-import vn.giasu.ai.Clients.Faq;
 import vn.giasu.ai.Clients.Gradebook;
 import vn.giasu.ai.Clients.GradebookEntry;
 import vn.giasu.ai.Clients.PlanSummary;
@@ -32,16 +30,6 @@ import vn.giasu.ai.control.AiClient.Stop;
 
 /** P17 assistant on real PostgreSQL; care, assessment and booking are mocked. */
 class AiApiPostgresTest extends AiPostgresTest {
-    static final UUID MEET_FAQ = UUID.fromString("10000000-0000-0000-0000-000000000003");
-
-    @BeforeEach
-    void faqs() {
-        when(clients.faqs()).thenReturn(List.of(new Faq(MEET_FAQ, "Tôi xem link học online ở đâu?",
-                "Link Google Meet nằm ở thẻ buổi học trong Lịch học (nút Vào lớp học).", "meet, link học, online, vào lớp"),
-                // The word a hidden phone number is replaced with must not find this entry.
-                new Faq(UUID.randomUUID(), "Cập nhật phone ở đâu?", "Ô Liên hệ có mục nhập phone của bạn.", "phone, id, email")));
-    }
-
     String ask(UUID who, String question) throws Exception {
         return call(post("/api/v1/ai/chat"), who, "LEARNER", "{\"question\":\"" + question + "\"}").andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
