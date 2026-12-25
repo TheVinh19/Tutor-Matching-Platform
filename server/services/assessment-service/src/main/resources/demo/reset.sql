@@ -1,6 +1,7 @@
 -- Demo reset (profile demo): back to the demo seed. Demo accounts use ids 00000000-0000-0000-0000-*, the seed plan
--- 10000000-0000-0000-0000-000000000001. Run by POST .../internal/demo/reset and by infra/postgres/clean-non-demo.ps1.
+-- 10000000-0000-0000-0000-000000000001, the sample questions 20000000-0000-0000-0000-*. The topic catalogue is kept.
+-- Run by POST .../internal/demo/reset and by infra/postgres/clean-non-demo.ps1.
 DELETE FROM attempt_items;
 DELETE FROM attempts;
 DELETE FROM exams;
-DELETE FROM questions;
+DELETE FROM questions WHERE id::text NOT LIKE '20000000-0000-0000-0000-%';

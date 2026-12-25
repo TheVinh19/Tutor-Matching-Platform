@@ -277,7 +277,7 @@ class ExamController {
     private List<Candidate> candidates(String subject, String level, UUID tutor, List<String> topics) {
         String sql = """
                 SELECT id, difficulty FROM questions WHERE status = 'APPROVED' AND subject_code = :subject AND level_code = :level
-                  AND (owner_tutor_id IS NULL OR owner_tutor_id = :tutor)""" + (topics.isEmpty() ? "" : " AND topic IN (:topics)");
+                  AND (owner_tutor_id IS NULL OR owner_tutor_id = :tutor)""" + (topics.isEmpty() ? "" : " AND topic_key(topic) IN (SELECT topic_key(t) FROM unnest(ARRAY[:topics]) t)");
         JdbcClient.StatementSpec spec = jdbc.sql(sql).param("subject", subject).param("level", level).param("tutor", tutor);
         if (!topics.isEmpty()) spec = spec.param("topics", topics);
         return spec.query(Candidate.class).list();

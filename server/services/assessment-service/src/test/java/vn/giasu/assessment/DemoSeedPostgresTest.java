@@ -1,0 +1,50 @@
+package vn.giasu.assessment;
+
+import static org.hamcrest.Matchers.hasSize;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.ActiveProfiles;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+
+/** Profile demo: the sample questions are there, usable, and still there after a demo reset. */
+@ActiveProfiles("demo")
+@DirtiesContext
+class DemoSeedPostgresTest extends ApiPostgresTest {
+    @Container @ServiceConnection
+    static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine"); // its own database: the reset empties it
+
+    @Test
+    void sampleQuestionsAreUsableAndSurviveAReset() throws Exception {
+        String sample = " FROM questions WHERE subject_code = 'TOAN' AND level_code = 'THCS' AND status = 'APPROVED' AND owner_tutor_id IS NULL";
+        List<Integer> perTopic = jdbc.sql("SELECT count(*)" + sample + " GROUP BY topic_id").query(Integer.class).list();
+        assertTrue(perTopic.size() >= 4 && perTopic.stream().mapToInt(n -> n).sum() >= 60, "per topic: " + perTopic);
+        assertEquals(0, jdbc.sql("SELECT count(*)" + sample + " AND (topic_id IS NULL OR grade IS NULL OR explanation = '')").query(Integer.class).single());
+        // Options are shuffled in an exam, so an explanation must not point at a letter; and the four options must differ.
+        assertEquals(List.of(), jdbc.sql("SELECT content" + sample + " AND explanation ~* '(đáp án|phương án|chọn) [ABCD]\\M'").query(String.class).list());
+        assertEquals(List.of(), jdbc.sql("SELECT content" + sample
+                + " AND (SELECT count(DISTINCT o) FROM unnest(ARRAY[option_a, option_b, option_c, option_d]) o) < 4").query(String.class).list());
+        Map<String, Object> letters = jdbc.sql("SELECT count(DISTINCT correct) AS n" + sample).query().singleRow();
+        assertEquals(4L, letters.get("n"));
+
+        UUID tutor = UUID.randomUUID();
+        call(post(API + "/internal/demo/reset"), UUID.randomUUID(), "SERVICE", null).andExpect(status().isOk());
+        UUID planId = UUID.randomUUID();
+        UUID learner = UUID.randomUUID();
+        plan(planId, learner, tutor, "TOAN", "CONFIRMED", null);
+        String exam = read(call(post(API + "/exams"), tutor, "TUTOR", """
+                {"planId":"%s","kind":"PLACEMENT","title":"Đầu vào","questionCount":30,"durationMinutes":45}""".formatted(planId))
+                .andExpect(status().isCreated()), "$.exam.id");
+        call(post(API + "/exams/" + exam + "/start"), learner, "LEARNER", null).andExpect(jsonPath("$.items", hasSize(30)));
+    }
+}

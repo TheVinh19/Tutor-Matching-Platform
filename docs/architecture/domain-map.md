@@ -94,7 +94,7 @@ Module trong khung: `inbox`, `email`, `templates`, `delivery`, `consumers`.
 
 Khảo thí là service con phục vụ dạy và học, làm đến mức 2 theo P16.
 
-- Sở hữu ngân hàng câu hỏi theo môn/cấp/chủ đề/độ khó, nguồn, người soạn/duyệt và phiên bản; câu AI sinh nháp chỉ dùng sau khi duyệt.
+- Sở hữu danh mục chủ đề (admin quản lý) và ngân hàng câu hỏi theo môn/cấp/chủ đề/độ khó, nguồn, người soạn/duyệt và phiên bản; câu AI sinh nháp chỉ dùng sau khi duyệt.
 - Sở hữu bài kiểm tra đầu kỳ, định kỳ, cuối kỳ do gia sư giao, lượt làm, điểm theo chủ đề và bảng điểm theo kỳ; nối lịch sử điểm khi gia hạn.
 - Đọc kỳ học và người tham gia từ booking qua API nội bộ để kiểm tra quyền giao bài/xem kết quả; không ghi database của booking.
 - Đề xuất (chưa áp dụng): điểm không ảnh hưởng nghiệm thu, tiền, EXP hay Hạng.

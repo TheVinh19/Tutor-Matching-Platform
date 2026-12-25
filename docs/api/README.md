@@ -232,11 +232,15 @@ Khảo thí mức 2 (P16). Kỳ học và hai bên đọc từ booking (`/intern
 
 | Method | Path | Quyền | Ghi chú |
 |---|---|---|---|
-| POST | `/api/v1/assessments/admin/questions` | ADMIN | `{subjectCode,levelCode,topic,difficulty 1-3,content,options[4],correct A-D,explanation?,source?}` → câu APPROVED |
-| POST | `/api/v1/assessments/admin/questions/import` | ADMIN | `{csv}` cột `subject,level,topic,difficulty,content,a,b,c,d,correct,explanation,source`, tối đa 1000 dòng; lỗi bất kỳ dòng nào → `400 INVALID_CSV` (`details` = `[{line,message}]`), không nhập dòng nào |
+| GET | `/api/v1/assessments/topics?subject&level&grade` | đã đăng nhập | chủ đề đang dùng, kèm `questionCount` (số câu đã duyệt trong ngân hàng chung); chủ đề không ghi lớp hợp với mọi lớp |
+| GET, POST | `/api/v1/assessments/admin/topics` | ADMIN | GET `?subject&level` gồm cả chủ đề đã ẩn. POST `{subjectCode,levelCode,grade?,name}`; trùng tên (không phân biệt hoa thường, khoảng trắng) → `409 TOPIC_EXISTS` |
+| PATCH | `/api/v1/assessments/admin/topics/{id}` | ADMIN | `{name?,status?: ACTIVE\|HIDDEN}`; đổi tên thì tên hiển thị của câu hỏi đổi theo; chủ đề đã gộp → `409 TOPIC_MERGED` |
+| POST | `/api/v1/assessments/admin/topics/{id}/merge` | ADMIN | `{intoId}`: chuyển câu hỏi sang chủ đề đích cùng môn và cấp, không hoàn tác được; bài đã làm giữ tên cũ |
+| POST | `/api/v1/assessments/admin/questions` | ADMIN | `{subjectCode,levelCode,topicId,difficulty 1-3,content,options[4],correct A-D,explanation?,source?}` → câu APPROVED; chủ đề sai môn hoặc cấp → `400 INVALID_TOPIC` |
+| POST | `/api/v1/assessments/admin/questions/import` | ADMIN | `{csv}` cột `subject,level,topic,difficulty,content,a,b,c,d,correct,explanation,source`, tối đa 1000 dòng; `topic` là tên trong danh mục (tên đã gộp tính vào chủ đề đích), tên lạ là lỗi dòng; lỗi bất kỳ dòng nào → `400 INVALID_CSV` (`details` = `[{line,message}]`), không nhập dòng nào |
 | GET | `/api/v1/assessments/admin/questions?status&subject&level` | ADMIN | |
 | POST | `/api/v1/assessments/admin/questions/{id}/approve` · `/reject` | ADMIN | reject cần `{note}` |
-| POST | `/api/v1/assessments/questions` | TUTOR | câu riêng của gia sư, PENDING tới khi admin duyệt |
+| POST | `/api/v1/assessments/questions` | TUTOR | câu riêng của gia sư, cùng nội dung như trên; dùng được ngay nhưng chỉ trong bài của gia sư đó |
 | GET | `/api/v1/assessments/questions/mine` | TUTOR | |
 | POST | `/api/v1/assessments/exams` | TUTOR của kỳ | `{planId,kind: PLACEMENT\|PERIODIC\|FINAL,title,questionCount 5-50,durationMinutes 5-180,topics?}`; kỳ CONFIRMED (FINAL cho cả kỳ đã đóng) nếu không `409 PLAN_NOT_ACTIVE`; mỗi kỳ một PLACEMENT và một FINAL (`409 EXAM_EXISTS`); thiếu câu đã duyệt → `409 NOT_ENOUGH_QUESTIONS`. Đề bốc dễ/vừa/khó 30/50/20, báo học sinh |
 | GET | `/api/v1/assessments/exams?planId=` | 2 bên, ADMIN, SUPPORT | |
