@@ -36,6 +36,16 @@ class PiiMaskerTest {
             """)
     void keepsOrdinaryText(String text) { assertEquals(text, PiiMasker.mask(text)); }
 
+    /** Numbers in a question are part of the exercise; only what cannot be one is hidden. */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            Tính 001203004567 + 1                      | Tính 001203004567 + 1
+            Phân tích số 0912345678 ra thừa số nguyên tố | Phân tích số 0912345678 ra thừa số nguyên tố
+            $84912345678 : 2$ bằng bao nhiêu?          | $84912345678 : 2$ bằng bao nhiêu?
+            Gửi về an@gmail.com hoặc +84 912 345 678   | Gửi về [EMAIL] hoặc [PHONE]
+            """)
+    void questionsKeepTheirNumbers(String text, String kept) { assertEquals(kept, PiiMasker.maskQuestion(text)); }
+
     @Test
     void nullStaysNull() { assertNull(PiiMasker.mask(null)); }
 }

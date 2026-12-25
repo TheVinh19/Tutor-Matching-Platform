@@ -65,12 +65,12 @@ class ChatController {
         UUID caller = caller(jwt);
         // Personal details never need to be kept to answer a rules question.
         String question = PiiMasker.mask(r.question().strip());
-        int remaining = ai.admit(caller, AiFeature.CHAT, question);
+        int remaining = ai.admit(caller, role(jwt), AiFeature.CHAT, question);
         List<Hit> hits = knowledge.retriever().search(PiiMasker.withoutPlaceholders(question), 3);
         boolean matched = !hits.isEmpty() && hits.getFirst().score() >= Retriever.THRESHOLD;
         Retriever.Entry top = matched ? hits.getFirst().entry() : null;
         // The model only rewords what was found; without it the stored text answers, and nothing found is never guessed.
-        String answer = matched ? ai.ask(caller, AiFeature.CHAT, prompt(top, question)).orElse(top.answer()) : NO_ANSWER;
+        String answer = matched ? ai.ask(caller, role(jwt), AiFeature.CHAT, prompt(top, question)).orElse(top.answer()) : NO_ANSWER;
         UUID id = UUID.randomUUID();
         UUID conversation = r.conversationId() == null ? UUID.randomUUID() : r.conversationId();
         jdbc.sql("""

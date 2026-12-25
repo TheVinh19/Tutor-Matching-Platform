@@ -304,7 +304,21 @@ Xếp tầng (job 06:00 giờ Việt Nam): T4 có vụ việc mở, đang bị k
 
 ## AI
 
-Trợ lý mức 2 (P17), mô hình Google Gemini; tìm trong bộ quy định có sẵn và FAQ của care rồi nhờ mô hình diễn đạt lại, kèm nguồn; mô hình lỗi thì trả nguyên văn nguồn; không tra dữ liệu riêng, không thao tác thay người dùng.
+Trợ lý mức 2 (P17), mô hình do admin chọn; tìm trong bộ quy định có sẵn và FAQ của care rồi nhờ mô hình diễn đạt lại, kèm nguồn; mô hình lỗi thì trả nguyên văn nguồn; không tra dữ liệu riêng, không thao tác thay người dùng.
+
+**Lượt dùng.** Một lượt là một thao tác của người dùng, dù bên trong gọi mô hình nhiều lần. Có hai giới hạn mỗi ngày: riêng từng chức năng (`ai_features`) và chung cho cả tài khoản (`dailyLimitPerUser`, mặc định 100). Ngày tính theo giờ thật Việt Nam. Thao tác không có kết quả dùng được thì hoàn lượt; riêng chat và thử prompt luôn tính.
+
+| Chức năng (`feature`) | Vai trò | Lượt/ngày | Tối đa mỗi lần |
+|---|---|---|---|
+| `CHAT` hỏi đáp | LEARNER, TUTOR | 30 | 1000 ký tự |
+| `GENERATE` tạo đề | TUTOR | 10 | 40 câu |
+| `EDIT` sửa đề | TUTOR | 40 | 20 câu |
+| `REVIEW` rà soát đề | TUTOR | 10 | 50 câu |
+| `REPORT` báo cáo | TUTOR | 10 | 6 bài |
+| `PRACTICE` tự luyện | LEARNER | 3 | 20 câu |
+| `EXPLAIN` hỏi thêm, giải thích | LEARNER, TUTOR | 20 | 500 ký tự |
+
+Mọi chức năng AI có thể trả: `503 AI_DISABLED` (admin tắt AI), `503 FEATURE_DISABLED` (tắt riêng chức năng), `429 DAILY_LIMIT` (`details.resetAt` là lúc có lượt mới), `503 AI_UNAVAILABLE` (mô hình lỗi hoặc quá hạn).
 
 | Method | Path | Quyền | Ghi chú |
 |---|---|---|---|
@@ -314,11 +328,20 @@ Trợ lý mức 2 (P17), mô hình Google Gemini; tìm trong bộ quy định c�
 | GET | `/api/v1/ai/chat/history?conversationId=` | LEARNER/TUTOR | 50 lượt gần nhất của chính mình |
 | GET | `/api/v1/ai/learning/plans/{planId}/summary` | 2 bên của kỳ | số bài, điểm đầu vào/gần nhất, chủ đề vững (≥ 80%), cần ôn (< 50%), tiến bộ/giảm so với đầu vào, đoạn tóm tắt |
 | GET | `/api/v1/ai/admin/stats` | ADMIN, SUPPORT | 30 ngày: số lượt, tỉ lệ trả lời được, hữu ích/không, số chuyển CSKH |
-| GET | `/api/v1/ai/status` | đã đăng nhập | `{enabled,message,dailyLimit,usedToday,remainingToday}` |
-| GET/PUT | `/api/v1/ai/admin/config` | ADMIN | `{provider: OPENAI\|GEMINI\|CLAUDE\|MOCK, model, temperature 0–2, maxTokens 1–8192, dailyLimitPerUser 1–10000, enabled}`; có hiệu lực ngay. Trả thêm `updatedBy,updatedAt,providers[].keyConfigured` |
+| GET | `/api/v1/ai/status` | đã đăng nhập | `{enabled,message,dailyLimit,usedToday,remainingToday,resetAt,features:[{feature,enabled,dailyLimit,usedToday,remainingToday,maxItems}]}`. Các số ngoài `features` tính chung mọi chức năng; `features` chỉ gồm chức năng của vai trò người gọi, `remainingToday` ở đó đã tính cả giới hạn chung |
+| GET/PUT | `/api/v1/ai/admin/config` | ADMIN | `{provider: OPENAI\|GEMINI\|CLAUDE\|MOCK, model, temperature? 0–2, maxTokens 1–8192, dailyLimitPerUser 1–10000, enabled}`; có hiệu lực ngay. `temperature` trống: mô hình tự chọn; Claude không nhận trường này nên không được gửi. `maxTokens` dùng cho chat và thử prompt, chức năng khác có mức riêng. Trả thêm `updatedBy,updatedAt,providers[].keyConfigured` |
+| GET/PUT | `/api/v1/ai/admin/features` | ADMIN | mảng `{feature,role,enabled,dailyLimit 1–10000,maxItems?,maxOutputTokens?}`. PUT nhận một hoặc nhiều dòng, trường tùy chọn để trống thì giữ nguyên, trả đủ mọi dòng; vai trò không có chức năng đó → `400 UNKNOWN_FEATURE` |
 | POST | `/api/v1/ai/admin/config/test-prompt` | ADMIN | `{prompt ≤4000}` → `{maskedPrompt,response}`; tính lượt và ghi nhật ký `TEST`. `429 DAILY_LIMIT`, `503 AI_DISABLED`, `503 AI_UNAVAILABLE` (mô hình lỗi) |
-| GET | `/api/v1/ai/admin/logs?feature=&userId=&status=&from=&to=&page=0&size=20` | ADMIN | `{items,page,size,total}`, mới nhất trước; `status`: `OK`, `ERROR`, `BLOCKED`; ngày theo giờ Việt Nam, gồm cả hai đầu. Câu hỏi không tìm thấy nguồn không gọi mô hình nên không có trong nhật ký |
-| GET | `/api/v1/ai/admin/usage/summary?from=&to=` | ADMIN | `{from,to,total,byDay[],byFeature[]}`; mặc định 14 ngày, tối đa 92 ngày |
+| GET | `/api/v1/ai/admin/logs?feature=&userId=&status=&from=&to=&page=0&size=20` | ADMIN | `{items,page,size,total}`, mới nhất trước; `status`: `OK`, `ERROR`, `INVALID` (trả lời sai định dạng), `BLOCKED`; ngày theo giờ Việt Nam, gồm cả hai đầu. Mỗi dòng là một lần gọi mô hình; các lần của cùng một thao tác dùng chung `operationId`. `tokensOut` đã gồm `tokensThinking`. Câu hỏi không tìm thấy nguồn không gọi mô hình nên không có trong nhật ký |
+| GET | `/api/v1/ai/admin/usage/summary?from=&to=` | ADMIN | `{from,to,total,byDay[],byFeature[]}`; mặc định 14 ngày, tối đa 92 ngày. `error` gồm cả `INVALID` |
+
+**Nội bộ (role SERVICE, cho assessment-service):**
+
+| Method | Path | Ghi chú |
+|---|---|---|
+| POST | `/api/v1/ai/internal/questions/generate` | `{operationId,userId,role: TUTOR,spec:{subject,level,grade,topics:[{code,name}],cells:[{topic,difficulty 1–3,count}],message?},avoid?}` → `{items:[{content,options,correct A–D,explanation,topic,difficulty}],missing:[{topic,difficulty,count}],provider,model,simulated}`. Chạy tối đa 150 giây; thiếu câu thì báo trong `missing`. `400 TOO_MANY_ITEMS`, `400 UNKNOWN_TOPIC`, `409 OPERATION_REPEATED`, `422 OUT_OF_SCOPE`, `503 AI_BAD_FORMAT` |
+
+`operationId` do bên gọi tạo. Mỗi bước của một thao tác chỉ chạy một lần, gửi lại nhận `409 OPERATION_REPEATED`. ai-service chỉ kiểm tra hình thức của câu hỏi; câu gần trùng, công thức lỗi và lời giải nhắc chữ cái do assessment-service cảnh báo khi hiện đề. Cách gọi từng provider: [2026-12-25-ai-provider-check.md](../superpowers/specs/2026-12-25-ai-provider-check.md).
 
 ## Notification
 

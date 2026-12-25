@@ -8,7 +8,9 @@ import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -31,11 +33,13 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import vn.giasu.ai.control.AiLimits.Rule;
+import vn.giasu.ai.control.AiLimits.State;
 import vn.giasu.ai.control.AiService.Status;
 import vn.giasu.ai.control.AiSettings.Config;
 import vn.giasu.common.web.ApiException;
 
-/** P17 admin control: settings, prompt test, call log and usage; and whether the assistant is on, for everyone signed in. */
+/** P17 admin control: settings, features, prompt test, call log and usage; and what AI the caller may use today, for everyone signed in. */
 @RestController
 class AiAdminController {
     static final int SUMMARY_DAYS = 14;
@@ -44,31 +48,38 @@ class AiAdminController {
     record ProviderOption(AiProvider provider, String defaultModel, boolean keyConfigured) {}
     record ConfigView(@JsonUnwrapped Config config, List<ProviderOption> providers) {}
     record ConfigRequest(@NotNull AiProvider provider, @Size(max = 100) String model,
-                         @NotNull @DecimalMin("0") @DecimalMax("2") @Digits(integer = 1, fraction = 2) BigDecimal temperature,
+                         @DecimalMin("0") @DecimalMax("2") @Digits(integer = 1, fraction = 2) BigDecimal temperature,
                          @NotNull @Min(1) @Max(8192) Integer maxTokens, @NotNull @Min(1) @Max(10000) Integer dailyLimitPerUser,
                          @NotNull Boolean enabled) {}
+    record FeatureRequest(@NotNull AiFeature feature, @NotNull @Pattern(regexp = "LEARNER|TUTOR") String role, @NotNull Boolean enabled,
+                          @NotNull @Min(1) @Max(10000) Integer dailyLimit, @Min(1) @Max(50) Integer maxItems, @Min(256) @Max(65536) Integer maxOutputTokens) {}
     record PromptRequest(@NotBlank @Size(max = 4000) String prompt) {}
     record PromptReply(String maskedPrompt, String response) {}
-    record Entry(long id, UUID userId, AiFeature feature, String provider, String model, String promptMasked, String response, Integer tokensIn,
-                 Integer tokensOut, Integer latencyMs, Status status, String errorMessage, OffsetDateTime createdAt) {}
+    /** step and accountRole are null on rows from before features had steps. tokensOut includes tokensThinking. */
+    record Entry(long id, UUID userId, String accountRole, AiFeature feature, AiStep step, UUID operationId, String provider, String model, String promptMasked,
+                 String response, Integer tokensIn, Integer tokensOut, Integer tokensThinking, Integer latencyMs, Status status, String errorMessage,
+                 OffsetDateTime createdAt) {}
     record EntryPage(List<Entry> items, int page, int size, long total) {}
-    /** key: the day (byDay) or the feature (byFeature). */
+    /** key: the day (byDay) or the feature (byFeature). error counts answers in the wrong form too. */
     record Usage(String key, long total, long ok, long error, long blocked, long tokensIn, long tokensOut) {}
     record Summary(LocalDate from, LocalDate to, Usage total, List<Usage> byDay, List<Usage> byFeature) {}
-    record StatusView(boolean enabled, String message, int dailyLimit, int usedToday, int remainingToday) {}
+    /** The counts are for all features together; features holds the caller's own. */
+    record StatusView(boolean enabled, String message, int dailyLimit, int usedToday, int remainingToday, OffsetDateTime resetAt, List<State> features) {}
 
     private static final String COUNTS = """
-             count(l.id) AS total, count(*) FILTER (WHERE l.status = 'OK') AS ok, count(*) FILTER (WHERE l.status = 'ERROR') AS error,
+             count(l.id) AS total, count(*) FILTER (WHERE l.status = 'OK') AS ok, count(*) FILTER (WHERE l.status IN ('ERROR', 'INVALID')) AS error,
              count(*) FILTER (WHERE l.status = 'BLOCKED') AS blocked, coalesce(sum(l.tokens_in), 0) AS tokens_in,
              coalesce(sum(l.tokens_out), 0) AS tokens_out""";
     private static final String RANGE = " FROM ai_logs l WHERE l.created_at >= :start AND l.created_at < :end";
 
     private final AiSettings settings;
+    private final AiLimits limits;
     private final AiService ai;
     private final JdbcClient jdbc;
 
-    AiAdminController(AiSettings settings, AiService ai, JdbcClient jdbc) {
+    AiAdminController(AiSettings settings, AiLimits limits, AiService ai, JdbcClient jdbc) {
         this.settings = settings;
+        this.limits = limits;
         this.ai = ai;
         this.jdbc = jdbc;
     }
@@ -76,8 +87,9 @@ class AiAdminController {
     @GetMapping("/api/v1/ai/status")
     StatusView status(@AuthenticationPrincipal Jwt jwt) {
         Config c = settings.current();
-        int used = ai.usedToday(caller(jwt));
-        return new StatusView(c.enabled(), c.enabled() ? null : AiService.DISABLED, c.dailyLimitPerUser(), used, Math.max(0, c.dailyLimitPerUser() - used));
+        int used = limits.usedToday(caller(jwt));
+        return new StatusView(c.enabled(), c.enabled() ? null : AiLimits.DISABLED, c.dailyLimitPerUser(), used, Math.max(0, c.dailyLimitPerUser() - used),
+                AiLimits.resetAt(), limits.states(caller(jwt), jwt.getClaimAsString("role")));
     }
 
     @GetMapping("/api/v1/ai/admin/config")
@@ -90,12 +102,24 @@ class AiAdminController {
         return view(settings.update(r.provider(), r.model(), r.temperature(), r.maxTokens(), r.dailyLimitPerUser(), r.enabled(), caller(jwt)));
     }
 
+    @GetMapping("/api/v1/ai/admin/features")
+    @PreAuthorize("hasRole('ADMIN')")
+    List<Rule> features() { return limits.rules(); }
+
+    /** Any number of rows; maxItems and maxOutputTokens left out keep their value. Returns all rows. */
+    @PutMapping("/api/v1/ai/admin/features")
+    @PreAuthorize("hasRole('ADMIN')")
+    List<Rule> updateFeatures(@RequestBody @NotEmpty List<@Valid FeatureRequest> changes) {
+        limits.update(changes.stream().map(r -> new Rule(r.feature(), r.role(), r.enabled(), r.dailyLimit(), r.maxItems(), r.maxOutputTokens())).toList());
+        return limits.rules();
+    }
+
     /** Like any feature: masked, counted against the admin's own limit, logged as TEST. */
     @PostMapping("/api/v1/ai/admin/config/test-prompt")
     @PreAuthorize("hasRole('ADMIN')")
     PromptReply testPrompt(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody PromptRequest r) {
-        ai.admit(caller(jwt), AiFeature.TEST, r.prompt());
-        String answer = ai.ask(caller(jwt), AiFeature.TEST, r.prompt())
+        ai.admit(caller(jwt), "ADMIN", AiFeature.TEST, r.prompt());
+        String answer = ai.ask(caller(jwt), "ADMIN", AiFeature.TEST, r.prompt())
                 .orElseThrow(() -> new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "AI_UNAVAILABLE", "AI đang gặp sự cố, vui lòng thử lại sau."));
         return new PromptReply(PiiMasker.mask(r.prompt()), answer);
     }
@@ -124,7 +148,7 @@ class AiAdminController {
     @PreAuthorize("hasRole('ADMIN')")
     Summary summary(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
                     @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
-        LocalDate end = to != null ? to : LocalDate.now(AiService.ZONE);
+        LocalDate end = to != null ? to : LocalDate.now(AiLimits.ZONE);
         LocalDate start = from != null ? from : end.minusDays(SUMMARY_DAYS - 1);
         if (end.isBefore(start) || ChronoUnit.DAYS.between(start, end) >= MAX_SUMMARY_DAYS) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_RANGE", "Khoảng ngày phải từ 1 đến " + MAX_SUMMARY_DAYS + " ngày");
@@ -146,7 +170,7 @@ class AiAdminController {
     }
 
     private static Map<String, Object> range(LocalDate from, LocalDate to) {
-        return Map.of("start", from.atStartOfDay(AiService.ZONE).toOffsetDateTime(), "end", to.plusDays(1).atStartOfDay(AiService.ZONE).toOffsetDateTime());
+        return Map.of("start", from.atStartOfDay(AiLimits.ZONE).toOffsetDateTime(), "end", to.plusDays(1).atStartOfDay(AiLimits.ZONE).toOffsetDateTime());
     }
 
     private static UUID caller(Jwt jwt) { return UUID.fromString(jwt.getSubject()); }

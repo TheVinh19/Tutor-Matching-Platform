@@ -12,6 +12,7 @@ import org.springframework.stereotype.Component;
 /** Settings in ai_config, read on every call so a change applies at once; API keys come from environment variables only. */
 @Component
 class AiSettings {
+    /** temperature null: the model's own. dailyLimitPerUser: over all features. */
     record Config(AiProvider provider, String model, BigDecimal temperature, int maxTokens, int dailyLimitPerUser, boolean enabled, UUID updatedBy,
                   OffsetDateTime updatedAt) {}
 
@@ -43,7 +44,7 @@ class AiSettings {
         return find().orElseGet(() -> {
             jdbc.sql("""
                     INSERT INTO ai_config (id, provider, model, temperature, max_tokens, daily_limit_per_user, enabled)
-                    VALUES (1, ?, ?, 0.3, 1024, 30, true) ON CONFLICT DO NOTHING""")
+                    VALUES (1, ?, ?, NULL, 1024, 100, true) ON CONFLICT DO NOTHING""")
                     .params(firstProvider.name(), model(firstProvider, firstModel)).update();
             return find().orElseThrow();
         });

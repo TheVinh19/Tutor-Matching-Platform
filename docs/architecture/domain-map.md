@@ -26,7 +26,7 @@ Các quy tắc đã thống nhất trong tài liệu nghiệp vụ. Cách chia s
 | `server/services/notification-service/` | Thông báo web, email và lịch sử gửi. |
 | `server/services/assessment-service/` | Khảo thí mức 2 theo P16 (cổng 8086): ngân hàng câu hỏi, nhập CSV, bài đầu vào/định kỳ/cuối kỳ, chấm tự động, bảng điểm nối qua gia hạn. |
 | `server/services/care-service/` | Chăm sóc khách hàng theo P18 (cổng 8087): phiếu hỗ trợ, FAQ, tầng chăm sóc 4 tầng, việc cần gọi, nhật ký liên hệ. |
-| `server/services/ai-service/` | Trợ lý AI mức 2 theo P17 (cổng 8089), chế độ truy xuất tới khi chốt nhà cung cấp mô hình. |
+| `server/services/ai-service/` | AI theo P17 (cổng 8089): cửa duy nhất gọi mô hình, trợ lý hỏi đáp, sinh nội dung cho khảo thí. Admin chọn provider, mặc định Mock. |
 | `web/src/app/` | Next.js App Router cho giao diện công khai và các vai trò Người thuê, Gia sư, Nhân viên CSKH, Admin. |
 | `mock/` | Giả lập nhà cung cấp thanh toán và callback khi triển khai luồng tiền. |
 | `infra/` | Hạ tầng local, cấu hình chạy, database, Kafka, Redis, Mailpit và volume. |
@@ -112,10 +112,10 @@ Chăm sóc khách hàng theo P18, dùng vai trò `SUPPORT`.
 Trợ lý AI mức 2 theo P17; mô tả trong `server/services/ai-service/README.md`.
 
 - Hỏi đáp dựa trên FAQ (từ care) và quy định đã duyệt, có dẫn nguồn; không chắc thì tạo phiếu ở care.
-- Trợ lý học tập: giải thích câu sai, gợi ý ôn tập, tóm tắt trình độ cho gia sư. Sinh nháp câu hỏi cho assessment (bắt buộc duyệt) làm khi tích hợp Gemini.
-- So khớp câu hỏi với bộ quy định có sẵn và FAQ, dưới ngưỡng thì không đoán; tìm thấy thì mô hình diễn đạt lại, mô hình lỗi thì trả nguyên văn. Giới hạn lượt/người/ngày (mặc định 30); che số điện thoại/email/CCCD trước khi gửi mô hình và trước khi lưu.
+- Sinh nội dung cho assessment qua API nội bộ: đề, sửa câu, báo cáo, tự luyện. Kết quả đúng cấu trúc JSON và được kiểm tra; con người duyệt trước khi dùng cho bài chính thức.
+- So khớp câu hỏi với bộ quy định có sẵn và FAQ, dưới ngưỡng thì không đoán; tìm thấy thì mô hình diễn đạt lại, mô hình lỗi thì trả nguyên văn. Giới hạn lượt/người/ngày theo từng chức năng và chung cho tài khoản; che số điện thoại/email/CCCD trước khi gửi mô hình và trước khi lưu.
 - Admin đổi provider, model, hạn mức, bật/tắt ở `/admin/ai-config` và xem nhật ký ở `/admin/ai-logs`. Mặc định provider Mock, không gọi mạng.
-- Không tra dữ liệu riêng, không thao tác thay người dùng, không gửi liên hệ/thanh toán/bằng chứng sang nhà cung cấp mô hình. Mô hình: Google Gemini (chốt 29/11/2026), chỉ gọi từ backend.
+- Không tra dữ liệu riêng, không thao tác thay người dùng, không gửi liên hệ/thanh toán/bằng chứng sang nhà cung cấp mô hình. Provider do admin chọn, chỉ gọi từ backend.
 - Không gợi ý hay xếp hạng gia sư; việc đó thuộc tutor-service. LMS/đăng ký khóa học, SSO và cổng tuyển dụng vẫn ngoài phạm vi.
 
 ## Trao đổi xuyên service
@@ -132,7 +132,7 @@ Các tên sự kiện/API phải được đặc tả khi triển khai; bảng n
 | Vụ việc và hạn chế tài khoản | Booking lưu hồ sơ/quyết định; payment giữ hoặc xử lý tiền liên quan; tutor cập nhật EXP/Hạng nếu quyết định yêu cầu; identity áp dụng hạn chế truy cập. |
 | Thông báo có timer | Service nghiệp vụ yêu cầu thông báo; notification lưu kết quả gửi; service nghiệp vụ sở hữu timer, điều kiện hết hạn và hành động tiếp theo. |
 | Vụ việc qua CSKH | Booking giữ vụ việc, bằng chứng và quyết định; CSKH (vai trò `SUPPORT`) tiếp nhận, liên hệ, ghi nhật ký và đề xuất; chỉ admin kết luận, xử lý kháng nghị và ghi vi phạm. Phiếu ở care được chuyển thành vụ việc ở booking. |
-| Khảo thí theo kỳ | Booking cung cấp kỳ đã chốt và người tham gia; assessment lưu bài, lượt làm, điểm; ai giải thích câu sai và tóm tắt trình độ; care đọc điểm làm tín hiệu chăm sóc. |
+| Khảo thí theo kỳ | Booking cung cấp kỳ đã chốt và người tham gia; assessment lưu bài, lượt làm, điểm; ai soạn nội dung khi được yêu cầu và không lưu đề hay điểm; care đọc điểm làm tín hiệu chăm sóc. |
 | Chăm sóc 4 tầng | Care đọc tín hiệu booking và assessment, xếp tầng; notification gửi tin hỏi thăm; CSKH gọi và ghi kết quả; đề xuất đổi gia sư/lịch hoặc đẩy vụ việc lên admin. |
 | Trợ lý AI | AI đọc FAQ từ care và quy định đã duyệt; không đọc dữ liệu riêng của người dùng; câu không trả lời được tạo phiếu ở care và vào danh sách bổ sung FAQ. |
 
@@ -213,4 +213,4 @@ Vụ đang mở phải giữ chứng cứ và lịch sử xử lý. Không xóa 
 
 ## Những phần chưa được khung repo quyết định
 
-ERD, ràng buộc khóa lịch cụ thể, API và event schema, lịch chạy timer, cơ chế retry/outbox, cách chứng minh thông báo bắt đầu timer, lưu trữ file triển khai thật và cách tích hợp Gemini cho trợ lý AI (P17) cần được thiết kế ở bước nghiệp vụ tương ứng. Bản đồ này xác định nơi sở hữu trách nhiệm; không thay thế các quyết định kỹ thuật hoặc kiểm thử của từng luồng.
+ERD, ràng buộc khóa lịch cụ thể, API và event schema, lịch chạy timer, cơ chế retry/outbox, cách chứng minh thông báo bắt đầu timer, và lưu trữ file triển khai thật cần được thiết kế ở bước nghiệp vụ tương ứng. Bản đồ này xác định nơi sở hữu trách nhiệm; không thay thế các quyết định kỹ thuật hoặc kiểm thử của từng luồng.
