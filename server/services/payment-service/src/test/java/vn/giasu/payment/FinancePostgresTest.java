@@ -232,17 +232,23 @@ class FinancePostgresTest {
     void supportLooksUpOneInvoiceAndNothingElse() throws Exception {
         UUID charge = story();
         String code = jdbc.sql("SELECT code FROM charges WHERE id = ?").param(charge).query(String.class).single();
-        for (String q : List.of(code, "PAY1", plan.toString())) {
-            String body = call(get(API + "support/charges?q=" + q), admin, "SUPPORT").andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
+        String mine = API + "internal/support/charges?accountId=" + learner;
+        for (String q : List.of("", "&code=" + code, "&code=PAY1", "&planId=" + plan)) {
+            String body = call(get(mine + q), admin, "SERVICE").andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
                     .andExpect(jsonPath("$[0].sessions.length()").value(4)).andReturn().getResponse().getContentAsString();
             for (String hidden : List.of("tutor", "\"fee", "170000", "CHI1", "payout", "timeline")) assertEquals(-1, body.indexOf(hidden), hidden);
         }
-        for (String q : List.of(code.substring(0, 4), learner.toString(), "CHI1", "%25")) {
-            call(get(API + "support/charges?q=" + q), admin, "SUPPORT").andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
-        }
-        call(get(API + "support/charges?q= "), admin, "SUPPORT").andExpect(status().isBadRequest());
-        call(get(API + "support/charges?q=PAY1"), tutor, "TUTOR").andExpect(status().isForbidden());
-        call(get(API + "support/charges?q=PAY1"), learner, "LEARNER").andExpect(status().isForbidden());
+        for (String q : List.of(code.substring(0, 4), learner.toString(), "CHI1", "%25")) call(get(mine + "&code=" + q), admin, "SERVICE").andExpect(status().isNotFound());
+        // Somebody else's invoice does not exist for this account, by its transaction or by its id.
+        String other = API + "internal/support/charges?accountId=" + UUID.randomUUID();
+        call(get(other), admin, "SERVICE").andExpect(jsonPath("$.length()").value(0));
+        call(get(other + "&code=PAY1"), admin, "SERVICE").andExpect(status().isNotFound());
+        call(get(API + "internal/support/charges/" + charge + "?accountId=" + learner), admin, "SERVICE").andExpect(jsonPath("$.planId").value(plan.toString()));
+        call(get(API + "internal/support/charges/" + charge + "?accountId=" + tutor), admin, "SERVICE").andExpect(status().isNotFound());
+        String payouts = call(get(API + "internal/support/payouts?tutorId=" + tutor), admin, "SERVICE").andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].reference").value("CHI1")).andReturn().getResponse().getContentAsString();
+        for (String hidden : List.of("account", "holder", "bank", "usd")) assertEquals(-1, payouts.indexOf(hidden), hidden);
+        for (String role : List.of("LEARNER", "TUTOR", "SUPPORT", "ADMIN")) call(get(mine), learner, role).andExpect(status().isForbidden());
         for (String path : List.of("summary", "transactions?type=PAYMENT", "charges/" + charge)) {
             for (String role : List.of("LEARNER", "TUTOR", "SUPPORT")) call(get(API + "admin/" + path), learner, role).andExpect(status().isForbidden());
             mvc.perform(get(API + "admin/" + path)).andExpect(status().isUnauthorized());

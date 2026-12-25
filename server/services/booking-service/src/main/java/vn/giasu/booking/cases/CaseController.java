@@ -169,7 +169,7 @@ class CaseController {
         Plans.require(me.equals(c.tutorId()) || me.equals(c.learnerId()), "NOT_CASE_PARTY", "Không phải bên trong vụ việc");
         Plans.requireStatus("DECIDED".equals(c.status()), "Chỉ kháng nghị vụ việc đã có kết luận");
         Plans.requireStatus(!plans.underReview(c.sessionId()), "Buổi này đang có vụ việc khác chờ kết luận");
-        cases.reopen(id, c.sessionId(), "APPEALED", me, r.reason().strip());
+        cases.appeal(id, c.sessionId(), me, r.reason().strip());
         notifier.send(me.equals(c.tutorId()) ? c.learnerId() : c.tutorId(), "CASE_APPEALED", "Vụ việc bị kháng nghị", r.reason().strip(), "CASE", id);
         return PartyDetail.of(detailOf(get(id, false)));
     }
@@ -259,6 +259,7 @@ class CaseController {
         }
         money.session(s.id(), now);
         plans.closeIfDone(c.planId());
+        cases.changed(id, "CaseDecided");
         for (UUID party : List.of(c.learnerId(), c.tutorId())) {
             notifier.send(party, "CASE_DECIDED", "Vụ việc đã có kết luận", reason, "CASE", id);
         }

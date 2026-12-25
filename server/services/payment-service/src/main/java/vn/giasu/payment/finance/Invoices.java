@@ -60,12 +60,13 @@ class Invoices {
                         FROM ledger_entries l JOIN receipts r ON r.id = l.receipt_id WHERE r.charge_id = ? ORDER BY l.at, l.id""").param(id).query(Move.class).list());
     }
 
-    /** By exactly the invoice code, transaction or plan the caller has in hand: support cannot browse. */
-    List<SupportView> forSupport(String q) {
+    /** One learner's own invoices, for the support request of that learner. code: exactly an invoice code or a transaction of theirs. */
+    List<SupportView> forSupport(UUID accountId, UUID planId, String code) {
         return jdbc.sql("""
                 SELECT DISTINCT c.id, c.created_at FROM charges c LEFT JOIN receipts r ON r.charge_id = c.id
-                WHERE upper(c.code) = upper(:q) OR r.provider_txn = :q OR c.plan_id::text = lower(:q) ORDER BY c.created_at DESC LIMIT 20""")
-                .param("q", q.strip()).query((rs, n) -> rs.getObject("id", UUID.class)).list().stream().map(this::detail)
+                WHERE c.learner_id = :account AND (cast(:plan AS uuid) IS NULL OR c.plan_id = :plan)
+                  AND (cast(:code AS varchar) IS NULL OR upper(c.code) = upper(:code) OR r.provider_txn = :code) ORDER BY c.created_at DESC LIMIT 20""")
+                .param("account", accountId).param("plan", planId).param("code", code == null || code.isBlank() ? null : code.strip()).query((rs, n) -> rs.getObject("id", UUID.class)).list().stream().map(this::detail)
                 .map(d -> new SupportView(d.charge().id(), d.charge().code(), d.charge().kind(), d.charge().planId(), d.charge().learnerId(), d.charge().amount(),
                         d.charge().provider(), d.charge().status(), d.charge().createdAt(), d.charge().planConfirmedAt(), d.receipts(),
                         d.refunds().stream().map(f -> new SupportRefund(f.providerTxn(), f.sessionId(), f.amount(), f.status(), f.reason(), f.updatedAt())).toList(),

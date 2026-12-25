@@ -1010,6 +1010,51 @@ class BookingApiPostgresTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.caseId");
         call(post("/api/v1/bookings/internal/cases/from-ticket"), service, "SERVICE", ticket).andExpect(jsonPath("$.caseId").value(caseId));
         assertEquals(caseId, caseIdOf(s.get(2)));
+
+        // The author of a support request sees only what is theirs, and the lesson must be in the period.
+        String check = "/api/v1/bookings/internal/support/links/check";
+        String link = "{\"accountId\":\"%s\",\"planId\":%s,\"sessionId\":%s}";
+        call(post(check), learner, "LEARNER", link.formatted(learner, "\"" + plan + "\"", "null")).andExpect(status().isForbidden());
+        call(post(check), service, "SERVICE", link.formatted(learner, "null", "\"" + s.get(1) + "\"")).andExpect(jsonPath("$.planId").value(plan.toString()));
+        call(post(check), service, "SERVICE", link.formatted(tutor, "\"" + plan + "\"", "null")).andExpect(jsonPath("$.planId").value(plan.toString()));
+        call(post(check), service, "SERVICE", link.formatted(UUID.randomUUID(), "\"" + plan + "\"", "null")).andExpect(status().isNotFound());
+        call(post(check), service, "SERVICE", link.formatted(learner, "\"" + UUID.randomUUID() + "\"", "\"" + s.get(1) + "\"")).andExpect(status().isNotFound());
+        String plans = "/api/v1/bookings/internal/support/plans?accountId=";
+        call(get(plans + learner), service, "SERVICE", null).andExpect(jsonPath("$", hasSize(1))).andExpect(jsonPath("$[0].sessions", hasSize(0)));
+        call(get(plans + learner + "&planId=" + plan), service, "SERVICE", null).andExpect(jsonPath("$[0].sessions[2].caseId").value(caseId))
+                .andExpect(jsonPath("$[0].sessions[2].caseStatus").value("OPEN"));
+        call(get(plans + UUID.randomUUID() + "&planId=" + plan), service, "SERVICE", null).andExpect(jsonPath("$", hasSize(0)));
+        call(post("/api/v1/bookings/internal/cases/statuses"), service, "SERVICE", "{\"caseIds\":[\"" + caseId + "\",\"" + UUID.randomUUID() + "\"]}")
+                .andExpect(jsonPath("$", hasSize(1))).andExpect(jsonPath("$[0].status").value("OPEN"));
+    }
+
+    /** TH-26: a case the learner opened on the lesson card tells nobody in customer care, so the menu counts it until staff act on it. */
+    @Test
+    void casesWaitForSupportUntilStaffAct() throws Exception {
+        UUID tutor = UUID.randomUUID();
+        UUID learner = UUID.randomUUID();
+        UUID support = UUID.randomUUID();
+        String count = "/api/v1/bookings/support/cases/count";
+        call(get(count), learner, "LEARNER", null).andExpect(status().isForbidden());
+        call(get(count), tutor, "TUTOR", null).andExpect(status().isForbidden());
+        List<UUID> s = confirmedSessions(learner, tutor);
+        int before = waiting(support);
+        startsIn(s.get(1), "-1 day -20 minutes");
+        call(post("/api/v1/bookings/sessions/" + s.get(1) + "/tutor-absent"), learner, "LEARNER", "{\"reason\":\"Không vào lớp\"}").andExpect(status().isOk());
+        assertEquals(before + 1, waiting(support));
+        String c = caseIdOf(s.get(1));
+        call(post("/api/v1/bookings/support/cases/" + c + "/contacts"), support, "SUPPORT",
+                "{\"party\":\"TUTOR\",\"channel\":\"PHONE\",\"reached\":true,\"note\":\"Đã gọi\"}").andExpect(status().isOk());
+        assertEquals(before, waiting(support));
+        call(post("/api/v1/bookings/admin/cases/" + c + "/decide"), support, "ADMIN", "{\"outcome\":\"NO_FAULT\",\"reason\":\"Đã xem\"}").andExpect(status().isOk());
+        assertEquals(before, waiting(support));
+        call(post("/api/v1/bookings/cases/" + c + "/appeal"), tutor, "TUTOR", "{\"reason\":\"Xem lại\"}").andExpect(status().isOk());
+        assertEquals(before + 1, waiting(support));
+    }
+
+    int waiting(UUID support) throws Exception {
+        return JsonPath.read(call(get("/api/v1/bookings/support/cases/count"), support, "SUPPORT", null).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(), "$.waiting");
     }
 
     void window(UUID tutor, int day, String from, String to, String mode, LocalDate start, LocalDate end) {

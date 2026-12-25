@@ -54,6 +54,18 @@ class DemoAccountsPostgresTest {
     }
 
     @Test
+    void supportViewMasksTheEmailAndLeavesOutThePhone() throws Exception {
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context)
+                .addFilters(context.getBean("springSecurityFilterChain", jakarta.servlet.Filter.class)).build();
+        String path = "/api/v1/identity/internal/accounts/00000000-0000-0000-0000-000000000004/support-view";
+        String staff = context.getBean(vn.giasu.common.security.JwtIssuer.class).issue(java.util.UUID.randomUUID(), "SUPPORT", "x", java.time.Duration.ofHours(1)).getTokenValue();
+        mvc.perform(get(path).header("Authorization", "Bearer " + staff)).andExpect(status().isForbidden());
+        String service = context.getBean(vn.giasu.common.security.JwtIssuer.class).issue(java.util.UUID.randomUUID(), "SERVICE", "x", java.time.Duration.ofHours(1)).getTokenValue();
+        mvc.perform(get(path).header("Authorization", "Bearer " + service)).andExpect(status().isOk()).andExpect(jsonPath("$.role").value("LEARNER"))
+                .andExpect(jsonPath("$.email").value("l***@demo.giasu.vn")).andExpect(jsonPath("$.phone").doesNotExist());
+    }
+
+    @Test
     void registerVerifyThenLogInAndRejectDuplicateRegistration() throws Exception {
         MockMvc mvc = MockMvcBuilders.webAppContextSetup(context)
                 .addFilters(context.getBean("springSecurityFilterChain", jakarta.servlet.Filter.class)).build();

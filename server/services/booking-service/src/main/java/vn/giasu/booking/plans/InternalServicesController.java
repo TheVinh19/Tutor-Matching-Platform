@@ -25,7 +25,7 @@ import vn.giasu.booking.cases.Cases;
 class InternalServicesController {
     record PlanSummary(UUID id, UUID learnerId, UUID tutorId, String subjectCode, String levelCode, String status, UUID renewedFrom) {}
     record TicketCaseRequest(@NotNull UUID ticketId, @NotNull UUID authorId, @NotNull UUID sessionId, @NotBlank @Size(max = 2000) String reason) {}
-    record CaseRef(UUID caseId) {}
+    record CaseRef(UUID caseId, String status) {}
     record QuoteSession(UUID id, OffsetDateTime startAt) {}
     /** What payment-service prices: the held sessions of one proposal version, the tutor's rank when it was sent (P15). */
     record PaymentQuote(UUID planId, UUID learnerId, UUID tutorId, String status, String version, OffsetDateTime holdExpiresAt, String mode,
@@ -95,8 +95,8 @@ class InternalServicesController {
         Plans.Session s = plans.session(r.sessionId(), true);
         Plans.require(r.authorId().equals(s.learnerId()) || r.authorId().equals(s.tutorId()), "NOT_SESSION_PARTY", "Người gửi phiếu không thuộc buổi học này");
         Plans.requireStatus(!"HELD".equals(s.status()) && !"RELEASED".equals(s.status()), "Buổi chưa được thanh toán nên không có gì để khiếu nại");
-        CaseRef ref = new CaseRef(cases.fromTicket(r.ticketId(), r.authorId(), s, r.reason().strip()));
+        UUID id = cases.fromTicket(r.ticketId(), r.authorId(), s, r.reason().strip());
         plans.closeIfDone(s.planId());
-        return ref;
+        return new CaseRef(id, cases.status(id));
     }
 }
