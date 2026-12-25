@@ -38,10 +38,13 @@ class DemoSeedPostgresTest extends ApiPostgresTest {
         assertEquals(4L, letters.get("n"));
 
         UUID tutor = UUID.randomUUID();
-        call(post(API + "/internal/demo/reset"), UUID.randomUUID(), "SERVICE", null).andExpect(status().isOk());
         UUID planId = UUID.randomUUID();
         UUID learner = UUID.randomUUID();
         plan(planId, learner, tutor, "TOAN", "CONFIRMED", null);
+        assign(planId, tutor, "PLACEMENT", 5);
+        call(post(API + "/internal/demo/reset"), UUID.randomUUID(), "SERVICE", null).andExpect(status().isOk());
+        // An event sent after the reset would tell a learner about an exam that is gone.
+        assertEquals(0, jdbc.sql("SELECT (SELECT count(*) FROM exams) + (SELECT count(*) FROM outbox)").query(Integer.class).single());
         String exam = assign(planId, tutor, "PLACEMENT", 30);
         call(post(API + "/exams/" + exam + "/start"), learner, "LEARNER", null).andExpect(jsonPath("$.items", hasSize(30)));
     }

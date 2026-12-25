@@ -237,6 +237,13 @@ class DraftApiPostgresTest extends ApiPostgresTest {
         call(post(API + "/drafts/" + second + "/questions"), tutor, "TUTOR", chosen.formatted(mine)).andExpect(status().isCreated())
                 .andExpect(jsonPath("$.questions[0].content").value("Câu riêng của tôi")).andExpect(jsonPath("$.questions[0].sourceQuestionId").value(mine));
         call(post(API + "/drafts/" + second + "/questions"), tutor, "TUTOR", chosen.formatted(foreign)).andExpect(status().isNotFound());
+        // Undoing a delete adds the text back. The link to the bank stays, or the question could be picked twice; one that is not mine gets no link.
+        String again = "{\"question\":{\"content\":\"%s\"},\"sourceQuestionId\":\"%s\"}";
+        String third = draft("DR7");
+        call(post(API + "/drafts/" + third + "/questions"), tutor, "TUTOR", again.formatted("Câu riêng của tôi, đã sửa", mine)).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.questions[0].sourceQuestionId").value(mine)).andExpect(jsonPath("$.questions[0].origin").value("BANK"));
+        call(post(API + "/drafts/" + third + "/questions"), tutor, "TUTOR", again.formatted("Câu lạ", foreign)).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.questions[1].sourceQuestionId").isEmpty()).andExpect(jsonPath("$.questions[1].origin").value("MANUAL"));
         // A question of another draft of mine can be used again, one of somebody else's draft cannot.
         String used = ids(id).get(0);
         call(post(API + "/drafts/" + second + "/questions"), tutor, "TUTOR", chosen.formatted(used)).andExpect(jsonPath("$.questions[1].origin").value("REUSED"));
@@ -302,6 +309,7 @@ class DraftApiPostgresTest extends ApiPostgresTest {
         call(post(path + "/questions"), tutor, "TUTOR", "{\"question\":{}}").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DRAFT_ARCHIVED"));
         call(get(API + "/drafts"), tutor, "TUTOR", null).andExpect(jsonPath("$.items", hasSize(0))).andExpect(jsonPath("$.total").value(0));
         call(get(API + "/drafts?status=ARCHIVED"), tutor, "TUTOR", null).andExpect(jsonPath("$.items[0].id").value(id))
+                .andExpect(jsonPath("$.items[0].revision").value(revision(id)))
                 .andExpect(jsonPath("$.items[0].questionCount").value(0));
         call(patch(path), tutor, "TUTOR", "{\"revision\":" + revision(id) + ",\"status\":\"ACTIVE\"}").andExpect(status().isOk());
         call(post(path + "/questions"), tutor, "TUTOR", "{\"question\":{}}").andExpect(status().isCreated());

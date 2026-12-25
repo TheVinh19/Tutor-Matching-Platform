@@ -65,7 +65,9 @@ class DraftController {
     record QuestionRequest(Integer version, UUID topicId, @Min(1) @Max(3) Integer difficulty, @Size(max = 4000) String content,
                            @Size(min = 4, max = 4) List<@NotNull @Size(max = 1000) String> options, @Pattern(regexp = "[ABCD]") String correct,
                            @Size(max = 4000) String explanation, Boolean reviewed) {}
-    record AddRequest(@Valid QuestionRequest question, @Min(1) @Max(50) Integer position, @Size(min = 1, max = 50) List<@NotNull UUID> fromQuestionIds) {}
+    /** sourceQuestionId: the bank question this text was copied from, for undoing a delete. */
+    record AddRequest(@Valid QuestionRequest question, @Min(1) @Max(50) Integer position, @Size(min = 1, max = 50) List<@NotNull UUID> fromQuestionIds,
+                      UUID sourceQuestionId) {}
     record BulkRequest(@NotNull Integer revision, @NotNull Action action, @NotNull @Size(min = 1, max = 50) List<@NotNull UUID> ids, @Size(max = 64) String value) {}
     record OrderRequest(@NotNull Integer revision, @NotNull List<@NotNull UUID> questionIds) {}
     record PickRequest(@NotNull @Min(1) @Max(50) Integer count, @Size(max = 20) List<@NotNull UUID> topicIds) {}
@@ -76,7 +78,7 @@ class DraftController {
     record DraftView(Draft draft, List<DraftQuestion> questions) {}
     record QuestionView(DraftQuestion question, int revision) {}
     record DraftSummary(UUID id, UUID planId, String title, String kind, String subjectCode, String levelCode, Integer grade, int durationMinutes, String status,
-                        int questionCount, OffsetDateTime updatedAt) {}
+                        int revision, int questionCount, OffsetDateTime updatedAt) {}
     record DraftPage(List<DraftSummary> items, int page, int size, long total) {}
     record Validation(boolean ready, List<Issue> issues) {}
 
@@ -183,10 +185,11 @@ class DraftController {
             drafts.requireRoom(id, 1);
             QuestionRequest q = r.question() == null ? new QuestionRequest(null, null, null, null, null, null, null, null) : r.question();
             boolean unread = Boolean.FALSE.equals(q.reviewed());
+            UUID source = r.sourceQuestionId() != null && bank.usable(r.sourceQuestionId(), d.subjectCode(), d.levelCode(), d.tutorId()) ? r.sourceQuestionId() : null;
             DraftQuestion filled = edited(d, BLANK, q);
             drafts.save(id, new DraftQuestion(UUID.randomUUID(), 0, filled.type(), filled.maxPoints(), filled.topicId(), filled.topic(), filled.difficulty(),
-                    filled.content(), filled.options(), filled.correct(), filled.explanation(), version, false, !unread, unread ? "AI" : "MANUAL",
-                    unread ? "AI" : "TUTOR", null, null, false), version);
+                    filled.content(), filled.options(), filled.correct(), filled.explanation(), version, false, !unread, unread ? "AI" : source == null ? "MANUAL" : "BANK",
+                    unread ? "AI" : "TUTOR", source, null, false), version);
         }
         if (r.position() != null && r.position() <= before.size()) {
             List<UUID> order = new ArrayList<>(before);

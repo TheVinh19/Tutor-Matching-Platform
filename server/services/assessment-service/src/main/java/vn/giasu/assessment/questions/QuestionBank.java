@@ -32,6 +32,12 @@ public class QuestionBank {
         return spec.query(Candidate.class).list();
     }
 
+    /** False for a question of another subject or level, or one the tutor may not see. */
+    public boolean usable(UUID question, String subject, String level, UUID tutor) {
+        return jdbc.sql("SELECT count(*) FROM questions WHERE id = :id AND " + USABLE).param("id", question).param("subject", subject)
+                .param("level", level).param("tutor", tutor).query(Integer.class).single() > 0;
+    }
+
     /** Easy/medium/hard targets 30/50/20%; a short bucket is filled from the others; final order shuffled. */
     public static List<UUID> pick(List<Candidate> candidates, int n, Random rnd) {
         Map<Integer, List<Candidate>> buckets = new HashMap<>();

@@ -9,3 +9,4 @@ DELETE FROM draft_versions;
 DELETE FROM draft_questions;
 DELETE FROM exam_drafts;
 DELETE FROM questions WHERE id::text NOT LIKE '20000000-0000-0000-0000-%';
+DELETE FROM outbox;
