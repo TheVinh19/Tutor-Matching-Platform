@@ -1,0 +1,137 @@
+package vn.giasu.assessment.ai;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.OffsetDateTime;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.function.BiFunction;
+import java.util.function.Supplier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import vn.giasu.common.web.ApiException;
+
+/**
+ * Work for AI that takes longer than a request may. AI is asked after the caller's commit and with no transaction open; the answer is written in
+ * one transaction, and only while the task still runs, so a cancelled or overdue task changes nothing. Locks: first the task, then the draft.
+ */
+@Component
+public class AiTasks {
+    /** simulated: sample text, no real model was asked. */
+    public record Task(UUID id, UUID draftId, String kind, String status, int requested, int produced, JsonNode result, String errorCode, String message,
+                       boolean simulated, OffsetDateTime createdAt, OffsetDateTime finishedAt) {}
+    /** produced: how many of the questions asked for. result: what the page shows besides them. */
+    public record Outcome(int produced, Map<String, ?> result, String provider, String model) {}
+
+    private static final Logger log = LoggerFactory.getLogger(AiTasks.class);
+
+    private final JdbcClient jdbc;
+    private final JsonMapper json;
+    private final TransactionTemplate tx;
+    /** Not a bean: Spring Boot would then leave out its own executor. */
+    private final ExecutorService pool;
+
+    AiTasks(JdbcClient jdbc, JsonMapper json, PlatformTransactionManager txManager, @Value("${assessment.ai.threads:8}") int threads) {
+        this.jdbc = jdbc;
+        this.json = json;
+        this.tx = new TransactionTemplate(txManager);
+        this.pool = Executors.newFixedThreadPool(threads);
+    }
+
+    /** Part of the caller's transaction. The same request sent twice is one task, and a draft has at most one running. */
+    public <T> UUID start(UUID owner, UUID clientRequestId, UUID draft, String kind, Object request, int requested, Supplier<T> ask,
+                          BiFunction<UUID, T, Outcome> write) {
+        UUID id = UUID.randomUUID();
+        int added = jdbc.sql("""
+                INSERT INTO ai_tasks (id, owner_id, draft_id, kind, client_request_id, request, requested) VALUES (?, ?, ?, ?, ?, ?::jsonb, ?)
+                ON CONFLICT DO NOTHING""").params(id, owner, draft, kind, clientRequestId, json.writeValueAsString(request), requested).update();
+        if (added == 0) {
+            return jdbc.sql("SELECT id FROM ai_tasks WHERE owner_id = ? AND client_request_id = ?").params(owner, clientRequestId).query(UUID.class).optional()
+                    .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "TASK_RUNNING", "AI đang làm một việc cho đề này. Chờ xong hoặc hủy rồi thử lại"));
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() { pool.execute(() -> run(id, ask, write)); }
+        });
+        return id;
+    }
+
+    public Task get(UUID id, UUID owner) {
+        return jdbc.sql("SELECT * FROM ai_tasks WHERE id = ? AND owner_id = ?").params(id, owner).query((rs, n) -> task(rs)).optional().orElseThrow(AiTasks::notFound);
+    }
+
+    public Optional<Task> latest(UUID draft) {
+        return jdbc.sql("SELECT * FROM ai_tasks WHERE draft_id = ? ORDER BY created_at DESC LIMIT 1").param(draft).query((rs, n) -> task(rs)).optional();
+    }
+
+    /** Drops what is still to come; a call already sent counts as a use. A task that is over stays as it is. */
+    public Task cancel(UUID id, UUID owner) {
+        jdbc.sql("UPDATE ai_tasks SET status = 'CANCELLED', finished_at = clock_timestamp() WHERE id = ? AND owner_id = ? AND status = 'RUNNING'")
+                .params(id, owner).update();
+        return get(id, owner);
+    }
+
+    /** Also ends the tasks nobody works on any more because the service was restarted. */
+    @Scheduled(fixedDelayString = "${assessment.jobs.delay:60000}", initialDelayString = "${assessment.jobs.delay:60000}")
+    public void failOverdue() {
+        jdbc.sql("""
+                UPDATE ai_tasks SET status = 'FAILED', error_code = 'AI_TIMEOUT', message = 'AI không trả lời kịp. Bạn thử lại nhé', finished_at = clock_timestamp()
+                WHERE status = 'RUNNING' AND created_at < clock_timestamp() - interval '5 minutes'""").update();
+    }
+
+    public static ApiException notFound() { return new ApiException(HttpStatus.NOT_FOUND, "TASK_NOT_FOUND", "Không tìm thấy yêu cầu này"); }
+
+    private <T> void run(UUID id, Supplier<T> ask, BiFunction<UUID, T, Outcome> write) {
+        try {
+            if (!running(id, "")) return; // cancelled while it waited for its turn: AI is not asked and no use is taken
+            T answer = ask.get();
+            tx.executeWithoutResult(t -> {
+                if (running(id, " FOR UPDATE")) finish(id, write.apply(id, answer));
+            });
+        } catch (ApiException e) {
+            fail(id, e.code(), e.getMessage(), e.details());
+        } catch (RuntimeException e) {
+            log.error("AI task {} failed", id, e);
+            fail(id, "INTERNAL_ERROR", "Có lỗi khi lưu kết quả của AI. Bạn thử lại nhé", null);
+        }
+    }
+
+    private boolean running(UUID id, String lock) {
+        return jdbc.sql("SELECT status FROM ai_tasks WHERE id = ?" + lock).param(id).query(String.class).single().equals("RUNNING");
+    }
+
+    private void finish(UUID id, Outcome o) {
+        jdbc.sql("""
+                UPDATE ai_tasks SET status = CASE WHEN :produced < requested THEN 'PARTIAL' ELSE 'SUCCEEDED' END, produced = :produced, result = :result::jsonb,
+                    provider = :provider, model = :model, finished_at = clock_timestamp() WHERE id = :id""")
+                .param("produced", o.produced()).param("result", json.writeValueAsString(o.result())).param("provider", o.provider()).param("model", o.model())
+                .param("id", id).update();
+    }
+
+    private void fail(UUID id, String code, String message, Object details) {
+        jdbc.sql("""
+                UPDATE ai_tasks SET status = 'FAILED', error_code = ?, message = left(?, 500), result = ?::jsonb, finished_at = clock_timestamp()
+                WHERE id = ? AND status = 'RUNNING'""")
+                .params(code, message, json.writeValueAsString(details instanceof Map ? details : Map.of()), id).update();
+    }
+
+    private Task task(ResultSet rs) throws SQLException {
+        return new Task(rs.getObject("id", UUID.class), rs.getObject("draft_id", UUID.class), rs.getString("kind"), rs.getString("status"), rs.getInt("requested"),
+                rs.getInt("produced"), json.readTree(rs.getString("result")), rs.getString("error_code"), rs.getString("message"), "MOCK".equals(rs.getString("provider")),
+                rs.getObject("created_at", OffsetDateTime.class), rs.getObject("finished_at", OffsetDateTime.class));
+    }
+}

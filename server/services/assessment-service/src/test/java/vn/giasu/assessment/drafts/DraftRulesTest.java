@@ -67,6 +67,14 @@ class DraftRulesTest {
     }
 
     @Test
+    void sampleTextIsWarnedAboutWhereverItStillStands() {
+        assertEquals(List.of("WARNING MOCK"), codes(true, good(1, "[Mock] Tính 2 + 3")));
+        assertEquals(List.of("WARNING MOCK"), codes(true, question(1, "Tính 2 + 3", List.of("5", "[Mock] 6", "7", "8"), "A", "")));
+        assertEquals(List.of("WARNING MOCK"), codes(true, question(1, "Tính 2 + 3", List.of("5", "6", "7", "8"), "A", "[Mock] Cộng hai số")));
+        assertEquals(List.of(), codes(true, good(1, "Tính 2 + 3")));
+    }
+
+    @Test
     void textThatNamesAnOptionLetterBreaksWhenOptionsAreShuffled() {
         DraftQuestion explains = question(1, "Chọn kết quả đúng", List.of("1", "2", "3", "4"), "B", "Vậy đáp án B đúng.");
         assertEquals(List.of("ERROR LETTER_IN_EXPLANATION"), codes(true, explains));

@@ -20,6 +20,8 @@ final class DraftRules {
     static final int MAX_QUESTIONS = 50;
     static final double SIMILAR = 0.85;
     static final String LETTERS = "ABCD";
+    /** The mock provider puts this before what it writes. */
+    private static final String SAMPLE = "[Mock]";
 
     // Letters are matched in upper case only: "chọn a = 2" is algebra. "Chọn A" counts only at the end of a clause: "chọn A là gốc tọa độ" is geometry.
     private static final Pattern NAMES_A_LETTER = Pattern.compile(
@@ -43,6 +45,7 @@ final class DraftRules {
             options(issues, q);
             if (q.correct() == null) add(issues, q, Level.ERROR, "CORRECT_MISSING", "Chưa chọn đáp án đúng");
             if (!q.reviewed()) add(issues, q, Level.ERROR, "NOT_REVIEWED", "Câu do AI soạn, bạn chưa đánh dấu đã xem");
+            if (sample(q)) add(issues, q, Level.WARNING, "MOCK", "Câu mô phỏng, chưa phải nội dung thật");
             formulas(issues, q);
             Level letters = shuffle ? Level.ERROR : Level.WARNING;
             if (NAMES_A_LETTER.matcher(nfc(q.explanation())).find()) {
@@ -57,6 +60,11 @@ final class DraftRules {
             repeated(issues, q, questions.subList(0, i));
         }
         return issues;
+    }
+
+    /** Copies and earlier versions keep the mark; it goes away when the tutor writes the text anew. */
+    static boolean sample(DraftQuestion q) {
+        return q.content().contains(SAMPLE) || q.explanation().contains(SAMPLE) || q.options().stream().anyMatch(o -> o.contains(SAMPLE));
     }
 
     static boolean ready(List<Issue> issues) { return issues.stream().noneMatch(i -> i.level() == Level.ERROR); }

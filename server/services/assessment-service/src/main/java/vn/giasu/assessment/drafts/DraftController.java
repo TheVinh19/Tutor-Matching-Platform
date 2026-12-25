@@ -75,9 +75,12 @@ class DraftController {
     record PickRequest(@NotNull @Min(1) @Max(50) Integer count, @Size(max = 20) List<@NotNull UUID> topicIds) {}
     record VersionRequest(@Size(max = 200) String note) {}
     enum AnswerPolicy { AFTER_SUBMIT, WHEN_RELEASED }
-    /** openAt, dueAt: open at once and never due when left out. answerPolicy: when the learner sees the right answers, AFTER_SUBMIT by default. */
+    /**
+     * openAt, dueAt: open at once and never due when left out. answerPolicy: when the learner sees the right answers, AFTER_SUBMIT by default.
+     * acceptMock: the tutor knows that some questions are sample text.
+     */
     record AssignRequest(@NotNull UUID planId, @NotNull Integer revision, @NotNull Boolean shuffleOptions, OffsetDateTime openAt, OffsetDateTime dueAt,
-                         AnswerPolicy answerPolicy) {}
+                         AnswerPolicy answerPolicy, Boolean acceptMock) {}
     record Assigned(UUID examId) {}
     record RestoreRequest(@NotNull Integer revision) {}
     record DraftView(Draft draft, List<DraftQuestion> questions) {}
@@ -337,8 +340,12 @@ class DraftController {
         if (!(d.kind().equals("FINAL") ? RUNNING_OR_ENDED : RUNNING).contains(plan.status())) {
             throw new ApiException(HttpStatus.CONFLICT, "PLAN_NOT_ACTIVE", "Chỉ giao bài cho kỳ học đã chốt; kỳ đã kết thúc chỉ nhận bài cuối kỳ");
         }
-        List<Issue> errors = DraftRules.check(drafts.questions(id), r.shuffleOptions()).stream().filter(i -> i.level() == DraftRules.Level.ERROR).toList();
+        List<DraftQuestion> questions = drafts.questions(id);
+        List<Issue> errors = DraftRules.check(questions, r.shuffleOptions()).stream().filter(i -> i.level() == DraftRules.Level.ERROR).toList();
         if (!errors.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "DRAFT_INVALID", "Đề còn " + errors.size() + " lỗi, chưa giao được", errors);
+        if (!Boolean.TRUE.equals(r.acceptMock()) && questions.stream().anyMatch(DraftRules::sample)) {
+            throw new ApiException(HttpStatus.CONFLICT, "MOCK_QUESTIONS", "Đề có câu mô phỏng. Xác nhận vẫn giao, hoặc viết lại các câu đó");
+        }
 
         UUID version = drafts.saveVersion(d, "ASSIGNED", null);
         UUID exam = UUID.randomUUID();

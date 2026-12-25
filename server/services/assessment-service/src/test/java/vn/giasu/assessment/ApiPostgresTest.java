@@ -24,15 +24,16 @@ import org.springframework.web.context.WebApplicationContext;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import vn.giasu.assessment.BookingClient.PlanSummary;
+import vn.giasu.assessment.ai.AiClient;
 import vn.giasu.common.security.JwtIssuer;
 
 /**
- * Shared setup of the API tests: one real PostgreSQL and one Spring context for every subclass, booking mocked. Skipped without Docker.
+ * Shared setup of the API tests: one real PostgreSQL and one Spring context for every subclass, booking and ai-service mocked. Skipped without Docker.
  * The data is shared too, so each test uses its own accounts and its own subject code.
  */
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(classes = AssessmentApplication.class, properties = {"JWT_SECRET=test-secret-test-secret-test-secret-123",
-        "events.relay.enabled=false", "spring.kafka.listener.auto-startup=false", "assessment.jobs.delay=86400000"})
+        "events.relay.enabled=false", "spring.kafka.listener.auto-startup=false", "assessment.jobs.delay=86400000", "assessment.ai.threads=1"})
 abstract class ApiPostgresTest {
     @ServiceConnection
     static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
@@ -45,6 +46,7 @@ abstract class ApiPostgresTest {
     @Autowired JwtIssuer issuer;
     @Autowired JdbcClient jdbc;
     @MockitoBean BookingClient booking;
+    @MockitoBean AiClient ai;
     MockMvc mvc;
     final UUID admin = UUID.randomUUID();
     private final Map<UUID, PlanSummary> plans = new LinkedHashMap<>();

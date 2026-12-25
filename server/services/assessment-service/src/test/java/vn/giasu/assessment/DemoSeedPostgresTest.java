@@ -42,6 +42,9 @@ class DemoSeedPostgresTest extends ApiPostgresTest {
         UUID learner = UUID.randomUUID();
         plan(planId, learner, tutor, "TOAN", "CONFIRMED", null);
         assign(planId, tutor, "PLACEMENT", 5);
+        jdbc.sql("INSERT INTO ai_tasks (id, owner_id, draft_id, kind, client_request_id, request, requested) "
+                + "SELECT gen_random_uuid(), tutor_id, id, 'GENERATE', gen_random_uuid(), '{}', 1 FROM exam_drafts").update();
+        jdbc.sql("INSERT INTO ai_proposals (id, task_id, no, op, after) SELECT gen_random_uuid(), id, 1, 'ADD', '{}' FROM ai_tasks").update();
         call(post(API + "/internal/demo/reset"), UUID.randomUUID(), "SERVICE", null).andExpect(status().isOk());
         // An event sent after the reset would tell a learner about an exam that is gone.
         assertEquals(0, jdbc.sql("SELECT (SELECT count(*) FROM exams) + (SELECT count(*) FROM outbox)").query(Integer.class).single());

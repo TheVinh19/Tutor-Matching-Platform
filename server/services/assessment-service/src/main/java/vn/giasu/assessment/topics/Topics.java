@@ -1,5 +1,6 @@
 package vn.giasu.assessment.topics;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -28,6 +29,19 @@ public class Topics {
     /** The topic a new question may use: active, and of the same subject and level. */
     public Topic require(UUID id, String subject, String level) {
         return jdbc.sql(SELECT + " WHERE t.id = ? AND t.subject_code = ? AND t.level_code = ? AND t.status = 'ACTIVE'").params(id, subject, level)
+                .query(Topic.class).optional().orElseThrow(Topics::invalid);
+    }
+
+    /** What new questions may be about: without a grade every topic, with one also those that name none. */
+    public List<Topic> active(String subject, String level, Integer grade) {
+        return jdbc.sql(SELECT + " WHERE t.status = 'ACTIVE' AND t.subject_code = :subject AND t.level_code = :level"
+                        + " AND (cast(:grade AS smallint) IS NULL OR t.grade IS NULL OR t.grade = :grade) ORDER BY t.grade NULLS FIRST, t.name")
+                .param("subject", subject).param("level", level).param("grade", grade).query(Topic.class).list();
+    }
+
+    /** A topic chosen earlier, or the one it was merged into since. */
+    public Topic current(UUID id) {
+        return jdbc.sql(SELECT + " WHERE t.id = (SELECT coalesce(merged_into, id) FROM topics WHERE id = ?) AND t.status = 'ACTIVE'").param(id)
                 .query(Topic.class).optional().orElseThrow(Topics::invalid);
     }
 

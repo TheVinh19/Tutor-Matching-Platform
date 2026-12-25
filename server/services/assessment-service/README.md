@@ -5,6 +5,9 @@ Khảo thí mức 2 theo P16 trong `Tai lieu/Yeu_cau_du_an_gia_su.docx`. Cổng 
 - Danh mục chủ đề theo môn, cấp và lớp (`topics`): admin thêm, đổi tên, ẩn, gộp; câu hỏi và CSV chỉ dùng chủ đề trong danh mục.
 - Ngân hàng câu hỏi theo môn, cấp, chủ đề, độ khó (1–3). Admin thêm câu đã duyệt hoặc nhập CSV (tối đa 1000 dòng, lỗi dòng nào báo dòng đó, không nhập nửa chừng); gia sư thêm câu riêng, dùng được ngay trong bài của mình và không vào ngân hàng chung. Không chép đề có bản quyền; cột `source` ghi nguồn.
 - Đề nháp (`drafts`): gia sư soạn từng câu, chép câu từ ngân hàng, đề và bài cũ của mình. Mỗi câu có `version`, cả đề có `revision`, nên hai tab chỉ đụng nhau khi sửa cùng một câu. Có lịch sử phiên bản và quay lại bản cũ. `DraftRules` liệt kê lỗi trước khi giao.
+- AI soạn đề (`drafts/DraftAiController`): đọc câu tự do thành cấu hình, rồi tạo câu hỏi theo cấu hình đã lưu. Số câu của từng chủ đề và độ khó do `Targets` chia, mô hình không tự quyết. Chủ đề gửi đi bằng mã tạm, không gửi ID hay tên người. Đề trống nhận câu hỏi ngay; đề đã có câu thì câu mới nằm trong `ai_proposals` chờ gia sư chọn.
+- Việc nền của AI (`ai/AiTasks`): lưu tác vụ cùng transaction của yêu cầu, gọi ai-service sau khi commit và ngoài transaction, rồi ghi kết quả trong một transaction khi tác vụ còn `RUNNING`. Kết quả đến sau khi hủy hoặc quá 5 phút bị bỏ. AI lỗi thì đề giữ nguyên, soạn tay và giao bài không bị ảnh hưởng.
+- Câu của AI giả lập có chữ `[Mock]`. Còn câu như vậy thì giao bài phải xác nhận thêm, để câu mẫu không lọt vào bài thật.
 - Gia sư giao đề nháp thành bài đầu kỳ, định kỳ, giữa kỳ, cuối kỳ hoặc tùy chọn cho kỳ đã chốt của mình, chọn đảo thứ tự đáp án, giờ mở, hạn nộp và lúc học sinh được xem đáp án (ngay sau khi nộp, hoặc khi gia sư mở). Chưa ai làm thì gia sư dời hạn hoặc thu hồi được.
 - Học sinh làm một lần. Từng câu trả lời được lưu ngay, làm tiếp được trên máy khác. Hết giờ, `AttemptJob` (chạy mỗi phút) tự nộp phần đã lưu. `Attempts.close` là nơi duy nhất chốt và chấm bài, nên nộp tay trùng lúc với job vẫn chỉ chấm một lần. Chấm tự động theo thang 10, điểm theo chủ đề.
 - `Exams.answersVisible` là quy tắc duy nhất quyết định ai được xem đáp án đúng và lời giải. API mới trả đáp án phải đi qua hàm này. CSKH không đọc được bài làm và điểm.
@@ -12,7 +15,7 @@ Khảo thí mức 2 theo P16 trong `Tai lieu/Yeu_cau_du_an_gia_su.docx`. Cổng 
 - Giao bài, thu hồi bài và nộp bài ghi sự kiện qua `outbox` lên topic Kafka `assessment.events`; notification-service đọc để báo cho học sinh hoặc gia sư.
 - Bảng điểm nối qua mọi kỳ gia hạn. `Comparison` so 2–6 bài trong chuỗi theo chủ đề và cả bài. Mọi ngưỡng (đủ câu, mức thay đổi, phạm vi chung, độ khó) nằm trong lớp này; web và AI chỉ trình bày lại.
 - Profile `demo` nạp danh mục chủ đề của mọi môn và 64 câu Toán 9 tự soạn (`db/demo`). Đặt lại demo giữ hai phần này.
-- Đọc kỳ học từ booking qua API nội bộ; cung cấp bảng điểm cho ai-service và tín hiệu điểm cho care-service.
-- Ngoài phạm vi: lộ trình mẫu, đăng ký theo khóa học, LMS; sinh nháp câu hỏi bằng Gemini làm khi ai-service tích hợp Gemini.
+- Đọc kỳ học từ booking và nhờ ai-service soạn nội dung qua API nội bộ; cung cấp bảng điểm cho ai-service và tín hiệu điểm cho care-service.
+- Ngoài phạm vi: lộ trình mẫu, đăng ký theo khóa học, LMS.
 
 API: xem [docs/api](../../../docs/api/README.md#assessment). Bản đồ: [domain-map](../../../docs/architecture/domain-map.md).

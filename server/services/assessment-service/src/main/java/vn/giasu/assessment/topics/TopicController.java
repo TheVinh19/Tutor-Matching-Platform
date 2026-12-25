@@ -35,14 +35,16 @@ class TopicController {
     record MergeRequest(@NotNull UUID intoId) {}
 
     private final JdbcClient jdbc;
+    private final Topics topics;
 
-    TopicController(JdbcClient jdbc) { this.jdbc = jdbc; }
+    TopicController(JdbcClient jdbc, Topics topics) {
+        this.jdbc = jdbc;
+        this.topics = topics;
+    }
 
     @GetMapping("/api/v1/assessments/topics")
     List<Topic> active(@RequestParam String subject, @RequestParam String level, @RequestParam(required = false) Integer grade) {
-        return jdbc.sql(Topics.SELECT + " WHERE t.status = 'ACTIVE' AND t.subject_code = :subject AND t.level_code = :level"
-                        + " AND (cast(:grade AS smallint) IS NULL OR t.grade IS NULL OR t.grade = :grade) ORDER BY t.grade NULLS FIRST, t.name")
-                .param("subject", subject).param("level", level).param("grade", grade).query(Topic.class).list();
+        return topics.active(subject, level, grade);
     }
 
     @GetMapping("/api/v1/assessments/admin/topics")

@@ -5,6 +5,8 @@ DELETE FROM attempt_items;
 DELETE FROM attempts;
 DELETE FROM exam_questions;
 DELETE FROM exams;
+DELETE FROM ai_proposals;
+DELETE FROM ai_tasks;
 DELETE FROM draft_versions;
 DELETE FROM draft_questions;
 DELETE FROM exam_drafts;
