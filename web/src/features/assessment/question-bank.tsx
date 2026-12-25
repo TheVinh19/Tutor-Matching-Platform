@@ -10,6 +10,7 @@ import { api, fmtDate } from "@/lib/api";
 import { useCatalog } from "@/features/tutors/catalog";
 import { LETTERS, QuestionText } from "@/features/assessment/composer/question-text";
 import { QuestionForm } from "@/features/assessment/question-form";
+import { PracticeReports } from "@/features/assessment/practice-reports";
 import { TopicManager } from "@/features/assessment/topic-manager";
 import type { Question, QuestionStatus } from "@/types/api";
 
@@ -17,12 +18,12 @@ const CSV_HEADER = "subject,level,topic,difficulty,content,a,b,c,d,correct,expla
 
 /** /admin/questions: the shared bank (P16) and the topic catalogue it is sorted by. */
 export function QuestionBank() {
-  const [tab, setTab] = useState<"questions" | "topics">("questions");
+  const [tab, setTab] = useState<"questions" | "topics" | "reports">("questions");
   return (
     <>
       <PageTitle title="Ngân hàng câu hỏi" description="Nguồn câu đã duyệt để gia sư lấy vào đề và học sinh tự luyện. Câu riêng của gia sư không vào đây." />
-      <TabBar tabs={[["questions", "Câu hỏi"], ["topics", "Chủ đề"]]} value={tab} onChange={setTab} />
-      {tab === "questions" ? <Questions /> : <TopicManager />}
+      <TabBar tabs={[["questions", "Câu hỏi"], ["topics", "Chủ đề"], ["reports", "Câu bị báo sai"]]} value={tab} onChange={setTab} />
+      {tab === "questions" ? <Questions /> : tab === "topics" ? <TopicManager /> : <PracticeReports />}
     </>
   );
 }

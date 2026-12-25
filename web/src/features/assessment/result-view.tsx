@@ -11,6 +11,25 @@ import type { ExamResult } from "@/types/api";
 
 const LETTERS = ["A", "B", "C", "D"] as const;
 
+/** The four options once the answer is open: the right one, and the one chosen when that is another. */
+export function AnsweredOptions({ options, chosen, correctOption, by }: { options: string[]; chosen: string | null; correctOption: string | null; by: string }) {
+  return (
+    <ul className="grid gap-1">
+      {options.map((o, i) => {
+        const letter = LETTERS[i];
+        const right = letter === correctOption;
+        const mine = letter === chosen;
+        return (
+          <li key={letter} className={cn("rounded-md border px-2 py-1", right && "border-success bg-success-soft", mine && !right && "border-destructive bg-destructive/5")}>
+            <div className="flex gap-1.5"><span className="font-medium">{letter}.</span> <MathText text={o} className="min-w-0" /></div>
+            {(mine || right) && <span className="text-xs text-muted-foreground">{[mine && by, right && "Đáp án đúng"].filter(Boolean).join(" · ")}</span>}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 /**
  * Graded attempt (P16): score, per-topic scores, the tutor's comment, then every question with the chosen and the correct answer and the
  * explanation, unless the tutor keeps the answers closed. children go between the scores and the questions.
@@ -60,24 +79,7 @@ export function ResultView({ result: r, tutor, children }: { result: ExamResult;
               <div className="grid min-w-0 gap-1"><span className="font-medium">Câu {item.position}</span><MathText text={item.content} /></div>
               {item.correct ? <Check className="size-5 shrink-0 text-success" aria-label="Đúng" /> : <X className="size-5 shrink-0 text-destructive" aria-label="Sai" />}
             </div>
-            <ul className="grid gap-1">
-              {item.options.map((o, i) => {
-                const letter = LETTERS[i];
-                const right = letter === item.correctOption;
-                const chosen = letter === item.chosen;
-                return (
-                  <li key={letter} className={cn("rounded-md border px-2 py-1",
-                    right && "border-success bg-success-soft", chosen && !right && "border-destructive bg-destructive/5")}>
-                    <div className="flex gap-1.5"><span className="font-medium">{letter}.</span> <MathText text={o} className="min-w-0" /></div>
-                    {(chosen || right) && (
-                      <span className="text-xs text-muted-foreground">
-                        {[chosen && (tutor ? "Học sinh chọn" : "Bạn chọn"), right && "Đáp án đúng"].filter(Boolean).join(" · ")}
-                      </span>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
+            <AnsweredOptions {...item} by={tutor ? "Học sinh chọn" : "Bạn chọn"} />
             {!item.chosen && <p className="text-xs text-muted-foreground">Không trả lời.</p>}
             {item.explanation && <div className="rounded-md bg-muted px-2 py-1.5 text-muted-foreground">Giải thích: <MathText text={item.explanation} /></div>}
             {!item.correct && <Explain examId={r.exam.id} position={item.position} role={tutor ? "TUTOR" : "LEARNER"} />}

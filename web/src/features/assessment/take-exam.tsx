@@ -146,7 +146,7 @@ function AttemptForm({ accountId, exam, attempt, onDone }: { accountId: string; 
 }
 
 /** Ticks alone, so the questions are not drawn again every second. */
-function Clock({ deadline, skew, onTimeUp }: { deadline: number; skew: number; onTimeUp: () => void }) {
+export function Clock({ deadline, skew, onTimeUp }: { deadline: number; skew: number; onTimeUp: () => void }) {
   const [now, setNow] = useState(() => appNow() + skew);
   useEffect(() => {
     const timer = setInterval(() => setNow(appNow() + skew), 1000);

@@ -1,5 +1,5 @@
 import {
-  BadgeCheck, Banknote, Bell, CalendarClock, CalendarDays, CircleQuestionMark, ClipboardList, FastForward, HeartHandshake, LayoutDashboard, LifeBuoy,
+  BadgeCheck, Banknote, Bell, CalendarClock, CalendarDays, CircleQuestionMark, ClipboardList, Dumbbell, FastForward, HeartHandshake, LayoutDashboard, LifeBuoy,
   ListChecks, MessageSquareText, Percent, ReceiptText, Scale, ScrollText, SlidersHorizontal, Ticket, Trophy, UserRound, UserSearch, Wallet, type LucideIcon,
 } from "lucide-react";
 import type { Role } from "@/lib/session";
@@ -13,6 +13,7 @@ export const NAV: Record<Role, NavGroup[]> = {
       { href: "/learner", label: "Tổng quan", icon: LayoutDashboard },
       { href: "/learner/schedule", label: "Lịch học", icon: CalendarDays },
       { href: "/learner/exams", label: "Bài kiểm tra", icon: ClipboardList },
+      { href: "/learner/practice", label: "Tự luyện", icon: Dumbbell },
       { href: "/tutors", label: "Tìm gia sư", icon: UserSearch },
     ] },
     { title: "Tài khoản", items: [

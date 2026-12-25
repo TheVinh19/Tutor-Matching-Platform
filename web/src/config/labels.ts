@@ -1,4 +1,4 @@
-import type { ChargeKind, ChargeStatus, EvidenceKind, FundKind, FundStatus, LedgerState, OrderStatus, PayoutLineResult, PayoutStatus, ReceiptStatus, ReconcileKind, ReconcileSource, ReconcileStatus, RecoveryView, Refund, RefundReason, WaitingReceipt,
+import type { ChargeKind, ChargeStatus, EvidenceKind, FundKind, FundStatus, LedgerState, OrderStatus, PayoutLineResult, PayoutStatus, PracticeMode, PracticeSession, ReceiptStatus, ReconcileKind, ReconcileSource, ReconcileStatus, RecoveryView, Refund, RefundReason, WaitingReceipt,
   AiCallStatus, AiFeature, AiMinorsRule, AiProvider, AnswerPolicy, CaseInfo, CaseOutcome, Channel, DraftVersion, ExamKind, ExamState, ExpEntry, LearningReport, Mode, PlanStatus, ProfileStatus, QuestionStatus, RankFlag, ReportSection, ReviewStatus, SessionStatus, Strike,
   StrikeProposal, TicketCategory, TicketStatus, Topic, Trend,
 } from "@/types/api";
@@ -156,6 +156,10 @@ export const QUESTION_STATUS: Record<QuestionStatus, [string, Tone]> = {
   PENDING: ["Chờ duyệt", "warning"], APPROVED: ["Đã duyệt", "success"], REJECTED: ["Bị từ chối", "destructive"],
 };
 export const TOPIC_STATUS: Record<Topic["status"], [string, Tone]> = { ACTIVE: ["Đang dùng", "success"], HIDDEN: ["Đã ẩn", "outline"] };
+export const PRACTICE_MODE: Record<PracticeMode, string> = { PRACTICE: "Luyện tập", MOCK_EXAM: "Thi thử" };
+export const PRACTICE_STATUS: Record<PracticeSession["status"], [string, Tone]> = {
+  GENERATING: ["Đang tạo đề", "info"], IN_PROGRESS: ["Đang làm", "warning"], DONE: ["Đã xong", "success"], FAILED: ["Không tạo được", "destructive"],
+};
 /** School grades of each level. */
 export const GRADES: Record<string, number[]> = { TIEU_HOC: [1, 2, 3, 4, 5], THCS: [6, 7, 8, 9], THPT: [10, 11, 12], LUYEN_THI: [12] };
 export const QUESTION_ORIGIN: Record<string, string> = { MANUAL: "Admin soạn", IMPORT: "Nhập CSV", TUTOR: "Gia sư", AI: "AI nháp" };

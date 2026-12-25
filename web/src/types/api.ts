@@ -203,6 +203,30 @@ export type LearningReport = {
   enoughData: boolean | null; task: Omit<AiTask, "kind"> | null; updatedAt: string | null;
 };
 export type AnswerExplanation = { text: string; simulated: boolean };
+export type PracticeMode = "PRACTICE" | "MOCK_EXAM";
+/** note: why there are fewer questions than asked for, or none. correctCount and score: once it is done. */
+export type PracticeSession = {
+  id: string; mode: PracticeMode; subjectCode: string; levelCode: string; grade: number | null;
+  config: { questionCount: number; topicIds: string[]; difficulty: number | null; minutes: number | null };
+  status: "GENERATING" | "IN_PROGRESS" | "DONE" | "FAILED"; note: string | null; deadlineAt: string | null; total: number; answered: number;
+  correctCount: number | null; score: number | null; sourceSessionId: string | null; createdAt: string; finishedAt: string | null;
+};
+export type PracticeTurn = { question: string; answer: string; simulated: boolean };
+/** correct, correctOption and explanation stay empty until the learner may see them. */
+export type PracticeQuestion = {
+  id: string; position: number; source: "BANK" | "AI"; topic: string; difficulty: number; content: string; options: string[]; chosen: Choice | null;
+  correct: boolean | null; correctOption: Choice | null; explanation: string | null; turns: PracticeTurn[]; reported: boolean;
+};
+export type PracticeView = { session: PracticeSession; now: string; questions: PracticeQuestion[] };
+export type PracticeProgress = {
+  topics: { topicId: string; topic: string; correct: number; total: number; percent: number; weak: boolean }[]; sessions: PracticeSession[];
+};
+/** A question some learner says is wrong; bankQuestionId is empty for one written by AI. */
+export type PracticeReport = {
+  id: string; source: "BANK" | "AI"; bankQuestionId: string | null; subjectCode: string; levelCode: string; grade: number | null; topic: string;
+  difficulty: number; content: string; optionA: string; optionB: string; optionC: string; optionD: string; correct: Choice; explanation: string;
+  reason: string; reportedAt: string; resolvedAt: string | null;
+};
 /** questionCount: approved questions of the shared bank. mergedInto: this name now belongs to another topic. */
 export type Topic = {
   id: string; subjectCode: string; levelCode: string; grade: number | null; name: string; status: "ACTIVE" | "HIDDEN";
