@@ -19,7 +19,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
@@ -31,6 +33,7 @@ import org.springframework.web.client.ResourceAccessException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import vn.giasu.ai.AiPostgresTest;
+import vn.giasu.ai.control.AiClient.Options;
 import vn.giasu.ai.control.AiClient.Prompt;
 import vn.giasu.ai.control.AiClient.Reply;
 import vn.giasu.ai.control.AiClient.Stop;
@@ -50,6 +53,7 @@ class GeneratePostgresTest extends AiPostgresTest {
     final UUID operation = UUID.randomUUID();
     final List<Integer> batches = Collections.synchronizedList(new ArrayList<>());
     final List<Prompt> seen = Collections.synchronizedList(new ArrayList<>());
+    final Set<String> providers = Collections.synchronizedSet(new HashSet<>());
 
     static int size(Prompt p) { return p.data().path("questions").valueStream().mapToInt(c -> c.path("count").intValue()).sum(); }
 
@@ -70,6 +74,8 @@ class GeneratePostgresTest extends AiPostgresTest {
             Prompt p = i.getArgument(0);
             batches.add(size(p));
             seen.add(p);
+            Options o = i.getArgument(1);
+            providers.add(o.provider() + " " + o.model());
             return answers.apply(p);
         }).when(model).complete(any(), any());
     }
@@ -139,6 +145,13 @@ class GeneratePostgresTest extends AiPostgresTest {
     }
 
     @Test
+    void anAnswerCutOffIsAskedForAgainToo() throws Exception {
+        provider(p -> size(p) == 10 ? new Reply("{\"questions\":[", Stop.TRUNCATED, "length", 10, 5, null) : reply(answer(p, 0)));
+        generate(cell("t1", 1, 10)).andExpect(jsonPath("$.items.length()").value(10));
+        assertEquals(List.of(10, 5, 5), batches);
+    }
+
+    @Test
     void saysWhatIsStillMissingAfterAskingAgainAndCountsTheUse() throws Exception {
         provider(p -> reply(answer(p, 1)));
         generate(cell("t1", 1, 10), cell("t2", 3, 10)).andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(19))
@@ -162,7 +175,10 @@ class GeneratePostgresTest extends AiPostgresTest {
     void aSlowBatchDoesNotLoseTheOnesThatAreDone() throws Exception {
         provider(p -> {
             if (p.data().path("questions").get(0).path("topic").stringValue().equals("t2")) {
-                try { Thread.sleep(20_000); } catch (InterruptedException e) { throw new IllegalStateException(e); }
+                try { Thread.sleep(20_000); } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt(); // as the HTTP client does
+                    throw new IllegalStateException(e);
+                }
             }
             return reply(answer(p, 0));
         });
@@ -215,6 +231,30 @@ class GeneratePostgresTest extends AiPostgresTest {
                 .andExpect(jsonPath("$.missing[0].count", org.hamcrest.Matchers.greaterThanOrEqualTo(10)));
         assertTrue(batches.size() <= 3, "batches started: " + batches);
         send(body(UUID.randomUUID(), tutor, cell("t1", 1, 5), "", "")).andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("AI_DISABLED"));
+
+        configure(100, true).andExpect(status().isOk());
+        provider(p -> {
+            jdbc.sql("UPDATE ai_config SET enabled = false").update();
+            throw new ResourceAccessException("Read timed out");
+        });
+        send(body(UUID.randomUUID(), tutor, cell("t1", 1, 40), "", "")).andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("AI_DISABLED"));
+    }
+
+    @Test
+    void aChangeOfProviderHalfWayAppliesToTheNextJob() throws Exception {
+        testAccount(tutor);
+        configure("provider", "OPENAI").andExpect(status().isOk());
+        provider(p -> {
+            jdbc.sql("UPDATE ai_config SET provider = 'GEMINI', model = 'gemini-3.8-flash'").update();
+            return reply(answer(p, 1)); // one missing, so there is a second round
+        });
+        generate(cell("t1", 1, 10)).andExpect(jsonPath("$.provider").value("OPENAI")).andExpect(jsonPath("$.model").value("gpt-6-luna"))
+                .andExpect(jsonPath("$.simulated").value(false));
+        assertEquals(List.of(10, 1), batches);
+        assertEquals(Set.of("OPENAI gpt-6-luna"), providers);
+        providers.clear();
+        send(body(UUID.randomUUID(), tutor, cell("t1", 1, 10), "", "")).andExpect(jsonPath("$.provider").value("GEMINI"));
+        assertEquals(Set.of("GEMINI gemini-3.8-flash"), providers);
     }
 
     @Test

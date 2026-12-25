@@ -114,7 +114,8 @@ Trợ lý AI mức 2 theo P17; mô tả trong `server/services/ai-service/README
 - Hỏi đáp dựa trên FAQ (từ care) và quy định đã duyệt, có dẫn nguồn; không chắc thì tạo phiếu ở care.
 - Sinh nội dung cho assessment qua API nội bộ: đề, sửa câu, báo cáo, tự luyện. Kết quả đúng cấu trúc JSON và được kiểm tra; con người duyệt trước khi dùng cho bài chính thức.
 - So khớp câu hỏi với bộ quy định có sẵn và FAQ, dưới ngưỡng thì không đoán; tìm thấy thì mô hình diễn đạt lại, mô hình lỗi thì trả nguyên văn. Giới hạn lượt/người/ngày theo từng chức năng và chung cho tài khoản; che số điện thoại/email/CCCD trước khi gửi mô hình và trước khi lưu.
-- Admin đổi provider, model, hạn mức, bật/tắt ở `/admin/ai-config` và xem nhật ký ở `/admin/ai-logs`. Mặc định provider Mock, không gọi mạng.
+- Admin đổi provider, model, hạn mức, bật/tắt, giá và trần chi phí ở `/admin/ai-config`, xem nhật ký và chi phí ở `/admin/ai-logs`. Mặc định provider Mock, không gọi mạng.
+- Provider thật chỉ phục vụ tài khoản thử cho tới khi admin xác nhận điều khoản và mở cho mọi người; khi đó từng người phải đồng ý điều khoản AI. Ai-service giữ sự đồng ý này.
 - Không tra dữ liệu riêng, không thao tác thay người dùng, không gửi liên hệ/thanh toán/bằng chứng sang nhà cung cấp mô hình. Provider do admin chọn, chỉ gọi từ backend.
 - Không gợi ý hay xếp hạng gia sư; việc đó thuộc tutor-service. LMS/đăng ký khóa học, SSO và cổng tuyển dụng vẫn ngoài phạm vi.
 

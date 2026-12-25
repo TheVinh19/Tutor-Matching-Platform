@@ -81,9 +81,7 @@ class AiApiPostgresTest extends AiPostgresTest {
 
     ResultActions tryPrompt(String prompt) throws Exception { return admin(post("/api/v1/ai/admin/config/test-prompt"), "{\"prompt\":\"" + prompt + "\"}"); }
 
-    ResultActions chat(UUID who) throws Exception {
-        return call(post("/api/v1/ai/chat"), who, "LEARNER", "{\"question\":\"Gia sư vào lớp trễ 15 phút thì sao?\"}");
-    }
+    ResultActions chat(UUID who) throws Exception { return chat(who, "LEARNER"); }
 
     @Test
     void modelAnswersFromTheSourceFoundAndTheStoredTextReplacesAFailedModel() throws Exception {
@@ -157,8 +155,10 @@ class AiApiPostgresTest extends AiPostgresTest {
         configure(7, true).andExpect(jsonPath("$.model").value("mock")).andExpect(jsonPath("$.updatedBy").value(ADMIN.toString()));
         tryPrompt("hi").andExpect(status().isOk());
         verify(model).complete(argThat(p -> p.user().equals("hi")), argThat(o -> o.model().equals("mock") && o.maxTokens() == 200 && o.temperature().doubleValue() == 0.7));
-        admin(put("/api/v1/ai/admin/config"), "{\"provider\":\"MOCK\",\"temperature\":3,\"maxTokens\":0,\"dailyLimitPerUser\":0,\"enabled\":true}")
-                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.details.length()").value(3));
+        configure("temperature", 3, "maxTokens", 0, "dailyLimitPerUser", 0, "dailyCostLimitUsd", -1).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.details.length()").value(4));
+        configure("temperature", null).andExpect(jsonPath("$.temperature").value(org.hamcrest.Matchers.nullValue()));
+        configure(7, true).andExpect(status().isOk());
         admin(get("/api/v1/ai/admin/config"), null).andExpect(jsonPath("$.dailyLimitPerUser").value(7));
     }
 
@@ -191,8 +191,8 @@ class AiApiPostgresTest extends AiPostgresTest {
             for (String path : List.of("config", "logs", "usage/summary")) {
                 call(get("/api/v1/ai/admin/" + path), UUID.randomUUID(), role, null).andExpect(status().isForbidden());
             }
-            call(put("/api/v1/ai/admin/config"), UUID.randomUUID(), role,
-                    "{\"provider\":\"MOCK\",\"temperature\":0.5,\"maxTokens\":100,\"dailyLimitPerUser\":5,\"enabled\":false}").andExpect(status().isForbidden());
+            call(put("/api/v1/ai/admin/config"), UUID.randomUUID(), role, "{\"provider\":\"MOCK\",\"temperature\":0.5,\"maxTokens\":100,\"dailyLimitPerUser\":5,"
+                    + "\"enabled\":false,\"rollout\":\"EVERYONE\",\"hasMinors\":false}").andExpect(status().isForbidden());
             call(post("/api/v1/ai/admin/config/test-prompt"), UUID.randomUUID(), role, "{\"prompt\":\"hi\"}").andExpect(status().isForbidden());
         }
         call(get("/api/v1/ai/admin/config"), null, null, null).andExpect(status().isUnauthorized());

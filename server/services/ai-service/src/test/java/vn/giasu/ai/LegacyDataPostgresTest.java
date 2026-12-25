@@ -60,5 +60,10 @@ class LegacyDataPostgresTest {
     void whatAnAdminSavedStays() {
         config(UUID.randomUUID());
         assertEquals("GEMINI gemini-flash-latest 0.30 1024 30 t", migrated());
+        // a real provider goes on for test accounts only, until its terms are confirmed
+        assertEquals("TEST_ACCOUNTS t -", jdbc.sql("SELECT concat_ws(' ', rollout, has_minors, coalesce(daily_cost_limit_usd::text, '-')) FROM ai_config")
+                .query(String.class).single());
+        assertEquals(List.of("CLAUDE SAFEGUARDS", "GEMINI NOT_ALLOWED", "MOCK NONE", "OPENAI GUARDIAN_CONSENT"),
+                jdbc.sql("SELECT provider || ' ' || minors_rule FROM ai_provider_rules WHERE confirmed_at IS NULL ORDER BY provider").query(String.class).list());
     }
 }

@@ -111,11 +111,13 @@ class AiLimitsPostgresTest extends AiPostgresTest {
     void aUseHeldForTenMinutesIsGivenBackAndALaterStepTakesANewOne() {
         UUID lost = hold(AiFeature.GENERATE);
         UUID running = hold(AiFeature.GENERATE);
+        limits.settle(hold(AiFeature.EDIT), true);
         jdbc.sql("UPDATE ai_operations SET held_at = now() - interval '11 minutes' WHERE operation_id = ?").param(lost).update();
         jdbc.sql("UPDATE ai_operations SET held_at = now() - interval '9 minutes' WHERE operation_id = ?").param(running).update();
         limits.releaseStale();
         limits.releaseStale();
         assertEquals(1, used("GENERATE"));
+        assertEquals(1, used("EDIT"));
         limits.settle(lost, true); // too late, it was given back
         assertEquals(1, used("GENERATE"));
         limits.hold(lost, tutor, "TUTOR", AiFeature.GENERATE, AiStep.TEST);
@@ -124,7 +126,7 @@ class AiLimitsPostgresTest extends AiPostgresTest {
         limits.settle(lost, true);
         limits.settle(running, true);
         assertEquals(2, used("GENERATE"));
-        assertEquals(List.of("COUNTED", "COUNTED"), jdbc.sql("SELECT status FROM ai_operations").query(String.class).list());
+        assertEquals(List.of("COUNTED", "COUNTED", "COUNTED"), jdbc.sql("SELECT status FROM ai_operations").query(String.class).list());
     }
 
     @Test

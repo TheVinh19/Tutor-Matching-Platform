@@ -122,7 +122,8 @@ class QuestionWriter {
         final long end = System.nanoTime() + limit.toNanos();
         boolean answered;
         boolean refused;
-        boolean off;
+        /** What to tell the person when AI was stopped half way. */
+        String off;
 
         Job(Work work, Spec spec, List<String> avoid) {
             this.work = work;
@@ -156,7 +157,7 @@ class QuestionWriter {
                 // out of time: the batch stays missing
             } catch (ExecutionException e) {
                 if (!(e.getCause() instanceof AiFailure failure)) throw new IllegalStateException(e.getCause());
-                off |= failure.kind() == Kind.OFF;
+                if (failure.kind() == Kind.OFF) off = failure.getMessage();
                 answered |= failure.kind() == Kind.UNFINISHED || failure.kind() == Kind.BAD_FORMAT;
             }
         }
@@ -184,7 +185,7 @@ class QuestionWriter {
 
         ApiException failure() {
             if (refused) return new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "OUT_OF_SCOPE", "Yêu cầu không phải là soạn câu hỏi cho môn học này.");
-            if (off) return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "AI_DISABLED", "AI vừa được tắt, vui lòng thử lại sau.");
+            if (off != null) return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "AI_DISABLED", off);
             return answered ? new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "AI_BAD_FORMAT", "AI trả về kết quả không dùng được, bạn thử lại nhé.")
                     : new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "AI_UNAVAILABLE", "AI không phản hồi, vui lòng thử lại sau.");
         }

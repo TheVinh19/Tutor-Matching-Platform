@@ -155,5 +155,5 @@ class AiLimits {
         return new ApiException(HttpStatus.TOO_MANY_REQUESTS, "DAILY_LIMIT", message + ", lượt mới có từ 0 giờ.", Map.of("resetAt", resetAt()));
     }
 
-    private static LocalDate today() { return LocalDate.now(ZONE); }
+    static LocalDate today() { return LocalDate.now(ZONE); }
 }
