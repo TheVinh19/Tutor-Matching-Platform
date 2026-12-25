@@ -8,7 +8,7 @@ import { DIFFICULTY_LABEL } from "@/config/labels";
 import { topicLabel } from "@/features/assessment/topics";
 import { useLoad } from "@/hooks/use-load";
 import { cn } from "@/lib/utils";
-import { LETTERS, QuestionText } from "./question-card";
+import { LETTERS, QuestionText } from "./question-text";
 import type { DraftStore } from "./use-draft";
 import type { Draft, DraftQuestion, DraftSummary, DraftView, Page, Question, Topic } from "@/types/api";
 

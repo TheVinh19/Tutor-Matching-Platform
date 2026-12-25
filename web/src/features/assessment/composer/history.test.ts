@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { completeOrder, EMPTY_HISTORY, moved, push, remap, takeRedo, takeUndo, type Step } from "./history.ts";
+import { changeOf, completeOrder, EMPTY_HISTORY, moved, push, remap, takeRedo, takeUndo, type Step } from "./history.ts";
+import type { DraftQuestion } from "@/types/api";
 
 const edit = (id: string, before: string, after: string, at = 0): Step =>
   ({ key: `content:${id}`, at, undo: { type: "edit", changes: [{ id, fields: { content: before } }] }, redo: { type: "edit", changes: [{ id, fields: { content: after } }] } });
@@ -43,6 +44,32 @@ test("a question that came back with a new id is followed by the other steps", (
 test("an old order still works after questions were added or removed", () => {
   assert.deepEqual(completeOrder(["c", "a", "b"], ["a", "b", "d", "c"]), ["c", "a", "b", "d"]);
   assert.deepEqual(completeOrder(["c", "gone", "a"], ["a", "c"]), ["c", "a"]);
+});
+
+const text = { topicId: "t1", difficulty: 1, content: "Cũ", options: ["1", "2", "3", "4"], correct: "A" as const, explanation: "" };
+const question = (id: string, more: Partial<DraftQuestion> = {}): DraftQuestion => ({
+  id, position: 1, type: "MULTIPLE_CHOICE", maxPoints: null, topic: "T", ...text, version: 1, locked: false, reviewed: true, origin: "MANUAL", lastChangedBy: "TUTOR",
+  sourceQuestionId: null, ...more,
+});
+
+test("what AI rewrote is one step that gives back the old text, and whether it had been read", () => {
+  const before = [question("a"), question("b", { reviewed: false }), question("c"), question("d")];
+  const after = [
+    { ...before[0], content: "Mới", topicId: "t2", reviewed: false, version: 2, lastChangedBy: "AI" as const },
+    { ...before[1], explanation: "Giải", reviewed: true, version: 2, lastChangedBy: "AI" as const },
+    { ...before[2], content: "Sửa ở tab khác", version: 2 },
+    before[3],
+  ];
+  assert.deepEqual(changeOf(before, after), {
+    undo: { type: "edit", changes: [{ id: "a", fields: { ...text, reviewed: true } }, { id: "b", fields: { ...text, reviewed: false } }] },
+    redo: { type: "edit", changes: [{ id: "a", fields: { ...text, content: "Mới", topicId: "t2", reviewed: false } }, { id: "b", fields: { ...text, explanation: "Giải", reviewed: true } }] },
+  });
+});
+
+test("questions that were added are taken away again; without a change there is no step", () => {
+  const [a, b] = [question("a"), question("b", { position: 2 })];
+  assert.deepEqual(changeOf([a], [a, b]), { undo: { type: "delete", ids: ["b"] }, redo: { type: "add", questions: [{ question: b, position: 2 }] } });
+  assert.equal(changeOf([a, b], [a, b]), null);
 });
 
 test("a question moves to the position asked for", () => {

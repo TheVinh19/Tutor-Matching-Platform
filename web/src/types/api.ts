@@ -232,19 +232,31 @@ export type DraftVersion = {
 
 /** Settings read from a sentence. operationId goes with the task that follows, so both are one use. */
 export type AiPlan = { operationId: string; durationMinutes: number | null; config: DraftConfig; simulated: boolean };
-/** Work AI does for a draft while the tutor goes on. simulated: sample text, no real model. */
+/** GENERATE adds questions, REVIEW only remarks on them, the others change the questions the tutor named. */
+export type AiAction = "GENERATE" | "REPLACE" | "ADJUST" | "DISTRACTORS" | "EXPLANATION" | "METADATA" | "REVIEW";
+/** What a sentence asks for; questionIds is empty when it names no question. operationId as above, null when the task is a use of its own. */
+export type AiIntent = { operationId: string | null; action: AiAction; questionIds: string[]; simulated: boolean };
+/** Work AI does for a draft while the tutor goes on. untouched: questions it left as they were. simulated: sample text, no real model. */
 export type AiTask = {
-  id: string; draftId: string | null; kind: "GENERATE"; status: "RUNNING" | "SUCCEEDED" | "PARTIAL" | "FAILED" | "CANCELLED"; requested: number; produced: number;
-  result: { missing?: { topicId: string; difficulty: number; count: number }[]; resetAt?: string }; errorCode: string | null; message: string | null;
-  simulated: boolean; createdAt: string; finishedAt: string | null;
+  id: string; draftId: string | null; kind: AiAction; status: "RUNNING" | "SUCCEEDED" | "PARTIAL" | "FAILED" | "CANCELLED"; requested: number; produced: number;
+  result: {
+    missing?: { topicId: string; difficulty: number; count: number }[]; untouched?: string[]; remarks?: { questionId: string; text: string }[]; resetAt?: string;
+  };
+  errorCode: string | null; message: string | null; simulated: boolean; createdAt: string; finishedAt: string | null;
 };
-/** A question AI proposes to add. */
+export type AiField = "CONTENT" | "OPTIONS" | "CORRECT" | "EXPLANATION" | "TOPIC" | "DIFFICULTY";
+/**
+ * ADD: a new question. UPDATE: fields of the question become those of after, which is the whole question. STALE: the question has changed since AI
+ * was asked. action and instruction are those of the task. warning: what to look at after accepting.
+ */
 export type AiProposal = {
-  id: string; taskId: string; no: number; op: "ADD"; status: "PENDING" | "ACCEPTED" | "REJECTED" | "STALE";
+  id: string; taskId: string; no: number; op: "ADD" | "UPDATE"; questionId: string | null; fields: AiField[]; action: AiAction; instruction: string | null;
   after: Pick<DraftQuestion, "content" | "options" | "correct" | "explanation" | "topicId" | "topic" | "difficulty">;
+  status: "PENDING" | "ACCEPTED" | "REJECTED" | "STALE"; warning: string | null;
 };
-/** The last task of a draft and every proposal still waiting. */
-export type AiWork = { task: AiTask | null; proposals: AiProposal[] };
+export type AiDecision = Pick<AiProposal, "id" | "status">;
+/** The last task of a draft, its last review and every proposal still waiting. */
+export type AiWork = { task: AiTask | null; review: AiTask | null; proposals: AiProposal[] };
 
 // ---- Customer care (P18) ----
 export type TicketCategory = "SCHEDULE" | "TUTOR" | "PAYMENT" | "TECHNICAL" | "FEEDBACK" | "OTHER";

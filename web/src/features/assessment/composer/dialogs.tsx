@@ -11,7 +11,7 @@ import { ANSWER_POLICY, EXAM_KIND, GRADES, PLAN_STATUS, STARTED_PLAN, VERSION_RE
 import { useLoad } from "@/hooks/use-load";
 import { fmtDate, fmtDateTime } from "@/lib/api";
 import { appNow, fromInputTime, toInputTime } from "@/lib/app-time";
-import { QuestionText } from "./question-card";
+import { QuestionText } from "./question-text";
 import type { DraftStore } from "./use-draft";
 import type { AnswerPolicy, Draft, DraftIssue, DraftQuestion, DraftVersion, ExamKind, Plan } from "@/types/api";
 

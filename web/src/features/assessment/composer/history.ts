@@ -32,6 +32,23 @@ export function takeRedo(h: History): [Step, History] | null {
   return step ? [step, { past: [...h.past, step], future: h.future.slice(0, -1) }] : null;
 }
 
+/** Everything the tutor can change in a question, as it is now. */
+export const fieldsOf = ({ topicId, difficulty, content, options, correct, explanation, reviewed }: DraftQuestion): QuestionFields =>
+  ({ topicId, difficulty, content, options, correct, explanation, reviewed });
+
+/** How to take back a change of the whole draft: the questions it added, or those AI rewrote. Null when it did neither. */
+export function changeOf(before: DraftQuestion[], after: DraftQuestion[]): Pick<Step, "undo" | "redo"> | null {
+  const old = new Map(before.map((q) => [q.id, q]));
+  const added = after.filter((q) => !old.has(q.id));
+  if (added.length > 0) {
+    return { undo: { type: "delete", ids: added.map((q) => q.id) }, redo: { type: "add", questions: added.map((q) => ({ question: q, position: q.position })) } };
+  }
+  const rewritten = after.filter((q) => q.lastChangedBy === "AI" && q.version !== old.get(q.id)!.version);
+  if (rewritten.length === 0) return null;
+  const edit = (questions: DraftQuestion[]): Op => ({ type: "edit", changes: questions.map((q) => ({ id: q.id, fields: fieldsOf(q) })) });
+  return { undo: edit(rewritten.map((q) => old.get(q.id)!)), redo: edit(rewritten) };
+}
+
 /** A question that was deleted and added back has a new id. */
 export function remap(h: History, from: string, to: string): History {
   const id = (x: string) => (x === from ? to : x);

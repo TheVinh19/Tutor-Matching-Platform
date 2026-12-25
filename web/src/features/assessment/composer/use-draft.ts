@@ -3,8 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { keep, kept } from "@/lib/keep";
 import { change, rebase, reopen, saved, withEdit, without, type Edits, type QuestionFields } from "./edits";
-import { completeOrder, EMPTY_HISTORY, moved, push, remap, takeRedo, takeUndo, type History, type Op, type Step } from "./history";
-import type { AnswerPolicy, Draft, DraftQuestion, DraftView } from "@/types/api";
+import { changeOf, completeOrder, EMPTY_HISTORY, fieldsOf, moved, push, remap, takeRedo, takeUndo, type History, type Op, type Step } from "./history";
+import type { AiDecision, AnswerPolicy, Draft, DraftQuestion, DraftView } from "@/types/api";
 
 type State = {
   view: DraftView | null;
@@ -158,7 +158,7 @@ export function useDraft(id: string, accountId: string) {
         try {
           return await call(now.current.view!.draft);
         } catch (e) {
-          if (e instanceof ApiError && ["DRAFT_CHANGED", "QUESTION_NOT_FOUND"].includes(e.code)) await load();
+          if (e instanceof ApiError && ["DRAFT_CHANGED", "QUESTION_NOT_FOUND", "QUESTION_LOCKED"].includes(e.code)) await load();
           throw e;
         }
       });
@@ -184,24 +184,29 @@ export function useDraft(id: string, accountId: string) {
   const bulk = useCallback((action: BulkAction, ids: string[], value?: string) =>
     act((draft) => api(`${base}/questions/bulk`, { method: "POST", body: { revision: draft.revision, action, ids, value } })), [act, base]);
 
-  /** Runs a change that adds questions; returns their ids and remembers how to take them away again. */
+  /** Runs a change that adds questions or takes over what AI wrote, and remembers how to take it back; returns the ids of the new questions. */
   const adding = useCallback(async (call: (draft: Draft) => Promise<DraftView>) => {
-    let before: string[] = [];
-    const view = await act((draft) => { before = idsOf(now.current.view!); return call(draft); });
-    const added = view.questions.filter((q) => !before.includes(q.id));
-    if (added.length > 0) {
-      remember({ undo: { type: "delete", ids: added.map((q) => q.id) }, redo: { type: "add", questions: added.map((q) => ({ question: q, position: q.position })) } });
-    }
-    return added.map((q) => q.id);
+    let before: DraftQuestion[] = [];
+    const view = await act((draft) => { before = now.current.view!.questions; return call(draft); });
+    const step = changeOf(before, view.questions);
+    if (step) remember(step);
+    return view.questions.filter((q) => !before.some((old) => old.id === q.id)).map((q) => q.id);
   }, [act, remember]);
 
   const addBlank = useCallback(() => adding(() => api(`${base}/questions`, { method: "POST", body: {} })), [adding, base]);
   const copyFrom = useCallback((ids: string[]) => adding(() => api(`${base}/questions`, { method: "POST", body: { fromQuestionIds: ids } })), [adding, base]);
   const pick = useCallback((count: number, topicIds: string[]) =>
     adding(() => api(`${base}/pick-from-bank`, { method: "POST", body: { count, topicIds } })), [adding, base]);
-  /** Questions AI proposed in this task: the accepted ones come at the end of the draft. */
-  const decide = useCallback((task: string, accept: string[], reject: string[]) =>
-    adding(() => api(`/v1/assessments/ai-tasks/${task}/proposals/decide`, { method: "POST", body: { accept, reject } })), [adding]);
+  /** What AI proposed in this task: accepted questions come at the end of the draft, accepted changes in their question. Returns what became of each. */
+  const decide = useCallback(async (task: string, accept: string[], reject: string[], overwrite = false) => {
+    let results: AiDecision[] = [];
+    await adding(async () => {
+      const answer = await api<DraftView & { results: AiDecision[] }>(`/v1/assessments/ai-tasks/${task}/proposals/decide`, { method: "POST", body: { accept, reject, overwrite } });
+      results = answer.results;
+      return answer;
+    });
+    return results;
+  }, [adding]);
   const duplicate = useCallback((ids: string[]) => adding((draft) =>
     api(`${base}/questions/bulk`, { method: "POST", body: { revision: draft.revision, action: "DUPLICATE", ids } })), [adding, base]);
 
@@ -248,10 +253,7 @@ export function useDraft(id: string, accountId: string) {
       case "add":
         for (const { question: q, position } of op.questions) {
           const before = here();
-          const { topicId, difficulty, content, options, correct, explanation, reviewed } = q;
-          const view = await act(() => api(`${base}/questions`, {
-            method: "POST", body: { question: { topicId, difficulty, content, options, correct, explanation, reviewed }, position, sourceQuestionId: q.sourceQuestionId },
-          }));
+          const view = await act(() => api(`${base}/questions`, { method: "POST", body: { question: fieldsOf(q), position, sourceQuestionId: q.sourceQuestionId } }));
           const added = view.questions.find((x) => !before.includes(x.id))!.id;
           update({ history: remap(now.current.history, q.id, added) });
           if (q.locked) await lock([added], true);
@@ -308,8 +310,8 @@ export function useDraft(id: string, accountId: string) {
     edits, conflicts, saving, loadError, busy,
     unsaved: Object.keys(edits).length > 0,
     canUndo: history.past.length > 0 && !busy, canRedo: history.future.length > 0 && !busy,
-    reload, edit, addBlank, copyFrom, pick, decide, duplicate, remove, move, lock, setAll, undo, redo, resolve, settings, saveVersion, restore, assign,
-  }), [view, edits, conflicts, saving, loadError, busy, history, reload, edit, addBlank, copyFrom, pick, decide, duplicate, remove, move, lock, setAll, undo, redo,
-    resolve, settings, saveVersion, restore, assign]);
+    reload, request, edit, addBlank, copyFrom, pick, decide, duplicate, remove, move, lock, setAll, undo, redo, resolve, settings, saveVersion, restore, assign,
+  }), [view, edits, conflicts, saving, loadError, busy, history, reload, request, edit, addBlank, copyFrom, pick, decide, duplicate, remove, move, lock, setAll,
+    undo, redo, resolve, settings, saveVersion, restore, assign]);
 }
 export type DraftStore = ReturnType<typeof useDraft>;

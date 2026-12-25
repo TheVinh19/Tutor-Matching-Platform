@@ -64,6 +64,8 @@ function Workbench({ store, draft, questions }: { store: DraftStore; draft: Draf
   const select = useCallback((qid: string, on: boolean) => setSelected((now) => (on ? [...now, qid] : now.filter((x) => x !== qid))), []);
   const onMove = useCallback((qid: string, position: number) => void run(() => move(qid, position)), [run, move]);
   const target = useRef<string | null>(null);
+  const toolbar = useRef<HTMLDivElement>(null);
+  /** Opens the question with the problem, from the dialog that lists them. */
   const show = (qid: string) => { target.current = `q-${qid}`; setPanel(null); setOpen(qid); };
   /** The place chosen in a dialog, once the dialog is gone. */
   const shown = () => {
@@ -71,17 +73,25 @@ function Workbench({ store, draft, questions }: { store: DraftStore; draft: Draf
     target.current = null;
     if (!place) return null;
     place.scrollIntoView({ block: "start" });
+    // The toolbar stays on top of the list, and has more rows with a selection or on a narrow screen.
+    const covered = (toolbar.current?.getBoundingClientRect().bottom ?? 0) + 12 - place.getBoundingClientRect().top;
+    if (covered > 0) window.scrollBy(0, -covered);
     return place.querySelector("textarea") ?? place;
   };
-  const showNew = () => {
-    target.current = "new-questions";
+  const goTo = (place: string) => {
+    target.current = place;
     if (panel) setPanel(null);
     else shown()?.focus({ preventScroll: true });
   };
   const close = () => setPanel(null);
-  const byTask = [...Map.groupBy(assistant.proposals, (p) => p.taskId)];
-  const assistantLabel = assistant.running ? "Trợ lý AI · đang soạn" : assistant.proposals.length > 0 ? `Trợ lý AI · ${assistant.proposals.length} câu chờ` : "Trợ lý AI";
-  const assistantPanel = <AssistantPanel ai={assistant} draft={draft} topics={topics} onSave={store.settings} onShowNew={showNew} />;
+  const { proposals } = assistant;
+  const byTask = [...Map.groupBy(proposals.filter((p) => p.op === "ADD"), (p) => p.taskId)];
+  const changes = useMemo(() => new Map(proposals.filter((p) => p.op === "UPDATE").map((p) => [p.questionId, p])), [proposals]);
+  const assistantLabel = assistant.running ? "Trợ lý AI · đang làm" : proposals.length > 0 ? `Trợ lý AI · ${proposals.length} đề xuất` : "Trợ lý AI";
+  const assistantPanel = (
+    <AssistantPanel ai={assistant} draft={draft} questions={questions} chosen={chosen} topics={topics} onSave={store.settings}
+      onShow={(qid) => goTo(`q-${qid}`)} onShowNew={() => goTo("new-questions")} />
+  );
 
   return (
     <div className="grid gap-4">
@@ -111,7 +121,7 @@ function Workbench({ store, draft, questions }: { store: DraftStore; draft: Draf
           {readOnly ? (
             <p className="rounded-lg border bg-white px-3 py-2 text-sm">Đề đang được lưu trữ nên chỉ xem được. Khôi phục đề để sửa hoặc giao bài.</p>
           ) : (
-            <div className="sticky top-14 z-10 grid gap-2 rounded-lg border bg-white px-3 py-2">
+            <div ref={toolbar} className="sticky top-14 z-10 grid gap-2 rounded-lg border bg-white px-3 py-2">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <label className="flex min-h-9 items-center gap-2 text-sm">
                   <input type="checkbox" className="size-4" disabled={questions.length === 0} checked={questions.length > 0 && chosen.length === questions.length}
@@ -156,8 +166,9 @@ function Workbench({ store, draft, questions }: { store: DraftStore; draft: Draf
           <ol className="grid gap-3">
             {questions.map((q) => (
               <QuestionCard key={q.id} q={q} points={`${fmtScore(Math.round((q.maxPoints ?? (10 - essay) / choiceCount) * 100) / 100)}đ`} count={questions.length} topics={topics}
-                issues={byQuestion[q.id] ?? NO_ISSUES} theirs={store.conflicts[q.id]} open={open === q.id && !readOnly} selected={chosen.includes(q.id)} readOnly={readOnly}
-                onEdit={store.edit} onResolve={store.resolve} onOpen={setOpen} onSelect={select} onMove={onMove} />
+                issues={byQuestion[q.id] ?? NO_ISSUES} theirs={store.conflicts[q.id]} proposal={changes.get(q.id)} busy={assistant.running !== null}
+                open={open === q.id && !readOnly} selected={chosen.includes(q.id)} readOnly={readOnly}
+                onEdit={store.edit} onResolve={store.resolve} onDecide={assistant.decide} onAgain={assistant.again} onOpen={setOpen} onSelect={select} onMove={onMove} />
             ))}
           </ol>
           {!readOnly && byTask.length > 0 && (
