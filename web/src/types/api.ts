@@ -86,15 +86,15 @@ export type CaseInfo = {
   id: string; sessionId: string; planId: string; learnerId: string; tutorId: string; kind: "DISPUTE" | "TUTOR_ABSENT" | "MAKEUP";
   status: "OPEN" | "DECIDED" | "APPEALED"; reason: string; evidenceDeadline: string; outcome: CaseOutcome | null;
   decisionReason: string | null; decidedBy: string | null; decidedAt: string | null; createdAt: string; updatedAt: string;
-  /** P18: a support staff proposal; only the admin decides. */
-  proposedOutcome: CaseOutcome | null; proposalReason: string | null; proposedBy: string | null; proposedAt: string | null;
+  /** Staff and admin only: the two parties never get what CSKH proposed. */
+  proposedOutcome?: CaseOutcome | null; proposalReason?: string | null; proposedBy?: string | null; proposedAt?: string | null;
 };
 export type CaseEvidence = { id: number; submittedBy: string; party: "LEARNER" | "TUTOR"; url: string; note: string | null; createdAt: string };
 export type CaseEvent = { action: "OPENED" | "DECIDED" | "APPEALED" | "PROPOSED" | "TICKET"; actorId: string | null; note: string | null; createdAt: string };
 export type Channel = "PHONE" | "MESSAGE" | "EMAIL" | "OTHER";
 export type CaseContact = { id: number; actorId: string; party: "LEARNER" | "TUTOR"; channel: Channel; reached: boolean; note: string; createdAt: string };
 export type CaseDetail = {
-  caseInfo: CaseInfo; session: Session; evidence: CaseEvidence[]; events: CaseEvent[]; suggestedOutcome: CaseOutcome | null; contacts: CaseContact[];
+  caseInfo: CaseInfo; session: Session; evidence: CaseEvidence[]; events: CaseEvent[]; suggestedOutcome: CaseOutcome | null; contacts?: CaseContact[];
 };
 export type Strike = {
   id: number; kind: "SELF_CANCEL" | "NO_SHOW" | "FALSE_COMPLAINT"; caseId: string | null; sessionId: string | null; reason: string;

@@ -151,7 +151,7 @@ Duyệt hồ sơ `POST /api/v1/tutors/admin/profiles/{id}/approve` nhận thêm 
 | POST | `/api/v1/bookings/sessions/{id}/confirm` | LEARNER chủ đơn | COMPLETED_PENDING_CONFIRM → CONFIRMED; LEARNER_ABSENT_PENDING → LOCKED (đồng ý đã vắng: chọn đóng phạt hoặc bỏ buổi, hạn 7 ngày từ lúc gia sư báo). Sau đó xét đóng kỳ |
 | POST | `/api/v1/bookings/sessions/{id}/dispute` | LEARNER chủ đơn | `{reason}` trong 24h (chờ xác nhận hoặc báo vắng) → DISPUTED |
 | GET | `/api/v1/bookings/admin/plans?status=` | ADMIN | 100 kế hoạch mới nhất |
-| GET | `/api/v1/bookings/cases/me` · `/cases/{id}` · `/sessions/{id}/case` | 2 bên (chi tiết: cả ADMIN) | Vụ việc mở tự động khi buổi DISPUTED/TUTOR_ABSENT_REPORTED. Chi tiết: `{caseInfo,session,evidence,events,suggestedOutcome}`; `suggestedOutcome=TUTOR_FAULT` khi quá 72h gia sư chưa nộp bằng chứng |
+| GET | `/api/v1/bookings/cases/me` · `/cases/{id}` · `/sessions/{id}/case` | 2 bên (chi tiết: cả ADMIN) | Vụ việc mở tự động khi buổi DISPUTED/TUTOR_ABSENT_REPORTED. Chi tiết: `{caseInfo,session,evidence,events,suggestedOutcome}`; `suggestedOutcome=TUTOR_FAULT` khi quá 72h gia sư chưa nộp bằng chứng. Hai bên không nhận `contacts`, các trường đề xuất của CSKH và sự kiện `PROPOSED`, ở mọi API vụ việc |
 | POST | `/api/v1/bookings/cases/{id}/evidence` | 2 bên | `{urls[1..5] https, note?}`; gia sư trong 72h khi OPEN (`409 EVIDENCE_WINDOW_CLOSED`), không hạn khi APPEALED; không nộp khi DECIDED |
 | POST | `/api/v1/bookings/cases/{id}/appeal` | 2 bên | `{reason}`; DECIDED → APPEALED, không giới hạn số lần; tiền và các hạn của buổi dừng tới khi có kết luận |
 | GET | `/api/v1/bookings/admin/cases?status=OPEN\|DECIDED\|APPEALED` | ADMIN | |

@@ -50,6 +50,21 @@ class CaseController {
     record Contact(long id, UUID actorId, String party, String channel, boolean reached, String note, OffsetDateTime createdAt) {}
     record Detail(Case caseInfo, Plans.Session session, List<Evidence> evidence, List<Event> events, String suggestedOutcome,
                   List<Contact> contacts) {}
+    /** What the learner and the tutor get: nothing the staff wrote for the admin (contacts, proposal). */
+    record PartyCase(UUID id, UUID sessionId, UUID planId, UUID learnerId, UUID tutorId, String kind, String status, String reason,
+                     OffsetDateTime evidenceDeadline, String outcome, String decisionReason, OffsetDateTime decidedAt,
+                     OffsetDateTime createdAt, OffsetDateTime updatedAt) {
+        static PartyCase of(Case c) {
+            return new PartyCase(c.id(), c.sessionId(), c.planId(), c.learnerId(), c.tutorId(), c.kind(), c.status(), c.reason(),
+                    c.evidenceDeadline(), c.outcome(), c.decisionReason(), c.decidedAt(), c.createdAt(), c.updatedAt());
+        }
+    }
+    record PartyDetail(PartyCase caseInfo, Plans.Session session, List<Evidence> evidence, List<Event> events, String suggestedOutcome) {
+        static PartyDetail of(Detail d) {
+            return new PartyDetail(PartyCase.of(d.caseInfo()), d.session(), d.evidence(),
+                    d.events().stream().filter(e -> !"PROPOSED".equals(e.action())).toList(), d.suggestedOutcome());
+        }
+    }
     enum Party { LEARNER, TUTOR }
     enum Channel { PHONE, MESSAGE, EMAIL, OTHER }
     record ContactRequest(@NotNull Party party, @NotNull Channel channel, @NotNull Boolean reached, @NotBlank @Size(max = 2000) String note) {}
@@ -91,37 +106,43 @@ class CaseController {
     /** P18: customer care staff read every case to take it in; they never decide it. */
     static boolean isSupport(Jwt jwt) { return "SUPPORT".equals(jwt.getClaimAsString("role")); }
 
+    /** Staff and admin see the whole case; anyone else gets the party view, so a new role never sees staff notes by accident. */
+    private static Record viewFor(Jwt jwt, Detail d) {
+        return isSupport(jwt) || "ADMIN".equals(jwt.getClaimAsString("role")) ? d : PartyDetail.of(d);
+    }
+
     private static void requireCaseReader(Jwt jwt, Case c) {
         if (!isSupport(jwt)) Plans.requireParticipantOrAdmin(jwt, c.learnerId(), c.tutorId());
     }
 
     @GetMapping("/api/v1/bookings/cases/me")
     @PreAuthorize("hasAnyRole('LEARNER', 'TUTOR')")
-    List<Case> mine(@AuthenticationPrincipal Jwt jwt) {
+    List<PartyCase> mine(@AuthenticationPrincipal Jwt jwt) {
         String column = "TUTOR".equals(jwt.getClaimAsString("role")) ? "tutor_id" : "learner_id";
-        return jdbc.sql(SELECT + " WHERE " + column + " = ? ORDER BY created_at DESC").param(Plans.caller(jwt)).query(Case.class).list();
+        return jdbc.sql(SELECT + " WHERE " + column + " = ? ORDER BY created_at DESC").param(Plans.caller(jwt)).query(Case.class).list()
+                .stream().map(PartyCase::of).toList();
     }
 
     @GetMapping("/api/v1/bookings/cases/{id}")
-    Detail detail(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+    Record detail(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
         Case c = get(id, false);
         requireCaseReader(jwt, c);
-        return detailOf(c);
+        return viewFor(jwt, detailOf(c));
     }
 
     /** The latest case of a session, for the session card. */
     @GetMapping("/api/v1/bookings/sessions/{sessionId}/case")
-    Detail ofSession(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID sessionId) {
+    Record ofSession(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID sessionId) {
         Case c = jdbc.sql(SELECT + " WHERE session_id = ? ORDER BY created_at DESC LIMIT 1").param(sessionId).query(Case.class).optional()
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "CASE_NOT_FOUND", "Buổi này chưa có vụ việc"));
         requireCaseReader(jwt, c);
-        return detailOf(c);
+        return viewFor(jwt, detailOf(c));
     }
 
     @PostMapping("/api/v1/bookings/cases/{id}/evidence")
     @PreAuthorize("hasAnyRole('LEARNER', 'TUTOR')")
     @Transactional
-    Detail addEvidence(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody EvidenceRequest r) {
+    PartyDetail addEvidence(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody EvidenceRequest r) {
         Case c = get(id, true);
         UUID me = Plans.caller(jwt);
         boolean tutor = me.equals(c.tutorId());
@@ -136,13 +157,13 @@ class CaseController {
                     .params(id, me, tutor ? "TUTOR" : "LEARNER", url.strip(), note).update();
         }
         jdbc.sql("UPDATE cases SET updated_at = app_now() WHERE id = ?").param(id).update();
-        return detailOf(get(id, false));
+        return PartyDetail.of(detailOf(get(id, false)));
     }
 
     @PostMapping("/api/v1/bookings/cases/{id}/appeal")
     @PreAuthorize("hasAnyRole('LEARNER', 'TUTOR')")
     @Transactional
-    Detail appeal(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody ReasonRequest r) {
+    PartyDetail appeal(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody ReasonRequest r) {
         Case c = lockWithSession(id);
         UUID me = Plans.caller(jwt);
         Plans.require(me.equals(c.tutorId()) || me.equals(c.learnerId()), "NOT_CASE_PARTY", "Không phải bên trong vụ việc");
@@ -150,7 +171,7 @@ class CaseController {
         Plans.requireStatus(!plans.underReview(c.sessionId()), "Buổi này đang có vụ việc khác chờ kết luận");
         cases.reopen(id, c.sessionId(), "APPEALED", me, r.reason().strip());
         notifier.send(me.equals(c.tutorId()) ? c.learnerId() : c.tutorId(), "CASE_APPEALED", "Vụ việc bị kháng nghị", r.reason().strip(), "CASE", id);
-        return detailOf(get(id, false));
+        return PartyDetail.of(detailOf(get(id, false)));
     }
 
     @GetMapping("/api/v1/bookings/admin/cases")

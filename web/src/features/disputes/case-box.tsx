@@ -111,7 +111,7 @@ function SupportTools({ data, onDone }: { data: CaseDetail; onDone: () => Promis
   const [reached, setReached] = useState(true);
   const [note, setNote] = useState("");
   const [phones, setPhones] = useState<Partial<Record<"LEARNER" | "TUTOR", string>>>({});
-  const [outcome, setOutcome] = useState<CaseOutcome | null>(c.proposedOutcome);
+  const [outcome, setOutcome] = useState<CaseOutcome | null>(c.proposedOutcome ?? null);
   const [reason, setReason] = useState("");
   const act = useAction();
   const open = c.status !== "DECIDED";
@@ -127,9 +127,9 @@ function SupportTools({ data, onDone }: { data: CaseDetail; onDone: () => Promis
 
   return (
     <div className="grid gap-2 border-t pt-2">
-      <span className="font-medium">Nhật ký liên hệ ({data.contacts.length})</span>
+      <span className="font-medium">Nhật ký liên hệ ({data.contacts?.length ?? 0})</span>
       <ul className="grid gap-0.5 text-xs text-muted-foreground">
-        {data.contacts.map((x) => (
+        {data.contacts?.map((x) => (
           <li key={x.id}>{fmtDateTime(x.createdAt)} · {PARTY_LABEL[x.party]} · {CHANNEL_LABEL[x.channel]} · {x.reached ? "liên lạc được" : "không liên lạc được"} · {x.note}</li>
         ))}
       </ul>

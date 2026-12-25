@@ -5,6 +5,7 @@ import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -923,6 +924,47 @@ class BookingApiPostgresTest {
         call(post("/api/v1/bookings/admin/cases/" + c + "/decide"), admin, "ADMIN", proposal).andExpect(jsonPath("$.session.status").value("FAILED_TUTOR"));
         call(get("/api/v1/bookings/support/cases/" + c + "/phone?party=TUTOR"), support, "SUPPORT", null).andExpect(status().isConflict());
         call(post("/api/v1/bookings/support/cases/" + c + "/proposal"), support, "SUPPORT", proposal).andExpect(status().isConflict());
+    }
+
+    /** What CSKH writes for the admin must not reach either side, through any of the five case endpoints they can call. */
+    @Test
+    void partiesNeverReadStaffNotesOfACase() throws Exception {
+        UUID tutor = UUID.randomUUID();
+        UUID learner = UUID.randomUUID();
+        UUID support = UUID.randomUUID();
+        UUID admin = UUID.randomUUID();
+        List<UUID> s = confirmedSessions(learner, tutor);
+        startsIn(s.get(1), "-1 day -20 minutes");
+        call(post("/api/v1/bookings/sessions/" + s.get(1) + "/tutor-absent"), learner, "LEARNER", "{\"reason\":\"Không vào lớp\"}").andExpect(status().isOk());
+        String c = caseIdOf(s.get(1));
+        String proposal = "{\"outcome\":\"TUTOR_FAULT\",\"reason\":\"GHI-CHU-NOI-BO\"}";
+        String contact = "{\"party\":\"TUTOR\",\"channel\":\"PHONE\",\"reached\":true,\"note\":\"GHI-CHU-NOI-BO\"}";
+        call(post("/api/v1/bookings/support/cases/" + c + "/contacts"), support, "SUPPORT", contact).andExpect(status().isOk());
+        call(post("/api/v1/bookings/support/cases/" + c + "/proposal"), support, "SUPPORT", proposal).andExpect(status().isOk());
+        String one = "/api/v1/bookings/cases/" + c;
+        List<String> seen = new java.util.ArrayList<>();
+        for (var party : java.util.Map.of("LEARNER", learner, "TUTOR", tutor).entrySet()) {
+            for (var req : List.of(get("/api/v1/bookings/cases/me"), get(one), get("/api/v1/bookings/sessions/" + s.get(1) + "/case"))) {
+                seen.add(call(req, party.getValue(), party.getKey(), null).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+            }
+            seen.add(call(post(one + "/evidence"), party.getValue(), party.getKey(), "{\"urls\":[\"https://a.vn/1\"]}").andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString());
+        }
+        for (var party : java.util.Map.of("LEARNER", learner, "TUTOR", tutor).entrySet()) {
+            call(post("/api/v1/bookings/admin/cases/" + c + "/decide"), admin, "ADMIN", "{\"outcome\":\"NO_FAULT\",\"reason\":\"Đã xem\"}").andExpect(status().isOk());
+            seen.add(call(post(one + "/appeal"), party.getValue(), party.getKey(), "{\"reason\":\"Xem lại\"}").andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString());
+        }
+        assertEquals(10, seen.size());
+        for (String json : seen) {
+            for (String hidden : List.of("GHI-CHU-NOI-BO", "contacts", "PROPOSED", "proposedOutcome", "proposalReason", "proposedBy")) {
+                assertFalse(json.contains(hidden), hidden + " in " + json);
+            }
+        }
+        for (String role : List.of("SUPPORT", "ADMIN")) {
+            call(get(one), support, role, null).andExpect(jsonPath("$.contacts", hasSize(1)))
+                    .andExpect(jsonPath("$.caseInfo.proposalReason").value("GHI-CHU-NOI-BO")).andExpect(jsonPath("$.events[*].action", hasItem("PROPOSED")));
+        }
     }
 
     @Test
