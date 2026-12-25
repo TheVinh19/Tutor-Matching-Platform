@@ -3,6 +3,7 @@ package vn.giasu.assessment.exams;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -34,13 +35,17 @@ import vn.giasu.common.web.ApiException;
  */
 @Component
 class Attempts {
-    /** version: the one the browser has of this answer; choice null clears it. */
-    record Answer(@NotNull @Min(1) Integer position, @Pattern(regexp = "[ABCD]") String choice, @Min(0) Integer version) {}
+    /**
+     * version: the one the browser has of this answer; choice null clears it. answerId: made by the browser for every choice. sent, only looked at
+     * in a submission: the ids of earlier choices that got no reply, so one of them may be here already.
+     */
+    record Answer(@NotNull @Min(1) Integer position, @Pattern(regexp = "[ABCD]") String choice, @Min(0) Integer version, @Size(max = 40) String answerId,
+                  List<@NotNull String> sent) {}
     record Saved(int position, int version) {}
     /** Another device changed this answer: what the server has now. */
-    record Conflict(int position, String choice, int version) {}
+    record Conflict(int position, String choice, int version, String answerId) {}
     record SaveResult(List<Saved> saved, List<Conflict> conflicts) {}
-    record ItemView(int position, String topic, String content, List<String> options, String chosen, int version) {}
+    record ItemView(int position, String topic, String content, List<String> options, String chosen, int version, String answerId) {}
     /** now: business time of the server, because the clock of the learner's device may be wrong. */
     record AttemptView(UUID attemptId, UUID examId, OffsetDateTime deadlineAt, OffsetDateTime now, List<ItemView> items) {}
     private record Open(UUID id, UUID examId, OffsetDateTime submittedAt, boolean over) {}
@@ -93,14 +98,14 @@ class Attempts {
     SaveResult save(UUID examId, List<Answer> answers) {
         Open a = lock(examId);
         requireOpen(a);
-        return apply(a, answers);
+        return apply(a, answers, false);
     }
 
     /** Submitting again changes nothing. After the cut-off the answers sent along are ignored. */
     @Transactional
     void submit(UUID examId, List<Answer> answers) {
         Open a = lock(examId);
-        if (a.submittedAt() == null && !a.over()) apply(a, answers);
+        if (a.submittedAt() == null && !a.over()) apply(a, answers, true);
         close(a);
     }
 
@@ -138,7 +143,11 @@ class Attempts {
                 "tutorId", e.tutorId(), "kind", e.kind(), "title", e.title(), "correctCount", correct, "total", total, "submitKind", kind));
     }
 
-    private SaveResult apply(Open a, List<Answer> answers) {
+    /**
+     * A choice on the present version always makes a new one, also when it is the letter that is here already: an older request that is still on
+     * its way then comes too late. last: nothing can be settled afterwards, so an answer here that the same browser sent gives way to its newer one.
+     */
+    private SaveResult apply(Open a, List<Answer> answers, boolean last) {
         Map<Integer, Row> rows = exams.rows(a.id()).stream().collect(Collectors.toMap(Row::position, Function.identity()));
         List<Saved> saved = new ArrayList<>();
         List<Conflict> conflicts = new ArrayList<>();
@@ -146,14 +155,15 @@ class Attempts {
             Row row = rows.get(answer.position());
             if (row == null) throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_POSITION", "Câu " + answer.position() + " không có trong bài");
             String original = row.original(answer.choice());
-            if (Objects.equals(original, row.answer())) { // also an answer sent again because the reply was lost
+            boolean current = row.answerVersion() == (answer.version() == null ? 0 : answer.version());
+            if (!current && Objects.equals(original, row.answer())) { // for example sent again because the reply was lost
                 saved.add(new Saved(row.position(), row.answerVersion()));
-            } else if (row.answerVersion() != (answer.version() == null ? 0 : answer.version())) {
-                conflicts.add(new Conflict(row.position(), row.shown(row.answer()), row.answerVersion()));
-            } else {
-                jdbc.sql("UPDATE attempt_items SET answer = ?, answer_version = answer_version + 1 WHERE attempt_id = ? AND position = ?")
-                        .params(original, a.id(), row.position()).update();
+            } else if (current || last && answer.sent() != null && answer.sent().contains(row.answerId())) {
+                jdbc.sql("UPDATE attempt_items SET answer = ?, answer_version = answer_version + 1, answer_id = ? WHERE attempt_id = ? AND position = ?")
+                        .params(original, answer.answerId(), a.id(), row.position()).update();
                 saved.add(new Saved(row.position(), row.answerVersion() + 1));
+            } else {
+                conflicts.add(new Conflict(row.position(), row.shown(row.answer()), row.answerVersion(), row.answerId()));
             }
         }
         jdbc.sql("UPDATE attempts SET last_saved_at = app_now() WHERE id = ?").param(a.id()).update();
@@ -173,7 +183,7 @@ class Attempts {
     private AttemptView view(Exam e) {
         AttemptSummary a = exams.attempt(e.id()).orElseThrow();
         List<ItemView> items = exams.rows(a.id()).stream()
-                .map(r -> new ItemView(r.position(), r.topic(), r.content(), r.displayed(), r.shown(r.answer()), r.answerVersion())).toList();
+                .map(r -> new ItemView(r.position(), r.topic(), r.content(), r.displayed(), r.shown(r.answer()), r.answerVersion(), r.answerId())).toList();
         return new AttemptView(a.id(), e.id(), a.deadlineAt(), AppTime.now(), items);
     }
 

@@ -376,6 +376,80 @@ class AiTaskPostgresTest extends ApiPostgresTest {
         over(start(draft)).andExpect(jsonPath("$.task.status").value("SUCCEEDED"));
     }
 
+    void startedAgo(String task, String interval) {
+        jdbc.sql("UPDATE ai_tasks SET created_at = clock_timestamp() - ?::interval WHERE id = ?::uuid").params(interval, task).update();
+    }
+
+    /** failOverdue runs once a minute; nothing here waits for it. */
+    @Test
+    void anAnswerAfterFiveMinutesIsDroppedBeforeTheJobHasRun() throws Exception {
+        for (boolean empty : List.of(true, false)) {
+            String draft = draft(empty ? "AI18" : "AI18B", "Đại số");
+            if (!empty) write(draft, "Câu của tôi");
+            int before = revision(draft);
+            CountDownLatch sent = new CountDownLatch(1), answer = new CountDownLatch(1);
+            doAnswer(i -> {
+                sent.countDown();
+                assertTrue(answer.await(20, SECONDS));
+                return written(i.getArgument(0), 0);
+            }).when(ai).generate(any());
+            String task = start(draft);
+            assertTrue(sent.await(10, SECONDS));
+            startedAgo(task, "5 minutes 1 second");
+            answer.countDown();
+            over(task).andExpect(jsonPath("$.task.status").value("FAILED")).andExpect(jsonPath("$.task.errorCode").value("AI_TIMEOUT"))
+                    .andExpect(jsonPath("$.task.message").isNotEmpty()).andExpect(jsonPath("$.task.finishedAt").isNotEmpty())
+                    .andExpect(jsonPath("$.task.produced").value(0)).andExpect(jsonPath("$.proposals", hasSize(0)));
+            view(draft).andExpect(jsonPath("$.questions", hasSize(empty ? 0 : 1))).andExpect(jsonPath("$.draft.revision").value(before));
+        }
+    }
+
+    /** The tutor hears that it took too long, whatever AI had to say after that. */
+    @Test
+    void aFailureAfterFiveMinutesIsATimeoutToo() throws Exception {
+        for (RuntimeException failure : List.of(new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "AI_UNAVAILABLE", "AI đang bận"), new IllegalStateException("broken"))) {
+            String draft = draft(failure instanceof ApiException ? "AI21" : "AI21B", "Đại số");
+            CountDownLatch sent = new CountDownLatch(1), answer = new CountDownLatch(1);
+            doAnswer(i -> {
+                sent.countDown();
+                assertTrue(answer.await(20, SECONDS));
+                throw failure;
+            }).when(ai).generate(any());
+            String task = start(draft);
+            assertTrue(sent.await(10, SECONDS));
+            startedAgo(task, "5 minutes 1 second");
+            answer.countDown();
+            over(task).andExpect(jsonPath("$.task.status").value("FAILED")).andExpect(jsonPath("$.task.errorCode").value("AI_TIMEOUT"));
+        }
+    }
+
+    @Test
+    void anAnswerJustInTimeIsWritten() throws Exception {
+        String draft = draft("AI19", "Đại số");
+        aiWaits();
+        String task = start(draft);
+        assertTrue(asking.await(10, SECONDS));
+        startedAgo(task, "4 minutes 50 seconds");
+        mayAnswer.countDown();
+        over(task).andExpect(jsonPath("$.task.status").value("SUCCEEDED"));
+        view(draft).andExpect(jsonPath("$.questions", hasSize(4)));
+    }
+
+    @Test
+    void aTaskThatWaitedFiveMinutesForItsTurnCostsNothing() throws Exception {
+        String draft = draft("AI20", "Đại số");
+        String waiting = draft("AI20B", "Đại số");
+        aiWaits();
+        String first = start(draft);
+        assertTrue(asking.await(10, SECONDS));
+        String behind = start(waiting);
+        startedAgo(behind, "5 minutes 1 second");
+        mayAnswer.countDown();
+        over(behind).andExpect(jsonPath("$.task.status").value("FAILED")).andExpect(jsonPath("$.task.errorCode").value("AI_TIMEOUT"));
+        task(first).andExpect(jsonPath("$.task.status").value("SUCCEEDED"));
+        verify(ai, times(1)).generate(any()); // so ai-service took no use for it
+    }
+
     @Test
     void anArchivedDraftIsNeverWrittenTo() throws Exception {
         String draft = draft("AI11", "Đại số");

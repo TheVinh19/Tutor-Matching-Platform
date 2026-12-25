@@ -60,6 +60,21 @@ class ComparisonTest {
         assertEquals(List.of("HARDER 1"), warnings(Comparison.of(List.of(exam("A 5/10 1"), exam("A 9/25 1", "A 9/17 2")))));
     }
 
+    /** The number shown never says 20 when the conclusion says less than 20. */
+    @Test
+    void aChangeJustBelowTheThresholdIsNotShownAsTheThreshold() {
+        Comparison.Change up = Comparison.of(List.of(exam("A 5/9"), exam("A 37/49"))).overall(); // 19.9546 points
+        assertEquals(new Comparison.Change(19.9, Trend.UNCLEAR), up);
+        Comparison down = Comparison.of(List.of(exam("A 37/49"), exam("A 5/9")));
+        assertEquals(new Comparison.Change(-19.9, Trend.UNCLEAR), down.overall());
+        assertEquals(-19.9, topic("A", down).change());
+
+        // Exactly on it, and just above.
+        assertEquals(new Comparison.Change(20.0, Trend.IMPROVED), Comparison.of(List.of(exam("A 1/5"), exam("A 2/5"))).overall());
+        assertEquals(new Comparison.Change(-20.0, Trend.DECLINED), Comparison.of(List.of(exam("A 2/5"), exam("A 1/5"))).overall());
+        assertEquals(new Comparison.Change(20.0, Trend.IMPROVED), Comparison.of(List.of(exam("A 3/46"), exam("A 13/49"))).overall()); // 20.009
+    }
+
     @Test
     void aTopicNeedsFourQuestionsInEveryExam() {
         Comparison c = Comparison.of(List.of(exam("A 0/4", "B 0/3"), exam("A 4/4", "B 3/3")));

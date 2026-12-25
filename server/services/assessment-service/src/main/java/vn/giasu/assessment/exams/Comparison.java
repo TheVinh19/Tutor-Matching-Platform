@@ -66,7 +66,10 @@ record Comparison(List<Double> averageDifficulty, Change overall, List<Line> top
         if (cells.stream().anyMatch(c -> c == null || c.total() < MIN_QUESTIONS)) return new Change(null, Trend.NOT_ENOUGH_DATA);
         double change = share(cells.getLast()) - share(cells.getFirst());
         Trend trend = Math.abs(change) < MIN_CHANGE - EPSILON ? Trend.UNCLEAR : change > 0 ? Trend.IMPROVED : Trend.DECLINED;
-        return new Change(Scoring.round(change, 10), trend);
+        double shown = Scoring.round(change, 10);
+        // 19.95 is below the threshold, so the page must not say 20.
+        if (trend == Trend.UNCLEAR && Math.abs(shown) >= MIN_CHANGE) shown = Math.copySign(MIN_CHANGE - 0.1, change);
+        return new Change(shown, trend);
     }
 
     private static double share(Cell c) { return 100.0 * c.correct() / c.total(); }

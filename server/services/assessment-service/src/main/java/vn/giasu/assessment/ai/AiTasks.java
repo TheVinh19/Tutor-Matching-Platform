@@ -27,7 +27,7 @@ import vn.giasu.common.web.ApiException;
 
 /**
  * Work for AI that takes longer than a request may. AI is asked after the caller's commit and with no transaction open; the answer is written in
- * one transaction, and only while the task still runs, so a cancelled or overdue task changes nothing. Locks: first the task, then the draft.
+ * one transaction, and only while the task still runs and is not overdue, so a cancelled or late one changes nothing. Locks: first the task, then the draft.
  */
 @Component
 public class AiTasks {
@@ -38,6 +38,10 @@ public class AiTasks {
     public record Outcome(int produced, Map<String, ?> result, String provider, String model) {}
 
     private static final Logger log = LoggerFactory.getLogger(AiTasks.class);
+
+    private static final String FAIL_OVERDUE = """
+            UPDATE ai_tasks SET status = 'FAILED', error_code = 'AI_TIMEOUT', message = 'AI không trả lời kịp. Bạn thử lại nhé', finished_at = clock_timestamp()
+            WHERE status = 'RUNNING' AND created_at < clock_timestamp() - interval '5 minutes'""";
 
     private final JdbcClient jdbc;
     private final JsonMapper json;
@@ -91,22 +95,18 @@ public class AiTasks {
         return get(id, owner);
     }
 
-    /** Also ends the tasks nobody works on any more because the service was restarted. */
+    /** For the tasks nobody works on any more, for example because the service was restarted; run() looks at the time itself. */
     @Scheduled(fixedDelayString = "${assessment.jobs.delay:60000}", initialDelayString = "${assessment.jobs.delay:60000}")
-    public void failOverdue() {
-        jdbc.sql("""
-                UPDATE ai_tasks SET status = 'FAILED', error_code = 'AI_TIMEOUT', message = 'AI không trả lời kịp. Bạn thử lại nhé', finished_at = clock_timestamp()
-                WHERE status = 'RUNNING' AND created_at < clock_timestamp() - interval '5 minutes'""").update();
-    }
+    public void failOverdue() { jdbc.sql(FAIL_OVERDUE).update(); }
 
     public static ApiException notFound() { return new ApiException(HttpStatus.NOT_FOUND, "TASK_NOT_FOUND", "Không tìm thấy yêu cầu này"); }
 
     private <T> void run(UUID id, Supplier<T> ask, BiFunction<UUID, T, Outcome> write) {
         try {
-            if (!running(id, "")) return; // cancelled while it waited for its turn: AI is not asked and no use is taken
+            if (!live(id, "")) return; // cancelled or overdue while it waited for its turn: AI is not asked and no use is taken
             T answer = ask.get();
             tx.executeWithoutResult(t -> {
-                if (running(id, " FOR UPDATE")) finish(id, write.apply(id, answer));
+                if (live(id, " FOR UPDATE")) finish(id, write.apply(id, answer));
             });
         } catch (ApiException e) {
             fail(id, e.code(), e.getMessage(), e.details());
@@ -116,8 +116,10 @@ public class AiTasks {
         }
     }
 
-    private boolean running(UUID id, String lock) {
-        return jdbc.sql("SELECT status FROM ai_tasks WHERE id = ?" + lock).param(id).query(String.class).single().equals("RUNNING");
+    /** Still running and in time; one that is overdue fails here. The time is read after the lock, which may have had to wait. */
+    private boolean live(UUID id, String lock) {
+        return jdbc.sql("SELECT status FROM ai_tasks WHERE id = ?" + lock).param(id).query(String.class).single().equals("RUNNING")
+                && jdbc.sql(FAIL_OVERDUE + " AND id = ?").param(id).update() == 0;
     }
 
     private void finish(UUID id, Outcome o) {
@@ -129,6 +131,7 @@ public class AiTasks {
     }
 
     private void fail(UUID id, String code, String message, Object details) {
+        if (jdbc.sql(FAIL_OVERDUE + " AND id = ?").param(id).update() > 0) return; // too late, whatever went wrong after that
         jdbc.sql("""
                 UPDATE ai_tasks SET status = 'FAILED', error_code = ?, message = left(?, 500), result = ?::jsonb, finished_at = clock_timestamp()
                 WHERE id = ? AND status = 'RUNNING'""")

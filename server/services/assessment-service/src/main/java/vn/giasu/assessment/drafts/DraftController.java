@@ -14,6 +14,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
@@ -85,8 +86,16 @@ class DraftController {
      * acceptMock: the tutor knows that some questions are sample text.
      */
     record AssignRequest(@NotNull UUID clientRequestId, @NotNull UUID planId, @NotNull Integer revision, @NotNull Boolean shuffleOptions,
-                         OffsetDateTime openAt, OffsetDateTime dueAt, AnswerPolicy answerPolicy, Boolean acceptMock) {}
+                         OffsetDateTime openAt, OffsetDateTime dueAt, AnswerPolicy answerPolicy, Boolean acceptMock) {
+        AnswerPolicy policy() { return answerPolicy == null ? AnswerPolicy.AFTER_SUBMIT : answerPolicy; }
+        /** What was asked for, the same text for the same content however it is written. acceptMock is not in it: it changes nothing in the exam. */
+        String content(UUID draft) {
+            return "draft=%s plan=%s revision=%d shuffle=%b open=%s due=%s policy=%s".formatted(draft, planId, revision, shuffleOptions,
+                    openAt == null ? null : openAt.toInstant(), dueAt == null ? null : dueAt.toInstant(), policy());
+        }
+    }
     record Assigned(UUID examId) {}
+    private record Done(UUID id, String clientRequest) {}
     record RestoreRequest(@NotNull Integer revision) {}
     record DraftView(Draft draft, List<DraftQuestion> questions) {}
     record QuestionView(DraftQuestion question, int revision) {}
@@ -330,21 +339,21 @@ class DraftController {
 
     /**
      * Gives the draft to the learner of one of my periods. The exam gets its own copy of the questions, so later edits never reach it.
-     * The draft stays and can be assigned again.
+     * The draft stays and can be assigned again. A request that was done gets its answer before anything else is checked, because time, the
+     * period and the draft may have moved on since; the lock on the draft makes a second one wait for the first.
      */
     @PostMapping("/{id}/assign")
     @ResponseStatus(HttpStatus.CREATED)
     @Transactional
     Assigned assign(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody AssignRequest r) {
         UUID tutor = caller(jwt);
+        drafts.find(id, tutor, " FOR UPDATE");
+        Optional<Assigned> done = assigned(tutor, id, r);
+        if (done.isPresent()) return done.get();
+        Draft d = drafts.lock(id, tutor, r.revision());
         PlanSummary plan = myPlan(tutor, r.planId());
         Exams.requireWindow(r.openAt(), r.dueAt());
         UUID chain = booking.chain(plan.id()).getFirst().id();
-        Draft d = drafts.lock(id, tutor);
-        UUID given = jdbc.sql("SELECT id FROM exams WHERE tutor_id = ? AND client_request_id = ?").params(tutor, r.clientRequestId()).query(UUID.class)
-                .optional().orElse(null);
-        if (given != null) return new Assigned(given); // the reply got lost
-        Drafts.sameRevision(d, r.revision());
         requireSameSubject(d, plan);
         if (!(d.kind().equals("FINAL") ? RUNNING_OR_ENDED : RUNNING).contains(plan.status())) {
             throw new ApiException(HttpStatus.CONFLICT, "PLAN_NOT_ACTIVE", "Chỉ giao bài cho kỳ học đã chốt; kỳ đã kết thúc chỉ nhận bài cuối kỳ");
@@ -358,15 +367,17 @@ class DraftController {
 
         UUID version = drafts.saveVersion(d, "ASSIGNED", null);
         UUID exam = UUID.randomUUID();
-        jdbc.sql("""
+        int added = jdbc.sql("""
                 INSERT INTO exams (id, plan_id, tutor_id, learner_id, kind, subject_code, level_code, title, question_count, duration_minutes, instructions,
-                    shuffle_options, open_at, due_at, answer_policy, snapshot_at, chain_id, draft_version_id, client_request_id)
+                    shuffle_options, open_at, due_at, answer_policy, snapshot_at, chain_id, draft_version_id, client_request_id, client_request)
                 SELECT :exam, :plan, tutor_id, :learner, kind, subject_code, level_code, title, (SELECT count(*) FROM draft_questions WHERE draft_id = :draft),
-                    duration_minutes, instructions, :shuffle, cast(:open AS timestamptz), cast(:due AS timestamptz), :policy, app_now(), :chain, :version, :request
-                FROM exam_drafts WHERE id = :draft""")
+                    duration_minutes, instructions, :shuffle, cast(:open AS timestamptz), cast(:due AS timestamptz), :policy, app_now(), :chain, :version, :request,
+                    :content
+                FROM exam_drafts WHERE id = :draft ON CONFLICT (tutor_id, client_request_id) DO NOTHING""")
                 .param("exam", exam).param("plan", plan.id()).param("learner", plan.learnerId()).param("draft", id).param("shuffle", r.shuffleOptions())
-                .param("open", r.openAt()).param("due", r.dueAt()).param("policy", (r.answerPolicy() == null ? AnswerPolicy.AFTER_SUBMIT : r.answerPolicy()).name())
-                .param("chain", chain).param("version", version).param("request", r.clientRequestId()).update();
+                .param("open", r.openAt()).param("due", r.dueAt()).param("policy", r.policy().name())
+                .param("chain", chain).param("version", version).param("request", r.clientRequestId()).param("content", r.content(id)).update();
+        if (added == 0) throw idReused(); // the same id came for another draft at the same moment
         jdbc.sql("""
                 INSERT INTO exam_questions (id, exam_id, position, source_question_id, topic_id, topic, difficulty, type, max_points, content,
                     option_a, option_b, option_c, option_d, correct, explanation)
@@ -379,6 +390,19 @@ class DraftController {
         if (r.dueAt() != null) event.put("dueAt", r.dueAt().toInstant());
         outbox.add("assessment.events", exam.toString(), "EXAM_ASSIGNED", event);
         return new Assigned(exam);
+    }
+
+    /** The exam this request made before, if any. */
+    private Optional<Assigned> assigned(UUID tutor, UUID draft, AssignRequest r) {
+        return jdbc.sql("SELECT id, client_request FROM exams WHERE tutor_id = ? AND client_request_id = ?").params(tutor, r.clientRequestId()).query(Done.class)
+                .optional().map(done -> {
+                    if (done.clientRequest() != null && !done.clientRequest().equals(r.content(draft))) throw idReused();
+                    return new Assigned(done.id());
+                });
+    }
+
+    private static ApiException idReused() {
+        return new ApiException(HttpStatus.CONFLICT, "REQUEST_ID_REUSED", "Yêu cầu này trùng mã với một lần giao bài khác. Tải lại trang rồi giao lại");
     }
 
     /** The question with the fields of the request put over it. */

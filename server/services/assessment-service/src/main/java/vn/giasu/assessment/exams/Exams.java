@@ -36,7 +36,7 @@ public class Exams {
     /** One question of an attempt under the topic it counts for today: a merged topic counts as the one that replaced it. */
     record Graded(UUID topicId, String topic, Integer grade, int difficulty, boolean correct) {}
     /** One question of an attempt. answer and rightAnswer are original letters; the learner sees them through optionOrder. */
-    record Row(int position, String optionOrder, String answer, int answerVersion, Boolean correct, String topic, String content,
+    record Row(int position, String optionOrder, String answer, int answerVersion, String answerId, Boolean correct, String topic, String content,
                String optionA, String optionB, String optionC, String optionD, String rightAnswer, String explanation) {
         String text(char original) {
             return switch (original) { case 'A' -> optionA; case 'B' -> optionB; case 'C' -> optionC; default -> optionD; };
@@ -59,7 +59,7 @@ public class Exams {
     private static final String ATTEMPT = """
             SELECT id, started_at, deadline_at, submitted_at, late, correct_count, total, submit_kind, score FROM attempts""";
     private static final String ROWS = """
-            SELECT i.position, i.option_order, i.answer, i.answer_version, i.correct, q.topic, q.content, q.option_a, q.option_b, q.option_c,
+            SELECT i.position, i.option_order, i.answer, i.answer_version, i.answer_id, i.correct, q.topic, q.content, q.option_a, q.option_b, q.option_c,
                    q.option_d, q.correct AS right_answer, q.explanation
             FROM attempt_items i JOIN exam_questions q ON q.id = i.exam_question_id WHERE i.attempt_id = ? ORDER BY i.position""";
 

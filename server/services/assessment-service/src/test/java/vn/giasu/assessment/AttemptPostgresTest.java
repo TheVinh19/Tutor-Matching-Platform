@@ -62,14 +62,15 @@ class AttemptPostgresTest extends ApiPostgresTest {
 
     ResultActions start(String exam) throws Exception { return call(post(API + "/exams/" + exam + "/start"), learner, "LEARNER", null); }
 
-    /** answers: "1C0" is question 1, choice C, version 0; "1-2" clears question 1. */
+    /** answers: "1C0" is question 1, choice C, version 0; "1-2" clears question 1; "1C0:x" is the choice with the id x. */
     ResultActions save(String exam, String... answers) throws Exception { return call(put(API + "/exams/" + exam + "/answers"), learner, "LEARNER", answers(answers)); }
 
     ResultActions submit(String exam, String... answers) throws Exception { return call(post(API + "/exams/" + exam + "/submit"), learner, "LEARNER", answers(answers)); }
 
     static String answers(String... answers) {
-        return "{\"answers\":[" + String.join(",", List.of(answers).stream().map(a -> "{\"position\":%c,\"choice\":%s,\"version\":%s}"
-                .formatted(a.charAt(0), a.charAt(1) == '-' ? "null" : "\"" + a.charAt(1) + "\"", a.substring(2))).toList()) + "]}";
+        return "{\"answers\":[" + String.join(",", List.of(answers).stream().map(a -> "{\"position\":%c,\"choice\":%s,\"version\":%c,\"answerId\":%s}"
+                .formatted(a.charAt(0), a.charAt(1) == '-' ? "null" : "\"" + a.charAt(1) + "\"", a.charAt(2), a.length() > 4 ? "\"" + a.substring(4) + "\"" : "null"))
+                .toList()) + "]}";
     }
 
     /** Moves the deadline: negative seconds put it in the past. */
@@ -143,6 +144,78 @@ class AttemptPostgresTest extends ApiPostgresTest {
         runJobs();
         submit(exam, "2C0").andExpect(jsonPath("$.attempt.correctCount").value(2)).andExpect(jsonPath("$.attempt.submitKind").value("LEARNER"))
                 .andExpect(jsonPath("$.attempt.late").value(false)).andExpect(jsonPath("$.attempt.score").value(10.0));
+    }
+
+    /** The last submission of a browser that has no reply yet: A went out as "first" on top of version 0, then the learner chose C. */
+    static final String CORRECTED = "{\"answers\":[{\"position\":1,\"choice\":\"C\",\"version\":0,\"answerId\":\"second\",\"sent\":[\"first\"]}]}";
+
+    ResultActions submitCorrected(String exam) throws Exception { return call(post(API + "/exams/" + exam + "/submit"), learner, "LEARNER", CORRECTED); }
+
+    @Test
+    void theLastAnswerCountsEvenWhenTheReplyToTheOneBeforeWasLost() throws Exception {
+        String exam = exam("AT11", 1, "");
+        start(exam);
+        save(exam, "1A0:first").andExpect(jsonPath("$.saved[0].version").value(1)); // the browser never hears of version 1
+        deadlineIn(exam, -40);
+        submitCorrected(exam).andExpect(status().isOk()).andExpect(jsonPath("$.attempt.correctCount").value(1));
+        save(exam, "1A0:first").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ALREADY_SUBMITTED")); // the older one arrives last
+        submitCorrected(exam).andExpect(status().isOk()).andExpect(jsonPath("$.attempt.correctCount").value(1)); // the reply to the submission was lost too
+        assertEquals(1, events(exam, "EXAM_SUBMITTED").size());
+    }
+
+    @Test
+    void theLastAnswerDoesNotReplaceTheOneOfAnotherDevice() throws Exception {
+        plan(plan, learner, tutor, "AT12", "CONFIRMED", null);
+        String topic = topic("AT12", "Đại số");
+        // A of this browser never arrived. The other device chose something else, or the same letter; an answer from before V10 has no id.
+        for (String theirs : List.of("1B0:theirs", "1A0:theirs", "1A0")) {
+            String exam = assignOwn(topic, 1, "");
+            start(exam);
+            save(exam, theirs);
+            submitCorrected(exam).andExpect(status().isOk()).andExpect(jsonPath("$.attempt.correctCount").value(0))
+                    .andExpect(jsonPath("$.items[0].chosen").value(theirs.substring(1, 2)));
+        }
+
+        String later = assignOwn(topic("AT12", "Hình học"), 1, "");
+        start(later);
+        save(later, "1A0:first"); // this browser's
+        save(later, "1B1:theirs"); // changed on another device after that
+        save(later, "1A2:theirs too"); // and back again
+        submitCorrected(later).andExpect(jsonPath("$.attempt.correctCount").value(0)).andExpect(jsonPath("$.items[0].chosen").value("A"));
+    }
+
+    /** While the exam goes on the browser settles it, so only a submission may replace an answer by naming it. */
+    @Test
+    void savingDoesNotReplaceAnAnswerByNamingIt() throws Exception {
+        String exam = exam("AT14", 1, "");
+        start(exam);
+        save(exam, "1A0:first");
+        call(put(API + "/exams/" + exam + "/answers"), learner, "LEARNER", CORRECTED).andExpect(status().isOk()).andExpect(jsonPath("$.saved", hasSize(0)))
+                .andExpect(jsonPath("$.conflicts[0].choice").value("A")).andExpect(jsonPath("$.conflicts[0].answerId").value("first"));
+        start(exam).andExpect(jsonPath("$.items[0].chosen").value("A")).andExpect(jsonPath("$.items[0].answerId").value("first"));
+        submit(exam).andExpect(jsonPath("$.items[0].chosen").value("A"));
+    }
+
+    @Test
+    void anOlderAnswerThatArrivesLastDoesNotComeBack() throws Exception {
+        String exam = exam("AT15", 2, "");
+        start(exam);
+        save(exam, "1C0:one");
+        // B goes out and gets stuck. The learner goes back to C, and clears question 2 after the same with A.
+        save(exam, "1C1:three", "2-0:four").andExpect(jsonPath("$.saved[0].version").value(2)).andExpect(jsonPath("$.saved[1].version").value(1));
+        save(exam, "1C1:three").andExpect(jsonPath("$.saved[0].version").value(2)); // sent again after a lost reply: nothing new
+        save(exam, "1B1:two", "2A0:five").andExpect(jsonPath("$.saved", hasSize(0))).andExpect(jsonPath("$.conflicts", hasSize(2)));
+        submit(exam).andExpect(jsonPath("$.attempt.correctCount").value(1)).andExpect(jsonPath("$.items[0].chosen").value("C"))
+                .andExpect(jsonPath("$.items[1].chosen").isEmpty());
+    }
+
+    @Test
+    void afterTheCutOffTheLastAnswerComesTooLate() throws Exception {
+        String exam = exam("AT13", 1, "");
+        start(exam);
+        save(exam, "1A0:first");
+        deadlineIn(exam, -61);
+        submitCorrected(exam).andExpect(status().isOk()).andExpect(jsonPath("$.attempt.correctCount").value(0)).andExpect(jsonPath("$.attempt.submitKind").value("AUTO"));
     }
 
     @Test

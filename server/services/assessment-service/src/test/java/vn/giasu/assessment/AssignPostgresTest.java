@@ -6,6 +6,8 @@ import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -13,17 +15,23 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import vn.giasu.common.web.ApiException;
 
 /** T-04: a draft becomes an exam. The server checks it again, keeps a copy of its own and writes one event. */
 class AssignPostgresTest extends ApiPostgresTest {
@@ -157,6 +165,96 @@ class AssignPostgresTest extends ApiPostgresTest {
         send(draft, revision(draft), UUID.randomUUID()).andExpect(status().isCreated());
         call(get(API + "/exams?planId=" + plan), tutor, "TUTOR", null).andExpect(jsonPath("$", hasSize(2)));
         send(draft, revision(draft), null).andExpect(status().isBadRequest());
+    }
+
+    /** Everything the learner notices about the exam is in `more`. */
+    ResultActions send(String draft, int revision, UUID request, UUID to, String more) throws Exception {
+        return call(post(API + "/drafts/" + draft + "/assign"), tutor, "TUTOR",
+                "{\"clientRequestId\":\"%s\",\"planId\":\"%s\",\"revision\":%d%s}".formatted(request, to, revision, more));
+    }
+
+    /** The browser asks again after the due time, with booking down and the draft put away: the exam was assigned all the same. */
+    @Test
+    void aRequestThatWasDoneIsAnsweredWhateverHappenedSince() throws Exception {
+        plan(plan, learner, tutor, "AS5", "CONFIRMED", null);
+        String draft = draft(topic("AS5", "Đại số"), 1);
+        int revision = revision(draft);
+        UUID request = UUID.randomUUID();
+        String due = Instant.now().plusSeconds(3).toString();
+        String more = ",\"shuffleOptions\":true,\"dueAt\":\"" + due + "\"";
+        String exam = read(send(draft, revision, request, plan, more).andExpect(status().isCreated()), "$.examId");
+        settings(draft, "\"status\":\"ARCHIVED\"");
+        when(booking.plan(any())).thenThrow(new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "BOOKING_UNAVAILABLE", "x"));
+        when(booking.chain(any())).thenThrow(new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "BOOKING_UNAVAILABLE", "x"));
+        Thread.sleep(Math.max(0, Instant.parse(due).toEpochMilli() - System.currentTimeMillis() + 50));
+
+        send(draft, revision, request, plan, more).andExpect(status().isCreated()).andExpect(jsonPath("$.examId").value(exam));
+        assertEquals(1, jdbc.sql("SELECT count(*) FROM exams WHERE tutor_id = ?").param(tutor).query(Integer.class).single());
+
+        // Still only for the tutor whose draft it is, and a new request is checked as before.
+        call(post(API + "/drafts/" + draft + "/assign"), UUID.randomUUID(), "TUTOR",
+                "{\"clientRequestId\":\"%s\",\"planId\":\"%s\",\"revision\":%d%s}".formatted(request, plan, revision, more)).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("DRAFT_NOT_FOUND"));
+        send(draft, revision, UUID.randomUUID(), plan, more).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DRAFT_ARCHIVED"));
+        settings(draft, "\"status\":\"ACTIVE\"");
+        send(draft, revision(draft), UUID.randomUUID(), plan, ",\"shuffleOptions\":true").andExpect(status().isServiceUnavailable());
+    }
+
+    @Test
+    void anIdUsedForOtherContentIsRefusedInsteadOfAnsweredWithTheOldExam() throws Exception {
+        plan(plan, learner, tutor, "AS6", "CONFIRMED", null);
+        UUID other = UUID.randomUUID();
+        plan(other, UUID.randomUUID(), tutor, "AS6", "CONFIRMED", null);
+        String topic = topic("AS6", "Đại số");
+        String draft = draft(topic, 1);
+        int revision = revision(draft);
+        UUID request = UUID.randomUUID();
+        Instant open = Instant.now().plusSeconds(3600).truncatedTo(ChronoUnit.SECONDS);
+        String times = ",\"openAt\":\"" + open + "\",\"dueAt\":\"" + open.plusSeconds(3600) + "\"";
+        String same = ",\"shuffleOptions\":true" + times;
+        String exam = read(send(draft, revision, request, plan, same).andExpect(status().isCreated()), "$.examId");
+
+        // The same content in another form: the offset of Vietnam, the default written out.
+        send(draft, revision, request, plan, ",\"shuffleOptions\":true,\"answerPolicy\":\"AFTER_SUBMIT\",\"openAt\":\"" + open.atOffset(ZoneOffset.ofHours(7))
+                + "\",\"dueAt\":\"" + open.plusSeconds(3600) + "\"").andExpect(status().isCreated()).andExpect(jsonPath("$.examId").value(exam));
+        // The due time of the exam may move afterwards; the request stays what it was.
+        call(patch(API + "/exams/" + exam), tutor, "TUTOR", "{\"dueAt\":\"" + open.plusSeconds(7200) + "\"}").andExpect(status().isOk());
+        send(draft, revision, request, plan, same).andExpect(status().isCreated()).andExpect(jsonPath("$.examId").value(exam));
+
+        String another = draft(topic, 1);
+        List<ResultActions> different = List.of(
+                send(another, revision(another), request, plan, same),
+                send(draft, revision, request, other, same),
+                send(draft, revision + 1, request, plan, same),
+                send(draft, revision, request, plan, ",\"shuffleOptions\":false" + times),
+                send(draft, revision, request, plan, ",\"shuffleOptions\":true"),
+                send(draft, revision, request, plan, same.replace(open.plusSeconds(3600).toString(), open.plusSeconds(3660).toString())),
+                send(draft, revision, request, plan, same + ",\"answerPolicy\":\"WHEN_RELEASED\""));
+        for (ResultActions r : different) r.andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("REQUEST_ID_REUSED"));
+        assertEquals(1, jdbc.sql("SELECT count(*) FROM exams WHERE tutor_id = ?").param(tutor).query(Integer.class).single());
+    }
+
+    /** Two drafts have two locks, so only the unique index stands between these requests. */
+    @Test
+    void theSameIdForTwoDraftsAtOnceIsOneExamAndOneRefusal() throws Exception {
+        plan(plan, learner, tutor, "AS7", "CONFIRMED", null);
+        String topic = topic("AS7", "Đại số");
+        List<String> drafts = List.of(draft(topic, 1), draft(topic, 1));
+        int revision = revision(drafts.get(0));
+        assertEquals(revision, revision(drafts.get(1)));
+        CyclicBarrier together = new CyclicBarrier(2);
+        when(booking.chain(plan)).thenAnswer(i -> {
+            together.await(10, SECONDS); // both have looked for the id and found nothing
+            return List.of(booking.plan(plan));
+        });
+        UUID request = UUID.randomUUID();
+        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+            List<Future<Integer>> answers = drafts.stream().map(d -> pool.submit(() -> send(d, revision, request).andReturn().getResponse().getStatus())).toList();
+            assertEquals(List.of(201, 409), List.of(answers.get(0).get(), answers.get(1).get()).stream().sorted().toList());
+        }
+        assertEquals(1, jdbc.sql("SELECT count(*) FROM exams WHERE tutor_id = ?").param(tutor).query(Integer.class).single());
+        assertEquals(1, jdbc.sql("SELECT count(*) FROM draft_versions v JOIN exam_drafts d ON d.id = v.draft_id WHERE d.tutor_id = ?").param(tutor)
+                .query(Integer.class).single()); // the refused one left nothing behind
     }
 
     @Test
