@@ -79,6 +79,22 @@ class AiApiPostgresTest extends AiPostgresTest {
         call(get("/api/v1/ai/admin/stats"), learner, "LEARNER", null).andExpect(status().isForbidden());
     }
 
+    /** CS-15: of the questions with an answer or without data; what is out of scope or not understood counts in neither share. */
+    @Test
+    void sharesOfWhatTheAssistantSolvedAndHandedOver() throws Exception {
+        Object[][] turns = { { "ANSWERED", null, false }, { "ANSWERED", true, false }, { "ANSWERED", false, false }, { "ANSWERED", null, true }, { "NO_DATA", null, true },
+                { "OUT_OF_SCOPE", null, false }, { "UNSURE", null, true } };
+        for (Object[] t : turns) {
+            jdbc.sql("""
+                    INSERT INTO chat_turns (id, conversation_id, account_id, account_role, question, answer, scope, sources, helpful, ticket_id, created_at)
+                    VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'LEARNER', 'q', 'a', ?, '[]', cast(? AS boolean), ?, '2026-03-02T16:59Z')""")
+                    .params(t[0], t[1] == null ? null : t[1].toString(), (boolean) t[2] ? UUID.randomUUID() : null).update();
+        }
+        admin(get("/api/v1/ai/admin/stats?from=2026-03-02&to=2026-03-02"), null).andExpect(jsonPath("$.turns").value(7)).andExpect(jsonPath("$.escalated").value(3))
+                .andExpect(jsonPath("$.selfResolvedPercent").value(40.0)).andExpect(jsonPath("$.escalatedPercent").value(40.0));
+        admin(get("/api/v1/ai/admin/stats?from=2026-03-03&to=2026-03-03"), null).andExpect(jsonPath("$.turns").value(0)).andExpect(jsonPath("$.selfResolvedPercent").isEmpty());
+    }
+
     ResultActions tryPrompt(String prompt) throws Exception { return admin(post("/api/v1/ai/admin/config/test-prompt"), "{\"prompt\":\"" + prompt + "\"}"); }
 
     ResultActions chat(UUID who) throws Exception { return chat(who, "LEARNER"); }

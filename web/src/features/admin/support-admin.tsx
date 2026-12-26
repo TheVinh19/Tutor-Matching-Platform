@@ -5,12 +5,13 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { Empty, ErrorBox, Field, NativeSelect, PageTitle, ReasonAction, TabBar, useAction } from "@/components/common";
+import { Empty, ErrorBox, NativeSelect, PageTitle, ReasonAction, TabBar, useAction } from "@/components/common";
 import { Modal } from "@/components/modal";
 import { LOOKUP_SECTION, STRIKE_LABEL, TICKET_CATEGORY, TICKET_STATUS, shortId } from "@/config/labels";
 import { fmtBytes } from "@/features/care/conversation";
 import { FaqForm, FaqList, type FaqDraft } from "@/features/care/faq-manager";
 import { TicketList } from "@/features/care/support-desk";
+import { ANY_DAYS, Chatbot, DayRange, daysQuery, Figures, hours, percent, StaffTable, stars } from "@/features/care/support-reports";
 import { TicketPanel } from "@/features/care/ticket-panel";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtDate, fmtDateTime } from "@/lib/api";
@@ -63,36 +64,30 @@ function Tickets({ view, me, selected, onOpen }: { view: "ADMIN" | "ALL"; me: st
   );
 }
 
-const hours = (n: number | null) => (n === null ? "—" : `${n.toLocaleString("vi-VN", { maximumFractionDigits: 1 })} giờ`);
-const percent = (n: number | null) => (n === null ? "—" : `${Math.round(n * 100)}%`);
-
 function Stats() {
-  const [range, setRange] = useState({ from: "", to: "" });
-  const { data: s, error, reload } = useLoad<SupportStats>(`/v1/care/admin/stats?${new URLSearchParams(Object.entries(range).filter(([, v]) => v))}`);
+  const [days, setDays] = useState(ANY_DAYS);
+  const { data: s, error, reload } = useLoad<SupportStats>(`/v1/care/admin/stats?${daysQuery(days)}`);
   const used = s ? s.storageUsedBytes / s.storageMaxBytes : 0;
   return (
     <div className="grid gap-4">
       <div className="flex flex-wrap items-end gap-3">
-        <Field label="Từ ngày" optional><Input type="date" className="w-44" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} /></Field>
-        <Field label="Đến ngày" optional><Input type="date" className="w-44" value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value })} /></Field>
+        <DayRange days={days} onDays={setDays} />
         {s && <p className="pb-2 text-sm text-muted-foreground">Yêu cầu tạo từ {fmtDate(s.from)} đến {fmtDate(s.to)}</p>}
       </div>
       <ErrorBox error={error} onRetry={() => void reload()} />
       {s && (
         <>
           {used >= 0.8 && <p role="alert" className="rounded-lg bg-warning-soft px-3 py-2 text-sm text-warning">Tệp đính kèm đã dùng {percent(used)} dung lượng ({fmtBytes(s.storageUsedBytes)} trên {fmtBytes(s.storageMaxBytes)}). Khi đầy, người dùng không gửi được tệp mới.</p>}
-          <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {([["Tổng yêu cầu", s.total], ["Phản hồi đầu (giờ hỗ trợ)", hours(s.avgFirstResponseHours)], ["Tỷ lệ quá hạn", percent(s.lateRate)], ["Thời gian giải quyết", hours(s.avgResolveHours)],
-              ["Tỷ lệ mở lại", percent(s.reopenRate)], ["Chuyển Admin", s.toAdmin],
-              ["Điểm hài lòng", s.avgStars === null ? "—" : `${s.avgStars.toLocaleString("vi-VN", { maximumFractionDigits: 1 })}/5 (${s.ratings} lượt)`], ["Dung lượng tệp", `${fmtBytes(s.storageUsedBytes)} (${percent(used)})`]] as [string, React.ReactNode][])
-              .map(([label, value]) => <div key={label} className="rounded-xl border bg-white p-3"><dt className="text-sm text-muted-foreground">{label}</dt><dd className="text-xl font-bold text-heading tabular-nums">{value}</dd></div>)}
-          </dl>
+          <Figures items={[["Tổng yêu cầu", s.total], ["Phản hồi đầu (giờ hỗ trợ)", hours(s.avgFirstResponseHours)], ["Tỷ lệ quá hạn", percent(s.lateRate)], ["Thời gian giải quyết", hours(s.avgResolveHours)],
+            ["Tỷ lệ mở lại", percent(s.reopenRate)], ["Chuyển Admin", s.toAdmin], ["Điểm hài lòng", stars(s.avgStars, s.ratings)], ["Dung lượng tệp", `${fmtBytes(s.storageUsedBytes)} (${percent(used)})`]]} />
           <div className="grid items-start gap-4 lg:grid-cols-2">
             <CountTable title="Theo trạng thái" rows={(Object.keys(TICKET_STATUS) as TicketStatus[]).map((k) => [TICKET_STATUS[k][0], s.byStatus[k] ?? 0])} />
             <CountTable title="Theo nhóm vấn đề" rows={(Object.keys(TICKET_CATEGORY) as TicketCategory[]).filter((k) => s.byCategory[k]).map((k) => [TICKET_CATEGORY[k], s.byCategory[k] ?? 0])} />
           </div>
         </>
       )}
+      <StaffTable days={days} />
+      <Chatbot days={days} />
     </div>
   );
 }

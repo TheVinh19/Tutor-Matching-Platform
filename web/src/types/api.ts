@@ -350,6 +350,10 @@ export type SupportStats = {
   lateRate: number | null; avgResolveHours: number | null; reopenRate: number | null; toAdmin: number; avgStars: number | null; ratings: number;
   storageUsedBytes: number; storageMaxBytes: number;
 };
+/** Requests created in the period. Ratings only count for who ended the request last. */
+export type StaffStats = { accountId: string; name: string; resolved: number; avgFirstResponseHours: number | null; avgStars: number | null; ratings: number };
+/** The percentages are of the questions with an answer or without data. */
+export type ChatbotStats = { turns: number; noData: number; selfResolvedPercent: number | null; escalatedPercent: number | null };
 export type AccessLogLine = {
   id: number; staffId: string; staffName: string | null; staffRole: string; ticketId: string; code: string; resource: LookupSection; target: string | null; allowed: boolean; createdAt: string;
 };

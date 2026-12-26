@@ -479,6 +479,37 @@ class CareApiPostgresTest {
         assertEquals("CLOSED", state(id));
     }
 
+    /** CS-15: a first answer counts for who gave it, the rest for who ended the request; staff see one line, their own. */
+    @Test
+    void staffReadTheirOwnFiguresAndTheAdminEverybodys() throws Exception {
+        UUID first = UUID.randomUUID(), last = UUID.randomUUID();
+        staff(first, "0 seconds");
+        staff(last, "0 seconds");
+        String handed = claimed(UUID.randomUUID(), first, "\"category\":\"EXAM\"");
+        say(handed, first, "SUPPORT", "Chào bạn").andExpect(status().isOk());
+        step(handed, "transfer", first, "\"toStaffId\":\"" + last + "\",\"note\":\"Nhờ bạn\"").andExpect(status().isOk());
+        resolve(handed, last).andExpect(status().isOk());
+        jdbc.sql("INSERT INTO ticket_ratings (ticket_id, stars, bad_attitude) VALUES (?, 5, true)").param(UUID.fromString(handed)).update();
+        String drafted = claimed(UUID.randomUUID(), last, "\"category\":\"EXAM\"");
+        jdbc.sql("INSERT INTO ticket_events (ticket_id, actor_id, action, created_at) VALUES (?, ?, 'CASE_DRAFTED', app_now() - interval '1 minute')")
+                .params(UUID.fromString(drafted), last).update();
+        say(drafted, last, "SUPPORT", "Bạn xem giúp").andExpect(status().isOk());
+        set(handed, "created_at = '2026-04-06T03:00Z', first_response_at = '2026-04-06T05:00Z'"); // Monday 10:00 and 12:00
+        set(drafted, "created_at = '2026-04-06T03:00Z', first_response_at = '2026-04-07T03:00Z'"); // one working day of nine hours
+
+        String path = "/api/v1/care/support/stats/staff?from=2026-04-06&to=2026-04-06";
+        call(get(path), last, "SUPPORT", null).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].keys()", containsInAnyOrder("accountId", "name", "resolved", "avgFirstResponseHours", "avgStars", "ratings")))
+                .andExpect(jsonPath("$[0].accountId").value(last.toString())).andExpect(jsonPath("$[0].resolved").value(1)).andExpect(jsonPath("$[0].avgStars").value(5.0))
+                .andExpect(jsonPath("$[0].avgFirstResponseHours").value(9.0));
+        String other = "$[?(@.accountId == '" + first + "')]";
+        call(get(path), UUID.randomUUID(), "ADMIN", null).andExpect(jsonPath(other + ".resolved", contains(0))).andExpect(jsonPath(other + ".avgFirstResponseHours", contains(2.0)))
+                .andExpect(jsonPath("$[?(@.accountId == '" + last + "')].resolved", contains(1)));
+        call(get("/api/v1/care/support/stats/staff?from=2026-04-07&to=2026-04-07"), last, "SUPPORT", null).andExpect(jsonPath("$[0].resolved").value(0))
+                .andExpect(jsonPath("$[0].avgFirstResponseHours").isEmpty()).andExpect(jsonPath("$[0].avgStars").isEmpty());
+        call(get(path), UUID.randomUUID(), "LEARNER", null).andExpect(status().isForbidden());
+    }
+
     @Test
     void reportsCountWhatHappened() throws Exception {
         for (String table : new String[] { "ticket_ratings", "ticket_files", "support_access_log", "ticket_events", "ticket_messages" }) jdbc.sql("DELETE FROM " + table).update();

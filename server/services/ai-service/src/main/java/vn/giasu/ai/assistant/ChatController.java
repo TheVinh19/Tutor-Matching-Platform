@@ -6,6 +6,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.Comparator;
 import java.util.List;
@@ -32,6 +33,7 @@ import vn.giasu.ai.assistant.Assistant.Source;
 import vn.giasu.ai.control.AiFeature;
 import vn.giasu.ai.control.AiService;
 import vn.giasu.ai.control.PiiMasker;
+import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
 
 /**
@@ -50,9 +52,12 @@ class ChatController {
     record Turn(UUID id, UUID conversationId, UUID accountId, String accountRole, String question, String answer, Scope scope, List<Source> sources,
                 Boolean helpful, UUID ticketId, OffsetDateTime createdAt) {}
     record TicketRef(UUID ticketId) {}
-    /** answeredPercent: of the questions about the platform. */
+    /**
+     * answeredPercent: of the questions about the platform. The other two: of those that were answered or had no data. selfResolvedPercent is only an
+     * estimate, answered with no complaint and no request to staff, because people may leave without a word.
+     */
     record Stats(long turns, long answered, long noData, long outOfScope, long unsure, long helpful, long unhelpful, long escalated, long askers,
-                 Double answeredPercent) {}
+                 Double answeredPercent, Double selfResolvedPercent, Double escalatedPercent) {}
 
     private static final TypeReference<List<Source>> SOURCES = new TypeReference<>() {};
     private static final String SELECT = """
@@ -122,17 +127,24 @@ class ChatController {
                 .param("me", caller(jwt)).param("conv", conversationId == null ? null : conversationId.toString()).query(this::turn).list();
     }
 
-    /** P17 metrics: answered share, feedback and escalations over the last 30 days. */
+    /** P17 metrics: answered share, feedback and requests to staff. Vietnam days, both included; the last 30 when left out. */
     @GetMapping("/api/v1/ai/admin/stats")
     @PreAuthorize("hasAnyRole('ADMIN', 'SUPPORT')")
-    Stats stats() {
+    Stats stats(@RequestParam(required = false) LocalDate from, @RequestParam(required = false) LocalDate to) {
+        LocalDate last = to == null ? LocalDate.now(AppTime.VN) : to;
+        LocalDate first = from == null ? last.minusDays(29) : from;
         return jdbc.sql("""
                 SELECT count(*) AS turns, count(*) FILTER (WHERE scope = 'ANSWERED') AS answered, count(*) FILTER (WHERE scope = 'NO_DATA') AS no_data,
                        count(*) FILTER (WHERE scope = 'OUT_OF_SCOPE') AS out_of_scope, count(*) FILTER (WHERE scope = 'UNSURE') AS unsure,
                        count(*) FILTER (WHERE helpful) AS helpful, count(*) FILTER (WHERE helpful = false) AS unhelpful, count(ticket_id) AS escalated,
                        count(DISTINCT account_id) AS askers,
-                       (count(*) FILTER (WHERE scope = 'ANSWERED') * 100.0 / nullif(count(*) FILTER (WHERE scope <> 'OUT_OF_SCOPE'), 0))::float8 AS answered_percent
-                FROM chat_turns WHERE created_at > now() - interval '30 days'""").query(Stats.class).single();
+                       (count(*) FILTER (WHERE scope = 'ANSWERED') * 100.0 / nullif(count(*) FILTER (WHERE scope <> 'OUT_OF_SCOPE'), 0))::float8 AS answered_percent,
+                       (count(*) FILTER (WHERE scope = 'ANSWERED' AND helpful IS DISTINCT FROM false AND ticket_id IS NULL) * 100.0
+                           / nullif(count(*) FILTER (WHERE scope IN ('ANSWERED', 'NO_DATA')), 0))::float8 AS self_resolved_percent,
+                       (count(ticket_id) FILTER (WHERE scope IN ('ANSWERED', 'NO_DATA')) * 100.0
+                           / nullif(count(*) FILTER (WHERE scope IN ('ANSWERED', 'NO_DATA')), 0))::float8 AS escalated_percent
+                FROM chat_turns WHERE created_at >= ? AND created_at < ?""")
+                .params(first.atStartOfDay(AppTime.VN).toOffsetDateTime(), last.plusDays(1).atStartOfDay(AppTime.VN).toOffsetDateTime()).query(Stats.class).single();
     }
 
     private Turn turn(ResultSet rs, int row) throws SQLException {
