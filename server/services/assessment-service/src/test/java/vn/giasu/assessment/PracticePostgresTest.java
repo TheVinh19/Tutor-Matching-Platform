@@ -206,7 +206,7 @@ class PracticePostgresTest extends TakenExamsPostgresTest {
     @Test
     void aMockExamNobodyHandedInEndsByItself() throws Exception {
         use("PR5", "Đại số");
-        bankOf("PR5", 4);
+        bankOf("PR5", 6); // enough of each difficulty: with a question missing, AI would still be at work below
         String id = read(create(learner, "MOCK_EXAM", "PR5", 4), "$.session.id");
         jdbc.sql("UPDATE practice_sessions SET deadline_at = app_now() - interval '2 hours', created_at = app_now() - interval '3 hours' WHERE id = ?::uuid").param(id).update();
         call(get(PRACTICE), learner, "LEARNER", null).andExpect(jsonPath("$[0].status").value("DONE")).andExpect(jsonPath("$[0].score").value(0.0));
