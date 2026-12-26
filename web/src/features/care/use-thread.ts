@@ -50,7 +50,8 @@ export function useThread<V extends { messages: TicketMessage[] }>(id: string, {
     } catch (e) {
       if (look !== latest.current) return;
       setError(e instanceof ApiError ? e : new ApiError(0, "OFFLINE", "Mất kết nối"));
-      if (e instanceof ApiError && [401, 403, 404].includes(e.status)) return;
+      // 403 is not the end: the request may be handed to this staff member later.
+      if (e instanceof ApiError && [401, 404].includes(e.status)) return;
       errors.current++;
     }
     const delay = full ? 0 : pollDelay({ hidden: document.hidden, staff, errors: errors.current, quietMs: Date.now() - active.current });

@@ -46,7 +46,9 @@ export function TicketPanel({ id, me, admin = false, onOpen, onChanged }: { id: 
   if (!view) return error ? <ErrorBox error={error} onRetry={() => void poll()} /> : <p role="status" className="p-3 text-sm text-muted-foreground">Đang tải hội thoại…</p>;
   const { ticket, events } = view;
   const t = ticket.summary;
-  const mine = t.assigneeId === me;
+  // Handed to somebody else: what is on the screen is the last state this person could read.
+  const lost = error instanceof ApiError && error.status === 403;
+  const mine = t.assigneeId === me && !lost;
   const open = t.status !== "RESOLVED" && t.status !== "CLOSED";
   const change = async (path: string, body?: unknown, method = "POST") => {
     try {
@@ -78,15 +80,15 @@ export function TicketPanel({ id, me, admin = false, onOpen, onChanged }: { id: 
             <StatusBadge value={TICKET_PRIORITY[t.priority]} />
             <span>{TICKET_CATEGORY[t.category]}</span>
             {t.replyDueAt && <span className={cn(late && "font-semibold text-destructive")}>· {dueText(t.replyDueAt, appNow())} để trả lời</span>}
-            {t.assigneeName && <span>· {mine ? "bạn phụ trách" : `${t.assigneeName} phụ trách`}</span>}
+            {!lost && t.assigneeName && <span>· {mine ? "bạn phụ trách" : `${t.assigneeName} phụ trách`}</span>}
           </div>
         </div>
-        {error && <p role="alert" className="bg-warning-soft px-3 py-2 text-sm text-warning">{error instanceof ApiError && error.status === 403 ? error.message : "Mất kết nối, đang thử lại. Nội dung bạn gõ vẫn còn."}</p>}
+        {error && <p role="alert" className="bg-warning-soft px-3 py-2 text-sm text-warning">{lost ? error.message : "Mất kết nối, đang thử lại. Nội dung bạn gõ vẫn còn."}</p>}
         <Conversation className="h-[50dvh] min-h-64 lg:h-[calc(100dvh-26rem)]" messages={thread.messages} pending={thread.pending} notes={notes} mine={(r) => r === "SUPPORT"} name={name}
           more={thread.more} onOlder={thread.loadOlder} onRetry={thread.retry} onDrop={(p) => { thread.drop(p); if (!p.file) { setTab("REPLY"); setReply((now) => (now ? `${p.body}\n${now}` : p.body)); } }} />
         {act.error && <div className="px-3 pb-3"><ErrorBox error={act.error} /></div>}
-        {!admin && !t.assigneeId && open && <div className="border-t p-3"><Button disabled={act.pending} onClick={() => void step("/claim")}>Nhận yêu cầu</Button></div>}
-        {!admin && !mine && t.canTakeOver && (
+        {!admin && !lost && !t.assigneeId && open && <div className="border-t p-3"><Button disabled={act.pending} onClick={() => void step("/claim")}>Nhận yêu cầu</Button></div>}
+        {!admin && !lost && !mine && t.canTakeOver && (
           <div className="grid gap-2 border-t p-3 text-sm">
             <p>{t.assigneeName ?? "Người phụ trách"} đã mất kết nối và còn nợ câu trả lời.</p>
             <Button className="w-fit" disabled={act.pending} onClick={() => void step("/takeover", { version: t.version })}>Nhận thay</Button>
