@@ -7,8 +7,10 @@ import jakarta.validation.constraints.Size;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
+import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -23,6 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 import vn.giasu.ai.Clients;
+import vn.giasu.ai.Clients.SentTurn;
 import vn.giasu.ai.assistant.Assistant.Note;
 import vn.giasu.ai.assistant.Assistant.Scope;
 import vn.giasu.ai.assistant.Assistant.Source;
@@ -33,14 +36,17 @@ import vn.giasu.common.web.ApiException;
 
 /**
  * P17 Q&A assistant, level 2: answers about rules and how to use the platform with its source, says so when it does not know and
- * offers a support ticket. It never looks up the caller's own data and never acts for them.
+ * offers to ask staff. It never looks up the caller's own data and never acts for them.
  */
 @RestController
 class ChatController {
     record ChatRequest(@NotBlank @Size(max = 1000) String question, UUID conversationId) {}
     record FeedbackRequest(@NotNull Boolean helpful) {}
+    /** turnIds: what the person chose to send along; note: their description of the problem. */
+    record EscalateRequest(@NotNull @Size(max = 10) List<@NotNull UUID> turnIds, @NotBlank @Size(max = 4000) String note) {}
     /** note: why AI took no part in the answer; the stored text of the source then answers. */
-    record Reply(UUID turnId, UUID conversationId, Scope scope, String answer, List<Source> sources, List<String> related, Note note, int remainingToday) {}
+    record Reply(UUID turnId, UUID conversationId, Scope scope, String answer, List<Source> sources, List<String> related, Note note, int remainingToday,
+                 OffsetDateTime createdAt) {}
     record Turn(UUID id, UUID conversationId, UUID accountId, String accountRole, String question, String answer, Scope scope, List<Source> sources,
                 Boolean helpful, UUID ticketId, OffsetDateTime createdAt) {}
     record TicketRef(UUID ticketId) {}
@@ -75,12 +81,12 @@ class ChatController {
         UUID id = UUID.randomUUID();
         UUID conversation = r.conversationId() == null ? UUID.randomUUID() : r.conversationId();
         Assistant.Reply a = assistant.answer(id, caller, role(jwt), question);
-        jdbc.sql("""
+        OffsetDateTime at = jdbc.sql("""
                 INSERT INTO chat_turns (id, conversation_id, account_id, account_role, question, answer, scope, sources)
-                VALUES (?, ?, ?, ?, ?, ?, ?, cast(? AS jsonb))""")
-                .params(id, conversation, caller, role(jwt), question, a.answer(), a.scope().name(), json.writeValueAsString(a.sources())).update();
+                VALUES (?, ?, ?, ?, ?, ?, ?, cast(? AS jsonb)) RETURNING created_at""")
+                .params(id, conversation, caller, role(jwt), question, a.answer(), a.scope().name(), json.writeValueAsString(a.sources())).query(OffsetDateTime.class).single();
         if (a.scope() == Scope.NO_DATA) clients.reportGap(question, "NO_ANSWER", caller);
-        return new Reply(id, conversation, a.scope(), a.answer(), a.sources(), a.related(), a.note(), ai.left(caller, role(jwt), AiFeature.CHAT));
+        return new Reply(id, conversation, a.scope(), a.answer(), a.sources(), a.related(), a.note(), ai.left(caller, role(jwt), AiFeature.CHAT), at);
     }
 
     @PostMapping("/api/v1/ai/chat/turns/{id}/feedback")
@@ -92,18 +98,19 @@ class ChatController {
         return get(id);
     }
 
-    /** The question and the assistant's answer go to customer care as a ticket (source CHATBOT); care makes one ticket for a turn, however often it is asked. */
+    /** What the person chose goes to customer care as a ticket (source CHATBOT); care makes one ticket for the turn it was asked at, however often. */
     @PostMapping("/api/v1/ai/chat/turns/{id}/escalate")
     @PreAuthorize("hasAnyRole('LEARNER', 'TUTOR')")
-    TicketRef escalate(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
-        Turn t = own(jwt, id);
-        if (t.scope() == Scope.OUT_OF_SCOPE) {
-            throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "OUT_OF_SCOPE", "Câu này không phải về Lumi nên không chuyển CSKH được");
+    TicketRef escalate(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody EscalateRequest r) {
+        Turn at = own(jwt, id);
+        List<Turn> sent = r.turnIds().stream().distinct().map(turn -> own(jwt, turn)).sorted(Comparator.comparing(Turn::createdAt)).toList();
+        if (Stream.concat(Stream.of(at), sent.stream()).anyMatch(t -> t.scope() == Scope.OUT_OF_SCOPE)) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "OUT_OF_SCOPE", "Câu không phải về Lumi thì không gửi cho nhân viên được");
         }
-        if (t.ticketId() != null) return new TicketRef(t.ticketId());
-        String subject = "Trợ lý chưa trả lời được: " + (t.question().length() > 150 ? t.question().substring(0, 150) + "…" : t.question());
-        UUID ticket = clients.openTicket(t.accountId(), t.accountRole(), subject, "Câu hỏi: " + t.question() + "\n\nTrợ lý đã trả lời: " + t.answer(), id);
-        jdbc.sql("UPDATE chat_turns SET ticket_id = ? WHERE id = ?").params(ticket, id).update();
+        if (at.ticketId() != null) return new TicketRef(at.ticketId());
+        UUID ticket = clients.openTicket(at.accountId(), at.accountRole(), r.note().strip(), id, sent.stream().map(t -> new SentTurn(t.question(), t.answer())).toList());
+        jdbc.sql("UPDATE chat_turns SET ticket_id = :ticket WHERE id IN (:ids) AND ticket_id IS NULL").param("ticket", ticket)
+                .param("ids", Stream.concat(Stream.of(id), sent.stream().map(Turn::id)).toList()).update();
         return new TicketRef(ticket);
     }
 

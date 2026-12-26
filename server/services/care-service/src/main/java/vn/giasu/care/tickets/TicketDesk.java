@@ -3,6 +3,7 @@ package vn.giasu.care.tickets;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -17,6 +18,7 @@ import vn.giasu.care.Category;
 import vn.giasu.care.Clients.Links;
 import vn.giasu.care.Notifier;
 import vn.giasu.care.RateLimits;
+import vn.giasu.care.tickets.TicketController.SentTurn;
 import vn.giasu.care.tickets.TicketFlow.Step;
 import vn.giasu.care.tickets.Tickets.Row;
 import vn.giasu.common.time.AppTime;
@@ -32,7 +34,8 @@ class TicketDesk {
     /** To reopen after it was resolved, and to answer staff before it is resolved by itself. */
     static final Duration WAIT = Duration.ofDays(7);
 
-    record NewTicket(UUID clientId, String source, Category category, String subject, String body, Links links, UUID previousId, UUID sourceRef, boolean force) {}
+    record NewTicket(UUID clientId, String source, Category category, String subject, String body, Links links, UUID previousId, UUID sourceRef, boolean force,
+                     List<SentTurn> turns) {}
     record Similar(UUID id, String code) {}
 
     private final Tickets tickets;
@@ -77,8 +80,14 @@ class TicketDesk {
                     source_ref, client_id, first_due_at, reply_due_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
                 .params(id, author, role, authorName, n.category().name(), n.category().priority(), n.subject(), l.planId(), l.sessionId(), l.chargeId(),
                         n.source(), n.previousId(), n.sourceRef(), n.clientId(), due, due).update();
-        long first = tickets.message(id, author, role, n.body(), null);
-        tickets.touch(id, "author_read_id = :first", Map.of("first", first));
+        long last = 0;
+        for (SentTurn turn : n.turns()) {
+            tickets.message(id, author, role, turn.question(), null);
+            last = tickets.message(id, null, "BOT", turn.answer(), null);
+        }
+        // Left as it was offered, the description is one of the questions sent along: not said twice.
+        if (n.turns().stream().noneMatch(turn -> turn.question().equals(n.body()))) last = tickets.message(id, author, role, n.body(), null);
+        tickets.touch(id, "author_read_id = :last", Map.of("last", last));
         return id;
     }
 

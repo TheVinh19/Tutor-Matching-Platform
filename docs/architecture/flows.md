@@ -257,7 +257,7 @@ stateDiagram-v2
 
 ```mermaid
 stateDiagram-v2
-    [*] --> NEW: người dùng gửi, hoặc trợ lý AI chuyển
+    [*] --> NEW: người dùng gửi, từ trang Hỗ trợ hoặc từ trợ lý AI
     NEW --> IN_PROGRESS: nhân viên nhận, admin giao
     IN_PROGRESS --> NEW: trả về hàng chờ
     IN_PROGRESS --> WAITING_USER: gửi và chờ phản hồi, đề nghị mở vụ việc

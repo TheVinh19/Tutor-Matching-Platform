@@ -427,7 +427,7 @@ export type ChatTurn = {
 /** note: why AI took no part, the stored text of the source then answers. */
 export type ChatReply = {
   turnId: string; conversationId: string; scope: ChatScope; answer: string; sources: ChatSource[]; related: string[]; note: { code: string; message: string } | null;
-  remainingToday: number;
+  remainingToday: number; createdAt: string;
 };
 /** kind and agreedAt are null when this text has not been agreed to. */
 export type AiConsent = { textVersion: string; text: string[]; kind: "ADULT" | "GUARDIAN" | null; agreedAt: string | null };

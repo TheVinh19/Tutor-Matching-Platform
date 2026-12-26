@@ -40,10 +40,10 @@ class Assistant {
     static final int MAX_SOURCES = 3;
     /** A further source must fit nearly as well as the best one, or it only distracts. */
     private static final double NEARLY = 0.6;
-    private static final String NO_DATA = "Mình chưa có câu trả lời chắc chắn cho câu này nên không đoán. Bạn có thể bấm \"Chuyển CSKH\" để nhân viên hỗ trợ "
-            + "trả lời trong phiếu. Trợ lý không tra cứu lịch, thanh toán hay dữ liệu riêng của bạn.";
+    private static final String NO_DATA = "Mình chưa có câu trả lời chắc chắn cho câu này nên không đoán. Bạn có thể bấm \"Gặp nhân viên\" để gửi câu hỏi "
+            + "cho nhân viên hỗ trợ. Trợ lý không tra cứu lịch, thanh toán hay dữ liệu riêng của bạn.";
     private static final String OUT_OF_SCOPE = "Mình chỉ trả lời câu hỏi về quy định và cách dùng Lumi nên không giúp được câu này.";
-    private static final String UNSURE = "Mình chưa tìm thấy thông tin cho câu này. Nếu bạn hỏi về Lumi, hãy thử hỏi cách khác hoặc bấm \"Chuyển CSKH\".";
+    private static final String UNSURE = "Mình chưa tìm thấy thông tin cho câu này. Nếu bạn hỏi về Lumi, hãy thử hỏi cách khác hoặc bấm \"Gặp nhân viên\".";
     private static final String TASK = """
             Bạn là trợ lý của Lumi, nền tảng kết nối gia sư và học sinh. Trả lời câu hỏi của người dùng bằng tiếng Việt, ngắn gọn, chỉ dùng thông tin trong
             sources. Không thêm quy định, con số hay lời khuyên không có trong đó. Bạn không tra được dữ liệu riêng và không làm thay người dùng.""";

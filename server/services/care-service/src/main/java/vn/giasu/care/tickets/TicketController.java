@@ -54,8 +54,10 @@ class TicketController {
     record VersionRequest(@NotNull Integer version) {}
     record ReopenRequest(@NotBlank @Size(max = 2000) String reason) {}
     record RatingRequest(@Min(1) @Max(5) int stars, @Size(max = 1000) String comment, Boolean badAttitude, Boolean unresolved) {}
-    record InternalTicketRequest(@NotNull UUID authorId, @NotNull AuthorRole authorRole, @NotBlank @Size(max = 200) String subject,
-                                 @NotBlank @Size(max = 4000) String body, UUID sourceRef) {}
+    /** body: the author's own description; turns: what they asked the assistant before and chose to send along, oldest first. */
+    record InternalTicketRequest(@NotNull UUID authorId, @NotNull AuthorRole authorRole, @NotBlank @Size(max = 4000) String body, UUID sourceRef,
+                                 @Size(max = 10) List<@NotNull @Valid SentTurn> turns) {}
+    record SentTurn(@NotBlank @Size(max = 4000) String question, @NotBlank @Size(max = 4000) String answer) {}
     record TicketRef(UUID id) {}
     /** replyBy: when a request sent now is answered at the latest. */
     record SupportStatus(boolean online, boolean inHours, OffsetDateTime nextOpenAt, OffsetDateTime replyBy) {}
@@ -96,7 +98,7 @@ class TicketController {
         String body = r.body().strip();
         String subject = r.subject() == null || r.subject().isBlank() ? firstLine(body) : r.subject().strip();
         UUID id = desk.create(author.id(), author.role(), clients.accountName(author.id()),
-                new NewTicket(r.clientId(), r.source().name(), category, subject, body, links, r.previousId(), null, TRUE.equals(r.force())));
+                new NewTicket(r.clientId(), r.source().name(), category, subject, body, links, r.previousId(), null, TRUE.equals(r.force()), List.of()));
         return AuthorTicket.of(tickets.get(id));
     }
 
@@ -187,11 +189,13 @@ class TicketController {
         return rating(id);
     }
 
-    /** From the AI assistant: a question it could not answer becomes a request for staff (P17). The same sourceRef gives the same request. */
+    /** From the AI assistant: the author asked for staff there (P17). The same sourceRef gives the same request. */
     @PostMapping("/api/v1/care/internal/tickets")
     TicketRef fromAssistant(@Valid @RequestBody InternalTicketRequest r) {
+        String body = r.body().strip();
         return new TicketRef(desk.create(r.authorId(), r.authorRole().name(), clients.accountName(r.authorId()),
-                new NewTicket(null, "CHATBOT", Category.OTHER, r.subject().strip(), r.body().strip(), new Links(null, null, null), null, r.sourceRef(), true)));
+                new NewTicket(null, "CHATBOT", Category.OTHER, firstLine(body), body, new Links(null, null, null), null, r.sourceRef(), true,
+                        r.turns() == null ? List.of() : r.turns())));
     }
 
     private Links links(UUID author, UUID plan, UUID session, UUID charge) {

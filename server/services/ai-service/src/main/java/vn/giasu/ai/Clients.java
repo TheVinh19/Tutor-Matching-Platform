@@ -23,7 +23,8 @@ public class Clients {
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record Faq(UUID id, String question, String answer, String tags) {}
     record Gap(String question, String reason, UUID accountId) {}
-    record TicketRequest(UUID authorId, String authorRole, String subject, String body, UUID sourceRef) {}
+    public record SentTurn(String question, String answer) {}
+    record TicketRequest(UUID authorId, String authorRole, String body, UUID sourceRef, List<SentTurn> turns) {}
     @JsonIgnoreProperties(ignoreUnknown = true)
     record TicketRef(UUID id) {}
 
@@ -51,15 +52,15 @@ public class Clients {
     }
 
     /** sourceRef: what the ticket comes from; asked again with the same one, care gives back the ticket it already has. */
-    public UUID openTicket(UUID authorId, String authorRole, String subject, String body, UUID sourceRef) {
+    public UUID openTicket(UUID authorId, String authorRole, String body, UUID sourceRef, List<SentTurn> turns) {
         try {
-            TicketRef ref = care.post().uri("/api/v1/care/internal/tickets").body(new TicketRequest(authorId, authorRole, subject, body, sourceRef))
+            TicketRef ref = care.post().uri("/api/v1/care/internal/tickets").body(new TicketRequest(authorId, authorRole, body, sourceRef, turns))
                     .retrieve().body(TicketRef.class);
             return ref == null ? null : ref.id();
         } catch (HttpClientErrorException.TooManyRequests e) {
-            throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "TOO_MANY_REQUESTS", "Bạn đang có nhiều yêu cầu hỗ trợ chưa xong, vui lòng nhắn tiếp trong các yêu cầu đó");
+            throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "TOO_MANY_REQUESTS", "Bạn đang có nhiều yêu cầu hỗ trợ, vui lòng nhắn tiếp trong các yêu cầu đó hoặc thử lại sau");
         } catch (RestClientException e) {
-            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "CARE_UNAVAILABLE", "Bộ phận hỗ trợ tạm thời không nhận phiếu, vui lòng thử lại");
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "CARE_UNAVAILABLE", "Bộ phận hỗ trợ tạm thời không nhận yêu cầu, vui lòng thử lại");
         }
     }
 }

@@ -1,5 +1,6 @@
 package vn.giasu.care;
 
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasItems;
@@ -525,15 +526,35 @@ class CareApiPostgresTest {
                 {"question":"Có học thử miễn phí không?","reason":"NO_ANSWER","accountId":"%s"}""".formatted(asker)).andExpect(status().isCreated());
         call(get("/api/v1/care/support/faq-gaps"), support, "SUPPORT", null).andExpect(jsonPath("$[*].question", hasItem("Có học thử miễn phí không?")));
 
+    }
+
+    ResultActions fromAssistant(UUID asker, UUID turn, String body) throws Exception {
+        return call(post("/api/v1/care/internal/tickets"), UUID.randomUUID(), "SERVICE", """
+                {"authorId":"%s","authorRole":"LEARNER","body":"%s","sourceRef":"%s","turns":[{"question":"Đổi giờ học?","answer":"Gửi yêu cầu đổi khung giờ."},
+                 {"question":"Không thấy nút?","answer":"Mình chưa có câu trả lời."}]}""".formatted(asker, body, turn));
+    }
+
+    @Test
+    void whatTheAssistantWasAskedBecomesOneRequest() throws Exception { // TH-02
+        UUID asker = UUID.randomUUID();
+        UUID turn = UUID.randomUUID();
         // the button pressed on two devices at once
-        UUID answer = UUID.randomUUID();
         Set<String> tickets = ConcurrentHashMap.newKeySet();
         try (ExecutorService both = Executors.newFixedThreadPool(2)) {
-            for (int i = 0; i < 2; i++) both.submit(() -> tickets.add(id(call(post("/api/v1/care/internal/tickets"), UUID.randomUUID(), "SERVICE", """
-                    {"authorId":"%s","authorRole":"LEARNER","subject":"Câu hỏi","body":"Nội dung","sourceRef":"%s"}""".formatted(asker, answer)).andExpect(status().isOk()))));
+            for (int i = 0; i < 2; i++) both.submit(() -> tickets.add(id(fromAssistant(asker, turn, "Mình không đổi được giờ").andExpect(status().isOk()))));
         }
         assertEquals(1, tickets.size());
-        assertEquals("CHATBOT", jdbc.sql("SELECT source FROM tickets WHERE source_ref = ?").param(answer).query(String.class).single());
+        String id = tickets.iterator().next();
+        thread(id, asker, "LEARNER").andExpect(jsonPath("$.ticket.source").value("CHATBOT")).andExpect(jsonPath("$.ticket.subject").value("Mình không đổi được giờ"))
+                .andExpect(jsonPath("$.ticket.unread").value(0)).andExpect(jsonPath("$.messages[*].authorRole", contains("LEARNER", "BOT", "LEARNER", "BOT", "LEARNER")))
+                .andExpect(jsonPath("$.messages[1].body").value("Gửi yêu cầu đổi khung giờ.")).andExpect(jsonPath("$.messages[4].body").value("Mình không đổi được giờ"));
+        // The description left as the question it came from is not written twice.
+        thread(id(fromAssistant(asker, UUID.randomUUID(), "Không thấy nút?")), asker, "LEARNER").andExpect(jsonPath("$.messages.length()").value(4));
+        fromAssistant(asker, UUID.randomUUID(), " ").andExpect(status().isBadRequest());
+        call(post("/api/v1/care/internal/tickets"), asker, "LEARNER", "{}").andExpect(status().isForbidden());
+        // They count like any other request.
+        for (int i = 0; i < 3; i++) fromAssistant(asker, UUID.randomUUID(), "Thêm một việc").andExpect(status().isOk());
+        fromAssistant(asker, UUID.randomUUID(), "Việc thứ sáu").andExpect(status().isTooManyRequests());
     }
 
     String faqStatus(String id) { return jdbc.sql("SELECT status FROM faqs WHERE id = ?").param(UUID.fromString(id)).query(String.class).single(); }
