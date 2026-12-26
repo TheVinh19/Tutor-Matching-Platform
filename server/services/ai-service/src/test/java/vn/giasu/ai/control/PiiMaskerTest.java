@@ -46,6 +46,34 @@ class PiiMaskerTest {
             """)
     void questionsKeepTheirNumbers(String text, String kept) { assertEquals(kept, PiiMasker.maskQuestion(text)); }
 
+    /** A support conversation is about somebody's money and account: codes, links and long numbers go too, amounts and days stay. */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            Mình là Nguyễn Văn An, sđt 0912 345 678         | Mình là [NAME], sđt [PHONE]
+            NGUYỄN VĂN AN gửi từ an@gmail.com               | [NAME] gửi từ [EMAIL]
+            Nguyễn Văn Anh dạy tốt                          | Nguyễn Văn Anh dạy tốt
+            STK 19034567890123 Techcombank                  | STK [NUMBER] Techcombank
+            Thẻ 9704 3600 1234 5678 hoặc 0123.4567.8901     | Thẻ [NUMBER] hoặc [NUMBER]
+            Tổng đài 1900 1234                              | Tổng đài [NUMBER]
+            Mã LUMI1A2B3C4D5E, giao dịch FT26361234567890   | Mã [CODE], giao dịch [CODE]
+            Mã LUMIABCDEFABCD, lumideadbeefaa               | Mã [CODE], [CODE]
+            1f0c2b3a-1111-4222-8333-0123456789ab            | [CODE]
+            Xem https://a.vn/x?id=1 và facebook.com/an.ng   | Xem [LINK] và [LINK]
+            Trả 12.000.000đ ngày 26-12-2026 lúc 08:30       | Trả 12.000.000đ ngày 26-12-2026 lúc 08:30
+            Yêu cầu HT-000123, buổi 26/12/2026, 2.500.000   | Yêu cầu HT-000123, buổi 26/12/2026, 2.500.000
+            """)
+    void supportHidesMore(String text, String kept) { assertEquals(kept, PiiMasker.maskSupport(text, "Nguyễn Văn An")); }
+
     @Test
-    void nullStaysNull() { assertNull(PiiMasker.mask(null)); }
+    void anUnknownNameHidesNothing() {
+        assertEquals("Chào An", PiiMasker.maskSupport("Chào An", null));
+        assertEquals("Chào An", PiiMasker.maskSupport("Chào An", " "));
+        assertEquals(" ", PiiMasker.withoutPlaceholders("[NAME]"));
+    }
+
+    @Test
+    void nullStaysNull() {
+        assertNull(PiiMasker.mask(null));
+        assertNull(PiiMasker.maskSupport(null, "An"));
+    }
 }

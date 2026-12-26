@@ -4,7 +4,7 @@ Mọi API đi qua gateway `:8080` (hoặc Nginx `:8088`), prefix `/api/v1/<khu>`
 
 ## Quy ước chung
 
-- Header `Authorization: Bearer <accessToken>` dùng JWT HS256 do identity cấp. Phiên mặc định dài 2 giờ, hoặc 30 ngày khi chọn ghi nhớ lúc đăng nhập bằng mật khẩu. Claim gồm `sub` (accountId), `role` (`LEARNER`/`TUTOR`/`ADMIN`/`SUPPORT`) và `email`. Admin tạo tài khoản `SUPPORT` cho nhân viên CSKH.
+- Header `Authorization: Bearer <accessToken>` dùng JWT HS256 do identity cấp. Phiên mặc định dài 2 giờ, hoặc 30 ngày khi chọn ghi nhớ lúc đăng nhập bằng mật khẩu. Claim gồm `sub` (accountId), `role` (`LEARNER`/`TUTOR`/`ADMIN`/`SUPPORT`) và `email`. Admin tạo tài khoản `SUPPORT` cho nhân viên CSKH. Mỗi service hỏi identity xem tài khoản `SUPPORT` còn hoạt động không và nhớ câu trả lời 30 giây; tài khoản đã khóa nhận `401` dù token còn hạn.
 - Lỗi: `{code,message,details,requestId}`. `401 UNAUTHORIZED`, `403 FORBIDDEN` (hoặc mã cụ thể như `NOT_PLAN_OWNER`), `400 VALIDATION_FAILED` (`details` = danh sách `{field,message}`), `404 *_NOT_FOUND`, `409` xung đột trạng thái/lịch, `503 *_UNAVAILABLE` khi service phụ thuộc không phản hồi.
 - Thời điểm trả về dạng ISO-8601 có offset; lịch tính theo giờ Việt Nam.
 
@@ -27,9 +27,10 @@ Mọi API đi qua gateway `:8080` (hoặc Nginx `:8088`), prefix `/api/v1/<khu>`
 | PUT | `/api/v1/identity/me/phone` | đã đăng nhập | `{phone}` 10 số, bắt đầu bằng 0; chưa xác minh OTP |
 | PUT | `/api/v1/identity/me/full-name` | LEARNER | `{fullName}` tối đa 100 ký tự: họ tên chủ tài khoản. Tên gia sư sửa ở hồ sơ gia sư |
 | GET | `/api/v1/identity/internal/accounts/{id}/contact` | SERVICE | `{accountId,phone}` cho booking |
-| GET | `/api/v1/identity/internal/accounts/{id}/support-view` | SERVICE | cho care-service: họ tên, vai trò, trạng thái, email đã che, ngày tạo; không có số điện thoại |
+| GET | `/api/v1/identity/internal/accounts/{id}/support-view` | SERVICE | cho care-service: họ tên, vai trò, trạng thái, email đã che, ngày tạo; không có số điện thoại. Mọi service đọc `status` ở đây để kiểm tra tài khoản `SUPPORT` |
 | GET | `/api/v1/identity/admin/accounts` | ADMIN | danh sách tài khoản |
 | POST | `/api/v1/identity/admin/accounts/support` | ADMIN | `{username [A-Za-z0-9._]{3,50},password 8-128}` → `201` tài khoản `SUPPORT`; trùng → `409 USERNAME_TAKEN`. Đăng ký thường không nhận role SUPPORT |
+| PUT | `/api/v1/identity/admin/accounts/{id}/status` | ADMIN | `{status: ACTIVE\|RESTRICTED}` → tài khoản. Chỉ tài khoản `SUPPORT` (`409 NOT_STAFF_ACCOUNT`). Khóa thì không đăng nhập được và phiên đang mở dừng trong khoảng 30 giây |
 
 Mã email gồm 6 chữ số, dùng một lần trong 10 phút. Hệ thống hủy mã sau 5 lần sai và chỉ phát mã mới cùng mục đích sau 60 giây. Tài khoản cũ chỉ có username và tài khoản demo vẫn đăng nhập bằng mật khẩu.
 
@@ -180,6 +181,7 @@ Tạo kế hoạch (cả gia hạn) trả `409 LEARNER_RESTRICTED` khi người 
 | POST | `/api/v1/bookings/internal/support/links/check` | SERVICE | `{accountId,planId?,sessionId?}` → `{planId,sessionId}` khi cả hai thuộc tài khoản, khác → 404 |
 | GET | `/api/v1/bookings/internal/support/plans?accountId&planId?` | SERVICE | kế hoạch của tài khoản cho CSKH; có `planId` thì kèm buổi học, sự cố và vụ việc |
 | POST | `/api/v1/bookings/internal/cases/statuses` | SERVICE | `{caseIds ≤100}` → `[{id,status}]` |
+| POST | `/api/v1/bookings/internal/support/plans/settled` | SERVICE | `{planIds ≤100}` → `[{planId,settledAt}]`: mốc muộn hơn giữa đóng kỳ và kết luận vụ việc gần nhất. Kỳ còn chạy hoặc còn vụ việc chưa kết luận thì không có trong kết quả |
 | POST | `/api/v1/bookings/internal/money-outcomes` | SERVICE | `{subjects:[{id,version}]}` → các kết quả tiền mới hơn version đã biết của buổi hoặc khoản phạt. payment đọc trước khi chốt kỳ và trước khi chi |
 | GET | `/api/v1/bookings/internal/tutors/{tutorId}/exp-sources` | SERVICE | sự kiện EXP (+10 buổi CONFIRMED bắt đầu đúng phút, +30 kỳ HOAN_TAT_NGHIA_VU, +50 gia hạn hợp lệ, mỗi sự kiện một `key`), số liệu xét Hạng và `stats.recentLearners` (người học khác nhau có buổi CONFIRMED trong 90 ngày, dùng cho `sort=POPULAR`) |
 
@@ -334,7 +336,7 @@ Trạng thái: `NEW`, `IN_PROGRESS`, `WAITING_USER`, `WAITING_ADMIN`, `RESOLVED`
 | GET | `/api/v1/care/tickets/{id}/messages?after=\|before=` | người gửi, SUPPORT, ADMIN | 50 tin, cũ trước; không có tham số thì 50 tin cuối. Web hỏi lại mỗi vài giây theo `after`. Người gửi: `{ticket,messages,staffOnline,waitingAhead,caseDraft,caseConfirming,rating}`, không có tên nhân viên, ghi chú, mức ưu tiên. Nhân viên và admin: `{ticket,messages,events}`; nhân viên chỉ mở được yêu cầu chưa ai nhận, của mình, hoặc đang được phép nhận thay (`403 NOT_ASSIGNEE`) |
 | POST | `/api/v1/care/tickets/{id}/messages` | người gửi, SUPPORT phụ trách | `{clientId,body,waitForUser?}`; `waitForUser` (nhân viên) chuyển sang `WAITING_USER`, 7 ngày không phản hồi thì tự `RESOLVED` |
 | POST | `/api/v1/care/tickets/{id}/files` | người gửi, SUPPORT phụ trách | multipart `clientId`, `file`: PDF, JPG, PNG tối đa 10 MB, kiểm tra theo nội dung; tối đa 20 tệp mỗi yêu cầu. Lỗi `413 FILE_TOO_LARGE`, `415 FILE_TYPE`, `409 TOO_MANY_IN_TICKET`, `507 STORAGE_FULL` |
-| GET | `/api/v1/care/files/{id}` | người đọc được yêu cầu | Ảnh hiện trong trang, PDF tải về; có `nosniff` và `no-store` |
+| GET | `/api/v1/care/files/{id}` | người đọc được yêu cầu | Ảnh hiện trong trang, PDF tải về; có `nosniff` và `no-store`. Nội dung bị xóa 90 ngày sau mốc muộn nhất trong ba mốc: đóng yêu cầu, đóng kỳ đã gắn, kết luận vụ việc gần nhất của kỳ đó; sau đó trả `410 FILE_PURGED`, tin nhắn giữ tên, cỡ và `file.purgedAt` |
 | POST | `/api/v1/care/tickets/{id}/read` | người gửi, SUPPORT phụ trách | `{lastId}` tin đã đọc cuối |
 | POST | `/api/v1/care/tickets/{id}/case/confirm` · `/case/decline` | người gửi | `{version}`; đồng ý hoặc từ chối đề nghị mở vụ việc. Vụ việc chỉ mở sau khi người gửi đồng ý với đúng nội dung bên kia sẽ đọc. Booking không trả lời thì `caseConfirming=true` và care tự gọi lại |
 | POST | `/api/v1/care/tickets/{id}/close` | người gửi | `RESOLVED` → `CLOSED`; sau 7 ngày thì tự đóng |
@@ -346,11 +348,12 @@ Trạng thái: `NEW`, `IN_PROGRESS`, `WAITING_USER`, `WAITING_ADMIN`, `RESOLVED`
 | Method | Path | Quyền | Ghi chú |
 |---|---|---|---|
 | POST | `/api/v1/care/support/presence` | SUPPORT | `{accepting?}`, web gọi mỗi phút → `{accepting,queue,mine,overdue,resolvedToday}`. Có mặt = bật nhận việc và gọi trong 90 giây qua |
-| GET | `/api/v1/care/support/stats/me` · `/support/staff` | SUPPORT · SUPPORT, ADMIN | số việc như trên · danh sách nhân viên và ai đang trực |
+| GET | `/api/v1/care/support/stats/me` · `/support/staff` | SUPPORT · SUPPORT, ADMIN | số việc như trên · danh sách nhân viên, ai đang trực (`online`), tài khoản còn hoạt động không (`active`) |
+| GET | `/api/v1/care/support/stats/staff?from&to` | SUPPORT, ADMIN | `[{accountId,name,resolved,avgFirstResponseHours,avgStars,ratings}]` của yêu cầu tạo trong khoảng ngày, mặc định 30 ngày. SUPPORT chỉ nhận dòng của mình. Phản hồi đầu tính cho người trả lời đầu tiên; `resolved` và điểm tính cho người kết thúc lần cuối |
 | GET | `/api/v1/care/support/tickets` | SUPPORT, ADMIN | `?view=QUEUE\|MINE\|OVERDUE\|ADMIN\|ALL&status&category&priority&authorId&q&before`; `ALL` 50 dòng mỗi trang, `before` là `no` của dòng cuối; các view khác 100 dòng đầu theo thứ tự cần làm |
 | POST | `/api/v1/care/support/tickets/{id}/claim` | SUPPORT | hai người cùng nhận thì một người nhận `409 ALREADY_CLAIMED` |
 | POST | `/api/v1/care/support/tickets/{id}/takeover` | SUPPORT | `{version}`; chỉ khi người phụ trách mất kết nối quá 10 phút và còn nợ câu trả lời (`409 CANNOT_TAKE_OVER`) |
-| POST | `/api/v1/care/support/tickets/{id}/transfer` | SUPPORT phụ trách, ADMIN | `{version,toStaffId?,note}`; không có `toStaffId` thì trả về hàng chờ |
+| POST | `/api/v1/care/support/tickets/{id}/transfer` | SUPPORT phụ trách, ADMIN | `{version,toStaffId?,note}`; không có `toStaffId` thì trả về hàng chờ. Tài khoản đã khóa: `409 STAFF_DISABLED` |
 | PATCH | `/api/v1/care/support/tickets/{id}` | SUPPORT phụ trách; ADMIN chỉ `priority` | `{version,subject?,category?,priority?,planId?,sessionId?}`; kế hoạch và buổi kiểm tra theo người gửi yêu cầu |
 | POST | `/api/v1/care/support/tickets/{id}/notes` | SUPPORT phụ trách, ADMIN | `{note}`; người gửi không bao giờ nhận được |
 | POST | `/api/v1/care/support/tickets/{id}/escalate` | SUPPORT phụ trách | `{version,summary}` → `WAITING_ADMIN` |
@@ -368,7 +371,8 @@ Trạng thái: `NEW`, `IN_PROGRESS`, `WAITING_USER`, `WAITING_ADMIN`, `RESOLVED`
 | GET | `/api/v1/care/admin/stats?from&to` | ADMIN | Mặc định 30 ngày: số yêu cầu theo trạng thái và nhóm, `avgFirstResponseHours` (giờ hỗ trợ), `lateRate`, `avgResolveHours`, `reopenRate`, `toAdmin`, `avgStars`, `ratings`, `storageUsedBytes`, `storageMaxBytes` |
 | GET | `/api/v1/care/admin/access-log?ticketId&staffId&before` | ADMIN | Ai tra cứu mục nào của yêu cầu nào, có được xem không; 100 dòng |
 | GET | `/api/v1/care/admin/ratings` | ADMIN | Đánh giá báo thái độ hoặc chưa được giải quyết |
-| GET · POST · POST | `/api/v1/care/internal/faqs` · `/internal/faq-gaps` · `/internal/tickets` | SERVICE | cho ai-service. `/internal/tickets` nhận `sourceRef`, gọi lại cùng mã thì trả đúng yêu cầu cũ; quá giới hạn trả `429` |
+| GET · POST · POST | `/api/v1/care/internal/faqs` · `/internal/faq-gaps` · `/internal/tickets` | SERVICE | cho ai-service. `/internal/tickets` nhận `{authorId,authorRole,body,sourceRef?,turns?:[{question,answer}] ≤10}`: mỗi lượt thành một tin của người gửi và một tin `BOT`, rồi tới `body`. Trả `{id,created}`. Gọi lại cùng `sourceRef` thì trả đúng yêu cầu cũ với `created=false`, nội dung gửi lần này không được ghi; quá giới hạn trả `429` |
+| GET | `/api/v1/care/internal/tickets/{id}/transcript?staffId=` | SERVICE | cho AI của nhân viên: `{category,status,authorRole,authorName,categories,messages:[{role,text}]}`, 200 tin cuối, không có tệp, ghi chú và mã nào. `staffId` không phụ trách yêu cầu thì `403 NOT_ASSIGNEE` |
 
 Care nhận sự kiện `CaseDecided` và `CaseAppealed` của booking qua Kafka, và hỏi lại booking định kỳ để bù sự kiện bị lỡ.
 
@@ -387,18 +391,30 @@ Trợ lý mức 2 (P17), mô hình do admin chọn; tìm trong bộ quy định 
 | `REPORT` báo cáo | TUTOR | 10 | 6 bài |
 | `PRACTICE` tự luyện | LEARNER | 3 | 20 câu |
 | `EXPLAIN` hỏi thêm, giải thích | LEARNER, TUTOR | 20 | 500 ký tự |
+| `SUPPORT_REPLY` soạn trả lời | SUPPORT | 100 | 2000 ký tự |
+| `SUPPORT_SUMMARY` tóm tắt | SUPPORT | 50 | 2000 ký tự |
+| `SUPPORT_TRIAGE` gợi ý phân loại | SUPPORT | 50 | |
+| `SUPPORT_FAQ` nháp FAQ | SUPPORT | 20 | 2000 ký tự |
+
+Bốn chức năng `SUPPORT_*` luôn chạy provider Mock, dù admin chọn provider nào.
 
 **Ai dùng provider thật.** Phạm vi `TEST_ACCOUNTS` (mặc định): chỉ các tài khoản admin chọn, tài khoản khác nhận bản mô phỏng (`simulated: true`). Phạm vi `EVERYONE`: mọi tài khoản đã đồng ý điều khoản AI. Provider thật lỗi thì báo lỗi, không tự chuyển sang bản mô phỏng.
 
 Mọi chức năng AI, trừ chat, có thể trả, theo thứ tự kiểm tra: `503 AI_DISABLED` (admin tắt AI) hoặc `503 FEATURE_DISABLED` (tắt riêng chức năng); `403 AI_BLOCKED` (admin khóa AI của tài khoản này); `403 AI_CONSENT_REQUIRED` (chưa đồng ý điều khoản AI); `503 AI_DISABLED` với lời báo hết ngân sách (chạm trần chi phí ngày của provider thật); `429 DAILY_LIMIT` (`details.resetAt` là lúc có lượt mới). Bị chặn thì không mất lượt. Mô hình lỗi hoặc quá hạn: `503 AI_UNAVAILABLE`.
 
+Bốn API `/ai/support/*` đọc hội thoại qua care trước khi tính lượt. Người không phụ trách nhận `403 NOT_ASSIGNEE`, care không trả lời thì `503 CARE_UNAVAILABLE`, AI trả lời sai định dạng hoặc nêu con số không có nguồn thì `503 AI_BAD_FORMAT`. Không API nào trong bốn API này gửi tin, đổi yêu cầu hay lưu FAQ.
+
 | Method | Path | Quyền | Ghi chú |
 |---|---|---|---|
-| POST | `/api/v1/ai/chat` | LEARNER/TUTOR | `{question ≤1000,conversationId?}` → `{turnId,conversationId,scope,answer,sources:[{type: FAQ\|POLICY,ref,title}] ≤3,related,note:{code,message}\|null,remainingToday}`. `scope`: `ANSWERED` trả lời từ nguồn; `NO_DATA` hỏi về nền tảng nhưng chưa có dữ liệu, ghi khoảng trống FAQ; `OUT_OF_SCOPE` ngoài phạm vi, câu từ chối cố định; `UNSURE` không phân loại được, không ghi khoảng trống. Nguồn được tìm trước: AI tắt, tài khoản bị khóa AI, hết lượt, chưa đồng ý điều khoản hoặc lỗi thì vẫn `200` với nguyên văn nguồn và lý do ở `note`. Số điện thoại/email/CCCD bị che trước khi lưu |
+| POST | `/api/v1/ai/chat` | LEARNER/TUTOR | `{question ≤1000,conversationId?}` → `{turnId,conversationId,scope,answer,sources:[{type: FAQ\|POLICY,ref,title}] ≤3,related,note:{code,message}\|null,remainingToday,createdAt}`. `scope`: `ANSWERED` trả lời từ nguồn; `NO_DATA` hỏi về nền tảng nhưng chưa có dữ liệu, ghi khoảng trống FAQ; `OUT_OF_SCOPE` ngoài phạm vi, câu từ chối cố định; `UNSURE` không phân loại được, không ghi khoảng trống. Nguồn được tìm trước: AI tắt, tài khoản bị khóa AI, hết lượt, chưa đồng ý điều khoản hoặc lỗi thì vẫn `200` với nguyên văn nguồn và lý do ở `note`. Số điện thoại/email/CCCD bị che trước khi lưu |
 | POST | `/api/v1/ai/chat/turns/{id}/feedback` | người hỏi | `{helpful}`; không hữu ích → báo khoảng trống FAQ |
-| POST | `/api/v1/ai/chat/turns/{id}/escalate` | người hỏi | tạo yêu cầu hỗ trợ ở care (nguồn CHATBOT) với câu hỏi và câu trả lời → `{ticketId}`; gọi lại thì nhận đúng yêu cầu cũ. Câu `OUT_OF_SCOPE` → `422 OUT_OF_SCOPE` |
+| POST | `/api/v1/ai/chat/turns/{id}/escalate` | người hỏi | "Gặp nhân viên": `{turnIds ≤10,note ≤4000}` → `{ticketId,created}`. Tạo yêu cầu hỗ trợ ở care (nguồn CHATBOT) với các lượt hỏi đáp người dùng đã chọn và mô tả của họ; chưa gọi thì chưa có gì được tạo. Gọi lại cho cùng lượt thì nhận đúng yêu cầu cũ với `created=false`: phần gửi lần này không tới nhân viên và các lượt khác không bị đánh dấu là đã gửi. Lượt của người khác → `403`; có lượt `OUT_OF_SCOPE` → `422 OUT_OF_SCOPE`; quá giới hạn yêu cầu của care → `429` |
 | GET | `/api/v1/ai/chat/history?conversationId=` | LEARNER/TUTOR | 50 lượt gần nhất của chính mình |
-| GET | `/api/v1/ai/admin/stats` | ADMIN, SUPPORT | 30 ngày: `{turns,answered,noData,outOfScope,unsure,helpful,unhelpful,escalated,askers,answeredPercent}`; `answeredPercent` không tính câu ngoài phạm vi |
+| POST | `/api/v1/ai/support/reply` | SUPPORT phụ trách yêu cầu | `{ticketId,instruction ≤500,draft? ≤4000}` → `{text,sources:[{type: FAQ\|POLICY,ref,title,text}] ≤3,simulated}`. Có `draft` thì viết lại. Con số chỉ lấy từ nguồn đã dùng, `draft` hoặc `instruction`. Chỉ dẫn không phải việc soạn trả lời → `422 OUT_OF_SCOPE` |
+| POST | `/api/v1/ai/support/summary` | SUPPORT phụ trách | `{ticketId,purpose: READ\|HANDOVER\|ADMIN}` → `{text,simulated}` |
+| POST | `/api/v1/ai/support/triage` | SUPPORT phụ trách | `{ticketId}` → `{category,priority,simulated}`; `category` trống khi AI đưa nhóm không có thật. Chỉ là gợi ý, không đổi yêu cầu |
+| POST | `/api/v1/ai/support/faq` | SUPPORT phụ trách | `{ticketId}` → `{question,answer,tags,simulated}`, không lưu gì. Yêu cầu chưa giải quyết → `409 INVALID_STATUS` |
+| GET | `/api/v1/ai/admin/stats?from&to` | ADMIN, SUPPORT | mặc định 30 ngày: `{turns,answered,noData,outOfScope,unsure,helpful,unhelpful,escalated,askers,answeredPercent,selfResolvedPercent,escalatedPercent}`. `answeredPercent` không tính câu ngoài phạm vi. Hai số cuối tính trên lượt `ANSWERED` và `NO_DATA`: tự giải quyết là có trả lời, không bị chê, không gửi nhân viên (chỉ là ước lượng). Tính theo giờ thật: ai-service không theo đồng hồ demo |
 | GET | `/api/v1/ai/status` | đã đăng nhập | `{enabled,message,simulated,consentRequired,dailyLimit,usedToday,remainingToday,resetAt,features:[{feature,enabled,dailyLimit,usedToday,remainingToday,maxItems}],heldOperations:[operationId]}`. `enabled` là `false` cả khi tài khoản này bị khóa AI, `message` nói rõ lý do. Các số ngoài `features` tính chung mọi chức năng; `features` chỉ gồm chức năng của vai trò người gọi, `remainingToday` ở đó đã tính cả giới hạn chung. `simulated`: người gọi nhận bản mô phỏng; `consentRequired`: phải đồng ý điều khoản AI trước; `heldOperations`: các thao tác của chính mình còn đang giữ lượt, làm tiếp được dù `remainingToday` là 0 |
 | GET/PUT/DELETE | `/api/v1/ai/consent` | LEARNER/TUTOR | sự đồng ý của chính mình: `{textVersion,text[],kind,agreedAt}`; PUT `{kind: ADULT\|GUARDIAN, textVersion}` (`GUARDIAN`: cha mẹ, người giám hộ đồng ý cho con dùng, chỉ dành cho LEARNER, vai trò khác → `400 CONSENT_KIND_NOT_ALLOWED`; `textVersion` là bản vừa đọc, khác bản hiện hành → `409 CONSENT_TEXT_CHANGED`); DELETE rút lại → `204`. Điều khoản đổi thì phải đồng ý lại |
 | GET/PUT | `/api/v1/ai/admin/config` | ADMIN | `{provider: OPENAI\|GEMINI\|CLAUDE\|MOCK, model, temperature? 0–2, maxTokens 1–8192, dailyLimitPerUser 1–10000, enabled, rollout: TEST_ACCOUNTS\|EVERYONE, hasMinors, dailyCostLimitUsd?}`; PUT thay toàn bộ, có hiệu lực ngay, mỗi lần lưu ghi lịch sử. `temperature` trống: mô hình tự chọn; Claude không nhận trường này nên không được gửi. `maxTokens` dùng cho chat và thử prompt, chức năng khác có mức riêng. `hasMinors`: hệ thống có người dưới 18 tuổi. `dailyCostLimitUsd` trống: không giới hạn. Trả thêm `costTodayUsd,updatedBy,updatedAt,providers[].keyConfigured`. Khi bật AI: `409 AI_KEY_MISSING`, `409 PRICE_MISSING` (đặt trần mà model chưa có giá), `409 PROVIDER_NOT_ALLOWED` (`details.missing`: `RULES_NOT_CONFIRMED`, `MINORS_NOT_ALLOWED`); cấu hình cũ giữ nguyên |

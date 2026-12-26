@@ -80,7 +80,7 @@ class PromptControlPostgresTest extends AiPostgresTest {
         activate(first).andExpect(status().isOk());
         chat(learner, "LEARNER");
         assertEquals(1, loggedVersion());
-        admin(get("/api/v1/ai/admin/prompts"), null).andExpect(jsonPath("$[?(@.status == 'ACTIVE')]", hasSize(7)))
+        admin(get("/api/v1/ai/admin/prompts"), null).andExpect(jsonPath("$[?(@.status == 'ACTIVE')]", hasSize(11)))
                 .andExpect(jsonPath("$[?(@.feature == 'CHAT')].version", contains(3, 2, 1)))
                 .andExpect(jsonPath("$[?(@.feature == 'CHAT')].status", contains("ARCHIVED", "ARCHIVED", "ACTIVE")));
     }

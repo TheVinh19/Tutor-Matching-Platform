@@ -7,16 +7,23 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
 import vn.giasu.ai.Clients;
 import vn.giasu.ai.assistant.Retriever.Entry;
+import vn.giasu.ai.assistant.Retriever.Hit;
 import vn.giasu.ai.assistant.Retriever.SourceType;
+import vn.giasu.ai.control.PiiMasker;
 
 /** What the assistant may answer from: built-in rules (ai/policies.txt) and the FAQ published by customer care, refreshed every 5 minutes. */
 @Component
-class Knowledge {
+public class Knowledge {
+    /** type: FAQ or POLICY; ref: the id of the entry. */
+    public record Found(String type, String ref, String title, String text) {}
+
     private static final Duration REFRESH = Duration.ofMinutes(5);
 
     private final Clients clients;
@@ -31,6 +38,16 @@ class Knowledge {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    /** The entries that answer any of these texts, the best first; the same threshold as for the assistant. Texts are masked already. */
+    public List<Found> find(List<String> texts, int limit) {
+        Map<Entry, Double> found = new HashMap<>();
+        for (String text : texts) {
+            for (Hit h : retriever().search(PiiMasker.withoutPlaceholders(text), limit)) if (h.score() >= Retriever.THRESHOLD) found.merge(h.entry(), h.score(), Math::max);
+        }
+        return found.entrySet().stream().sorted(Map.Entry.<Entry, Double>comparingByValue().reversed()).limit(limit).map(Map.Entry::getKey)
+                .map(e -> new Found(e.type().name(), e.ref(), e.question(), e.answer())).toList();
     }
 
     /** Care being down keeps the last FAQ copy; with none yet, the rules alone still answer. */

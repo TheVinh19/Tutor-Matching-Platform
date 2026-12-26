@@ -3,6 +3,7 @@ package vn.giasu.care.tickets;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -17,7 +18,9 @@ import vn.giasu.care.Category;
 import vn.giasu.care.Clients.Links;
 import vn.giasu.care.Notifier;
 import vn.giasu.care.RateLimits;
+import vn.giasu.care.tickets.TicketController.SentTurn;
 import vn.giasu.care.tickets.TicketFlow.Step;
+import vn.giasu.care.tickets.TicketViews.Words;
 import vn.giasu.care.tickets.Tickets.Row;
 import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
@@ -32,8 +35,11 @@ class TicketDesk {
     /** To reopen after it was resolved, and to answer staff before it is resolved by itself. */
     static final Duration WAIT = Duration.ofDays(7);
 
-    record NewTicket(UUID clientId, String source, Category category, String subject, String body, Links links, UUID previousId, UUID sourceRef, boolean force) {}
+    record NewTicket(UUID clientId, String source, Category category, String subject, String body, Links links, UUID previousId, UUID sourceRef, boolean force,
+                     List<SentTurn> turns) {}
     record Similar(UUID id, String code) {}
+    /** created: false when the request was there already; then nothing of what was sent this time went into it. */
+    record Opened(UUID id, boolean created) {}
 
     private final Tickets tickets;
     private final JdbcClient jdbc;
@@ -50,10 +56,10 @@ class TicketDesk {
     // ---- Author
 
     @Transactional
-    UUID create(UUID author, String role, String authorName, NewTicket n) {
+    Opened create(UUID author, String role, String authorName, NewTicket n) {
         oneAtATime(author); // so a double click finds the request of the first one
         Optional<UUID> made = n.sourceRef() != null ? jdbc.sql("SELECT id FROM tickets WHERE source_ref = ?").param(n.sourceRef()).query(UUID.class).optional() : created(author, n.clientId());
-        if (made.isPresent()) return made.get();
+        if (made.isPresent()) return new Opened(made.get(), false);
         if (n.previousId() != null && !jdbc.sql("SELECT EXISTS (SELECT 1 FROM tickets WHERE id = ? AND author_id = ? AND status = 'CLOSED')")
                 .params(n.previousId(), author).query(Boolean.class).single()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "TICKET_NOT_FOUND", "Không tìm thấy yêu cầu cũ đã đóng");
@@ -77,9 +83,15 @@ class TicketDesk {
                     source_ref, client_id, first_due_at, reply_due_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
                 .params(id, author, role, authorName, n.category().name(), n.category().priority(), n.subject(), l.planId(), l.sessionId(), l.chargeId(),
                         n.source(), n.previousId(), n.sourceRef(), n.clientId(), due, due).update();
-        long first = tickets.message(id, author, role, n.body(), null);
-        tickets.touch(id, "author_read_id = :first", Map.of("first", first));
-        return id;
+        long last = 0;
+        for (SentTurn turn : n.turns()) {
+            tickets.message(id, author, role, turn.question(), null);
+            last = tickets.message(id, null, "BOT", turn.answer(), null);
+        }
+        // Left as it was offered, the description is one of the questions sent along: not said twice.
+        if (n.turns().stream().noneMatch(turn -> turn.question().equals(n.body()))) last = tickets.message(id, author, role, n.body(), null);
+        tickets.touch(id, "author_read_id = :last", Map.of("last", last));
+        return new Opened(id, true);
     }
 
     /** The request an earlier try with this clientId made. */
@@ -250,6 +262,13 @@ class TicketDesk {
     }
 
     // ---- Staff
+
+    /** What was said, for the AI of whoever is in charge. Locked, so that nothing written after a transfer goes to the one who had it before. */
+    @Transactional
+    List<Words> words(UUID id, Caller staff) {
+        inCharge(tickets.lock(id), staff);
+        return tickets.words(id);
+    }
 
     @Transactional
     void claim(UUID id, Caller staff) {

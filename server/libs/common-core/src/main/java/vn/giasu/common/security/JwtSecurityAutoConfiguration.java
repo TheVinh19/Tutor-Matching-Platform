@@ -1,8 +1,12 @@
 package vn.giasu.common.security;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.UUID;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -10,12 +14,18 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplicat
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClient;
 import vn.giasu.common.web.ApiExceptionHandler;
 
 /** Every servlet service validates the HS256 token issued by identity-service with the shared JWT_SECRET. */
@@ -24,6 +34,8 @@ import vn.giasu.common.web.ApiExceptionHandler;
 @EnableMethodSecurity
 @Import(ApiExceptionHandler.class)
 public class JwtSecurityAutoConfiguration {
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record AccountState(String status) {}
 
     @Bean
     @ConditionalOnMissingBean
@@ -37,10 +49,31 @@ public class JwtSecurityAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    JwtDecoder jwtDecoder(SecretKey key) {
+    JwtDecoder jwtDecoder(SecretKey key, StaffAccounts staff) {
         NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(key).macAlgorithm(MacAlgorithm.HS256).build();
-        decoder.setJwtValidator(JwtValidators.createDefaultWithIssuer(JwtIssuer.ISSUER));
+        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<Jwt>(JwtValidators.createDefaultWithIssuer(JwtIssuer.ISSUER), token ->
+                StaffAccounts.ROLE.equals(token.getClaimAsString(JwtIssuer.ROLE_CLAIM)) && !staff.active(UUID.fromString(token.getSubject()))
+                        ? OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token", "Staff account disabled", null)) : OAuth2TokenValidatorResult.success()));
         return decoder;
+    }
+
+    /** identity-service has its own, on its accounts. */
+    @Bean
+    @ConditionalOnMissingBean
+    StaffAccounts staffAccounts(InternalClients clients, @Value("${IDENTITY_SERVICE_URL:}") String identityUrl) {
+        if (identityUrl.isEmpty()) {
+            LoggerFactory.getLogger(StaffAccounts.class).warn("IDENTITY_SERVICE_URL is not set: a disabled staff account works here until its token ends");
+            return new StaffAccounts(id -> true, Duration.ZERO);
+        }
+        RestClient identity = clients.create(identityUrl, Duration.ofSeconds(2));
+        return new StaffAccounts(id -> {
+            try {
+                AccountState account = identity.get().uri("/api/v1/identity/internal/accounts/{id}/support-view", id).retrieve().body(AccountState.class);
+                return account != null && "ACTIVE".equals(account.status());
+            } catch (HttpClientErrorException.NotFound e) {
+                return false;
+            }
+        }, Duration.ofSeconds(30));
     }
 
     @Bean

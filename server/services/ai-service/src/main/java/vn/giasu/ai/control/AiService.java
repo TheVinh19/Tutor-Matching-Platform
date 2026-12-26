@@ -119,9 +119,7 @@ public class AiService {
             limits.hold(operation, user, role, feature, step);
             return w;
         } catch (ApiException e) {
-            if (e.status() != HttpStatus.CONFLICT) {
-                save(work.apply(settings.current()), new Prompt(step, null, "", null, null), null, null, Status.BLOCKED, e.getMessage());
-            }
+            if (e.status() != HttpStatus.CONFLICT) save(work.apply(settings(feature)), new Prompt(step, null, "", null, null), null, null, Status.BLOCKED, e.getMessage());
             throw e;
         }
     }
@@ -166,9 +164,15 @@ public class AiService {
     private Config open(UUID user, String role, AiFeature feature) {
         limits.requireOn(feature, role);
         limits.requireNotBlocked(user);
-        Config c = rollout.pick(settings.current(), user);
+        Config c = rollout.pick(settings(feature), user);
         costs.requireBudget(c);
         return c;
+    }
+
+    /** What an admin has chosen, except for the features that stay with the mock provider. */
+    private Config settings(AiFeature feature) {
+        Config c = settings.current();
+        return feature.mockOnly() ? c.with(AiProvider.MOCK, null, null, c.maxTokens()) : c;
     }
 
     private <T> T run(Work w, Prompt p, Duration timeout, Function<String, T> read) {

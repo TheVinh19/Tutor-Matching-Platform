@@ -223,10 +223,10 @@ class AiLimitsPostgresTest extends AiPostgresTest {
 
     @Test
     void adminChangesLimitsAndSwitches() throws Exception {
-        admin(get("/api/v1/ai/admin/features"), null).andExpect(jsonPath("$.length()").value(9))
+        admin(get("/api/v1/ai/admin/features"), null).andExpect(jsonPath("$.length()").value(13))
                 .andExpect(jsonPath("$[?(@.feature == 'PRACTICE')].dailyLimit").value(3));
         String change = "[{\"feature\":\"PRACTICE\",\"role\":\"LEARNER\",\"enabled\":true,\"dailyLimit\":5,\"maxItems\":15,\"maxOutputTokens\":4000}]";
-        admin(put("/api/v1/ai/admin/features"), change).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(9))
+        admin(put("/api/v1/ai/admin/features"), change).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(13))
                 .andExpect(jsonPath("$[?(@.feature == 'PRACTICE')].maxItems").value(15)).andExpect(jsonPath("$[?(@.feature == 'GENERATE')].dailyLimit").value(10));
         for (String bad : List.of("[]", change.replace("5,", "0,"), change.replace("\"LEARNER\"", "\"ADMIN\""), change.replace("\"LEARNER\"", "\"TUTOR\""),
                 change.replace("4000", "10"), change.replace("PRACTICE", "TEST"))) {

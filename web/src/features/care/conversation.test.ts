@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { TicketMessage } from "@/types/api";
-import { dueText, matches, mergeMessages, pollDelay, stillPending, ticketNo } from "./conversation.ts";
+import { addText, dueText, hasHidden, matches, mergeMessages, pollDelay, putDraft, stillPending, ticketNo } from "./conversation.ts";
 
 const message = (id: number, clientId: string | null = null): TicketMessage => ({ id, clientId, authorRole: "LEARNER", body: `${id}`, createdAt: "", file: null });
 
@@ -25,6 +25,14 @@ test("looks every 3 seconds, less when nothing happens, the tab is hidden or the
   assert.equal(pollDelay({ ...now, hidden: true, staff: true }), 60_000);
   assert.equal(pollDelay({ ...now, errors: 1 }), 6000);
   assert.equal(pollDelay({ ...now, errors: 9 }), 30_000);
+});
+
+test("a draft never takes the place of words it was not made from", () => {
+  assert.equal(addText(" ", "Chào bạn"), "Chào bạn");
+  assert.equal(putDraft("", { text: "Chào bạn", from: "" }), "Chào bạn");
+  assert.equal(putDraft("gửi hóa đơn", { text: "Bạn gửi giúp mình hóa đơn nhé.", from: "gửi hóa đơn" }), "Bạn gửi giúp mình hóa đơn nhé.");
+  assert.equal(putDraft("gửi hóa đơn tháng này", { text: "Bạn gửi giúp mình hóa đơn nhé.", from: "gửi hóa đơn" }), "gửi hóa đơn tháng này\nBạn gửi giúp mình hóa đơn nhé.");
+  assert.ok(hasHidden("Bạn gọi [PHONE] nhé") && !hasHidden("Mục [1] trong hướng dẫn"));
 });
 
 test("small texts", () => {

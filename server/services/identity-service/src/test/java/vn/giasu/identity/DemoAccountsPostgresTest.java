@@ -58,7 +58,7 @@ class DemoAccountsPostgresTest {
         MockMvc mvc = MockMvcBuilders.webAppContextSetup(context)
                 .addFilters(context.getBean("springSecurityFilterChain", jakarta.servlet.Filter.class)).build();
         String path = "/api/v1/identity/internal/accounts/00000000-0000-0000-0000-000000000004/support-view";
-        String staff = context.getBean(vn.giasu.common.security.JwtIssuer.class).issue(java.util.UUID.randomUUID(), "SUPPORT", "x", java.time.Duration.ofHours(1)).getTokenValue();
+        String staff = context.getBean(vn.giasu.common.security.JwtIssuer.class).issue(java.util.UUID.fromString("00000000-0000-0000-0000-000000000006"), "SUPPORT", "x", java.time.Duration.ofHours(1)).getTokenValue();
         mvc.perform(get(path).header("Authorization", "Bearer " + staff)).andExpect(status().isForbidden());
         String service = context.getBean(vn.giasu.common.security.JwtIssuer.class).issue(java.util.UUID.randomUUID(), "SERVICE", "x", java.time.Duration.ofHours(1)).getTokenValue();
         mvc.perform(get(path).header("Authorization", "Bearer " + service)).andExpect(status().isOk()).andExpect(jsonPath("$.role").value("LEARNER"))
@@ -212,6 +212,23 @@ class DemoAccountsPostgresTest {
         mvc.perform(post("/api/v1/identity/auth/login").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"login\":\"cskh.lan\",\"password\":\"matkhau123\"}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.role").value("SUPPORT"));
+        // CS-16: a disabled account can neither log in nor go on with a token from before, also after a restart.
+        String support = "00000000-0000-0000-0000-000000000006";
+        String login = "{\"login\":\"support@demo.giasu.vn\",\"password\":\"Demo-pass-123\",\"remember\":true}";
+        String staff = "Bearer " + com.jayway.jsonpath.JsonPath.read(auth(mvc, "/login", login).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.accessToken");
+        String path = "/api/v1/identity/admin/accounts/%s/status";
+        mvc.perform(get("/api/v1/identity/me").header("Authorization", staff)).andExpect(status().isOk());
+        mvc.perform(put(path.formatted(support)).header("Authorization", staff).contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"RESTRICTED\"}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(put(path.formatted("00000000-0000-0000-0000-000000000004")).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"RESTRICTED\"}"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("NOT_STAFF_ACCOUNT"));
+        mvc.perform(put(path.formatted(support)).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"RESTRICTED\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("RESTRICTED"));
+        context.getBean(org.springframework.boot.ApplicationRunner.class).run(null);
+        mvc.perform(get("/api/v1/identity/me").header("Authorization", staff)).andExpect(status().isUnauthorized());
+        auth(mvc, "/login", login).andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ACCOUNT_RESTRICTED"));
+        mvc.perform(put(path.formatted(support)).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"ACTIVE\"}")).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/identity/me").header("Authorization", staff)).andExpect(status().isOk());
         // Public sign-up only offers LEARNER or TUTOR.
         mvc.perform(post("/api/v1/identity/auth/register").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"tu.xung\",\"password\":\"matkhau123\",\"role\":\"SUPPORT\"}"))

@@ -39,5 +39,12 @@ final class TicketViews {
     }
     record StaffThread(StaffTicket ticket, List<Message> messages, List<Event> events) {}
 
+    /**
+     * What AI may read of a request: the words, and what they are about. No file, note, look-up or id; add a field here only if the AI of staff may have it.
+     * authorName: to be found in the words and hidden, not to be passed on. categories: those a request of this author may have.
+     */
+    record Transcript(String category, String status, String authorRole, String authorName, List<String> categories, List<Words> messages) {}
+    record Words(String role, String text) {}
+
     private TicketViews() {}
 }

@@ -257,7 +257,7 @@ stateDiagram-v2
 
 ```mermaid
 stateDiagram-v2
-    [*] --> NEW: người dùng gửi, hoặc trợ lý AI chuyển
+    [*] --> NEW: người dùng gửi, từ trang Hỗ trợ hoặc từ trợ lý AI
     NEW --> IN_PROGRESS: nhân viên nhận, admin giao
     IN_PROGRESS --> NEW: trả về hàng chờ
     IN_PROGRESS --> WAITING_USER: gửi và chờ phản hồi, đề nghị mở vụ việc
@@ -275,6 +275,7 @@ stateDiagram-v2
 
 - Hạn trả lời là một ngày làm việc trong giờ hỗ trợ (08:00–17:00, thứ 2 đến thứ 7). Người dùng nhắn liên tiếp không đẩy hạn ra xa hơn.
 - Người dùng không thấy tên nhân viên, ghi chú nội bộ và mức ưu tiên. Admin trả lời nhân viên, không nhắn cho người dùng.
+- Nhân viên phụ trách có thể nhờ AI soạn câu trả lời, tóm tắt, gợi ý phân loại hoặc nháp FAQ. AI chỉ chạy khi bấm nút và không tự gửi hay đổi gì; AI tắt thì các nút này ẩn, mọi bước còn lại vẫn chạy.
 
 ## 11. Từ yêu cầu hỗ trợ sang vụ việc
 

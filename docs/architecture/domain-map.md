@@ -42,7 +42,7 @@ Module trong khung: `registration`, `verification`, `authentication`, `accounts`
 
 - Sở hữu danh tính, email, thông tin đăng nhập, vai trò, phiên và trạng thái truy cập tài khoản.
 - Một email chỉ một vai trò theo P01. Giao diện `/learner` đại diện tài khoản Người thuê; người học không phải vai trò riêng.
-- Vai trò `SUPPORT` (nhân viên CSKH) do admin cấp, không đăng ký công khai (P18).
+- Vai trò `SUPPORT` (nhân viên CSKH) do admin cấp, không đăng ký công khai (P18). Admin khóa và mở lại tài khoản này; `StaffAccounts` trong `common-core` để mọi service từ chối token cũ của tài khoản đã khóa.
 - Không trao quyền xác nhận/nghiệm thu cho người học khác tài khoản đứng tên đơn.
 - Nhận kết quả hạn chế tài khoản sau xử lý nghiệp vụ; bằng chứng và căn cứ của vụ việc vẫn thuộc booking.
 
@@ -108,6 +108,7 @@ Khảo thí là service con phục vụ dạy và học, làm đến mức 2 the
 Chăm sóc khách hàng theo P18, dùng vai trò `SUPPORT`.
 
 - Sở hữu yêu cầu hỗ trợ (hội thoại, trạng thái, người phụ trách), tệp đính kèm, ghi chú nội bộ, đánh giá, FAQ và nhật ký tra cứu của CSKH.
+- Xóa nội dung tệp 90 ngày sau khi yêu cầu, kỳ học đã gắn và mọi vụ việc của kỳ đó kết thúc (P14); hỏi booking ngay trước khi xóa.
 - Chỉ hỗ trợ người tìm đến. Chăm sóc chủ động 4 tầng đã bỏ từ `V6`; các bảng `care_*` cũ giữ lại để đọc, không ghi nữa.
 - Dữ liệu nghiệp vụ của người gửi đọc qua API nội bộ của identity, tutor, booking, payment, theo đúng nhóm vấn đề của yêu cầu; mỗi lần xem ghi nhật ký. Care không lưu bản sao, trừ tên người gửi và trạng thái vụ việc.
 - Mở vụ việc từ yêu cầu cần người gửi đồng ý. Kết luận và kháng nghị về care bằng sự kiện `CaseDecided`, `CaseAppealed`.
@@ -121,6 +122,7 @@ Trợ lý AI mức 2 theo P17; mô tả trong `server/services/ai-service/README
 - Hỏi đáp dựa trên FAQ (từ care) và quy định đã duyệt, có dẫn nguồn; chưa có dữ liệu thì cho tạo yêu cầu hỗ trợ ở care, ngoài phạm vi thì từ chối và không tạo yêu cầu.
 - Sinh nội dung cho assessment qua API nội bộ: đề, sửa câu, báo cáo, tự luyện. Kết quả đúng cấu trúc JSON và được kiểm tra; con người duyệt trước khi dùng cho bài chính thức.
 - So khớp câu hỏi với bộ quy định có sẵn và FAQ, dưới ngưỡng thì không đoán; tìm thấy thì mô hình diễn đạt lại, mô hình lỗi thì trả nguyên văn. Giới hạn lượt/người/ngày theo từng chức năng và chung cho tài khoản; che số điện thoại/email/CCCD trước khi gửi mô hình và trước khi lưu.
+- Giúp nhân viên CSKH đang phụ trách một yêu cầu: soạn trả lời, tóm tắt, gợi ý phân loại, nháp FAQ. Chỉ là đề xuất, nhân viên tự gửi và tự lưu; ai-service không ghi gì vào care. Luôn chạy Mock.
 - Admin đổi provider, model, hạn mức, bật/tắt, giá và trần chi phí, hướng dẫn nội dung có phiên bản ở `/admin/ai-config`; xem nhật ký, chi phí, lỗi, tài khoản bị từ chối nhiều và khóa AI từng tài khoản ở `/admin/ai-logs`. Quy tắc an toàn nằm trong code, admin không sửa được. Mặc định provider Mock, không gọi mạng.
 - Provider thật chỉ phục vụ tài khoản thử cho tới khi admin xác nhận điều khoản và mở cho mọi người; khi đó từng người phải đồng ý điều khoản AI. Ai-service giữ sự đồng ý này.
 - Không tra dữ liệu riêng, không thao tác thay người dùng, không gửi liên hệ/thanh toán/bằng chứng sang nhà cung cấp mô hình. Provider do admin chọn, chỉ gọi từ backend.
@@ -219,7 +221,7 @@ Vụ đang mở phải giữ chứng cứ và lịch sử xử lý. Không xóa 
 13. **Vụ việc và kháng nghị:** gia sư có 3 ngày/72 giờ nộp bằng chứng sau thông báo. Không nộp thì admin mặc định theo Người thuê trong phạm vi vụ; có bằng chứng phải đối chiếu hai phía. Giữ mở vụ/kỳ liên quan nếu nghĩa vụ hoặc kháng nghị còn tồn; không có hạn tổng buộc kết thúc, mốc rà soát 14 ngày không ép đóng. Nguồn: luồng “Đóng hoặc hủy kỳ”, “Khiếu nại và bằng chứng”, bảng bằng chứng; P07/P12/P14.
 14. **Mất liên lạc:** CSKH liên hệ tối thiểu hai lần trong 24 giờ và ghi lại; phạm vi các đơn/buổi có rủi ro do admin xác định và liệt kê kèm căn cứ theo P11. Không tự hủy toàn bộ dữ liệu của gia sư vì một vụ. Nguồn: luồng “Gia sư không thực hiện” và bảng quyền; P06/P11/P18.
 15. **CSKH đề xuất, admin kết luận:** CSKH tiếp nhận yêu cầu/vụ việc, liên hệ và đề xuất; chỉ admin kết luận vụ việc, xử lý kháng nghị, ghi vi phạm và quyết định tiền/Hạng/hồ sơ. CSKH chỉ xem dữ liệu của người đang có phiếu, vụ việc hoặc việc chăm sóc, mọi lần xem liên hệ có nhật ký. Nguồn: P18.
-16. **Trợ lý AI:** trả lời từ FAQ/quy định đã duyệt, có dẫn nguồn; không chắc thì chuyển phiếu; không tra dữ liệu riêng, không thao tác thay người dùng; không gửi liên hệ/thanh toán/bằng chứng sang nhà cung cấp; câu AI sinh nháp phải được duyệt trước khi vào bài kiểm tra. Nguồn: P16/P17.
+16. **Trợ lý AI:** trả lời từ FAQ/quy định đã duyệt, có dẫn nguồn; không chắc thì mời gặp nhân viên, người dùng bấm gửi mới tạo yêu cầu; không tra dữ liệu riêng, không thao tác thay người dùng; không gửi liên hệ/thanh toán/bằng chứng sang nhà cung cấp; câu AI sinh nháp phải được duyệt trước khi vào bài kiểm tra. Nguồn: P16/P17.
 17. **Khảo thí:** gia sư chỉ giao bài và xem kết quả trong kỳ của mình; người thuê xem đơn mình đứng tên; không chép đề có bản quyền. Nguồn: P16.
 
 ## Những phần chưa được khung repo quyết định

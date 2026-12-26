@@ -36,7 +36,7 @@ export function AiFeatures() {
       e.preventDefault();
       void act.run(async () => { await api(PATH, { method: "PUT", body: changed }); await reload(); setChanged([]); setDone(true); });
     }}>
-      <p className="text-muted-foreground">Tắt một chức năng thì chỉ chức năng đó dừng. Lượt mỗi ngày tính riêng từng chức năng và vẫn nằm trong hạn mức chung của tài khoản.</p>
+      <p className="text-muted-foreground">Tắt một chức năng thì chỉ chức năng đó dừng. Lượt mỗi ngày tính riêng từng chức năng và vẫn nằm trong hạn mức chung của tài khoản. Các chức năng CSKH luôn chạy bản mô phỏng, dù chọn nhà cung cấp nào.</p>
       <div className="relative overflow-x-auto rounded-xl border bg-card">
         <table className="w-full min-w-[720px] text-left">
           <caption className="sr-only">Công tắc và hạn mức của từng chức năng AI</caption>

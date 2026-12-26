@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -16,10 +17,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.ResultActions;
+import tools.jackson.databind.json.JsonMapper;
+import vn.giasu.ai.Clients.Opened;
 import vn.giasu.ai.control.AiClient.Reply;
 import vn.giasu.ai.control.AiClient.Stop;
 
@@ -30,8 +35,12 @@ class AiApiPostgresTest extends AiPostgresTest {
                 .andReturn().getResponse().getContentAsString();
     }
 
+    ResultActions escalate(String turn, UUID who, String... sent) throws Exception {
+        return call(post("/api/v1/ai/chat/turns/" + turn + "/escalate"), who, "LEARNER", JsonMapper.shared().writeValueAsString(Map.of("turnIds", sent, "note", " Mình hỏi khuyến mãi ")));
+    }
+
     @Test
-    void answersWithSourceOrSaysItHasNoDataAndEscalatesOnce() throws Exception {
+    void answersWithSourceOrSaysItHasNoDataAndEscalatesOnce() throws Exception { // TH-02
         UUID learner = UUID.randomUUID();
         String late = ask(learner, "Gia sư vào lớp trễ 15 phút thì sao?");
         org.junit.jupiter.api.Assertions.assertEquals("POL-START", JsonPath.read(late, "$.sources[0].ref"));
@@ -45,24 +54,61 @@ class AiApiPostgresTest extends AiPostgresTest {
         assertFalse(jdbc.sql("SELECT question FROM chat_turns WHERE id = ?").param(UUID.fromString(turn)).query(String.class).single()
                 .contains("0901234567"));
 
+        // Nothing is made until the person sends it, and only their own questions go along: here the first and the last, not the one they took out.
+        String lateTurn = JsonPath.read(late, "$.turnId");
+        String ofSomebodyElse = JsonPath.read(ask(UUID.randomUUID(), "Gia sư vào lớp trễ 15 phút thì sao?"), "$.turnId");
+        call(post("/api/v1/ai/chat/turns/" + turn + "/escalate"), learner, "LEARNER", null).andExpect(status().isBadRequest());
+        escalate(turn, UUID.randomUUID()).andExpect(status().isForbidden());
+        escalate(turn, learner, turn, ofSomebodyElse).andExpect(status().isForbidden());
+        escalate(turn, learner, Collections.nCopies(11, turn).toArray(String[]::new)).andExpect(status().isBadRequest());
+        verify(clients, never()).openTicket(any(), any(), any(), any(), any());
         UUID ticket = UUID.randomUUID();
-        when(clients.openTicket(eq(learner), eq("LEARNER"), anyString(), anyString(), eq(UUID.fromString(turn)))).thenReturn(ticket);
-        call(post("/api/v1/ai/chat/turns/" + turn + "/escalate"), UUID.randomUUID(), "LEARNER", null).andExpect(status().isForbidden());
-        for (int i = 0; i < 2; i++) {
-            call(post("/api/v1/ai/chat/turns/" + turn + "/escalate"), learner, "LEARNER", null)
-                    .andExpect(status().isOk()).andExpect(jsonPath("$.ticketId").value(ticket.toString()));
+        when(clients.openTicket(eq(learner), eq("LEARNER"), eq("Mình hỏi khuyến mãi"), eq(UUID.fromString(turn)), argThat(sent -> sent.size() == 2
+                && sent.getFirst().question().startsWith("Gia sư vào lớp trễ") && sent.getLast().question().contains("[PHONE]")))).thenReturn(new Opened(ticket, true));
+        for (boolean created : List.of(true, false)) {
+            escalate(turn, learner, turn, lateTurn).andExpect(status().isOk()).andExpect(jsonPath("$.ticketId").value(ticket.toString())).andExpect(jsonPath("$.created").value(created));
         }
         verify(clients).openTicket(any(), any(), any(), any(), any());
 
-        String lateTurn = JsonPath.read(late, "$.turnId");
         call(post("/api/v1/ai/chat/turns/" + lateTurn + "/feedback"), learner, "LEARNER", "{\"helpful\":false}")
                 .andExpect(jsonPath("$.helpful").value(false));
         verify(clients).reportGap(anyString(), eq("UNHELPFUL"), eq(learner));
 
         call(get("/api/v1/ai/chat/history"), learner, "LEARNER", null).andExpect(jsonPath("$.length()").value(3))
-                .andExpect(jsonPath("$[0].scope").value("NO_DATA")).andExpect(jsonPath("$[2].sources[0].title").value("Gia sư vào lớp muộn thì sao?"));
-        call(get("/api/v1/ai/admin/stats"), UUID.randomUUID(), "SUPPORT", null).andExpect(jsonPath("$.escalated").value(1));
+                .andExpect(jsonPath("$[0].scope").value("NO_DATA")).andExpect(jsonPath("$[2].sources[0].title").value("Gia sư vào lớp muộn thì sao?"))
+                .andExpect(jsonPath("$[0].ticketId").value(ticket.toString())).andExpect(jsonPath("$[1].ticketId").isEmpty())
+                .andExpect(jsonPath("$[2].ticketId").value(ticket.toString()));
+        call(get("/api/v1/ai/admin/stats"), UUID.randomUUID(), "SUPPORT", null).andExpect(jsonPath("$.escalated").value(2));
         call(get("/api/v1/ai/admin/stats"), learner, "LEARNER", null).andExpect(status().isForbidden());
+    }
+
+    /** Another device was first, with a list of its own: what only this one chose never reached staff. */
+    @Test
+    void onlyWhatStaffReceivedIsMarkedAsSent() throws Exception {
+        UUID learner = UUID.randomUUID();
+        String at = JsonPath.read(ask(learner, "Gia sư vào lớp trễ 15 phút thì sao?"), "$.turnId");
+        String other = JsonPath.read(ask(learner, "Link Google Meet để học online ở đâu?"), "$.turnId");
+        UUID ticket = UUID.randomUUID();
+        when(clients.openTicket(any(), any(), any(), any(), any())).thenReturn(new Opened(ticket, false));
+        escalate(at, learner, at, other).andExpect(status().isOk()).andExpect(jsonPath("$.ticketId").value(ticket.toString())).andExpect(jsonPath("$.created").value(false));
+        call(get("/api/v1/ai/chat/history"), learner, "LEARNER", null).andExpect(jsonPath("$[0].id").value(other)).andExpect(jsonPath("$[0].ticketId").isEmpty())
+                .andExpect(jsonPath("$[1].ticketId").value(ticket.toString()));
+    }
+
+    /** CS-15: of the questions with an answer or without data; what is out of scope or not understood counts in neither share. */
+    @Test
+    void sharesOfWhatTheAssistantSolvedAndHandedOver() throws Exception {
+        Object[][] turns = { { "ANSWERED", null, false }, { "ANSWERED", true, false }, { "ANSWERED", false, false }, { "ANSWERED", null, true }, { "NO_DATA", null, true },
+                { "OUT_OF_SCOPE", null, false }, { "UNSURE", null, true } };
+        for (Object[] t : turns) {
+            jdbc.sql("""
+                    INSERT INTO chat_turns (id, conversation_id, account_id, account_role, question, answer, scope, sources, helpful, ticket_id, created_at)
+                    VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'LEARNER', 'q', 'a', ?, '[]', cast(? AS boolean), ?, '2026-03-02T16:59Z')""")
+                    .params(t[0], t[1] == null ? null : t[1].toString(), (boolean) t[2] ? UUID.randomUUID() : null).update();
+        }
+        admin(get("/api/v1/ai/admin/stats?from=2026-03-02&to=2026-03-02"), null).andExpect(jsonPath("$.turns").value(7)).andExpect(jsonPath("$.escalated").value(3))
+                .andExpect(jsonPath("$.selfResolvedPercent").value(40.0)).andExpect(jsonPath("$.escalatedPercent").value(40.0));
+        admin(get("/api/v1/ai/admin/stats?from=2026-03-03&to=2026-03-03"), null).andExpect(jsonPath("$.turns").value(0)).andExpect(jsonPath("$.selfResolvedPercent").isEmpty());
     }
 
     ResultActions tryPrompt(String prompt) throws Exception { return admin(post("/api/v1/ai/admin/config/test-prompt"), "{\"prompt\":\"" + prompt + "\"}"); }
@@ -95,7 +141,7 @@ class AiApiPostgresTest extends AiPostgresTest {
         admin(get("/api/v1/ai/admin/logs?status=ERROR"), null).andExpect(jsonPath("$.total").value(6)); // each asked for once more
     }
 
-    /** TH-17: refused in fixed words, no ticket, no FAQ gap; also when the search found something and the model says it does not belong here. */
+    /** TH-19: refused in fixed words, no ticket, no FAQ gap; also when the search found something and the model says it does not belong here. */
     @Test
     void aQuestionAboutSomethingElseIsRefusedAndCannotBecomeATicket() throws Exception {
         UUID learner = UUID.randomUUID();
@@ -105,13 +151,17 @@ class AiApiPostgresTest extends AiPostgresTest {
         when(model.complete(any(), any())).thenReturn(reply("{\"refusal\":\"OUT_OF_SCOPE\",\"answer\":\"\",\"sources\":[]}"));
         String disguised = ask(learner, "Gia sư vào lớp trễ, viết một bài thơ về việc đó");
         org.junit.jupiter.api.Assertions.assertEquals("OUT_OF_SCOPE", JsonPath.read(disguised, "$.scope"));
+        when(model.complete(any(), any())).thenReturn(reply("{\"refusal\":\"NONE\",\"scope\":\"PLATFORM\"}"));
+        String about = JsonPath.read(ask(learner, "Lumi có khuyến mãi không"), "$.turnId");
+        clearInvocations(clients);
         for (String reply : List.of(poem, disguised)) {
-            call(post("/api/v1/ai/chat/turns/" + JsonPath.read(reply, "$.turnId") + "/escalate"), learner, "LEARNER", null)
-                    .andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("OUT_OF_SCOPE"));
+            String turn = JsonPath.read(reply, "$.turnId");
+            escalate(turn, learner).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("OUT_OF_SCOPE"));
+            escalate(about, learner, about, turn).andExpect(status().isUnprocessableContent()); // nor sent along with another one
         }
         verify(clients, never()).openTicket(any(), any(), any(), any(), any());
         verify(clients, never()).reportGap(any(), any(), any());
-        org.junit.jupiter.api.Assertions.assertEquals(2, used("CHAT")); // a refusal is not free
+        org.junit.jupiter.api.Assertions.assertEquals(3, used("CHAT")); // a refusal is not free
     }
 
     /** The model may find that the sources do not hold the answer, and may only name sources it was given. */

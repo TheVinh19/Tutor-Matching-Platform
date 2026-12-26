@@ -8,6 +8,7 @@ import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import vn.giasu.care.tickets.TicketViews.Words;
 import vn.giasu.common.web.ApiException;
 
 /** Rows of a support request. Every write of a message locks the request first, so message ids appear in order and can be used as a cursor. */
@@ -26,7 +27,8 @@ class Tickets {
         boolean caseOpen() { return caseId != null && !"DECIDED".equals(caseStatus); }
     }
 
-    record FileInfo(UUID id, String name, String mime, int size) {}
+    /** purgedAt: when the content was removed, null while it is there. */
+    record FileInfo(UUID id, String name, String mime, int size, OffsetDateTime purgedAt) {}
     record Message(long id, String authorRole, String body, UUID clientId, OffsetDateTime createdAt, FileInfo file) {}
     record Event(long id, UUID actorId, String actorName, String action, String note, OffsetDateTime createdAt) {}
     record Sent(long id, UUID ticketId, UUID authorId) {}
@@ -103,14 +105,21 @@ class Tickets {
 
     private List<Message> messages(String where, Map<String, ?> values, boolean newestFirst) {
         return jdbc.sql("""
-                SELECT m.id, m.author_role, m.body, m.client_id, m.created_at, f.id AS file_id, f.name, f.mime, f.size
+                SELECT m.id, m.author_role, m.body, m.client_id, m.created_at, f.id AS file_id, f.name, f.mime, f.size, f.purged_at
                 FROM ticket_messages m LEFT JOIN ticket_files f ON f.message_id = m.id WHERE """ + " " + where + " ORDER BY m.id " + (newestFirst ? "DESC" : "ASC") + " LIMIT 50")
                 .params(values).query((rs, n) -> {
                     UUID file = rs.getObject("file_id", UUID.class);
                     return new Message(rs.getLong("id"), rs.getString("author_role"), rs.getString("body"), rs.getObject("client_id", UUID.class),
                             rs.getObject("created_at", OffsetDateTime.class),
-                            file == null ? null : new FileInfo(file, rs.getString("name"), rs.getString("mime"), rs.getInt("size")));
+                            file == null ? null : new FileInfo(file, rs.getString("name"), rs.getString("mime"), rs.getInt("size"), rs.getObject("purged_at", OffsetDateTime.class)));
                 }).list();
+    }
+
+    /** What people and the assistant wrote, without files and the fixed lines: the latest 200, oldest first. */
+    List<Words> words(UUID ticketId) {
+        return jdbc.sql("""
+                SELECT m.author_role AS role, m.body AS text FROM ticket_messages m WHERE m.ticket_id = ? AND m.author_role <> 'SYSTEM'
+                AND NOT EXISTS (SELECT 1 FROM ticket_files f WHERE f.message_id = m.id) ORDER BY m.id DESC LIMIT 200""").param(ticketId).query(Words.class).list().reversed();
     }
 
     long lastFromAuthor(UUID ticketId) {

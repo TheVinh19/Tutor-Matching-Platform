@@ -7,8 +7,10 @@ import { MessageCircleQuestionMark, Send, SquarePen, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ErrorBox, useAction } from "@/components/common";
+import { Textarea } from "@/components/ui/textarea";
+import { ErrorBox, Field, useAction } from "@/components/common";
 import { AiConsentDialog, useAiStatus } from "@/features/ai/ai-consent";
+import { turnsToSend, type Sendable } from "@/features/ai/handover";
 import { hidesAssistant, OPEN_ASSISTANT } from "@/features/ai/uses";
 import { useLoad } from "@/hooks/use-load";
 import { api } from "@/lib/api";
@@ -20,7 +22,7 @@ const STARTERS = {
 } as const;
 type Role = keyof typeof STARTERS;
 /** A question on its way has no answer yet. */
-type Line = Pick<ChatTurn, "question" | "sources" | "helpful" | "ticketId"> & Partial<Pick<ChatTurn, "id" | "answer" | "scope">> & Partial<Pick<ChatReply, "related" | "note">>;
+type Line = Pick<ChatTurn, "question" | "sources" | "helpful" | "ticketId"> & Partial<Pick<ChatTurn, "id" | "answer" | "scope" | "createdAt">> & Partial<Pick<ChatReply, "related" | "note">>;
 
 /** The floating button and the chat about rules and how to use Lumi. It does not block the page behind it and stays while pages change. */
 export function AssistantChat({ role }: { role: Role }) {
@@ -53,12 +55,15 @@ function Chat({ role, onLeave }: { role: Role; onLeave: () => void }) {
   const [conversation, setConversation] = useState<string | null>(null);
   const [question, setQuestion] = useState("");
   const [consent, setConsent] = useState(false);
+  /** The request each question went into since the page was opened. */
+  const [sent, setSent] = useState<Record<string, string>>({});
   const { run, pending, error } = useAction();
   const end = useRef<HTMLDivElement>(null);
   // The latest conversation goes on until a new one is started.
   const last = fresh ? undefined : history.data?.[0]?.conversationId;
   const before: Line[] = last ? history.data!.filter((t) => t.conversationId === last).reverse() : [];
   const lines = [...before, ...asked];
+  const answered = lines.filter((l): l is Line & Sendable => !!l.id);
   useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [lines.length, pending]);
 
   const ask = (text: string) => run(async () => {
@@ -90,7 +95,10 @@ function Chat({ role, onLeave }: { role: Role; onLeave: () => void }) {
         {history.data && lines.length === 0 && (
           <div className="flex flex-wrap gap-2">{STARTERS[role].map((s) => <Button key={s} size="sm" variant="outline" className="h-auto min-h-8 py-1.5 text-left whitespace-normal" onClick={() => void ask(s)}>{s}</Button>)}</div>
         )}
-        {lines.map((l, i) => <Turn key={l.id ?? `new-${i}`} line={l} role={role} busy={pending} onAsk={(text) => void ask(text)} onLeave={onLeave} onTerms={() => setConsent(true)} />)}
+        {lines.map((l, i) => (
+          <Turn key={l.id ?? `new-${i}`} line={l} answered={answered} ticket={l.ticketId ?? sent[l.id ?? ""] ?? null} role={role} busy={pending} onAsk={(text) => void ask(text)}
+            onLeave={onLeave} onTerms={() => setConsent(true)} onSent={(ticket, ids) => setSent((all) => ({ ...Object.fromEntries(ids.map((id) => [id, ticket])), ...all }))} />
+        ))}
         <ErrorBox error={error} />
         <div ref={end} />
       </div>
@@ -103,13 +111,18 @@ function Chat({ role, onLeave }: { role: Role; onLeave: () => void }) {
   );
 }
 
-function Turn({ line, role, busy, onAsk, onLeave, onTerms }: { line: Line; role: Role; busy: boolean; onAsk: (text: string) => void; onLeave: () => void; onTerms: () => void }) {
+function Turn({ line, answered, ticket, role, busy, onAsk, onLeave, onTerms, onSent }: {
+  line: Line; answered: Sendable[]; ticket: string | null; role: Role; busy: boolean; onAsk: (text: string) => void; onLeave: () => void; onTerms: () => void;
+  onSent: (ticket: string, ids: string[]) => void;
+}) {
   const [helpful, setHelpful] = useState(line.helpful);
-  const [ticket, setTicket] = useState(line.ticketId);
+  const [asking, setAsking] = useState(false);
+  /** Sent before from another device: what was written here did not go along. */
+  const [known, setKnown] = useState(false);
   const { run, pending, error } = useAction();
   const { id, scope, note, sources, related } = line;
   const rate = (value: boolean) => run(async () => { await api(`/v1/ai/chat/turns/${id}/feedback`, { method: "POST", body: { helpful: value } }); setHelpful(value); });
-  const escalate = () => run(async () => setTicket((await api<{ ticketId: string }>(`/v1/ai/chat/turns/${id}/escalate`, { method: "POST" })).ticketId));
+  const at = answered.find((t) => t.id === id);
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
       <p className="ml-8 justify-self-end rounded-2xl rounded-br-sm bg-accent px-3 py-2 whitespace-pre-line wrap-anywhere">{line.question}</p>
@@ -135,13 +148,55 @@ function Turn({ line, role, busy, onAsk, onLeave, onTerms }: { line: Line; role:
                 </>
               )}
               {helpful === true && <span className="text-muted-foreground">Cảm ơn bạn đã phản hồi.</span>}
-              {ticket ? <span role="status">Đã chuyển CSKH. <Link href={`/${role.toLowerCase()}/support/${ticket}`} onClick={onLeave} className="text-primary underline">Xem yêu cầu</Link></span>
-                : (scope !== "ANSWERED" || helpful === false) && <Button size="sm" variant="outline" disabled={pending} onClick={() => void escalate()}>{pending ? "Đang chuyển…" : "Chuyển CSKH"}</Button>}
+              {ticket ? <span role="status">{known ? "Câu này đã được gửi từ trước. Cần thêm gì, bạn nhắn trong yêu cầu." : "Đã gửi cho nhân viên."} <Link href={`/${role.toLowerCase()}/support/${ticket}`} onClick={onLeave} className="text-primary underline">Xem yêu cầu</Link></span>
+                : <Button size="sm" variant={scope === "ANSWERED" && helpful !== false ? "ghost" : "default"} aria-expanded={asking} onClick={() => setAsking(!asking)}>Gặp nhân viên</Button>}
             </div>
           )}
+          {at && asking && !ticket && <AskStaff at={at} turns={answered} onSent={(id, turnIds, created) => { setKnown(!created); onSent(id, turnIds); }} onCancel={() => setAsking(false)} />}
           <ErrorBox error={error} />
         </div>
       )}
     </div>
+  );
+}
+
+/** Shows what staff will receive, to change it first; no request exists before "Gửi cho nhân viên". */
+function AskStaff({ at, turns, onSent, onCancel }: { at: Sendable; turns: Sendable[]; onSent: (ticket: string, ids: string[], created: boolean) => void; onCancel: () => void }) {
+  const [opened] = useState(() => Date.now()); // the list does not change under somebody reading it
+  const offered = turnsToSend(turns, at, opened);
+  const [left, setLeft] = useState<string[]>([]);
+  const [note, setNote] = useState(at.question);
+  const { run, pending, error } = useAction();
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => { form.current?.scrollIntoView({ block: "nearest" }); }, []);
+  const send = () => run(async () => {
+    const turnIds = offered.map((t) => t.id).filter((id) => !left.includes(id));
+    const { ticketId, created } = await api<{ ticketId: string; created: boolean }>(`/v1/ai/chat/turns/${at.id}/escalate`, { method: "POST", body: { turnIds, note: note.trim() } });
+    onSent(ticketId, created ? [at.id, ...turnIds] : [at.id], created);
+  });
+  return (
+    <form ref={form} className="grid gap-3 rounded-lg border p-3" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+      <Field label="Mô tả vấn đề" hint="Nhân viên trả lời trong mục Hỗ trợ.">
+        <Textarea required maxLength={4000} rows={3} value={note} onChange={(e) => setNote(e.target.value)} />
+      </Field>
+      <fieldset className="grid gap-2">
+        <legend className="mb-1.5 font-medium">Gửi kèm phần hỏi đáp</legend>
+        {offered.map((t) => (
+          <label key={t.id} className="flex cursor-pointer items-start gap-2">
+            <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-primary" checked={!left.includes(t.id)}
+              onChange={(e) => setLeft(e.target.checked ? left.filter((id) => id !== t.id) : [...left, t.id])} />
+            <span className="grid min-w-0 gap-0.5 wrap-anywhere">
+              <span className="line-clamp-2">{t.question}</span>
+              <span className="line-clamp-2 text-xs text-muted-foreground">Trợ lý: {t.answer}</span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
+      <ErrorBox error={error} />
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" size="sm" disabled={pending || !note.trim()}>{pending ? "Đang gửi…" : "Gửi cho nhân viên"}</Button>
+        <Button type="button" size="sm" variant="ghost" onClick={onCancel}>Hủy</Button>
+      </div>
+    </form>
   );
 }

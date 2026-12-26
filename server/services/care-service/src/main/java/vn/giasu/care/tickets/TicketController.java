@@ -9,6 +9,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.OffsetDateTime;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -30,11 +31,13 @@ import vn.giasu.care.Category;
 import vn.giasu.care.Clients;
 import vn.giasu.care.Clients.Links;
 import vn.giasu.care.tickets.TicketDesk.NewTicket;
+import vn.giasu.care.tickets.TicketDesk.Opened;
 import vn.giasu.care.tickets.TicketViews.AuthorThread;
 import vn.giasu.care.tickets.TicketViews.AuthorTicket;
 import vn.giasu.care.tickets.TicketViews.Rating;
 import vn.giasu.care.tickets.TicketViews.StaffThread;
 import vn.giasu.care.tickets.TicketViews.StaffTicket;
+import vn.giasu.care.tickets.TicketViews.Transcript;
 import vn.giasu.care.tickets.Tickets.Message;
 import vn.giasu.care.tickets.Tickets.Row;
 import vn.giasu.common.time.AppTime;
@@ -54,9 +57,10 @@ class TicketController {
     record VersionRequest(@NotNull Integer version) {}
     record ReopenRequest(@NotBlank @Size(max = 2000) String reason) {}
     record RatingRequest(@Min(1) @Max(5) int stars, @Size(max = 1000) String comment, Boolean badAttitude, Boolean unresolved) {}
-    record InternalTicketRequest(@NotNull UUID authorId, @NotNull AuthorRole authorRole, @NotBlank @Size(max = 200) String subject,
-                                 @NotBlank @Size(max = 4000) String body, UUID sourceRef) {}
-    record TicketRef(UUID id) {}
+    /** body: the author's own description; turns: what they asked the assistant before and chose to send along, oldest first. */
+    record InternalTicketRequest(@NotNull UUID authorId, @NotNull AuthorRole authorRole, @NotBlank @Size(max = 4000) String body, UUID sourceRef,
+                                 @Size(max = 10) List<@NotNull @Valid SentTurn> turns) {}
+    record SentTurn(@NotBlank @Size(max = 4000) String question, @NotBlank @Size(max = 4000) String answer) {}
     /** replyBy: when a request sent now is answered at the latest. */
     record SupportStatus(boolean online, boolean inHours, OffsetDateTime nextOpenAt, OffsetDateTime replyBy) {}
 
@@ -95,9 +99,9 @@ class TicketController {
         Links links = links(author.id(), r.planId(), r.sessionId(), r.chargeId());
         String body = r.body().strip();
         String subject = r.subject() == null || r.subject().isBlank() ? firstLine(body) : r.subject().strip();
-        UUID id = desk.create(author.id(), author.role(), clients.accountName(author.id()),
-                new NewTicket(r.clientId(), r.source().name(), category, subject, body, links, r.previousId(), null, TRUE.equals(r.force())));
-        return AuthorTicket.of(tickets.get(id));
+        Opened opened = desk.create(author.id(), author.role(), clients.accountName(author.id(), author.role()),
+                new NewTicket(r.clientId(), r.source().name(), category, subject, body, links, r.previousId(), null, TRUE.equals(r.force()), List.of()));
+        return AuthorTicket.of(tickets.get(opened.id()));
     }
 
     /** 20 a page, newest first; before: the number of the last one shown. */
@@ -187,11 +191,23 @@ class TicketController {
         return rating(id);
     }
 
-    /** From the AI assistant: a question it could not answer becomes a request for staff (P17). The same sourceRef gives the same request. */
+    /** From the AI assistant: the author asked for staff there (P17). The same sourceRef gives the same request. */
     @PostMapping("/api/v1/care/internal/tickets")
-    TicketRef fromAssistant(@Valid @RequestBody InternalTicketRequest r) {
-        return new TicketRef(desk.create(r.authorId(), r.authorRole().name(), clients.accountName(r.authorId()),
-                new NewTicket(null, "CHATBOT", Category.OTHER, r.subject().strip(), r.body().strip(), new Links(null, null, null), null, r.sourceRef(), true)));
+    Opened fromAssistant(@Valid @RequestBody InternalTicketRequest r) {
+        String body = r.body().strip();
+        return desk.create(r.authorId(), r.authorRole().name(), clients.accountName(r.authorId(), r.authorRole().name()),
+                new NewTicket(null, "CHATBOT", Category.OTHER, firstLine(body), body, new Links(null, null, null), null, r.sourceRef(), true,
+                        r.turns() == null ? List.of() : r.turns()));
+    }
+
+    /** For the AI of staff, on behalf of this staff member: 403 unless they are in charge. */
+    @GetMapping("/api/v1/care/internal/tickets/{id}/transcript")
+    Transcript transcript(@PathVariable UUID id, @RequestParam UUID staffId) {
+        Caller staff = new Caller(staffId, "SUPPORT", null);
+        Row t = TicketDesk.inCharge(tickets.get(id), staff);
+        List<String> categories = Arrays.stream(Category.values()).filter(c -> !c.tutorOnly() || "TUTOR".equals(t.authorRole())).map(Enum::name).toList();
+        String name = t.authorName() != null ? t.authorName() : clients.accountName(t.authorId(), t.authorRole()); // may have been given since
+        return new Transcript(t.category(), t.status(), t.authorRole(), name, categories, desk.words(id, staff));
     }
 
     private Links links(UUID author, UUID plan, UUID session, UUID charge) {

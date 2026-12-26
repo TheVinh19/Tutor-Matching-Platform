@@ -143,9 +143,10 @@ export function useAction() {
   return { pending, error, run };
 }
 
-/** Button that first asks for a reason (reject, cancel report, dispute), then calls onSubmit(reason). */
-export function ReasonAction({ label, placeholder, variant = "outline", maxLength = 1000, onSubmit }: {
-  label: string; placeholder: string; variant?: "outline" | "destructive"; maxLength?: number; onSubmit: (reason: string) => Promise<unknown>;
+/** Button that first asks for a reason (reject, cancel report, dispute), then calls onSubmit(reason). help: something under the box that can write in it. */
+export function ReasonAction({ label, placeholder, variant = "outline", maxLength = 1000, help, onSubmit }: {
+  label: string; placeholder: string; variant?: "outline" | "destructive"; maxLength?: number;
+  help?: (write: (change: (now: string) => string) => void) => React.ReactNode; onSubmit: (reason: string) => Promise<unknown>;
 }) {
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
@@ -154,6 +155,7 @@ export function ReasonAction({ label, placeholder, variant = "outline", maxLengt
   return (
     <div className="flex w-full flex-col gap-2">
       <Textarea aria-label={placeholder} placeholder={placeholder} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={maxLength} />
+      {help?.(setReason)}
       <ErrorBox error={error} />
       <div className="flex gap-2">
         <Button size="sm" variant={variant} disabled={pending || !reason.trim()}

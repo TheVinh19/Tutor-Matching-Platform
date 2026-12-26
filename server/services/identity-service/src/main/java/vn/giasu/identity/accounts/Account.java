@@ -67,5 +67,6 @@ public class Account {
     public String getPasswordHash() { return passwordHash; }
     public Role getRole() { return role; }
     public Status getStatus() { return status; }
+    public void setStatus(Status status) { this.status = status; }
     public Instant getCreatedAt() { return createdAt; }
 }

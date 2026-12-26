@@ -86,6 +86,7 @@ services:
     environment:
       JWT_SECRET: ${JWT_SECRET:?Required}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
+      IDENTITY_SERVICE_URL: http://identity-service:8081
       BOOKING_SERVICE_URL: http://booking-service:8083
       PAYMENT_SERVICE_URL: http://payment-service:8084
       DB_URL: jdbc:postgresql://postgres:5432/tutor_db
@@ -127,6 +128,7 @@ services:
     environment:
       JWT_SECRET: ${JWT_SECRET:?Required}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
+      IDENTITY_SERVICE_URL: http://identity-service:8081
       BOOKING_SERVICE_URL: http://booking-service:8083
       NOTIFICATION_SERVICE_URL: http://notification-service:8085
       KAFKA_BOOTSTRAP_SERVERS: kafka:19092
@@ -186,6 +188,7 @@ services:
     environment:
       JWT_SECRET: ${JWT_SECRET:?Required}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
+      IDENTITY_SERVICE_URL: http://identity-service:8081
       DB_URL: jdbc:postgresql://postgres:5432/notification_db
       MAIL_HOST: ${MAIL_HOST:-mailpit}
       MAIL_PORT: ${MAIL_PORT:-1025}
@@ -208,6 +211,7 @@ services:
     environment:
       JWT_SECRET: ${JWT_SECRET:?Required}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
+      IDENTITY_SERVICE_URL: http://identity-service:8081
       BOOKING_SERVICE_URL: http://booking-service:8083
       AI_SERVICE_URL: http://ai-service:8089
       KAFKA_BOOTSTRAP_SERVERS: kafka:19092
@@ -254,6 +258,7 @@ services:
         MODULE: services/ai-service
     environment:
       JWT_SECRET: ${JWT_SECRET:?Required}
+      IDENTITY_SERVICE_URL: http://identity-service:8081
       CARE_SERVICE_URL: http://care-service:8087
       DB_URL: jdbc:postgresql://postgres:5432/ai_db
       DB_USERNAME: ai_app

@@ -40,6 +40,7 @@ Năm file trong `Tai lieu/` là nguồn nghiệp vụ và kiến trúc. P01–P1
 |---|---|
 | Compose | `POSTGRES_PASSWORD`, `ACCOUNT_DB_PASSWORD`, `TUTOR_DB_PASSWORD`, `LEARNING_DB_PASSWORD`, `PAYMENT_DB_PASSWORD`, `NOTIFICATION_DB_PASSWORD` |
 | Service local | `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `SERVER_PORT` |
+| Mọi service trừ identity | `IDENTITY_SERVICE_URL`: thiếu thì tài khoản nhân viên đã khóa vẫn dùng được ở service đó cho tới khi token hết hạn |
 | Gateway | `IDENTITY_SERVICE_URL`, `TUTOR_SERVICE_URL`, `BOOKING_SERVICE_URL`, `PAYMENT_SERVICE_URL`, `NOTIFICATION_SERVICE_URL` |
 | Web | `API_GATEWAY_URL`; không dùng `NEXT_PUBLIC` cho bí mật |
 

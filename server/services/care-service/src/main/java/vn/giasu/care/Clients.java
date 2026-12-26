@@ -2,8 +2,11 @@ package vn.giasu.care;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.time.Duration;
+import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -32,6 +35,9 @@ public class Clients {
     record LinkRequest(UUID accountId, UUID planId, UUID sessionId) {}
     record TicketCaseRequest(UUID ticketId, UUID authorId, UUID sessionId, String reason) {}
     record StatusRequest(List<UUID> caseIds) {}
+    record PlansRequest(List<UUID> planIds) {}
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record Settled(UUID planId, OffsetDateTime settledAt) {}
     @JsonIgnoreProperties(ignoreUnknown = true)
     record BookingLinks(UUID planId, UUID sessionId) {}
     @JsonIgnoreProperties(ignoreUnknown = true)
@@ -55,10 +61,12 @@ public class Clients {
         this.tutor = clients.create(tutorUrl, READ);
     }
 
-    /** Null when identity does not answer: the name only helps staff to search. */
-    public String accountName(UUID accountId) {
+    /** Null when none was given or the service does not answer. A tutor's name is in their profile, not in their account. */
+    public String accountName(UUID accountId, String role) {
+        boolean tutors = "TUTOR".equals(role);
         try {
-            AccountName account = identity.get().uri("/api/v1/identity/internal/accounts/{id}/support-view", accountId).retrieve().body(AccountName.class);
+            AccountName account = (tutors ? tutor : identity).get()
+                    .uri(tutors ? "/api/v1/tutors/internal/profiles/{id}" : "/api/v1/identity/internal/accounts/{id}/support-view", accountId).retrieve().body(AccountName.class);
             return account == null ? null : account.fullName();
         } catch (RestClientException e) {
             log.warn("Name of the author not read: {}", e.getClass().getSimpleName());
@@ -115,6 +123,13 @@ public class Clients {
         List<CaseState> found = booking.post().uri("/api/v1/bookings/internal/cases/statuses").body(new StatusRequest(caseIds))
                 .retrieve().body(new ParameterizedTypeReference<List<CaseState>>() {});
         return found == null ? List.of() : found;
+    }
+
+    /** Since when each period and all its cases are over; one that is not is left out. At most 100. Throws RestClientException when booking does not answer. */
+    public Map<UUID, OffsetDateTime> settledPlans(List<UUID> planIds) {
+        List<Settled> found = booking.post().uri("/api/v1/bookings/internal/support/plans/settled").body(new PlansRequest(planIds))
+                .retrieve().body(new ParameterizedTypeReference<List<Settled>>() {});
+        return found == null ? Map.of() : found.stream().collect(Collectors.toMap(Settled::planId, Settled::settledAt));
     }
 
     public JsonNode account(UUID accountId) { return look(identity, "/api/v1/identity/internal/accounts/{id}/support-view", accountId); }

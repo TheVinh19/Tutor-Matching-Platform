@@ -30,6 +30,13 @@ export const matches = (query: string, ...text: string[]) => {
   return plain(query).split(/\s+/).every((word) => all.includes(word));
 };
 
+/** Puts a text under what is in a box already. */
+export const addText = (now: string, text: string) => (now.trim() ? `${now.trimEnd()}\n${text}` : text);
+/** A draft written from the text in the box takes its place, unless that was changed meanwhile; any other draft goes under it. */
+export const putDraft = (now: string, draft: { text: string; from: string }) => (now === draft.from ? draft.text : addText(now, draft.text));
+/** Something in it was hidden from AI: ai-service puts these words in its place (PiiMasker). */
+export const hasHidden = (text: string) => /\[(EMAIL|ID|PHONE|LINK|CODE|NUMBER|NAME)\]/.test(text);
+
 export const fmtBytes = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} MB`);
 
 /** "còn 2 giờ" or "quá hạn 30 phút". */

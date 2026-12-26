@@ -1026,6 +1026,18 @@ class BookingApiPostgresTest {
         call(get(plans + UUID.randomUUID() + "&planId=" + plan), service, "SERVICE", null).andExpect(jsonPath("$", hasSize(0)));
         call(post("/api/v1/bookings/internal/cases/statuses"), service, "SERVICE", "{\"caseIds\":[\"" + caseId + "\",\"" + UUID.randomUUID() + "\"]}")
                 .andExpect(jsonPath("$", hasSize(1))).andExpect(jsonPath("$[0].status").value("OPEN"));
+
+        // CS-16: files wait for the end of the period and for every decision about it, the last one counting.
+        String settled = "/api/v1/bookings/internal/support/plans/settled";
+        String ask = "{\"planIds\":[\"" + plan + "\",\"" + UUID.randomUUID() + "\"]}";
+        call(post(settled), learner, "LEARNER", ask).andExpect(status().isForbidden());
+        jdbc.sql("UPDATE cases SET status = 'DECIDED', decided_at = '2026-03-05T00:00Z' WHERE plan_id = ?").param(plan).update();
+        call(post(settled), service, "SERVICE", ask).andExpect(jsonPath("$", hasSize(0))); // the period runs
+        jdbc.sql("UPDATE plans SET status = 'HOAN_TAT_NGHIA_VU', closed_at = '2026-03-01T00:00Z' WHERE id = ?").param(plan).update();
+        call(post(settled), service, "SERVICE", ask).andExpect(jsonPath("$", hasSize(1))).andExpect(jsonPath("$[0].planId").value(plan.toString()))
+                .andExpect(jsonPath("$[0].settledAt").value("2026-03-05T00:00:00Z"));
+        jdbc.sql("UPDATE cases SET status = 'APPEALED' WHERE plan_id = ?").param(plan).update();
+        call(post(settled), service, "SERVICE", ask).andExpect(jsonPath("$", hasSize(0)));
     }
 
     /** TH-26: a case the learner opened on the lesson card tells nobody in customer care, so the menu counts it until staff act on it. */
