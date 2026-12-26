@@ -25,7 +25,7 @@ Các quy tắc đã thống nhất trong tài liệu nghiệp vụ. Cách chia s
 | `server/services/payment-service/` | Giá, QR mô phỏng, giao dịch, sổ tiền, hoàn/thu hồi/chi mô phỏng. |
 | `server/services/notification-service/` | Thông báo web, email và lịch sử gửi. |
 | `server/services/assessment-service/` | Khảo thí mức 2 theo P16 (cổng 8086): ngân hàng câu hỏi, nhập CSV, đề nháp có AI hỗ trợ, bài đầu vào/định kỳ/cuối kỳ, chấm tự động và chấm bài viết môn Văn, bảng điểm nối qua gia hạn, so sánh, báo cáo, tự luyện. |
-| `server/services/care-service/` | Chăm sóc khách hàng theo P18 (cổng 8087): phiếu hỗ trợ, FAQ, tầng chăm sóc 4 tầng, việc cần gọi, nhật ký liên hệ. |
+| `server/services/care-service/` | Chăm sóc khách hàng theo P18 (cổng 8087): yêu cầu hỗ trợ, tệp đính kèm, FAQ, nhật ký tra cứu. |
 | `server/services/ai-service/` | AI theo P17 (cổng 8089): cửa duy nhất gọi mô hình, trợ lý hỏi đáp, sinh nội dung cho khảo thí. Admin chọn provider, mặc định Mock. |
 | `web/src/app/` | Next.js App Router cho giao diện công khai và các vai trò Người thuê, Gia sư, Nhân viên CSKH, Admin. |
 | `mock/` | Giả lập nhà cung cấp thanh toán và callback khi triển khai luồng tiền. |
@@ -107,8 +107,10 @@ Khảo thí là service con phục vụ dạy và học, làm đến mức 2 the
 
 Chăm sóc khách hàng theo P18, dùng vai trò `SUPPORT`.
 
-- Sở hữu phiếu hỗ trợ và tin nhắn trong phiếu, FAQ, tầng chăm sóc 4 tầng, lý do xếp tầng, nhật ký liên hệ và việc cần làm của CSKH.
-- Job hằng ngày đọc tín hiệu từ booking (hủy, vắng, phản đối, vụ việc, gia hạn) và assessment (điểm) qua API nội bộ để xếp tầng.
+- Sở hữu yêu cầu hỗ trợ (hội thoại, trạng thái, người phụ trách), tệp đính kèm, ghi chú nội bộ, đánh giá, FAQ và nhật ký tra cứu của CSKH.
+- Chỉ hỗ trợ người tìm đến. Chăm sóc chủ động 4 tầng đã bỏ từ `V6`; các bảng `care_*` cũ giữ lại để đọc, không ghi nữa.
+- Dữ liệu nghiệp vụ của người gửi đọc qua API nội bộ của identity, tutor, booking, payment, theo đúng nhóm vấn đề của yêu cầu; mỗi lần xem ghi nhật ký. Care không lưu bản sao, trừ tên người gửi và trạng thái vụ việc.
+- Mở vụ việc từ yêu cầu cần người gửi đồng ý. Kết luận và kháng nghị về care bằng sự kiện `CaseDecided`, `CaseAppealed`.
 - CSKH tiếp nhận vụ việc, liên hệ gia sư mất liên lạc và đề xuất vi phạm người thuê; vụ việc và quyết định vẫn thuộc booking, admin kết luận.
 
 ### AI service
@@ -116,7 +118,7 @@ Chăm sóc khách hàng theo P18, dùng vai trò `SUPPORT`.
 Trợ lý AI mức 2 theo P17; mô tả trong `server/services/ai-service/README.md`.
 
 - Không gọi ngược sang assessment hay booking: bên cần nội dung gửi đủ dữ liệu trong yêu cầu.
-- Hỏi đáp dựa trên FAQ (từ care) và quy định đã duyệt, có dẫn nguồn; chưa có dữ liệu thì cho tạo phiếu ở care, ngoài phạm vi thì từ chối và không tạo phiếu.
+- Hỏi đáp dựa trên FAQ (từ care) và quy định đã duyệt, có dẫn nguồn; chưa có dữ liệu thì cho tạo yêu cầu hỗ trợ ở care, ngoài phạm vi thì từ chối và không tạo yêu cầu.
 - Sinh nội dung cho assessment qua API nội bộ: đề, sửa câu, báo cáo, tự luyện. Kết quả đúng cấu trúc JSON và được kiểm tra; con người duyệt trước khi dùng cho bài chính thức.
 - So khớp câu hỏi với bộ quy định có sẵn và FAQ, dưới ngưỡng thì không đoán; tìm thấy thì mô hình diễn đạt lại, mô hình lỗi thì trả nguyên văn. Giới hạn lượt/người/ngày theo từng chức năng và chung cho tài khoản; che số điện thoại/email/CCCD trước khi gửi mô hình và trước khi lưu.
 - Admin đổi provider, model, hạn mức, bật/tắt, giá và trần chi phí, hướng dẫn nội dung có phiên bản ở `/admin/ai-config`; xem nhật ký, chi phí, lỗi, tài khoản bị từ chối nhiều và khóa AI từng tài khoản ở `/admin/ai-logs`. Quy tắc an toàn nằm trong code, admin không sửa được. Mặc định provider Mock, không gọi mạng.
@@ -137,10 +139,9 @@ Các tên sự kiện/API phải được đặc tả khi triển khai; bảng n
 | Nhận xét | Booking cung cấp kỳ và thời điểm đủ điều kiện; tutor kiểm tra chủ đơn, hạn 14 ngày và tính duy nhất trước khi lưu. |
 | Vụ việc và hạn chế tài khoản | Booking lưu hồ sơ/quyết định; payment giữ hoặc xử lý tiền liên quan; tutor cập nhật EXP/Hạng nếu quyết định yêu cầu; identity áp dụng hạn chế truy cập. |
 | Thông báo có timer | Service nghiệp vụ yêu cầu thông báo; notification lưu kết quả gửi; service nghiệp vụ sở hữu timer, điều kiện hết hạn và hành động tiếp theo. |
-| Vụ việc qua CSKH | Booking giữ vụ việc, bằng chứng và quyết định; CSKH (vai trò `SUPPORT`) tiếp nhận, liên hệ, ghi nhật ký và đề xuất; chỉ admin kết luận, xử lý kháng nghị và ghi vi phạm. Phiếu ở care được chuyển thành vụ việc ở booking. |
-| Khảo thí theo kỳ | Booking cung cấp kỳ đã chốt và người tham gia; assessment lưu bài, lượt làm, điểm; ai soạn nội dung khi được yêu cầu và không lưu đề hay điểm; care đọc điểm làm tín hiệu chăm sóc. |
-| Chăm sóc 4 tầng | Care đọc tín hiệu booking và assessment, xếp tầng; notification gửi tin hỏi thăm; CSKH gọi và ghi kết quả; đề xuất đổi gia sư/lịch hoặc đẩy vụ việc lên admin. |
-| Trợ lý AI | AI đọc FAQ từ care và quy định đã duyệt; không đọc dữ liệu riêng của người dùng; câu không trả lời được tạo phiếu ở care và vào danh sách bổ sung FAQ. |
+| Vụ việc qua CSKH | Booking giữ vụ việc, bằng chứng và quyết định; CSKH (vai trò `SUPPORT`) tiếp nhận, liên hệ, ghi nhật ký và đề xuất; chỉ admin kết luận, xử lý kháng nghị và ghi vi phạm. Yêu cầu ở care được chuyển thành vụ việc ở booking sau khi người gửi đồng ý. |
+| Khảo thí theo kỳ | Booking cung cấp kỳ đã chốt và người tham gia; assessment lưu bài, lượt làm, điểm; ai soạn nội dung khi được yêu cầu và không lưu đề hay điểm; CSKH không đọc điểm, bài làm hay báo cáo. |
+| Trợ lý AI | AI đọc FAQ từ care và quy định đã duyệt; không đọc dữ liệu riêng của người dùng; câu không trả lời được thì người dùng chuyển thành yêu cầu ở care và vào danh sách bổ sung FAQ. |
 
 Mỗi service là chủ database riêng. Không giả định transaction chung xuyên database. Khi triển khai các luồng liên quan lịch/tiền/EXP, cần outbox, xử lý lặp an toàn và đối soát. Kafka không thay thế transaction bảo vệ lịch; Redis không phải nguồn quyết định lịch hoặc tiền.
 
@@ -177,9 +178,11 @@ Mỗi service là chủ database riêng. Không giả định transaction chung 
 | Admin | `/admin/questions` | Ngân hàng câu hỏi: soạn, nhập CSV, chủ đề, duyệt câu gia sư đề xuất, câu bị báo sai. |
 | Admin | `/admin/ai-config`, `/admin/ai-logs` | Provider, hạn mức, prompt, tài khoản được dùng AI; nhật ký và chi phí. |
 | Gia sư | `/tutor/exams`, `/tutor/exams/drafts/[id]`, `/tutor/exams/[id]` | Đề nháp, bài đã giao, chờ chấm; trình soạn đề; kết quả và chấm bài viết. |
-| Người thuê | `/learner/exams`, `/learner/exams/[id]`, `/learner/practice`, `/learner/support` | Làm bài được giao, bảng điểm/tiến bộ, tự luyện, phiếu hỗ trợ. |
-| Gia sư | `/tutor/tests`, `/tutor/support` | Giao bài đầu kỳ/định kỳ/cuối kỳ, xem kết quả học sinh, phiếu hỗ trợ. |
-| CSKH | `/support`, `/support/tickets/[id]`, `/support/care`, `/support/cases` | Phiếu hỗ trợ, FAQ, danh sách tầng chăm sóc và việc trong ngày, tiếp nhận vụ việc (đề xuất, không kết luận). |
+| Người thuê | `/learner/exams`, `/learner/exams/[id]`, `/learner/practice`, `/learner/support`, `/learner/support/[id]`, `/learner/cases/[id]` | Làm bài được giao, bảng điểm/tiến bộ, tự luyện, hỗ trợ. |
+| Gia sư | `/tutor/tests`, `/tutor/support`, `/tutor/support/[id]`, `/tutor/cases/[id]` | Giao bài đầu kỳ/định kỳ/cuối kỳ, xem kết quả học sinh, hỗ trợ. |
+| CSKH | `/support`, `/support/tickets?id=`, `/support/cases`, `/support/faqs` | Tổng quan, yêu cầu hỗ trợ kèm tra cứu, tiếp nhận vụ việc (đề xuất, không kết luận), kho kiến thức. |
+| Admin | `/admin/support` | Yêu cầu được chuyển lên, số liệu, nhân viên, duyệt FAQ, phản ánh, nhật ký tra cứu. |
+| Công khai | `/help` | FAQ và địa chỉ hỗ trợ cho người không đăng nhập được. |
 | Mọi vai trò | Khung chat trợ lý AI | Hỏi đáp quy định/FAQ; với học sinh và gia sư thêm giải thích bài làm và tóm tắt trình độ. |
 
 Các thao tác xác nhận, checkout, đổi lịch, báo cáo, phản đối, gia hạn, viết nhận xét, nộp bằng chứng và kháng nghị có thể nằm trong trang chi tiết tương ứng. Không bắt buộc tạo page riêng cho từng nút thao tác. Không có vai trò hoặc khu vực giao diện thứ tư cho người học khác tài khoản Người thuê.
@@ -215,7 +218,7 @@ Vụ đang mở phải giữ chứng cứ và lịch sử xử lý. Không xóa 
 12. **Nhận xét:** chỉ kỳ `HOAN_TAT_NGHIA_VU` hoặc `KET_THUC_CO_HOAN_MOT_PHAN` mở quyền trong 14 ngày. Nhận xét chữ tự nguyện, không sao, không sửa và không đồng nghĩa thưởng EXP. Admin chỉ ẩn/khôi phục toàn nhận xét vi phạm, giữ bản gốc/lý do/người/thời điểm xử lý. Nguồn: bảng quyền và bảng bằng chứng; P07/P12.
 13. **Vụ việc và kháng nghị:** gia sư có 3 ngày/72 giờ nộp bằng chứng sau thông báo. Không nộp thì admin mặc định theo Người thuê trong phạm vi vụ; có bằng chứng phải đối chiếu hai phía. Giữ mở vụ/kỳ liên quan nếu nghĩa vụ hoặc kháng nghị còn tồn; không có hạn tổng buộc kết thúc, mốc rà soát 14 ngày không ép đóng. Nguồn: luồng “Đóng hoặc hủy kỳ”, “Khiếu nại và bằng chứng”, bảng bằng chứng; P07/P12/P14.
 14. **Mất liên lạc:** CSKH liên hệ tối thiểu hai lần trong 24 giờ và ghi lại; phạm vi các đơn/buổi có rủi ro do admin xác định và liệt kê kèm căn cứ theo P11. Không tự hủy toàn bộ dữ liệu của gia sư vì một vụ. Nguồn: luồng “Gia sư không thực hiện” và bảng quyền; P06/P11/P18.
-15. **CSKH đề xuất, admin kết luận:** CSKH tiếp nhận phiếu/vụ việc, liên hệ và đề xuất; chỉ admin kết luận vụ việc, xử lý kháng nghị, ghi vi phạm và quyết định tiền/Hạng/hồ sơ. CSKH chỉ xem dữ liệu của người đang có phiếu, vụ việc hoặc việc chăm sóc, mọi lần xem liên hệ có nhật ký. Nguồn: P18.
+15. **CSKH đề xuất, admin kết luận:** CSKH tiếp nhận yêu cầu/vụ việc, liên hệ và đề xuất; chỉ admin kết luận vụ việc, xử lý kháng nghị, ghi vi phạm và quyết định tiền/Hạng/hồ sơ. CSKH chỉ xem dữ liệu của người đang có phiếu, vụ việc hoặc việc chăm sóc, mọi lần xem liên hệ có nhật ký. Nguồn: P18.
 16. **Trợ lý AI:** trả lời từ FAQ/quy định đã duyệt, có dẫn nguồn; không chắc thì chuyển phiếu; không tra dữ liệu riêng, không thao tác thay người dùng; không gửi liên hệ/thanh toán/bằng chứng sang nhà cung cấp; câu AI sinh nháp phải được duyệt trước khi vào bài kiểm tra. Nguồn: P16/P17.
 17. **Khảo thí:** gia sư chỉ giao bài và xem kết quả trong kỳ của mình; người thuê xem đơn mình đứng tên; không chép đề có bản quyền. Nguồn: P16.
 

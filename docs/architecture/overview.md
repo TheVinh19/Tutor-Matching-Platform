@@ -27,6 +27,7 @@ flowchart LR
     N --> W[Next.js]
     N --> G[API Gateway]
     W --> G
+    G --> C[Care]
     G --> I[Identity]
     G --> T[Tutor]
     G --> B[Booking]
@@ -36,6 +37,7 @@ flowchart LR
     P -. sự kiện dự kiến .-> K
     K -.-> T
     K -.-> F
+    K -- "CaseDecided, CaseAppealed" --> C
 ```
 
 Nét đứt biểu thị giao tiếp dự kiến; khung chưa có producer/consumer nghiệp vụ. REST phục vụ yêu cầu cần phản hồi trực tiếp. Khi phối hợp lịch/tiền, triển khai outbox, chống xử lý lặp và đối soát; không giả định transaction chung xuyên database.

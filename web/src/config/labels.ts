@@ -1,6 +1,6 @@
 import type { ChargeKind, ChargeStatus, EvidenceKind, FundKind, FundStatus, LedgerState, OrderStatus, PayoutLineResult, PayoutStatus, PracticeMode, PracticeSession, ReceiptStatus, ReconcileKind, ReconcileSource, ReconcileStatus, RecoveryView, Refund, RefundReason, WaitingReceipt,
   AiCallStatus, AiFeature, AiMinorsRule, AiPrompt, AiProvider, AiTaskKind, AnswerPolicy, CaseInfo, CaseOutcome, Channel, DraftVersion, ExamKind, ExamState, ExpEntry, LearningReport, Mode, PlanStatus, ProfileStatus, QuestionStatus, RankFlag, ReportSection, ReviewStatus, SessionStatus, Strike,
-  StrikeProposal, TicketCategory, TicketStatus, Topic, Trend,
+  StrikeProposal, FaqStatus, LookupSection, TicketCategory, TicketPriority, TicketStatus, Topic, Trend,
 } from "@/types/api";
 
 export type Tone = "default" | "secondary" | "outline" | "destructive" | "success" | "warning" | "info";
@@ -164,13 +164,22 @@ export const PRACTICE_STATUS: Record<PracticeSession["status"], [string, Tone]> 
 export const GRADES: Record<string, number[]> = { TIEU_HOC: [1, 2, 3, 4, 5], THCS: [6, 7, 8, 9], THPT: [10, 11, 12], LUYEN_THI: [12] };
 export const QUESTION_ORIGIN: Record<string, string> = { MANUAL: "Admin soạn", IMPORT: "Nhập CSV", TUTOR: "Gia sư", AI: "AI nháp" };
 export const TICKET_CATEGORY: Record<TicketCategory, string> = {
-  SCHEDULE: "Lịch học", TUTOR: "Gia sư", PAYMENT: "Thanh toán", TECHNICAL: "Lỗi kỹ thuật", FEEDBACK: "Góp ý", OTHER: "Khác",
+  ACCOUNT: "Tài khoản và đăng nhập", PROFILE: "Hồ sơ cá nhân", TUTOR_APPROVAL: "Đăng ký và xét duyệt gia sư", TUTOR_BOOKING: "Tìm kiếm và đặt gia sư",
+  STUDY_PLAN: "Kế hoạch học tập", SCHEDULE: "Lịch học và đổi lịch", CANCEL: "Hủy buổi học", ABSENCE: "Gia sư hoặc học sinh vắng mặt", EXAM: "Bài kiểm tra và khảo thí",
+  PAYMENT: "Thanh toán", REFUND: "Hoàn tiền", PAYOUT: "Thu nhập và rút tiền của gia sư", PLATFORM_FEE: "Phí nền tảng", RANK_EXP: "Hạng, EXP và đánh giá",
+  DISPUTE: "Khiếu nại và tranh chấp", VIOLATION: "Báo cáo hành vi vi phạm", AI: "Chức năng AI", TECHNICAL: "Lỗi kỹ thuật", OTHER: "Góp ý và vấn đề khác",
+  TUTOR: "Gia sư (nhóm cũ)", FEEDBACK: "Góp ý (nhóm cũ)",
 };
 export const TICKET_STATUS: Record<TicketStatus, [string, Tone]> = {
-  NEW: ["Mới", "warning"], IN_PROGRESS: ["Đang xử lý", "info"], RESOLVED: ["Đã giải quyết", "success"],
+  NEW: ["Chờ tiếp nhận", "warning"], IN_PROGRESS: ["Đang xử lý", "info"], WAITING_USER: ["Chờ người dùng phản hồi", "warning"],
+  WAITING_ADMIN: ["Chờ Admin xử lý", "warning"], RESOLVED: ["Đã giải quyết", "success"], CLOSED: ["Đã đóng", "outline"],
 };
-export const TIER_LABEL: Record<number, [string, Tone]> = {
-  1: ["Tầng 1 · Ổn định", "success"], 2: ["Tầng 2 · Theo dõi", "info"], 3: ["Tầng 3 · Cần liên hệ", "warning"], 4: ["Tầng 4 · Can thiệp", "destructive"],
+/** The same status said to the author of the request. */
+export const MY_TICKET_STATUS: Record<TicketStatus, [string, Tone]> = { ...TICKET_STATUS, WAITING_USER: ["Chờ bạn phản hồi", "warning"] };
+export const TICKET_PRIORITY: Record<TicketPriority, [string, Tone]> = { NORMAL: ["Thường", "outline"], HIGH: ["Cao", "warning"], URGENT: ["Khẩn cấp", "destructive"] };
+export const FAQ_STATUS: Record<FaqStatus, [string, Tone]> = { DRAFT: ["Bản nháp", "warning"], PUBLISHED: ["Đã xuất bản", "success"], HIDDEN: ["Đã ẩn", "outline"] };
+export const LOOKUP_SECTION: Record<LookupSection, string> = {
+  ACCOUNT: "Tài khoản", TUTOR: "Hồ sơ gia sư", PLANS: "Kế hoạch và buổi học", PAYMENTS: "Thanh toán", PAYOUTS: "Chi trả gia sư",
 };
 export const CHANNEL_LABEL: Record<Channel, string> = { PHONE: "Gọi điện", MESSAGE: "Nhắn tin", EMAIL: "Email", OTHER: "Khác" };
 export const PROPOSAL_STATUS: Record<StrikeProposal["status"], [string, Tone]> = {

@@ -57,7 +57,6 @@ class ExamController {
     record Result(Exam exam, AttemptSummary attempt, Double percent, List<TopicScore> byTopic, boolean answersVisible, List<ResultItem> items) {}
     record GradebookEntry(Exam exam, AttemptSummary attempt, Double percent) {}
     record Gradebook(List<UUID> planChain, List<GradebookEntry> exams) {}
-    record Signal(UUID learnerId, Double placementPercent, Double previousPercent, Double latestPercent) {}
 
     private final JdbcClient jdbc;
     private final Exams exams;
@@ -188,27 +187,6 @@ class ExamController {
     Compared compare(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID planId, @RequestParam List<UUID> examIds) {
         if (!mayRead(jwt, booking.plan(planId))) throw BookingClient.notFound();
         return exams.compare(booking.chain(planId).stream().map(PlanSummary::id).toList(), examIds, 2);
-    }
-
-    // ---- internal: care-service (tier signals) ----
-
-    /**
-     * Latest placement score, previous and latest submitted scores per learner (percent), for P18 tiers. Exams that wait for the tutor are left
-     * out. Without essays the share of right answers is taken, which is exact; the score is rounded.
-     */
-    @GetMapping("/api/v1/assessments/internal/learners/signals")
-    List<Signal> signals() {
-        return jdbc.sql("""
-                WITH s AS (
-                    SELECT a.learner_id, e.kind, a.submitted_at, (CASE a.total WHEN e.question_count THEN a.correct_count * 100.0 / a.total ELSE a.score * 10 END)::float8 AS pct,
-                           row_number() OVER (PARTITION BY a.learner_id ORDER BY a.submitted_at DESC) AS rn
-                    FROM attempts a JOIN exams e ON e.id = a.exam_id WHERE a.score IS NOT NULL)
-                SELECT l.learner_id,
-                       (SELECT p.pct FROM s p WHERE p.learner_id = l.learner_id AND p.kind = 'PLACEMENT' ORDER BY p.submitted_at DESC LIMIT 1)
-                           AS placement_percent,
-                       max(l.pct) FILTER (WHERE l.rn = 2) AS previous_percent,
-                       max(l.pct) FILTER (WHERE l.rn = 1) AS latest_percent
-                FROM s l GROUP BY l.learner_id""").query(Signal.class).list();
     }
 
     // ---- helpers ----

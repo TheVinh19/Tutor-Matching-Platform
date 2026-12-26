@@ -1,5 +1,7 @@
 # Web khảo thí và chăm sóc khách hàng (P16, P18)
 
+> Phần chăm sóc khách hàng (P18) đã được thiết kế lại ngày 2026-12-26: bỏ chăm sóc 4 tầng, phiếu thành hội thoại. Xem mục Care trong [API](../../api/README.md) và mục 10, 11 của [luồng](../../architecture/flows.md). Nội dung dưới đây giữ làm lịch sử.
+
 Ngày: 2026-11-29. Nhánh `feature/assessment-care-web`, tách từ `feature/exp-rank-reviews` (đã có backend P16/P18).
 Người dùng: "Làm web hai service", chọn bố trí **trang riêng** cho khảo thí.
 

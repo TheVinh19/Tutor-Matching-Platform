@@ -16,5 +16,11 @@ export function blocked(status: AiStatus, feature: AiFeature, held = false): "OF
   return !held && usesLeft(status, feature) === 0 ? "NO_USES" : null;
 }
 
-/** Pages without the assistant's button: a learner answering questions, and the exam editor, which has its own AI column. */
-export const hidesAssistant = (path: string) => /^\/(learner\/(exams|practice)|tutor\/exams\/drafts)\/[^/]+/.test(path);
+/** Fired on window by a page that has its own button for the assistant. */
+export const OPEN_ASSISTANT = "giasu-open-assistant";
+
+/**
+ * Pages without the assistant's button: a learner answering questions, the exam editor, which has its own AI column, and a conversation
+ * with staff, where it would cover the message box.
+ */
+export const hidesAssistant = (path: string) => /^\/(learner\/(exams|practice)|tutor\/exams\/drafts|(learner|tutor)\/support)\/[^/]+/.test(path);

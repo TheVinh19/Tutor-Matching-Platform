@@ -17,12 +17,20 @@ function parsed(text: string): unknown {
 
 /** Calls the gateway through the /bff proxy. path starts with /v1/... */
 export async function api<T = unknown>(path: string, init?: { method?: string; body?: unknown; signal?: AbortSignal }): Promise<T> {
-  const response = await fetch(`/bff${path}`, {
+  return answer<T>(await fetch(`/bff${path}`, {
     method: init?.method ?? "GET",
     signal: init?.signal,
     headers: init?.body !== undefined ? { "Content-Type": "application/json" } : undefined,
     body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
-  });
+  }));
+}
+
+/** Like api(), for a form with a file: the browser writes the Content-Type, with the boundary. */
+export async function upload<T = unknown>(path: string, form: FormData): Promise<T> {
+  return answer<T>(await fetch(`/bff${path}`, { method: "POST", body: form }));
+}
+
+async function answer<T>(response: Response): Promise<T> {
   if (response.status === 204) return undefined as T;
   // Breaking off on the way is a lost connection, not an empty answer. An error is known by its status even so.
   const text = await response.text().catch((e) => {

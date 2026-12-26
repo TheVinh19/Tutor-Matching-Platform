@@ -10,15 +10,15 @@ import { api, fmtDate, fmtDateTime } from "@/lib/api";
 import { CaseBox } from "@/features/disputes/case-box";
 import type { CaseInfo, StrikeProposal } from "@/types/api";
 
-/** /support/cases: staff take in cases, contact both sides and propose; the admin concludes (P18, option B). */
-export function SupportCases() {
+/** /support/cases: staff take in cases, contact both sides and propose; the admin concludes (P18, option B). caseId: opened from a request. */
+export function SupportCases({ caseId }: { caseId?: string }) {
   const [status, setStatus] = useState<CaseInfo["status"] | "">("OPEN");
   const [selected, setSelected] = useState<CaseInfo | null>(null);
   const [proposals, setProposals] = useState(0);
   const { data, error, reload } = useLoad<CaseInfo[]>(`/v1/bookings/admin/cases${status ? `?status=${status}` : ""}`);
   return (
     <>
-      <PageTitle title="Vụ việc" description="Liên hệ hai bên, nhắc gia sư nộp bằng chứng trong 72 giờ, ghi nhật ký và đề xuất kết luận. Admin kết luận và ghi vi phạm.">
+      <PageTitle title="Khiếu nại và tranh chấp" description="Liên hệ hai bên, nhắc gia sư nộp bằng chứng trong 72 giờ, ghi nhật ký và đề xuất kết luận. Admin kết luận và ghi vi phạm.">
         <NativeSelect aria-label="Lọc trạng thái" className="w-48" value={status} onChange={(e) => setStatus(e.target.value as CaseInfo["status"] | "")}>
           <option value="">Tất cả</option>
           {(Object.keys(CASE_STATUS) as CaseInfo["status"][]).map((s) => <option key={s} value={s}>{CASE_STATUS[s][0]}</option>)}
@@ -59,7 +59,8 @@ export function SupportCases() {
               <CardContent><StrikeProposalForm key={selected.id} learnerId={selected.learnerId} sessionId={selected.sessionId} onSent={() => setProposals(proposals + 1)} /></CardContent>
             </Card>
           </div>
-        ) : <p className="text-sm text-muted-foreground">Chọn một vụ việc.</p>}
+        ) : caseId ? <CaseBox path={`/v1/bookings/cases/${caseId}`} viewer="SUPPORT" onChange={reload} />
+          : <p className="text-sm text-muted-foreground">Chọn một vụ việc.</p>}
       </div>
     </>
   );

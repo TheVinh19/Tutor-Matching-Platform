@@ -5,6 +5,7 @@ import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -925,6 +926,47 @@ class BookingApiPostgresTest {
         call(post("/api/v1/bookings/support/cases/" + c + "/proposal"), support, "SUPPORT", proposal).andExpect(status().isConflict());
     }
 
+    /** What CSKH writes for the admin must not reach either side, through any of the five case endpoints they can call. */
+    @Test
+    void partiesNeverReadStaffNotesOfACase() throws Exception {
+        UUID tutor = UUID.randomUUID();
+        UUID learner = UUID.randomUUID();
+        UUID support = UUID.randomUUID();
+        UUID admin = UUID.randomUUID();
+        List<UUID> s = confirmedSessions(learner, tutor);
+        startsIn(s.get(1), "-1 day -20 minutes");
+        call(post("/api/v1/bookings/sessions/" + s.get(1) + "/tutor-absent"), learner, "LEARNER", "{\"reason\":\"Không vào lớp\"}").andExpect(status().isOk());
+        String c = caseIdOf(s.get(1));
+        String proposal = "{\"outcome\":\"TUTOR_FAULT\",\"reason\":\"GHI-CHU-NOI-BO\"}";
+        String contact = "{\"party\":\"TUTOR\",\"channel\":\"PHONE\",\"reached\":true,\"note\":\"GHI-CHU-NOI-BO\"}";
+        call(post("/api/v1/bookings/support/cases/" + c + "/contacts"), support, "SUPPORT", contact).andExpect(status().isOk());
+        call(post("/api/v1/bookings/support/cases/" + c + "/proposal"), support, "SUPPORT", proposal).andExpect(status().isOk());
+        String one = "/api/v1/bookings/cases/" + c;
+        List<String> seen = new java.util.ArrayList<>();
+        for (var party : java.util.Map.of("LEARNER", learner, "TUTOR", tutor).entrySet()) {
+            for (var req : List.of(get("/api/v1/bookings/cases/me"), get(one), get("/api/v1/bookings/sessions/" + s.get(1) + "/case"))) {
+                seen.add(call(req, party.getValue(), party.getKey(), null).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+            }
+            seen.add(call(post(one + "/evidence"), party.getValue(), party.getKey(), "{\"urls\":[\"https://a.vn/1\"]}").andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString());
+        }
+        for (var party : java.util.Map.of("LEARNER", learner, "TUTOR", tutor).entrySet()) {
+            call(post("/api/v1/bookings/admin/cases/" + c + "/decide"), admin, "ADMIN", "{\"outcome\":\"NO_FAULT\",\"reason\":\"Đã xem\"}").andExpect(status().isOk());
+            seen.add(call(post(one + "/appeal"), party.getValue(), party.getKey(), "{\"reason\":\"Xem lại\"}").andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString());
+        }
+        assertEquals(10, seen.size());
+        for (String json : seen) {
+            for (String hidden : List.of("GHI-CHU-NOI-BO", "contacts", "PROPOSED", "proposedOutcome", "proposalReason", "proposedBy")) {
+                assertFalse(json.contains(hidden), hidden + " in " + json);
+            }
+        }
+        for (String role : List.of("SUPPORT", "ADMIN")) {
+            call(get(one), support, role, null).andExpect(jsonPath("$.contacts", hasSize(1)))
+                    .andExpect(jsonPath("$.caseInfo.proposalReason").value("GHI-CHU-NOI-BO")).andExpect(jsonPath("$.events[*].action", hasItem("PROPOSED")));
+        }
+    }
+
     @Test
     void supportProposesStrikesThatCountOnlyAfterAdminApproval() throws Exception {
         UUID learner = UUID.randomUUID();
@@ -963,17 +1005,56 @@ class BookingApiPostgresTest {
                 .andExpect(jsonPath("$.learnerId").value(learner.toString())).andExpect(jsonPath("$.tutorId").value(tutor.toString()))
                 .andExpect(jsonPath("$.subjectCode").value("TOAN")).andExpect(jsonPath("$.status").value("CONFIRMED"));
 
-        call(post("/api/v1/bookings/sessions/" + s.get(3) + "/cancel"), learner, "LEARNER", "{\"reason\":\"Bận thi\"}").andExpect(status().isOk());
-        String signals = call(get("/api/v1/bookings/internal/care/signals"), service, "SERVICE", null).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        List<Integer> cancels = JsonPath.read(signals, "$[?(@.learnerId == '" + learner + "')].cancels30d");
-        assertEquals(List.of(1), cancels);
-
         String ticket = "{\"ticketId\":\"" + UUID.randomUUID() + "\",\"authorId\":\"" + learner + "\",\"sessionId\":\"" + s.get(2) + "\",\"reason\":\"Phiếu hỗ trợ: gia sư dạy thiếu giờ\"}";
         String caseId = JsonPath.read(call(post("/api/v1/bookings/internal/cases/from-ticket"), service, "SERVICE", ticket)
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.caseId");
         call(post("/api/v1/bookings/internal/cases/from-ticket"), service, "SERVICE", ticket).andExpect(jsonPath("$.caseId").value(caseId));
         assertEquals(caseId, caseIdOf(s.get(2)));
+
+        // The author of a support request sees only what is theirs, and the lesson must be in the period.
+        String check = "/api/v1/bookings/internal/support/links/check";
+        String link = "{\"accountId\":\"%s\",\"planId\":%s,\"sessionId\":%s}";
+        call(post(check), learner, "LEARNER", link.formatted(learner, "\"" + plan + "\"", "null")).andExpect(status().isForbidden());
+        call(post(check), service, "SERVICE", link.formatted(learner, "null", "\"" + s.get(1) + "\"")).andExpect(jsonPath("$.planId").value(plan.toString()));
+        call(post(check), service, "SERVICE", link.formatted(tutor, "\"" + plan + "\"", "null")).andExpect(jsonPath("$.planId").value(plan.toString()));
+        call(post(check), service, "SERVICE", link.formatted(UUID.randomUUID(), "\"" + plan + "\"", "null")).andExpect(status().isNotFound());
+        call(post(check), service, "SERVICE", link.formatted(learner, "\"" + UUID.randomUUID() + "\"", "\"" + s.get(1) + "\"")).andExpect(status().isNotFound());
+        String plans = "/api/v1/bookings/internal/support/plans?accountId=";
+        call(get(plans + learner), service, "SERVICE", null).andExpect(jsonPath("$", hasSize(1))).andExpect(jsonPath("$[0].sessions", hasSize(0)));
+        call(get(plans + learner + "&planId=" + plan), service, "SERVICE", null).andExpect(jsonPath("$[0].sessions[2].caseId").value(caseId))
+                .andExpect(jsonPath("$[0].sessions[2].caseStatus").value("OPEN"));
+        call(get(plans + UUID.randomUUID() + "&planId=" + plan), service, "SERVICE", null).andExpect(jsonPath("$", hasSize(0)));
+        call(post("/api/v1/bookings/internal/cases/statuses"), service, "SERVICE", "{\"caseIds\":[\"" + caseId + "\",\"" + UUID.randomUUID() + "\"]}")
+                .andExpect(jsonPath("$", hasSize(1))).andExpect(jsonPath("$[0].status").value("OPEN"));
+    }
+
+    /** TH-26: a case the learner opened on the lesson card tells nobody in customer care, so the menu counts it until staff act on it. */
+    @Test
+    void casesWaitForSupportUntilStaffAct() throws Exception {
+        UUID tutor = UUID.randomUUID();
+        UUID learner = UUID.randomUUID();
+        UUID support = UUID.randomUUID();
+        String count = "/api/v1/bookings/support/cases/count";
+        call(get(count), learner, "LEARNER", null).andExpect(status().isForbidden());
+        call(get(count), tutor, "TUTOR", null).andExpect(status().isForbidden());
+        List<UUID> s = confirmedSessions(learner, tutor);
+        int before = waiting(support);
+        startsIn(s.get(1), "-1 day -20 minutes");
+        call(post("/api/v1/bookings/sessions/" + s.get(1) + "/tutor-absent"), learner, "LEARNER", "{\"reason\":\"Không vào lớp\"}").andExpect(status().isOk());
+        assertEquals(before + 1, waiting(support));
+        String c = caseIdOf(s.get(1));
+        call(post("/api/v1/bookings/support/cases/" + c + "/contacts"), support, "SUPPORT",
+                "{\"party\":\"TUTOR\",\"channel\":\"PHONE\",\"reached\":true,\"note\":\"Đã gọi\"}").andExpect(status().isOk());
+        assertEquals(before, waiting(support));
+        call(post("/api/v1/bookings/admin/cases/" + c + "/decide"), support, "ADMIN", "{\"outcome\":\"NO_FAULT\",\"reason\":\"Đã xem\"}").andExpect(status().isOk());
+        assertEquals(before, waiting(support));
+        call(post("/api/v1/bookings/cases/" + c + "/appeal"), tutor, "TUTOR", "{\"reason\":\"Xem lại\"}").andExpect(status().isOk());
+        assertEquals(before + 1, waiting(support));
+    }
+
+    int waiting(UUID support) throws Exception {
+        return JsonPath.read(call(get("/api/v1/bookings/support/cases/count"), support, "SUPPORT", null).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(), "$.waiting");
     }
 
     void window(UUID tutor, int day, String from, String to, String mode, LocalDate start, LocalDate end) {

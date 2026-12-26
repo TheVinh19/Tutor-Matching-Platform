@@ -2,7 +2,6 @@ package vn.giasu.payment.finance;
 
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -10,8 +9,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.format.annotation.DateTimeFormat.ISO;
 import org.springframework.http.HttpHeaders;
@@ -19,8 +16,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -28,10 +23,9 @@ import org.springframework.web.bind.annotation.RestController;
 import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
 
-/** The finance dashboard of the admin, and the single lookup support may do. */
+/** The finance dashboard of the admin. */
 @RestController
 class FinanceController {
-    private static final Logger log = LoggerFactory.getLogger(FinanceController.class);
     private static final MediaType XLSX = MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss");
     record Summary(LocalDate from, LocalDate to, Finance.Period period, Finance.Balance now) {}
@@ -90,15 +84,6 @@ class FinanceController {
     @GetMapping("/api/v1/payments/admin/charges/{id}")
     @PreAuthorize("hasRole('ADMIN')")
     Invoices.Detail charge(@PathVariable UUID id) { return invoices.detail(id); }
-
-    /** Each lookup is logged: it shows one learner's payments. */
-    @GetMapping("/api/v1/payments/support/charges")
-    @PreAuthorize("hasRole('SUPPORT')")
-    List<Invoices.SupportView> support(@AuthenticationPrincipal Jwt jwt, @RequestParam @NotBlank @Size(max = 64) String q) {
-        List<Invoices.SupportView> found = invoices.forSupport(q);
-        log.info("Support {} looked up {} invoices", jwt.getSubject(), found.stream().map(Invoices.SupportView::code).toList());
-        return found;
-    }
 
     private static LocalDate last(LocalDate to) { return to == null ? AppTime.today() : to; }
 

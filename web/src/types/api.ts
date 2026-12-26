@@ -86,15 +86,15 @@ export type CaseInfo = {
   id: string; sessionId: string; planId: string; learnerId: string; tutorId: string; kind: "DISPUTE" | "TUTOR_ABSENT" | "MAKEUP";
   status: "OPEN" | "DECIDED" | "APPEALED"; reason: string; evidenceDeadline: string; outcome: CaseOutcome | null;
   decisionReason: string | null; decidedBy: string | null; decidedAt: string | null; createdAt: string; updatedAt: string;
-  /** P18: a support staff proposal; only the admin decides. */
-  proposedOutcome: CaseOutcome | null; proposalReason: string | null; proposedBy: string | null; proposedAt: string | null;
+  /** Staff and admin only: the two parties never get what CSKH proposed. */
+  proposedOutcome?: CaseOutcome | null; proposalReason?: string | null; proposedBy?: string | null; proposedAt?: string | null;
 };
 export type CaseEvidence = { id: number; submittedBy: string; party: "LEARNER" | "TUTOR"; url: string; note: string | null; createdAt: string };
 export type CaseEvent = { action: "OPENED" | "DECIDED" | "APPEALED" | "PROPOSED" | "TICKET"; actorId: string | null; note: string | null; createdAt: string };
 export type Channel = "PHONE" | "MESSAGE" | "EMAIL" | "OTHER";
 export type CaseContact = { id: number; actorId: string; party: "LEARNER" | "TUTOR"; channel: Channel; reached: boolean; note: string; createdAt: string };
 export type CaseDetail = {
-  caseInfo: CaseInfo; session: Session; evidence: CaseEvidence[]; events: CaseEvent[]; suggestedOutcome: CaseOutcome | null; contacts: CaseContact[];
+  caseInfo: CaseInfo; session: Session; evidence: CaseEvidence[]; events: CaseEvent[]; suggestedOutcome: CaseOutcome | null; contacts?: CaseContact[];
 };
 export type Strike = {
   id: number; kind: "SELF_CANCEL" | "NO_SHOW" | "FALSE_COMPLAINT"; caseId: string | null; sessionId: string | null; reason: string;
@@ -303,29 +303,61 @@ export type AiDecision = Pick<AiProposal, "id" | "status">;
 export type AiWork = { task: AiTask | null; review: AiTask | null; proposals: AiProposal[] };
 
 // ---- Customer care (P18) ----
-export type TicketCategory = "SCHEDULE" | "TUTOR" | "PAYMENT" | "TECHNICAL" | "FEEDBACK" | "OTHER";
-export type TicketStatus = "NEW" | "IN_PROGRESS" | "RESOLVED";
-export type Ticket = {
-  id: string; authorId: string; authorRole: "LEARNER" | "TUTOR"; category: TicketCategory; subject: string; planId: string | null;
-  sessionId: string | null; status: TicketStatus; source: string; assigneeId: string | null; caseId: string | null;
-  createdAt: string; firstResponseAt: string | null; resolvedAt: string | null; updatedAt: string;
+/** TUTOR and FEEDBACK only live in requests from before the current list. */
+export type TicketCategory = "ACCOUNT" | "PROFILE" | "TUTOR_APPROVAL" | "TUTOR_BOOKING" | "STUDY_PLAN" | "SCHEDULE" | "CANCEL" | "ABSENCE" | "EXAM" | "PAYMENT" | "REFUND"
+  | "PAYOUT" | "PLATFORM_FEE" | "RANK_EXP" | "DISPUTE" | "VIOLATION" | "AI" | "TECHNICAL" | "OTHER" | "TUTOR" | "FEEDBACK";
+export type TicketStatus = "NEW" | "IN_PROGRESS" | "WAITING_USER" | "WAITING_ADMIN" | "RESOLVED" | "CLOSED";
+export type TicketPriority = "NORMAL" | "HIGH" | "URGENT";
+export type SupportStatus = { online: boolean; inHours: boolean; nextOpenAt: string; replyBy: string };
+/** A request as its author sees it: no staff, note or priority. */
+export type MyTicket = {
+  id: string; code: string; category: TicketCategory; subject: string; status: TicketStatus; source: "WEB" | "CHAT" | "CHATBOT"; planId: string | null; sessionId: string | null;
+  chargeId: string | null; caseId: string | null; previousId: string | null; createdAt: string; updatedAt: string; replyDueAt: string | null; resolvedAt: string | null;
+  unread: number; version: number;
 };
-export type TicketMessage = { id: number; authorId: string; authorRole: "LEARNER" | "TUTOR" | "SUPPORT"; body: string; createdAt: string };
-export type TicketDetail = { ticket: Ticket; messages: TicketMessage[] };
-export type CategoryStats = { category: TicketCategory; tickets: number; resolved: number; avgFirstResponseHours: number | null; avgResolveHours: number | null };
-export type Faq = { id: string; question: string; answer: string; tags: string; status: "PUBLISHED" | "HIDDEN"; sourceTicketId: string | null; createdAt: string };
+export type TicketFile = { id: string; name: string; mime: string; size: number };
+export type TicketMessage = {
+  id: number; authorRole: "LEARNER" | "TUTOR" | "SUPPORT" | "SYSTEM" | "BOT"; body: string; clientId: string | null; createdAt: string; file: TicketFile | null;
+};
+export type TicketRating = { stars: number; comment: string; badAttitude: boolean; unresolved: boolean };
+export type MyThread = {
+  ticket: MyTicket; messages: TicketMessage[]; staffOnline: boolean; waitingAhead: number | null; caseDraft: string | null; caseConfirming: boolean; rating: TicketRating | null;
+};
+export type TicketLine = {
+  id: string; no: number; code: string; subject: string; category: TicketCategory; priority: TicketPriority; status: TicketStatus; source: MyTicket["source"];
+  authorRole: "LEARNER" | "TUTOR"; authorName: string | null; assigneeId: string | null; assigneeName: string | null; adminWait: "ANSWER" | "CASE" | null; createdAt: string;
+  replyDueAt: string | null; resolvedAt: string | null; unread: number; authorOnline: boolean; canTakeOver: boolean; version: number;
+};
+export type StaffTicket = {
+  summary: TicketLine; authorId: string; planId: string | null; sessionId: string | null; chargeId: string | null; caseId: string | null; caseStatus: CaseInfo["status"] | null;
+  caseDraft: string | null; caseConfirming: boolean; previousId: string | null; firstDueAt: string | null; firstResponseAt: string | null; reopenCount: number;
+};
+export type TicketEvent = { id: number; actorId: string | null; actorName: string | null; action: string; note: string | null; createdAt: string };
+export type StaffThread = { ticket: StaffTicket; messages: TicketMessage[]; events: TicketEvent[] };
+export type DutyCounts = { accepting: boolean; queue: number; mine: number; overdue: number; resolvedToday: number };
+export type StaffMember = { accountId: string; name: string; online: boolean; lastSeenAt: string };
+export type LookupSection = "ACCOUNT" | "TUTOR" | "PLANS" | "PAYMENTS" | "PAYOUTS";
+export type AccountLookup = { accountId: string; fullName: string | null; role: string; status: string; email: string | null; emailVerified: boolean; createdAt: string };
+export type TutorLookup = { fullName: string | null; status: ProfileStatus; teachingMode: Mode | null; rank: number; subjects: SubjectLevel[]; rankUnderReview: boolean };
+export type PlanLookup = {
+  plan: { id: string; subjectCode: string; levelCode: string; mode: "ONLINE" | "OFFLINE"; status: PlanStatus; startDate: string | null; endDate: string | null; createdAt: string; sessions: number };
+  sessions: { id: string; startAt: string; endAt: string; status: SessionStatus; caseId: string | null; caseStatus: CaseInfo["status"] | null }[];
+  incidents: { sessionId: string; kind: string; reason: string | null; slotStart: string | null; penalty: string | null; result: string | null; createdAt: string }[];
+};
+export type PayoutLookup = { month: string; amount: number; status: string; reference: string | null; updatedAt: string };
+export type SupportStats = {
+  from: string; to: string; total: number; byStatus: Partial<Record<TicketStatus, number>>; byCategory: Partial<Record<TicketCategory, number>>; avgFirstResponseHours: number | null;
+  lateRate: number | null; avgResolveHours: number | null; reopenRate: number | null; toAdmin: number; avgStars: number | null; ratings: number;
+  storageUsedBytes: number; storageMaxBytes: number;
+};
+export type AccessLogLine = {
+  id: number; staffId: string; staffName: string | null; staffRole: string; ticketId: string; code: string; resource: LookupSection; target: string | null; allowed: boolean; createdAt: string;
+};
+export type RatingLine = TicketRating & { ticketId: string; code: string; subject: string; staffName: string | null; updatedAt: string };
+export type PublicFaq = { id: string; question: string; answer: string; tags: string; category: TicketCategory };
+export type FaqStatus = "DRAFT" | "PUBLISHED" | "HIDDEN";
+export type Faq = PublicFaq & { status: FaqStatus; sourceTicketId: string | null; replacesId: string | null; createdAt: string; updatedAt: string };
 export type FaqGap = { id: number; question: string; reason: "NO_ANSWER" | "UNHELPFUL"; accountId: string | null; resolved: boolean; createdAt: string };
-export type TierRow = { learnerId: string; tier: number; reasons: string; computedAt: string };
-export type CareTask = {
-  id: string; learnerId: string; tier: number; reason: string; status: "OPEN" | "DONE"; createdAt: string; doneAt: string | null;
-  doneBy: string | null; doneNote: string | null;
-};
-export type CareContact = { id: number; actorId: string; channel: Channel; reached: boolean; note: string; createdAt: string };
-export type CareLearner = {
-  learnerId: string; current: TierRow | null; history: { tier: number; reasons: string; createdAt: string }[]; tasks: CareTask[];
-  contacts: CareContact[];
-};
-export type CareStats = { tiers: { tier: number; learners: number }[]; openTasks: number; contacts30d: number; reached30d: number };
 export type StrikeProposal = {
   id: number; learnerId: string; kind: "SELF_CANCEL" | "NO_SHOW"; sessionId: string | null; reason: string; proposedBy: string | null;
   status: "PENDING" | "APPROVED" | "REJECTED"; decidedBy: string | null; decisionNote: string | null; createdAt: string; decidedAt: string | null;

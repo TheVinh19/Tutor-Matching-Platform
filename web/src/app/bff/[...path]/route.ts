@@ -18,13 +18,16 @@ async function forward(request: Request, { params }: { params: Promise<{ path: s
     const upstream = await fetch(target, {
       method: request.method,
       headers,
-      body: hasBody ? await request.text() : undefined,
+      // Bytes, not text: an uploaded file is binary.
+      body: hasBody ? await request.arrayBuffer() : undefined,
       cache: "no-store",
     });
     // Bytes, not text: the Excel export is binary. Content-Disposition keeps its file name.
     const out = new Headers({ "Content-Type": upstream.headers.get("content-type") ?? "application/json" });
-    const disposition = upstream.headers.get("content-disposition");
-    if (disposition) out.set("Content-Disposition", disposition);
+    for (const name of ["Content-Disposition", "Cache-Control", "X-Content-Type-Options"]) {
+      const value = upstream.headers.get(name);
+      if (value) out.set(name, value);
+    }
     return new Response(upstream.status === 204 ? null : await upstream.arrayBuffer(), { status: upstream.status, headers: out });
   } catch {
     return Response.json({ code: "GATEWAY_UNAVAILABLE", message: "Không kết nối được máy chủ" }, { status: 503 });

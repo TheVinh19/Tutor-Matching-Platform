@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Services on the demo clock read business time only through AppTime (Java) and app_now() (SQL): one stray now() and the
- * services drift apart when the clock is moved forward.
+ * services drift apart when the clock is moved forward. Real time, for who is connected or how often somebody may write, is asked for by name: real_now() (SQL) or System.nanoTime().
  */
 class ClockUsageTest {
     private static final List<String> SERVICES = List.of("tutor-service", "booking-service", "notification-service", "assessment-service", "care-service", "payment-service");

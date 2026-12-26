@@ -2,9 +2,12 @@
 
 Chăm sóc khách hàng theo P18, vai trò `SUPPORT` (nhân viên CSKH). Cổng 8087, database `care_db`.
 
-- Phiếu hỗ trợ của học sinh và gia sư, trả lời trong phiếu, đo thời gian phản hồi đầu tiên và giải quyết theo nhóm. Phiếu khiếu nại một buổi học chuyển thành vụ việc ở booking; admin kết luận (phương án B).
-- FAQ do CSKH soạn, là nguồn trả lời của trợ lý AI; câu trợ lý chưa trả lời được về thành danh sách cần bổ sung FAQ.
-- Chăm sóc 4 tầng: job 06:00 hằng ngày (giờ Việt Nam) đọc tín hiệu từ booking (hủy, vắng, tranh chấp, vụ việc mở, bị khóa, sắp hết kỳ chưa gia hạn) và assessment (điểm đầu vào, bài trước, bài gần nhất). Tầng 3–4 sinh việc cần gọi (một việc mở mỗi học sinh), tầng 2 nhận nhắc nhở tự động. Lưu lịch sử tầng, nhật ký liên hệ; xem số điện thoại chỉ với học sinh tầng 2 trở lên và có ghi nhật ký.
+- `tickets/`: yêu cầu hỗ trợ là một hội thoại. `TicketFlow` là bảng chuyển trạng thái, `TicketDesk` giữ mọi bước ghi (khóa dòng yêu cầu trước), `TicketViews` tách kiểu trả về của người gửi và nhân viên. `Files` lưu tệp trong database, trần tổng `CARE_FILES_MAX_TOTAL_BYTES` (mặc định 2 GB).
+- `LookupController`: nhân viên phụ trách xem dữ liệu của người gửi theo nhóm vấn đề, mỗi lần gọi ghi `support_access_log`.
+- `CaseSync`: mở vụ việc ở booking sau khi người gửi đồng ý, nhận `CaseDecided`/`CaseAppealed`, hỏi lại booking theo chu kỳ. `TicketJob`: tự giải quyết và tự đóng sau 7 ngày.
+- `faq/`: FAQ bắt đầu là bản nháp; nhóm tiền, vi phạm, Hạng, tranh chấp do admin xuất bản. Bản đã xuất bản hiện ở `/help` và là nguồn của trợ lý AI; câu trợ lý chưa trả lời được về thành danh sách cần bổ sung.
+- Giờ thật (`real_now()` trong SQL) chỉ dùng cho trạng thái trực tuyến và chờ booking; còn lại theo `app_now()`. Giới hạn tần suất nằm trong bộ nhớ, đủ cho một bản chạy.
+- Không chăm sóc chủ động: cơ chế 4 tầng đã bỏ, các bảng `care_*` cũ chỉ còn để đọc.
 - Không sửa lịch, tiền, Hạng hay hồ sơ; không kết luận vụ việc.
 
 API: xem [docs/api](../../../docs/api/README.md#care). Bản đồ: [domain-map](../../../docs/architecture/domain-map.md).

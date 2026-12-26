@@ -108,7 +108,7 @@ function ResetCard({ onDone }: { onDone: (c: DemoClock) => void }) {
             <ul className="list-disc space-y-1 pl-5">
               <li>Mọi tài khoản ngoài các tài khoản demo, kèm hồ sơ và lịch rảnh của họ.</li>
               <li>Mọi kế hoạch, buổi học, vụ việc, nhận xét, đổi ca phát sinh (giữ kế hoạch mẫu).</li>
-              <li>Bài kiểm tra, câu hỏi, phiếu hỗ trợ, chăm sóc, thông báo phát sinh.</li>
+              <li>Bài kiểm tra, câu hỏi, yêu cầu hỗ trợ, thông báo phát sinh.</li>
               <li>Mọi hóa đơn, giao dịch, hoàn tiền, đợt chi, đối soát, tài khoản nhận tiền của gia sư và sổ của đối tác giả lập. Phí Lumi về 15%.</li>
             </ul>
             <p>Giữ lại: tài khoản demo, hồ sơ và lịch rảnh mẫu, FAQ mẫu. Ai đang đăng nhập bằng tài khoản bị xóa sẽ bị đăng xuất.</p>

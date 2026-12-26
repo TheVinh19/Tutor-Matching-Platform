@@ -130,11 +130,5 @@ class AssessmentApiPostgresTest extends ApiPostgresTest {
         // The same book opened from the first period.
         call(get("/api/v1/assessments/plans/" + first + "/gradebook"), tutor, "TUTOR", null).andExpect(jsonPath("$.planChain", hasSize(2)))
                 .andExpect(jsonPath("$.exams", hasSize(2)));
-
-        call(get("/api/v1/assessments/internal/learners/signals"), learner, "LEARNER", null).andExpect(status().isForbidden());
-        String signals = call(get("/api/v1/assessments/internal/learners/signals"), UUID.randomUUID(), "SERVICE", null)
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertEquals(List.of(90.0), JsonPath.read(signals, "$[?(@.learnerId == '" + learner + "')].latestPercent"));
-        assertEquals(List.of(40.0), JsonPath.read(signals, "$[?(@.learnerId == '" + learner + "')].placementPercent"));
     }
 }

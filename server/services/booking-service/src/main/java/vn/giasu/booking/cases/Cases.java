@@ -2,15 +2,19 @@ package vn.giasu.booking.cases;
 
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import vn.giasu.booking.Notifier;
 import vn.giasu.booking.makeup.Incidents;
 import vn.giasu.booking.money.MoneyOutcomes;
 import vn.giasu.booking.plans.Plans.Session;
+import vn.giasu.common.events.Outbox;
 import vn.giasu.common.time.AppTime;
+import vn.giasu.common.web.ApiException;
 
 /** Opens cases from session code and applies learner sanctions (P07/P14). */
 @Repository
@@ -24,8 +28,10 @@ public class Cases {
     private final Notifier notifier;
     private final Incidents incidents;
     private final MoneyOutcomes money;
+    private final Outbox outbox;
 
-    Cases(JdbcClient jdbc, Notifier notifier, Incidents incidents, MoneyOutcomes money) {
+    Cases(JdbcClient jdbc, Notifier notifier, Incidents incidents, MoneyOutcomes money, Outbox outbox) {
+        this.outbox = outbox;
         this.incidents = incidents;
         this.money = money;
         this.jdbc = jdbc;
@@ -62,14 +68,23 @@ public class Cases {
         return id;
     }
 
-    /** A decided case goes back to the admin: an appeal of a party, or a new support ticket. */
-    public void reopen(UUID id, UUID sessionId, String action, UUID actor, String note) {
+    /** A decided case goes back to the admin when a party appeals. */
+    void appeal(UUID id, UUID sessionId, UUID actor, String note) {
         jdbc.sql("UPDATE cases SET status = 'APPEALED', updated_at = app_now() WHERE id = ?").param(id).update();
-        event(id, action, actor, note);
+        event(id, "APPEALED", actor, note);
         stop(sessionId, AppTime.now());
+        changed(id, "CaseAppealed");
     }
 
-    /** P18: a ticket becomes the session's case, joins the undecided one, or reopens the decided one; once per ticket. */
+    /** Tells care-service that the case changed; it reads the current status itself, so a late or repeated event does no harm. */
+    void changed(UUID id, String type) {
+        outbox.add(MoneyOutcomes.TOPIC, id.toString(), type, Map.of("caseId", id));
+    }
+
+    /**
+     * P18: a ticket becomes the session's case or joins the undecided one; once per ticket. A decided case stays decided: only a party's
+     * own appeal takes it back to the admin.
+     */
     public UUID fromTicket(UUID ticketId, UUID author, Session s, String reason) {
         Optional<UUID> known = jdbc.sql("SELECT case_id FROM case_tickets WHERE ticket_id = ?").param(ticketId).query(UUID.class).optional();
         if (known.isPresent()) return known.get();
@@ -77,15 +92,19 @@ public class Cases {
         if (id.isPresent()) {
             event(id.get(), "TICKET", author, reason);
         } else {
-            id = jdbc.sql("SELECT id FROM cases WHERE session_id = ? ORDER BY created_at DESC LIMIT 1").param(s.id()).query(UUID.class).optional();
-            if (id.isPresent()) {
-                reopen(id.get(), s.id(), "TICKET", author, reason);
-            } else {
-                id = Optional.of(open(s, "DISPUTE", reason, author));
-            }
+            jdbc.sql("SELECT id FROM cases WHERE session_id = ? ORDER BY created_at DESC LIMIT 1").param(s.id()).query(UUID.class).optional()
+                    .ifPresent(decided -> {
+                        throw new ApiException(HttpStatus.CONFLICT, "CASE_DECIDED", "Buổi học đã có vụ việc được kết luận; hãy kháng nghị trong vụ việc đó",
+                                Map.of("caseId", decided));
+                    });
+            id = Optional.of(open(s, "DISPUTE", reason, author));
         }
         jdbc.sql("INSERT INTO case_tickets (ticket_id, case_id) VALUES (?, ?)").params(ticketId, id.get()).update();
         return id.get();
+    }
+
+    public String status(UUID id) {
+        return jdbc.sql("SELECT status FROM cases WHERE id = ?").param(id).query(String.class).single();
     }
 
     private Optional<UUID> undecided(UUID sessionId) {

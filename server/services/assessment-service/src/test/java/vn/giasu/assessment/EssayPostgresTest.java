@@ -164,15 +164,12 @@ class EssayPostgresTest extends ApiPostgresTest {
         choices(4);
         String other = started();
         submit(other, 0);
-        String signal = "$[?(@.learnerId=='" + learner + "')].latestPercent";
-        call(get(API + "/internal/learners/signals"), admin, "SERVICE", null).andExpect(jsonPath(signal, contains(0.0)));
         String compare = API + "/plans/" + plan + "/compare?examIds=" + waiting + "," + other;
         call(get(compare), tutor, "TUTOR", null).andExpect(status().isNotFound());
         call(get(API + "/plans/" + plan + "/gradebook"), learner, "LEARNER", null).andExpect(jsonPath("$.exams[0].percent").value(nullValue()));
 
         grade(waiting, 1, "3", "").andExpect(status().isOk());
         jdbc.sql("UPDATE attempts SET submitted_at = submitted_at - interval '1 day' WHERE exam_id = ?::uuid").param(other).update();
-        call(get(API + "/internal/learners/signals"), admin, "SERVICE", null).andExpect(jsonPath(signal, contains(70.0)));
         call(get(compare), tutor, "TUTOR", null).andExpect(status().isOk()).andExpect(jsonPath("$.exams[1].percent").value(70.0))
                 .andExpect(jsonPath("$.exams[0].percent").value(0.0));
     }

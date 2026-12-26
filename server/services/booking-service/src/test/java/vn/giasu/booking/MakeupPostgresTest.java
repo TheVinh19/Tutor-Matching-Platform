@@ -265,8 +265,8 @@ class MakeupPostgresTest {
         assertEquals("SCHEDULED", state(s));
         learner("/cancel", s, "{\"reason\":\"Lại bận\",\"expectedKind\":\"LEARNER_REPEAT\"}").andExpect(jsonPath("$.status").value("LOCKED"));
         assertEquals(List.of("LOCKED"), money(s));
-        String signals = call(get("/api/v1/bookings/internal/care/signals"), admin, "SERVICE", null).andReturn().getResponse().getContentAsString();
-        assertEquals(List.of(3), JsonPath.read(signals, "$[?(@.learnerId == '" + learner + "')].cancels30d"));
+        assertEquals(3L, jdbc.sql("SELECT count(*) FROM session_incidents WHERE learner_id = ? AND kind IN ('LEARNER_EARLY', 'LEARNER_LATE', 'LEARNER_REPEAT')")
+                .param(learner).query(Long.class).single());
     }
 
     @Test
@@ -489,7 +489,7 @@ class MakeupPostgresTest {
     // ---- cases, tickets, refunds
 
     @Test
-    void ticketLocksTheMoneyAndReopensADecidedCase() throws Exception {
+    void ticketLocksTheMoneyAndLeavesADecidedCaseAlone() throws Exception {
         List<UUID> ids = period();
         UUID s = ids.get(0);
         teach(s, true);
@@ -504,11 +504,19 @@ class MakeupPostgresTest {
         decide(caseOf(s), "LEARNER_WRONG").andExpect(jsonPath("$.session.status").value("CONFIRMED"));
         call(post("/api/v1/bookings/internal/cases/from-ticket"), admin, "SERVICE", first).andExpect(status().isOk()); // the same ticket again
         assertEquals(List.of("ACCEPTED", "LOCKED", "ACCEPTED"), money(s));
-        call(post("/api/v1/bookings/internal/cases/from-ticket"), admin, "SERVICE", ticket.formatted(UUID.randomUUID(), learner)).andExpect(status().isOk());
+        // Another ticket about the same lesson: the decision and the money stay as they are.
+        call(post("/api/v1/bookings/internal/cases/from-ticket"), admin, "SERVICE", ticket.formatted(UUID.randomUUID(), learner))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("CASE_DECIDED")).andExpect(jsonPath("$.details.caseId").value(caseOf(s).toString()));
+        assertEquals("DECIDED", jdbc.sql("SELECT status FROM cases WHERE session_id = ?").param(s).query(String.class).single());
+        assertEquals(List.of("ACCEPTED", "LOCKED", "ACCEPTED"), money(s));
+        call(post("/api/v1/bookings/cases/" + caseOf(s) + "/appeal"), learner, "LEARNER", "{\"reason\":\"Xem lại\"}").andExpect(status().isOk());
+        call(post("/api/v1/bookings/internal/cases/from-ticket"), admin, "SERVICE", ticket.formatted(UUID.randomUUID(), learner))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("APPEALED"));
         assertEquals(1L, jdbc.sql("SELECT count(*) FROM cases WHERE session_id = ?").param(s).query(Long.class).single());
-        assertEquals(List.of("ACCEPTED", "LOCKED", "ACCEPTED", "LOCKED"), money(s));
         decide(caseOf(s), "NO_FAULT").andExpect(jsonPath("$.session.status").value("CANCELLED"));
         assertEquals("REFUND", money(s).getLast());
+        assertEquals(List.of("CaseDecided", "CaseAppealed", "CaseDecided"), jdbc.sql(
+                "SELECT body::jsonb ->> 'type' FROM outbox WHERE event_key = ? ORDER BY created_at, id").param(caseOf(s).toString()).query(String.class).list());
     }
 
     @Test

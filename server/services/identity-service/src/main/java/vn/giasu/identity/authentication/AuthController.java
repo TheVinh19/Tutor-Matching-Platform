@@ -7,6 +7,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.time.Duration;
+import java.time.Instant;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.Map;
@@ -44,6 +45,8 @@ class AuthController {
     record FullNameRequest(@NotBlank @Size(max = 100) String fullName) {}
     /** For booking-service only: contact shown to the other party of a confirmed plan. */
     record ContactResponse(UUID accountId, String phone) {}
+
+    record SupportView(UUID accountId, String fullName, Account.Role role, Account.Status status, String email, boolean emailVerified, Instant createdAt) {}
 
     enum SignUpRole { LEARNER, TUTOR }
     record RegisterRequest(
@@ -189,6 +192,18 @@ class AuthController {
     MeResponse setFullName(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody FullNameRequest request) {
         current(jwt).setFullName(request.fullName().strip());
         return me(jwt);
+    }
+
+    /** For care-service: the author of a support request. The email is masked and the phone is left out on purpose (P18). */
+    @GetMapping("/internal/accounts/{id}/support-view")
+    SupportView supportView(@PathVariable UUID id) {
+        Account a = accounts.findById(id)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ACCOUNT_NOT_FOUND", "Không tìm thấy tài khoản"));
+        return new SupportView(a.getId(), a.getFullName(), a.getRole(), a.getStatus(), mask(a.getEmail()), a.hasVerifiedEmail(), a.getCreatedAt());
+    }
+
+    private static String mask(String email) {
+        return email == null ? null : email.charAt(0) + "***" + email.substring(email.indexOf('@'));
     }
 
     @GetMapping("/internal/accounts/{id}/contact")
