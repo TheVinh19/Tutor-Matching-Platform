@@ -4,7 +4,7 @@ Mọi API đi qua gateway `:8080` (hoặc Nginx `:8088`), prefix `/api/v1/<khu>`
 
 ## Quy ước chung
 
-- Header `Authorization: Bearer <accessToken>` dùng JWT HS256 do identity cấp. Phiên mặc định dài 2 giờ, hoặc 30 ngày khi chọn ghi nhớ lúc đăng nhập bằng mật khẩu. Claim gồm `sub` (accountId), `role` (`LEARNER`/`TUTOR`/`ADMIN`/`SUPPORT`) và `email`. Admin tạo tài khoản `SUPPORT` cho nhân viên CSKH.
+- Header `Authorization: Bearer <accessToken>` dùng JWT HS256 do identity cấp. Phiên mặc định dài 2 giờ, hoặc 30 ngày khi chọn ghi nhớ lúc đăng nhập bằng mật khẩu. Claim gồm `sub` (accountId), `role` (`LEARNER`/`TUTOR`/`ADMIN`/`SUPPORT`) và `email`. Admin tạo tài khoản `SUPPORT` cho nhân viên CSKH. Mỗi service hỏi identity xem tài khoản `SUPPORT` còn hoạt động không và nhớ câu trả lời 30 giây; tài khoản đã khóa nhận `401` dù token còn hạn.
 - Lỗi: `{code,message,details,requestId}`. `401 UNAUTHORIZED`, `403 FORBIDDEN` (hoặc mã cụ thể như `NOT_PLAN_OWNER`), `400 VALIDATION_FAILED` (`details` = danh sách `{field,message}`), `404 *_NOT_FOUND`, `409` xung đột trạng thái/lịch, `503 *_UNAVAILABLE` khi service phụ thuộc không phản hồi.
 - Thời điểm trả về dạng ISO-8601 có offset; lịch tính theo giờ Việt Nam.
 
@@ -27,9 +27,10 @@ Mọi API đi qua gateway `:8080` (hoặc Nginx `:8088`), prefix `/api/v1/<khu>`
 | PUT | `/api/v1/identity/me/phone` | đã đăng nhập | `{phone}` 10 số, bắt đầu bằng 0; chưa xác minh OTP |
 | PUT | `/api/v1/identity/me/full-name` | LEARNER | `{fullName}` tối đa 100 ký tự: họ tên chủ tài khoản. Tên gia sư sửa ở hồ sơ gia sư |
 | GET | `/api/v1/identity/internal/accounts/{id}/contact` | SERVICE | `{accountId,phone}` cho booking |
-| GET | `/api/v1/identity/internal/accounts/{id}/support-view` | SERVICE | cho care-service: họ tên, vai trò, trạng thái, email đã che, ngày tạo; không có số điện thoại |
+| GET | `/api/v1/identity/internal/accounts/{id}/support-view` | SERVICE | cho care-service: họ tên, vai trò, trạng thái, email đã che, ngày tạo; không có số điện thoại. Mọi service đọc `status` ở đây để kiểm tra tài khoản `SUPPORT` |
 | GET | `/api/v1/identity/admin/accounts` | ADMIN | danh sách tài khoản |
 | POST | `/api/v1/identity/admin/accounts/support` | ADMIN | `{username [A-Za-z0-9._]{3,50},password 8-128}` → `201` tài khoản `SUPPORT`; trùng → `409 USERNAME_TAKEN`. Đăng ký thường không nhận role SUPPORT |
+| PUT | `/api/v1/identity/admin/accounts/{id}/status` | ADMIN | `{status: ACTIVE\|RESTRICTED}` → tài khoản. Chỉ tài khoản `SUPPORT` (`409 NOT_STAFF_ACCOUNT`). Khóa thì không đăng nhập được và phiên đang mở dừng trong khoảng 30 giây |
 
 Mã email gồm 6 chữ số, dùng một lần trong 10 phút. Hệ thống hủy mã sau 5 lần sai và chỉ phát mã mới cùng mục đích sau 60 giây. Tài khoản cũ chỉ có username và tài khoản demo vẫn đăng nhập bằng mật khẩu.
 
@@ -180,6 +181,7 @@ Tạo kế hoạch (cả gia hạn) trả `409 LEARNER_RESTRICTED` khi người 
 | POST | `/api/v1/bookings/internal/support/links/check` | SERVICE | `{accountId,planId?,sessionId?}` → `{planId,sessionId}` khi cả hai thuộc tài khoản, khác → 404 |
 | GET | `/api/v1/bookings/internal/support/plans?accountId&planId?` | SERVICE | kế hoạch của tài khoản cho CSKH; có `planId` thì kèm buổi học, sự cố và vụ việc |
 | POST | `/api/v1/bookings/internal/cases/statuses` | SERVICE | `{caseIds ≤100}` → `[{id,status}]` |
+| POST | `/api/v1/bookings/internal/support/plans/settled` | SERVICE | `{planIds ≤100}` → `[{planId,settledAt}]`: mốc muộn hơn giữa đóng kỳ và kết luận vụ việc gần nhất. Kỳ còn chạy hoặc còn vụ việc chưa kết luận thì không có trong kết quả |
 | POST | `/api/v1/bookings/internal/money-outcomes` | SERVICE | `{subjects:[{id,version}]}` → các kết quả tiền mới hơn version đã biết của buổi hoặc khoản phạt. payment đọc trước khi chốt kỳ và trước khi chi |
 | GET | `/api/v1/bookings/internal/tutors/{tutorId}/exp-sources` | SERVICE | sự kiện EXP (+10 buổi CONFIRMED bắt đầu đúng phút, +30 kỳ HOAN_TAT_NGHIA_VU, +50 gia hạn hợp lệ, mỗi sự kiện một `key`), số liệu xét Hạng và `stats.recentLearners` (người học khác nhau có buổi CONFIRMED trong 90 ngày, dùng cho `sort=POPULAR`) |
 
@@ -334,7 +336,7 @@ Trạng thái: `NEW`, `IN_PROGRESS`, `WAITING_USER`, `WAITING_ADMIN`, `RESOLVED`
 | GET | `/api/v1/care/tickets/{id}/messages?after=\|before=` | người gửi, SUPPORT, ADMIN | 50 tin, cũ trước; không có tham số thì 50 tin cuối. Web hỏi lại mỗi vài giây theo `after`. Người gửi: `{ticket,messages,staffOnline,waitingAhead,caseDraft,caseConfirming,rating}`, không có tên nhân viên, ghi chú, mức ưu tiên. Nhân viên và admin: `{ticket,messages,events}`; nhân viên chỉ mở được yêu cầu chưa ai nhận, của mình, hoặc đang được phép nhận thay (`403 NOT_ASSIGNEE`) |
 | POST | `/api/v1/care/tickets/{id}/messages` | người gửi, SUPPORT phụ trách | `{clientId,body,waitForUser?}`; `waitForUser` (nhân viên) chuyển sang `WAITING_USER`, 7 ngày không phản hồi thì tự `RESOLVED` |
 | POST | `/api/v1/care/tickets/{id}/files` | người gửi, SUPPORT phụ trách | multipart `clientId`, `file`: PDF, JPG, PNG tối đa 10 MB, kiểm tra theo nội dung; tối đa 20 tệp mỗi yêu cầu. Lỗi `413 FILE_TOO_LARGE`, `415 FILE_TYPE`, `409 TOO_MANY_IN_TICKET`, `507 STORAGE_FULL` |
-| GET | `/api/v1/care/files/{id}` | người đọc được yêu cầu | Ảnh hiện trong trang, PDF tải về; có `nosniff` và `no-store` |
+| GET | `/api/v1/care/files/{id}` | người đọc được yêu cầu | Ảnh hiện trong trang, PDF tải về; có `nosniff` và `no-store`. Nội dung bị xóa 90 ngày sau mốc muộn nhất trong ba mốc: đóng yêu cầu, đóng kỳ đã gắn, kết luận vụ việc gần nhất của kỳ đó; sau đó trả `410 FILE_PURGED`, tin nhắn giữ tên, cỡ và `file.purgedAt` |
 | POST | `/api/v1/care/tickets/{id}/read` | người gửi, SUPPORT phụ trách | `{lastId}` tin đã đọc cuối |
 | POST | `/api/v1/care/tickets/{id}/case/confirm` · `/case/decline` | người gửi | `{version}`; đồng ý hoặc từ chối đề nghị mở vụ việc. Vụ việc chỉ mở sau khi người gửi đồng ý với đúng nội dung bên kia sẽ đọc. Booking không trả lời thì `caseConfirming=true` và care tự gọi lại |
 | POST | `/api/v1/care/tickets/{id}/close` | người gửi | `RESOLVED` → `CLOSED`; sau 7 ngày thì tự đóng |
@@ -346,12 +348,12 @@ Trạng thái: `NEW`, `IN_PROGRESS`, `WAITING_USER`, `WAITING_ADMIN`, `RESOLVED`
 | Method | Path | Quyền | Ghi chú |
 |---|---|---|---|
 | POST | `/api/v1/care/support/presence` | SUPPORT | `{accepting?}`, web gọi mỗi phút → `{accepting,queue,mine,overdue,resolvedToday}`. Có mặt = bật nhận việc và gọi trong 90 giây qua |
-| GET | `/api/v1/care/support/stats/me` · `/support/staff` | SUPPORT · SUPPORT, ADMIN | số việc như trên · danh sách nhân viên và ai đang trực |
+| GET | `/api/v1/care/support/stats/me` · `/support/staff` | SUPPORT · SUPPORT, ADMIN | số việc như trên · danh sách nhân viên, ai đang trực (`online`), tài khoản còn hoạt động không (`active`) |
 | GET | `/api/v1/care/support/stats/staff?from&to` | SUPPORT, ADMIN | `[{accountId,name,resolved,avgFirstResponseHours,avgStars,ratings}]` của yêu cầu tạo trong khoảng ngày, mặc định 30 ngày. SUPPORT chỉ nhận dòng của mình. Phản hồi đầu tính cho người trả lời đầu tiên; `resolved` và điểm tính cho người kết thúc lần cuối |
 | GET | `/api/v1/care/support/tickets` | SUPPORT, ADMIN | `?view=QUEUE\|MINE\|OVERDUE\|ADMIN\|ALL&status&category&priority&authorId&q&before`; `ALL` 50 dòng mỗi trang, `before` là `no` của dòng cuối; các view khác 100 dòng đầu theo thứ tự cần làm |
 | POST | `/api/v1/care/support/tickets/{id}/claim` | SUPPORT | hai người cùng nhận thì một người nhận `409 ALREADY_CLAIMED` |
 | POST | `/api/v1/care/support/tickets/{id}/takeover` | SUPPORT | `{version}`; chỉ khi người phụ trách mất kết nối quá 10 phút và còn nợ câu trả lời (`409 CANNOT_TAKE_OVER`) |
-| POST | `/api/v1/care/support/tickets/{id}/transfer` | SUPPORT phụ trách, ADMIN | `{version,toStaffId?,note}`; không có `toStaffId` thì trả về hàng chờ |
+| POST | `/api/v1/care/support/tickets/{id}/transfer` | SUPPORT phụ trách, ADMIN | `{version,toStaffId?,note}`; không có `toStaffId` thì trả về hàng chờ. Tài khoản đã khóa: `409 STAFF_DISABLED` |
 | PATCH | `/api/v1/care/support/tickets/{id}` | SUPPORT phụ trách; ADMIN chỉ `priority` | `{version,subject?,category?,priority?,planId?,sessionId?}`; kế hoạch và buổi kiểm tra theo người gửi yêu cầu |
 | POST | `/api/v1/care/support/tickets/{id}/notes` | SUPPORT phụ trách, ADMIN | `{note}`; người gửi không bao giờ nhận được |
 | POST | `/api/v1/care/support/tickets/{id}/escalate` | SUPPORT phụ trách | `{version,summary}` → `WAITING_ADMIN` |

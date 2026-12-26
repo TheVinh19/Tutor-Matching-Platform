@@ -315,7 +315,8 @@ export type MyTicket = {
   chargeId: string | null; caseId: string | null; previousId: string | null; createdAt: string; updatedAt: string; replyDueAt: string | null; resolvedAt: string | null;
   unread: number; version: number;
 };
-export type TicketFile = { id: string; name: string; mime: string; size: number };
+/** purgedAt: the content was removed after the retention period. */
+export type TicketFile = { id: string; name: string; mime: string; size: number; purgedAt: string | null };
 export type TicketMessage = {
   id: number; authorRole: "LEARNER" | "TUTOR" | "SUPPORT" | "SYSTEM" | "BOT"; body: string; clientId: string | null; createdAt: string; file: TicketFile | null;
 };
@@ -335,7 +336,7 @@ export type StaffTicket = {
 export type TicketEvent = { id: number; actorId: string | null; actorName: string | null; action: string; note: string | null; createdAt: string };
 export type StaffThread = { ticket: StaffTicket; messages: TicketMessage[]; events: TicketEvent[] };
 export type DutyCounts = { accepting: boolean; queue: number; mine: number; overdue: number; resolvedToday: number };
-export type StaffMember = { accountId: string; name: string; online: boolean; lastSeenAt: string };
+export type StaffMember = { accountId: string; name: string; online: boolean; lastSeenAt: string; active: boolean };
 export type LookupSection = "ACCOUNT" | "TUTOR" | "PLANS" | "PAYMENTS" | "PAYOUTS";
 export type AccountLookup = { accountId: string; fullName: string | null; role: string; status: string; email: string | null; emailVerified: boolean; createdAt: string };
 export type TutorLookup = { fullName: string | null; status: ProfileStatus; teachingMode: Mode | null; rank: number; subjects: SubjectLevel[]; rankUnderReview: boolean };

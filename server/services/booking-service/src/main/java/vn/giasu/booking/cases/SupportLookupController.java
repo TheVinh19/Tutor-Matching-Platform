@@ -32,6 +32,8 @@ class SupportLookupController {
     record PlanView(PlanHead plan, List<SessionRow> sessions, List<Incident> incidents) {}
     record StatusRequest(@NotNull @Size(max = 100) List<@NotNull UUID> caseIds) {}
     record CaseState(UUID id, String status) {}
+    record PlansRequest(@NotNull @Size(max = 100) List<@NotNull UUID> planIds) {}
+    record Settled(UUID planId, OffsetDateTime settledAt) {}
     record Waiting(long waiting) {}
 
     private final JdbcClient jdbc;
@@ -67,6 +69,16 @@ class SupportLookupController {
     List<CaseState> statuses(@Valid @RequestBody StatusRequest r) {
         if (r.caseIds().isEmpty()) return List.of();
         return jdbc.sql("SELECT id, status FROM cases WHERE id IN (:ids)").param("ids", r.caseIds()).query(CaseState.class).list();
+    }
+
+    /** For how long care keeps files (P14): since when a period and every case about it are over. One still running or with an undecided case is left out. */
+    @PostMapping("/api/v1/bookings/internal/support/plans/settled")
+    List<Settled> settled(@Valid @RequestBody PlansRequest r) {
+        if (r.planIds().isEmpty()) return List.of();
+        return jdbc.sql("""
+                SELECT p.id AS plan_id, greatest(p.closed_at, (SELECT max(c.decided_at) FROM cases c WHERE c.plan_id = p.id)) AS settled_at
+                FROM plans p WHERE p.id IN (:ids) AND p.closed_at IS NOT NULL AND p.status NOT IN ('REQUESTED', 'PROPOSED', 'CONFIRMED', 'HET_KY_CON_NGHIA_VU')
+                  AND NOT EXISTS (SELECT 1 FROM cases c WHERE c.plan_id = p.id AND c.status <> 'DECIDED')""").param("ids", r.planIds()).query(Settled.class).list();
     }
 
     /** Undecided cases staff did nothing about since they were opened, joined by a request or appealed. */

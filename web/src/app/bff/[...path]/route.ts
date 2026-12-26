@@ -9,7 +9,8 @@ async function forward(request: Request, { params }: { params: Promise<{ path: s
   const { path } = await params;
   const url = new URL(request.url);
   const target = `${GATEWAY_URL}/api/${path.map(encodeURIComponent).join("/")}${url.search}`;
-  const token = (await cookies()).get(SESSION_COOKIE)?.value;
+  const store = await cookies();
+  const token = store.get(SESSION_COOKIE)?.value;
   const headers: Record<string, string> = { Accept: "application/json" };
   if (token) headers.Authorization = `Bearer ${token}`;
   const hasBody = !["GET", "HEAD"].includes(request.method);
@@ -22,6 +23,8 @@ async function forward(request: Request, { params }: { params: Promise<{ path: s
       body: hasBody ? await request.arrayBuffer() : undefined,
       cache: "no-store",
     });
+    // The services no longer take this token, such as that of a disabled staff account. Kept, /login would send its owner straight back here.
+    if (token && upstream.status === 401) store.delete(SESSION_COOKIE);
     // Bytes, not text: the Excel export is binary. Content-Disposition keeps its file name.
     const out = new Headers({ "Content-Type": upstream.headers.get("content-type") ?? "application/json" });
     for (const name of ["Content-Disposition", "Cache-Control", "X-Content-Type-Options"]) {

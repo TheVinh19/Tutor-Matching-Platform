@@ -21,10 +21,12 @@ class TicketJob implements DemoJob {
 
     private final JdbcClient jdbc;
     private final TicketDesk desk;
+    private final FileRetention files;
 
-    TicketJob(JdbcClient jdbc, TicketDesk desk) {
+    TicketJob(JdbcClient jdbc, TicketDesk desk, FileRetention files) {
         this.jdbc = jdbc;
         this.desk = desk;
+        this.files = files;
     }
 
     @Override
@@ -39,6 +41,9 @@ class TicketJob implements DemoJob {
         return Optional.ofNullable(jdbc.sql("SELECT least((SELECT min(waiting_since) FROM tickets WHERE " + SILENT + "), (SELECT min(resolved_at) FROM tickets WHERE " + RESOLVED + "))")
                 .query((rs, n) -> new OffsetDateTime[] { rs.getObject(1, OffsetDateTime.class) }).single()[0]).map(at -> at.plus(TicketDesk.WAIT).toInstant());
     }
+
+    @Override
+    public void afterJump() { files.purge(); }
 
     private void run(String which, String since, Consumer<UUID> step) {
         for (UUID id : jdbc.sql("SELECT id FROM tickets WHERE " + which + " AND " + since + " <= app_now() - interval '7 days'").query(UUID.class).list()) {

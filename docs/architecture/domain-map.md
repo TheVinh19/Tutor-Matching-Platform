@@ -42,7 +42,7 @@ Module trong khung: `registration`, `verification`, `authentication`, `accounts`
 
 - Sở hữu danh tính, email, thông tin đăng nhập, vai trò, phiên và trạng thái truy cập tài khoản.
 - Một email chỉ một vai trò theo P01. Giao diện `/learner` đại diện tài khoản Người thuê; người học không phải vai trò riêng.
-- Vai trò `SUPPORT` (nhân viên CSKH) do admin cấp, không đăng ký công khai (P18).
+- Vai trò `SUPPORT` (nhân viên CSKH) do admin cấp, không đăng ký công khai (P18). Admin khóa và mở lại tài khoản này; `StaffAccounts` trong `common-core` để mọi service từ chối token cũ của tài khoản đã khóa.
 - Không trao quyền xác nhận/nghiệm thu cho người học khác tài khoản đứng tên đơn.
 - Nhận kết quả hạn chế tài khoản sau xử lý nghiệp vụ; bằng chứng và căn cứ của vụ việc vẫn thuộc booking.
 
@@ -108,6 +108,7 @@ Khảo thí là service con phục vụ dạy và học, làm đến mức 2 the
 Chăm sóc khách hàng theo P18, dùng vai trò `SUPPORT`.
 
 - Sở hữu yêu cầu hỗ trợ (hội thoại, trạng thái, người phụ trách), tệp đính kèm, ghi chú nội bộ, đánh giá, FAQ và nhật ký tra cứu của CSKH.
+- Xóa nội dung tệp 90 ngày sau khi yêu cầu, kỳ học đã gắn và mọi vụ việc của kỳ đó kết thúc (P14); hỏi booking ngay trước khi xóa.
 - Chỉ hỗ trợ người tìm đến. Chăm sóc chủ động 4 tầng đã bỏ từ `V6`; các bảng `care_*` cũ giữ lại để đọc, không ghi nữa.
 - Dữ liệu nghiệp vụ của người gửi đọc qua API nội bộ của identity, tutor, booking, payment, theo đúng nhóm vấn đề của yêu cầu; mỗi lần xem ghi nhật ký. Care không lưu bản sao, trừ tên người gửi và trạng thái vụ việc.
 - Mở vụ việc từ yêu cầu cần người gửi đồng ý. Kết luận và kháng nghị về care bằng sự kiện `CaseDecided`, `CaseAppealed`.

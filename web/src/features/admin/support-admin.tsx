@@ -15,7 +15,7 @@ import { ANY_DAYS, Chatbot, DayRange, daysQuery, Figures, hours, percent, StaffT
 import { TicketPanel } from "@/features/care/ticket-panel";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtDate, fmtDateTime } from "@/lib/api";
-import type { AccessLogLine, Faq, FaqStatus, RatingLine, StaffMember, StrikeProposal, SupportStats, TicketCategory, TicketLine, TicketStatus } from "@/types/api";
+import type { AccessLogLine, AdminAccount, Faq, FaqStatus, RatingLine, StaffMember, StrikeProposal, SupportStats, TicketCategory, TicketLine, TicketStatus } from "@/types/api";
 
 const TABS = [["WAITING", "Chờ Admin"], ["ALL", "Tất cả yêu cầu"], ["STATS", "Số liệu"], ["STAFF", "Nhân viên"], ["FAQ", "Kho kiến thức"], ["RATINGS", "Phản ánh"], ["LOG", "Nhật ký tra cứu"]] as const;
 
@@ -32,8 +32,7 @@ export function SupportAdmin({ me }: { me: string }) {
       {tab === "STATS" && <Stats />}
       {tab === "STAFF" && (
         <div className="grid items-start gap-4 lg:grid-cols-2">
-          <Card><CardHeader><CardTitle>Tạo tài khoản CSKH</CardTitle></CardHeader><CardContent><CreateSupportAccount /></CardContent></Card>
-          <StaffList />
+          <Staff />
           <div className="lg:col-span-2"><StrikeProposals /></div>
         </div>
       )}
@@ -101,17 +100,58 @@ function CountTable({ title, rows }: { title: string; rows: [string, number][] }
   );
 }
 
-function StaffList() {
-  const { data, error } = useLoad<StaffMember[]>("/v1/care/support/staff");
+/** The accounts are identity's; who works, and since when not, is care's. */
+function Staff() {
+  const accounts = useLoad<AdminAccount[]>("/v1/identity/admin/accounts");
+  const seen = useLoad<StaffMember[]>("/v1/care/support/staff");
+  const [closing, setClosing] = useState<AdminAccount | null>(null);
+  const act = useAction();
+  const staff = accounts.data?.filter((a) => a.role === "SUPPORT");
+  const name = (a: AdminAccount) => a.username ?? a.email;
+  const setStatus = (a: AdminAccount, status: AdminAccount["status"]) => act.run(async () => {
+    await api(`/v1/identity/admin/accounts/${a.id}/status`, { method: "PUT", body: { status } });
+    await accounts.reload();
+  });
+  const state = (a: AdminAccount) => {
+    const s = seen.data?.find((x) => x.accountId === a.id);
+    if (a.status === "RESTRICTED") return <Badge variant="destructive">Đã khóa</Badge>;
+    if (s?.online) return <Badge variant="success">Đang trực</Badge>;
+    return <span className="text-xs text-muted-foreground">{s ? `Hoạt động ${fmtDateTime(s.lastSeenAt)}` : seen.data && "Chưa vào trang CSKH"}</span>;
+  };
   return (
-    <Card>
-      <CardHeader><CardTitle>Nhân viên đã làm việc</CardTitle></CardHeader>
-      <CardContent className="grid gap-2 text-sm">
-        <ErrorBox error={error} />
-        {data?.length === 0 && <p className="text-muted-foreground">Chưa có nhân viên nào mở trang CSKH.</p>}
-        {data?.map((s) => <p key={s.accountId} className="flex flex-wrap items-center justify-between gap-2"><span className="wrap-anywhere">{s.name}</span>{s.online ? <Badge variant="success">Đang trực</Badge> : <span className="text-xs text-muted-foreground">{fmtDateTime(s.lastSeenAt)}</span>}</p>)}
-      </CardContent>
-    </Card>
+    <>
+      <Card><CardHeader><CardTitle>Tạo tài khoản CSKH</CardTitle></CardHeader><CardContent><CreateSupportAccount onCreated={accounts.reload} /></CardContent></Card>
+      <Card>
+        <CardHeader><CardTitle>Nhân viên CSKH</CardTitle></CardHeader>
+        <CardContent className="grid gap-2 text-sm">
+          <ErrorBox error={accounts.error ?? seen.error ?? (closing ? null : act.error)} />
+          {staff?.length === 0 && <p className="text-muted-foreground">Chưa có tài khoản nhân viên nào.</p>}
+          {staff?.map((a) => (
+            <div key={a.id} className="flex flex-wrap items-center justify-between gap-2">
+              <span className="wrap-anywhere">{name(a)}</span>
+              <span className="ml-auto flex items-center gap-2">
+                {state(a)}
+                {a.status === "ACTIVE" ? <Button size="sm" variant="destructive" aria-label={`Khóa ${name(a)}`} onClick={() => setClosing(a)}>Khóa</Button>
+                  : <Button size="sm" variant="outline" aria-label={`Mở lại ${name(a)}`} disabled={act.pending} onClick={() => void setStatus(a, "ACTIVE")}>Mở lại</Button>}
+              </span>
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+      <Modal title="Khóa tài khoản nhân viên" open={closing !== null} onClose={() => setClosing(null)}>
+        {closing && (
+          <div className="grid gap-3 text-sm">
+            <p><strong className="wrap-anywhere">{name(closing)}</strong> không đăng nhập được nữa. Nếu đang mở Lumi, người này bị đăng xuất trong khoảng nửa phút.</p>
+            <p>Yêu cầu người này đang giữ không tự chuyển. Bạn mở tab Tất cả yêu cầu để chuyển cho người khác.</p>
+            <ErrorBox error={act.error} />
+            <div className="flex flex-wrap gap-2">
+              <Button variant="destructive" disabled={act.pending} onClick={async () => { if (await setStatus(closing, "RESTRICTED")) setClosing(null); }}>Khóa tài khoản</Button>
+              <Button variant="outline" onClick={() => setClosing(null)}>Hủy</Button>
+            </div>
+          </div>
+        )}
+      </Modal>
+    </>
   );
 }
 
@@ -188,7 +228,7 @@ function AccessLog({ onOpen }: { onOpen: (id: string) => void }) {
   );
 }
 
-function CreateSupportAccount() {
+function CreateSupportAccount({ onCreated }: { onCreated: () => Promise<void> }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [created, setCreated] = useState<string | null>(null);
@@ -197,7 +237,7 @@ function CreateSupportAccount() {
     <form className="grid gap-3 text-sm" onSubmit={async (e) => {
       e.preventDefault();
       const ok = await act.run(() => api("/v1/identity/admin/accounts/support", { method: "POST", body: { username, password } }));
-      if (ok) { setCreated(username); setUsername(""); setPassword(""); }
+      if (ok) { setCreated(username); setUsername(""); setPassword(""); void onCreated(); }
     }}>
       <div className="grid gap-1">
         <Label htmlFor="sp-user">Tên đăng nhập</Label>

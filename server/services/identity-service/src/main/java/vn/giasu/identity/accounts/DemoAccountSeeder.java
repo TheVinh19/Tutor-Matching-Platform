@@ -59,6 +59,7 @@ class DemoAccountSeeder implements ApplicationRunner {
             Account account = new Account(a.id(), a.email(), hash, a.role());
             account.verifyEmail();
             account.setPhone(a.phone());
+            accounts.findById(a.id()).ifPresent(stored -> account.setStatus(stored.getStatus())); // a restart does not let disabled staff back in
             accounts.save(account);
         });
         log.info("Demo accounts ready: {}", ACCOUNTS.size());

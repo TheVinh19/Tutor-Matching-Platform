@@ -6,7 +6,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ErrorBox, useAction } from "@/components/common";
 import { FILE_TYPES, MAX_FILES_AT_ONCE, MAX_FILE_BYTES } from "@/config/support";
 import { fmtBytes, type Pending } from "@/features/care/conversation";
-import { fmtDateTime } from "@/lib/api";
+import { fmtDate, fmtDateTime } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import type { TicketFile, TicketMessage } from "@/types/api";
 
@@ -15,11 +15,13 @@ export type Note = { id: number; at: string; who: string; text: string };
 
 function Attachment({ file }: { file: TicketFile }) {
   const href = `/bff/v1/care/files/${file.id}`;
+  const line = <span className="flex items-center gap-1.5 text-sm"><FileText className="size-4 shrink-0" aria-hidden /><span className="wrap-anywhere">{file.name}</span><span className="shrink-0 text-xs text-muted-foreground">{fmtBytes(file.size)}</span></span>;
+  if (file.purgedAt) return <div className="grid gap-1">{line}<span className="text-xs text-muted-foreground">Đã xóa ngày {fmtDate(file.purgedAt)} vì hết thời hạn lưu</span></div>;
   return (
     <a href={href} target="_blank" rel="noreferrer" className="grid gap-1 rounded-lg outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">
       {/* eslint-disable-next-line @next/next/no-img-element -- behind the session cookie, so next/image cannot fetch it */}
       {file.mime.startsWith("image/") && <img src={href} alt={file.name} loading="lazy" className="h-40 w-full max-w-64 rounded-md border bg-white object-contain" />}
-      <span className="flex items-center gap-1.5 text-sm"><FileText className="size-4 shrink-0" aria-hidden /><span className="wrap-anywhere">{file.name}</span><span className="shrink-0 text-xs text-muted-foreground">{fmtBytes(file.size)}</span></span>
+      {line}
     </a>
   );
 }

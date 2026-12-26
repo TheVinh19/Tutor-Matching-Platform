@@ -211,7 +211,7 @@ function TransferForm({ ticket, summary, mayRelease, onSubmit, onDone }: { ticke
   const [to, setTo] = useState("");
   const [note, setNote] = useState("");
   const act = useAction();
-  const others = data?.filter((s) => s.accountId !== ticket.summary.assigneeId) ?? [];
+  const others = data?.filter((s) => s.active && s.accountId !== ticket.summary.assigneeId) ?? [];
   return (
     <form className="grid gap-4" onSubmit={async (e) => {
       e.preventDefault();

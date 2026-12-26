@@ -27,7 +27,8 @@ class Tickets {
         boolean caseOpen() { return caseId != null && !"DECIDED".equals(caseStatus); }
     }
 
-    record FileInfo(UUID id, String name, String mime, int size) {}
+    /** purgedAt: when the content was removed, null while it is there. */
+    record FileInfo(UUID id, String name, String mime, int size, OffsetDateTime purgedAt) {}
     record Message(long id, String authorRole, String body, UUID clientId, OffsetDateTime createdAt, FileInfo file) {}
     record Event(long id, UUID actorId, String actorName, String action, String note, OffsetDateTime createdAt) {}
     record Sent(long id, UUID ticketId, UUID authorId) {}
@@ -104,13 +105,13 @@ class Tickets {
 
     private List<Message> messages(String where, Map<String, ?> values, boolean newestFirst) {
         return jdbc.sql("""
-                SELECT m.id, m.author_role, m.body, m.client_id, m.created_at, f.id AS file_id, f.name, f.mime, f.size
+                SELECT m.id, m.author_role, m.body, m.client_id, m.created_at, f.id AS file_id, f.name, f.mime, f.size, f.purged_at
                 FROM ticket_messages m LEFT JOIN ticket_files f ON f.message_id = m.id WHERE """ + " " + where + " ORDER BY m.id " + (newestFirst ? "DESC" : "ASC") + " LIMIT 50")
                 .params(values).query((rs, n) -> {
                     UUID file = rs.getObject("file_id", UUID.class);
                     return new Message(rs.getLong("id"), rs.getString("author_role"), rs.getString("body"), rs.getObject("client_id", UUID.class),
                             rs.getObject("created_at", OffsetDateTime.class),
-                            file == null ? null : new FileInfo(file, rs.getString("name"), rs.getString("mime"), rs.getInt("size")));
+                            file == null ? null : new FileInfo(file, rs.getString("name"), rs.getString("mime"), rs.getInt("size"), rs.getObject("purged_at", OffsetDateTime.class)));
                 }).list();
     }
 

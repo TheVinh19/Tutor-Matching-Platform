@@ -8,6 +8,7 @@ import jakarta.validation.constraints.Size;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -28,7 +29,9 @@ import vn.giasu.care.tickets.TicketViews.Line;
 import vn.giasu.care.tickets.TicketViews.StaffTicket;
 import vn.giasu.care.tickets.Tickets.Row;
 import vn.giasu.care.tickets.Tickets.Search;
+import vn.giasu.common.security.StaffAccounts;
 import vn.giasu.common.time.AppTime;
+import vn.giasu.common.web.ApiException;
 
 /** P18 support requests as customer care staff (SUPPORT) work on them, and what an admin may do to the same ones. */
 @RestController
@@ -48,18 +51,22 @@ class StaffController {
     record DraftRequest(@NotNull Integer version, @NotBlank @Size(max = 2000) String reason) {}
     record ResolveRequest(@NotNull Integer version, @NotNull Category category, long lastMessageId) {}
     record AnswerRequest(@NotNull Integer version, @NotBlank @Size(max = 2000) String note) {}
-    record StaffMember(UUID accountId, String name, boolean online, OffsetDateTime lastSeenAt) {}
+    record StaffRow(UUID accountId, String name, boolean online, OffsetDateTime lastSeenAt) {}
+    /** active: the account is not disabled. One that is keeps its place in reports and in the access log. */
+    record StaffMember(UUID accountId, String name, boolean online, OffsetDateTime lastSeenAt, boolean active) {}
 
     private final Tickets tickets;
     private final TicketDesk desk;
     private final Clients clients;
     private final JdbcClient jdbc;
+    private final StaffAccounts accounts;
 
-    StaffController(Tickets tickets, TicketDesk desk, Clients clients, JdbcClient jdbc) {
+    StaffController(Tickets tickets, TicketDesk desk, Clients clients, JdbcClient jdbc, StaffAccounts accounts) {
         this.tickets = tickets;
         this.desk = desk;
         this.clients = clients;
         this.jdbc = jdbc;
+        this.accounts = accounts;
     }
 
     /** Sent about once a minute while a staff page is open. accepting left out keeps the switch as it is. Real time, not the demo clock. */
@@ -81,9 +88,11 @@ class StaffController {
     @GetMapping("/api/v1/care/support/staff")
     @PreAuthorize("hasAnyRole('SUPPORT', 'ADMIN')")
     List<StaffMember> staff() {
-        return jdbc.sql("""
+        List<StaffRow> rows = jdbc.sql("""
                 SELECT account_id, name, accepting AND last_seen_at > real_now() - interval '90 seconds' AS online, last_seen_at FROM support_staff
-                ORDER BY online DESC, name""").query(StaffMember.class).list();
+                ORDER BY online DESC, name""").query(StaffRow.class).list();
+        // shortcut: asks identity one by one, fine for a handful of staff; ask for all at once when there are dozens.
+        return rows.stream().map(s -> new StaffMember(s.accountId(), s.name(), s.online(), s.lastSeenAt(), accounts.active(s.accountId()))).toList();
     }
 
     /** Codes, subjects and states of every request; the conversation itself follows TicketDesk.readable. */
@@ -115,6 +124,7 @@ class StaffController {
     @PostMapping("/api/v1/care/support/tickets/{id}/transfer")
     @PreAuthorize("hasAnyRole('SUPPORT', 'ADMIN')")
     StaffTicket transfer(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody TransferRequest r) {
+        if (r.toStaffId() != null && !accounts.active(r.toStaffId())) throw new ApiException(HttpStatus.CONFLICT, "STAFF_DISABLED", "Tài khoản nhân viên này đã bị khóa, bạn chọn người khác");
         desk.transfer(id, Caller.of(jwt), r.version(), r.toStaffId(), r.note().strip());
         return ticket(id);
     }

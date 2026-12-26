@@ -17,6 +17,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -66,6 +67,7 @@ import vn.giasu.care.Clients.CaseRef;
 import vn.giasu.care.Clients.CaseState;
 import vn.giasu.care.Clients.Links;
 import vn.giasu.common.security.JwtIssuer;
+import vn.giasu.common.security.StaffAccounts;
 import vn.giasu.common.time.DemoJob;
 import vn.giasu.common.web.ApiException;
 
@@ -81,6 +83,7 @@ class CareApiPostgresTest {
     @Autowired JdbcClient jdbc;
     @MockitoBean Clients clients;
     @MockitoBean Notifier notifier;
+    @MockitoBean StaffAccounts accounts;
     @Autowired JsonMapper json;
     MockMvc mvc;
     final UUID support = UUID.randomUUID();
@@ -89,6 +92,7 @@ class CareApiPostgresTest {
     void setUp() {
         mvc = MockMvcBuilders.webAppContextSetup(context)
                 .addFilters(context.getBean("springSecurityFilterChain", jakarta.servlet.Filter.class)).build();
+        when(accounts.active(any())).thenReturn(true);
     }
 
     ResultActions call(MockHttpServletRequestBuilder req, UUID id, String role, String json) throws Exception {
@@ -438,6 +442,45 @@ class CareApiPostgresTest {
         assertEquals(0, jdbc.sql("SELECT count(*) FROM ticket_messages WHERE body = 'b.pdf'").query(Integer.class).single());
     }
 
+    /** CS-16: 90 days after the last of three: the request, its period and the cases of that period are over. */
+    @Test
+    void filesLoseTheirContentNinetyDaysAfterEverythingIsOver() throws Exception {
+        UUID learner = UUID.randomUUID(), plan = UUID.randomUUID();
+        when(clients.links(any(), eq(plan), any(), any())).thenReturn(new Links(plan, null, null));
+        String linked = claimed(learner, support, "\"planId\":\"" + plan + "\"");
+        String alone = claimed(UUID.randomUUID(), support, "");
+        String old = claimed(UUID.randomUUID(), support, "");
+        for (String id : List.of(linked, alone, old)) upload(id, support, UUID.randomUUID(), "biên lai.pdf", "%PDF-1.7".getBytes()).andExpect(status().isOk());
+        DemoJob job = context.getBean(DemoJob.class);
+
+        job.afterJump();
+        assertEquals(List.of(true, true, true), List.of(kept(linked), kept(alone), kept(old))); // still open
+        for (String id : List.of(linked, alone, old)) set(id, "status = 'CLOSED', closed_at = app_now() - interval '89 days'");
+        job.afterJump();
+        assertEquals(List.of(true, true, true), List.of(kept(linked), kept(alone), kept(old)));
+
+        for (String id : List.of(linked, alone, old)) set(id, "closed_at = app_now() - interval '91 days'");
+        set(old, "case_id = gen_random_uuid()"); // a case, but not of which period
+        doThrow(new ResourceAccessException("down")).when(clients).settledPlans(any());
+        job.afterJump();
+        assertEquals(List.of(true, true), List.of(kept(linked), kept(old)));
+        doReturn(Map.of()).when(clients).settledPlans(any()); // the period runs, or a case waits for its decision
+        job.afterJump();
+        assertEquals(List.of(true, false, true), List.of(kept(linked), kept(alone), kept(old)));
+        doReturn(Map.of(plan, OffsetDateTime.now().minusDays(89))).when(clients).settledPlans(any()); // appealed and decided again since
+        job.afterJump();
+        assertEquals(true, kept(linked));
+        doReturn(Map.of(plan, OffsetDateTime.now().minusDays(91))).when(clients).settledPlans(any());
+        job.afterJump();
+        assertEquals(List.of(false, true), List.of(kept(linked), kept(old)));
+
+        String file = JsonPath.read(thread(linked, learner, "LEARNER").andExpect(jsonPath("$.messages[2].file.name").value("biên lai.pdf")).andExpect(jsonPath("$.messages[2].file.size").value(8))
+                .andExpect(jsonPath("$.messages[2].file.purgedAt").isNotEmpty()).andReturn().getResponse().getContentAsString(), "$.messages[2].file.id");
+        call(get("/api/v1/care/files/" + file), learner, "LEARNER", null).andExpect(status().isGone()).andExpect(jsonPath("$.code").value("FILE_PURGED"));
+    }
+
+    boolean kept(String id) { return jdbc.sql("SELECT data IS NOT NULL AND purged_at IS NULL FROM ticket_files WHERE ticket_id = ?").param(UUID.fromString(id)).query(Boolean.class).single(); }
+
     /** CS-14: the words of both sides and nothing else, for whoever is in charge. */
     @Test
     void aiReadsOnlyTheWordsAndOnlyForTheStaffInCharge() throws Exception {
@@ -477,6 +520,19 @@ class CareApiPostgresTest {
         author(id, "reopen", learner, "{\"reason\":\"Muộn\"}").andExpect(jsonPath("$.code").value("REOPEN_EXPIRED"));
         job.runDue();
         assertEquals("CLOSED", state(id));
+    }
+
+    /** CS-16: a disabled staff account is out with a token that is still valid, and is given no more work. */
+    @Test
+    void disabledStaffAreOutAndGetNoRequests() throws Exception {
+        UUID gone = UUID.randomUUID();
+        staff(gone, "0 seconds");
+        String id = claimed(UUID.randomUUID(), support, "");
+        when(accounts.active(gone)).thenReturn(false);
+        call(get("/api/v1/care/support/tickets"), gone, "SUPPORT", null).andExpect(status().isUnauthorized());
+        call(get("/api/v1/care/support/staff"), support, "SUPPORT", null).andExpect(jsonPath("$[?(@.accountId == '" + gone + "')].active").value(false));
+        step(id, "transfer", support, "\"toStaffId\":\"" + gone + "\",\"note\":\"Nhờ bạn\"").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("STAFF_DISABLED"));
+        assertEquals(support, value("assignee_id", id, UUID.class));
     }
 
     /** CS-15: a first answer counts for who gave it, the rest for who ended the request; staff see one line, their own. */
