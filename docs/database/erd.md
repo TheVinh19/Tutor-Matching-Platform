@@ -655,8 +655,8 @@ erDiagram
         timestamptz changed_at
     }
     ai_features {
-        varchar(20) feature PK "CHAT | GENERATE | EDIT | REVIEW | REPORT | PRACTICE | EXPLAIN"
-        varchar(8) role PK "LEARNER | TUTOR"
+        varchar(20) feature PK "CHAT | GENERATE | EDIT | REVIEW | REPORT | PRACTICE | EXPLAIN | SUPPORT_REPLY | SUPPORT_SUMMARY | SUPPORT_TRIAGE | SUPPORT_FAQ"
+        varchar(8) role PK "LEARNER | TUTOR | SUPPORT"
         boolean enabled
         integer daily_limit
         integer max_items "nullable"
@@ -664,7 +664,7 @@ erDiagram
     }
     ai_prompts {
         uuid id PK
-        varchar(20) feature "CHAT | GENERATE | EDIT | REVIEW | REPORT | PRACTICE | EXPLAIN"
+        varchar(20) feature "CHAT | GENERATE | EDIT | REVIEW | REPORT | PRACTICE | EXPLAIN | SUPPORT_REPLY | SUPPORT_SUMMARY | SUPPORT_TRIAGE | SUPPORT_FAQ"
         integer version
         varchar(4000) guidance
         varchar(8) status "DRAFT | ACTIVE | ARCHIVED"
@@ -729,7 +729,7 @@ erDiagram
     ai_logs {
         bigint id PK
         uuid user_id
-        varchar(20) feature "CHAT | GENERATE | EDIT | REVIEW | REPORT | PRACTICE | EXPLAIN | TEST"
+        varchar(20) feature "CHAT | GENERATE | EDIT | REVIEW | REPORT | PRACTICE | EXPLAIN | TEST | SUPPORT_REPLY | SUPPORT_SUMMARY | SUPPORT_TRIAGE | SUPPORT_FAQ"
         varchar(20) provider
         varchar(100) model
         text prompt_masked "đã che thông tin cá nhân"

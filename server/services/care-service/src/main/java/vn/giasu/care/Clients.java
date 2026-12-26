@@ -55,10 +55,12 @@ public class Clients {
         this.tutor = clients.create(tutorUrl, READ);
     }
 
-    /** Null when identity does not answer: the name only helps staff to search. */
-    public String accountName(UUID accountId) {
+    /** Null when none was given or the service does not answer. A tutor's name is in their profile, not in their account. */
+    public String accountName(UUID accountId, String role) {
+        boolean tutors = "TUTOR".equals(role);
         try {
-            AccountName account = identity.get().uri("/api/v1/identity/internal/accounts/{id}/support-view", accountId).retrieve().body(AccountName.class);
+            AccountName account = (tutors ? tutor : identity).get()
+                    .uri(tutors ? "/api/v1/tutors/internal/profiles/{id}" : "/api/v1/identity/internal/accounts/{id}/support-view", accountId).retrieve().body(AccountName.class);
             return account == null ? null : account.fullName();
         } catch (RestClientException e) {
             log.warn("Name of the author not read: {}", e.getClass().getSimpleName());

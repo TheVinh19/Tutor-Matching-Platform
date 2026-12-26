@@ -8,6 +8,7 @@ import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import vn.giasu.care.tickets.TicketViews.Words;
 import vn.giasu.common.web.ApiException;
 
 /** Rows of a support request. Every write of a message locks the request first, so message ids appear in order and can be used as a cursor. */
@@ -111,6 +112,13 @@ class Tickets {
                             rs.getObject("created_at", OffsetDateTime.class),
                             file == null ? null : new FileInfo(file, rs.getString("name"), rs.getString("mime"), rs.getInt("size")));
                 }).list();
+    }
+
+    /** What people and the assistant wrote, without files and the fixed lines: the latest 200, oldest first. */
+    List<Words> words(UUID ticketId) {
+        return jdbc.sql("""
+                SELECT m.author_role AS role, m.body AS text FROM ticket_messages m WHERE m.ticket_id = ? AND m.author_role <> 'SYSTEM'
+                AND NOT EXISTS (SELECT 1 FROM ticket_files f WHERE f.message_id = m.id) ORDER BY m.id DESC LIMIT 200""").param(ticketId).query(Words.class).list().reversed();
     }
 
     long lastFromAuthor(UUID ticketId) {

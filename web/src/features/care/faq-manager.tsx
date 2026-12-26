@@ -24,9 +24,10 @@ export function CategorySelect(props: Omit<React.ComponentProps<typeof NativeSel
 
 /**
  * Creates (no id) or changes one entry. Published ones are public and feed the AI assistant. Money, penalties, rank and disputes: staff save
- * a draft, an admin publishes it; care-service decides, this form only does not offer what it would refuse.
+ * a draft, an admin publishes it; care-service decides, this form only does not offer what it would refuse. draftOnly: written by AI, so it is
+ * saved as a draft first and published from the list, after somebody has read it again.
  */
-export function FaqForm({ draft, admin, onSaved }: { draft: FaqDraft; admin?: boolean; onSaved: () => void }) {
+export function FaqForm({ draft, admin, draftOnly, onSaved }: { draft: FaqDraft; admin?: boolean; draftOnly?: boolean; onSaved: () => void }) {
   const [f, setF] = useState(draft);
   const [checked, setChecked] = useState(false);
   const act = useAction();
@@ -46,15 +47,15 @@ export function FaqForm({ draft, admin, onSaved }: { draft: FaqDraft; admin?: bo
         <Field label="Danh mục"><CategorySelect value={f.category} onChange={(e) => setF({ ...f, category: e.target.value as TicketCategory })} /></Field>
         <Field label="Từ khóa" optional><Input maxLength={300} placeholder="đổi lịch, hủy buổi" value={f.tags} onChange={(e) => setF({ ...f, tags: e.target.value })} /></Field>
       </div>
-      {f.sourceTicketId && !published && (
+      {f.sourceTicketId && !published && !draftOnly && (
         <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={checked} onChange={(e) => setChecked(e.target.checked)} />
           Đã bỏ tên người, số tiền, mã giao dịch và chi tiết riêng (cần cho việc xuất bản)</label>
       )}
-      {!mayPublish && <p className="text-sm text-muted-foreground">Nội dung về tiền, vi phạm, Hạng và tranh chấp do Quản trị viên xuất bản. Bạn lưu bản nháp để chờ duyệt.</p>}
+      {!mayPublish && !draftOnly && <p className="text-sm text-muted-foreground">Nội dung về tiền, vi phạm, Hạng và tranh chấp do Quản trị viên xuất bản. Bạn lưu bản nháp để chờ duyệt.</p>}
       <ErrorBox error={act.error} />
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" variant={published ? "default" : "outline"} disabled={act.pending || (published && !mayPublish)}>{published ? "Lưu" : draft.status === "HIDDEN" ? "Lưu, vẫn ẩn" : "Lưu bản nháp"}</Button>
-        {!published && mayPublish && (
+        <Button type="submit" variant={published || draftOnly ? "default" : "outline"} disabled={act.pending || (published && !mayPublish)}>{published ? "Lưu" : draft.status === "HIDDEN" ? "Lưu, vẫn ẩn" : "Lưu bản nháp"}</Button>
+        {!published && mayPublish && !draftOnly && (
           <Button type="button" disabled={act.pending || !f.question.trim() || !f.answer.trim() || (!!f.sourceTicketId && !checked)} onClick={() => void save("PUBLISHED")}>Xuất bản</Button>
         )}
         {published && mayPublish && <Button type="button" variant="outline" disabled={act.pending} onClick={() => void save("HIDDEN")}>Ẩn câu này</Button>}

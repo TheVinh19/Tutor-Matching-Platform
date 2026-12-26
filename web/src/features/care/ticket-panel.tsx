@@ -8,9 +8,10 @@ import { ErrorBox, Field, NativeSelect, ReasonAction, StatusBadge, TabBar, useAc
 import { Modal } from "@/components/modal";
 import { CASE_STATUS, PARTY_LABEL, TICKET_CATEGORY, TICKET_PRIORITY, TICKET_STATUS } from "@/config/labels";
 import { CATEGORY_GROUPS, lookupSections, PRIORITIES, REPLY_TEMPLATES } from "@/config/support";
-import { dueText, matches } from "@/features/care/conversation";
+import { AiSummary, ReplyDraft, Simulated, useSupportAi } from "@/features/care/ai-help";
+import { addText, dueText, matches } from "@/features/care/conversation";
 import { Composer, Conversation, type Note } from "@/features/care/conversation-view";
-import { CategorySelect, FaqForm, NEW_FAQ } from "@/features/care/faq-manager";
+import { CategorySelect, FaqForm, NEW_FAQ, type FaqDraft } from "@/features/care/faq-manager";
 import { Lookup } from "@/features/care/lookup";
 import { TicketLineView } from "@/features/care/ticket-line";
 import { useThread } from "@/features/care/use-thread";
@@ -18,7 +19,7 @@ import { useLoad } from "@/hooks/use-load";
 import { api, ApiError, fmtDateTime } from "@/lib/api";
 import { appNow } from "@/lib/app-time";
 import { cn } from "@/lib/utils";
-import type { PublicFaq, StaffMember, StaffThread, StaffTicket, TicketCategory, TicketEvent, TicketLine, TicketPriority } from "@/types/api";
+import type { AiFaqDraft, AiFeature, AiTriage, PublicFaq, StaffMember, StaffThread, StaffTicket, TicketCategory, TicketEvent, TicketLine, TicketPriority } from "@/types/api";
 
 const EVENT: Record<string, string> = {
   CLAIMED: "Nhận yêu cầu", TAKEN_OVER: "Nhận thay", TRANSFERRED: "Chuyển người", RELEASED: "Trả về hàng chờ", NOTE: "Ghi chú", CLASSIFIED: "Phân loại lại", PRIORITY: "Đổi mức ưu tiên",
@@ -41,7 +42,9 @@ export function TicketPanel({ id, me, admin = false, onOpen, onChanged }: { id: 
   const [tab, setTab] = useState<"REPLY" | "NOTE">(admin ? "NOTE" : "REPLY");
   const [info, setInfo] = useState(false);
   const [picking, setPicking] = useState(false);
+  const [drafting, setDrafting] = useState(false);
   const act = useAction();
+  const ai = useSupportAi(!admin);
   const { view, error, poll } = thread;
   if (!view) return error ? <ErrorBox error={error} onRetry={() => void poll()} /> : <p role="status" className="p-3 text-sm text-muted-foreground">Đang tải hội thoại…</p>;
   const { ticket, events } = view;
@@ -84,7 +87,7 @@ export function TicketPanel({ id, me, admin = false, onOpen, onChanged }: { id: 
           </div>
         </div>
         {error && <p role="alert" className="bg-warning-soft px-3 py-2 text-sm text-warning">{lost ? error.message : "Mất kết nối, đang thử lại. Nội dung bạn gõ vẫn còn."}</p>}
-        <Conversation className="h-[50dvh] min-h-64 lg:h-[calc(100dvh-26rem)]" messages={thread.messages} pending={thread.pending} notes={notes} mine={(r) => r === "SUPPORT"} name={name}
+        <Conversation className={drafting && tab === "REPLY" ? "h-64" : "h-[50dvh] min-h-64 lg:h-[calc(100dvh-26rem)]"} messages={thread.messages} pending={thread.pending} notes={notes} mine={(r) => r === "SUPPORT"} name={name}
           more={thread.more} onOlder={thread.loadOlder} onRetry={thread.retry} onDrop={(p) => { thread.drop(p); if (!p.file) { setTab("REPLY"); setReply((now) => (now ? `${p.body}\n${now}` : p.body)); } }} />
         {act.error && <div className="px-3 pb-3"><ErrorBox error={act.error} /></div>}
         {!admin && !lost && !t.assigneeId && open && <div className="border-t p-3"><Button disabled={act.pending} onClick={() => void step("/claim")}>Nhận yêu cầu</Button></div>}
@@ -97,9 +100,11 @@ export function TicketPanel({ id, me, admin = false, onOpen, onChanged }: { id: 
         {canWrite && (
           <div>
             {!admin && <div className="px-3 [&>div]:mb-2"><TabBar tabs={[["REPLY", "Trả lời"], ["NOTE", "Ghi chú nội bộ"]]} value={tab} onChange={setTab} /></div>}
+            {tab === "REPLY" && drafting && <ReplyDraft ticketId={id} text={reply} onText={setReply} onClose={() => setDrafting(false)} />}
             {tab === "REPLY" ? (
               <Composer text={reply} onText={setReply} label="Trả lời người dùng" placeholder="Người dùng đọc được nội dung này" onFiles={thread.sendFiles} onSend={() => sendReply(false)}>
                 <Button type="button" variant="outline" className="h-9" onClick={() => setPicking(true)}>Mẫu và FAQ</Button>
+                {ai("SUPPORT_REPLY") && <Button type="button" variant="outline" className="h-9" aria-expanded={drafting} onClick={() => setDrafting(!drafting)}>AI soạn</Button>}
                 {(t.status === "IN_PROGRESS" || t.status === "WAITING_USER") && (
                   <Button type="button" variant="outline" className="h-9" disabled={!reply.trim()} onClick={() => sendReply(true)}>Gửi và chờ phản hồi</Button>
                 )}
@@ -126,10 +131,11 @@ export function TicketPanel({ id, me, admin = false, onOpen, onChanged }: { id: 
           {ticket.caseDraft && <p className="mt-1 rounded-lg bg-info-soft px-2.5 py-2 text-info">{ticket.caseConfirming ? "Người dùng đã đồng ý, đang mở vụ việc." : "Đang chờ người dùng đồng ý mở vụ việc."}</p>}
         </div>
         {((mine && open) || admin) && (
-          <Steps ticket={ticket} admin={admin} pending={act.pending} onStep={step}
+          <Steps ticket={ticket} admin={admin} ai={ai} pending={act.pending} onStep={step}
             onReason={(path, body) => change(path === "answer" ? `admin/tickets/${id}/answer` : `support/tickets/${id}/${path}`, { version: t.version, ...body })}
             lastMessageId={thread.messages[thread.messages.length - 1]?.id ?? 0} />
         )}
+        {mine && ai("SUPPORT_SUMMARY") && <div className="border-t pt-3"><AiSummary ticketId={id} purpose="READ" /></div>}
         {((mine && open) || admin) && (
           <div>
             {lookupSections(t.category, t.authorRole, admin).map((s) => (
@@ -145,18 +151,18 @@ export function TicketPanel({ id, me, admin = false, onOpen, onChanged }: { id: 
             {events.map((e) => <li key={e.id}><span className="text-muted-foreground">{fmtDateTime(e.createdAt)} · {who(e)}</span> · {EVENT[e.action] ?? e.action}{e.note && <span className="text-muted-foreground wrap-anywhere">: {eventNote(e)}</span>}</li>)}
           </ul>
         </details>
-        {!admin && (mine || !open) && <MakeFaq ticket={ticket} />}
+        {!admin && (mine || !open) && <MakeFaq ticket={ticket} ai={mine && !open && ai("SUPPORT_FAQ")} />}
       </aside>
       <Modal title="Mẫu và câu hỏi thường gặp" open={picking} onClose={() => setPicking(false)}>
-        <Picker onPick={(text) => { setReply((now) => (now.trim() ? `${now.trimEnd()}\n${text}` : text)); setPicking(false); }} />
+        <Picker onPick={(text) => { setReply((now) => addText(now, text)); setPicking(false); }} />
       </Modal>
     </div>
   );
 }
 
 /** What may be done now. care-service checks the same rules; onReason rejects so that the box with the text stays open. */
-function Steps({ ticket, admin, pending, lastMessageId, onStep, onReason }: {
-  ticket: StaffTicket; admin: boolean; pending: boolean; lastMessageId: number; onStep: (path: string, body?: unknown, method?: string) => Promise<boolean>;
+function Steps({ ticket, admin, ai, pending, lastMessageId, onStep, onReason }: {
+  ticket: StaffTicket; admin: boolean; ai: (feature: AiFeature) => boolean; pending: boolean; lastMessageId: number; onStep: (path: string, body?: unknown, method?: string) => Promise<boolean>;
   onReason: (path: string, body: Record<string, string>) => Promise<unknown>;
 }) {
   const t = ticket.summary;
@@ -175,16 +181,17 @@ function Steps({ ticket, admin, pending, lastMessageId, onStep, onReason }: {
       {!admin && working && !caseOpen && <Button size="sm" onClick={() => { setSure({ category: known ? t.category : "OTHER", lastMessageId }); setModal("RESOLVE"); }}>Đã giải quyết</Button>}
       <Button size="sm" variant="outline" onClick={() => setModal("TRANSFER")}>{t.assigneeId ? "Chuyển người" : "Giao cho nhân viên"}</Button>
       <Button size="sm" variant="outline" onClick={() => setModal("CLASSIFY")}>{admin ? "Mức ưu tiên" : "Phân loại"}</Button>
-      {!admin && working && <ReasonAction label="Chuyển Admin" placeholder="Tóm tắt vấn đề và điều cần Admin quyết định" maxLength={2000} onSubmit={(summary) => onReason("escalate", { summary })} />}
+      {!admin && working && <ReasonAction label="Chuyển Admin" placeholder="Tóm tắt vấn đề và điều cần Admin quyết định" maxLength={2000} onSubmit={(summary) => onReason("escalate", { summary })}
+        help={ai("SUPPORT_SUMMARY") ? (write) => <AiSummary ticketId={t.id} purpose="ADMIN" onText={(text) => write((now) => addText(now, text))} /> : undefined} />}
       {!admin && working && !ticket.caseId && (ticket.sessionId
         ? <ReasonAction label="Đề nghị mở vụ việc" placeholder={`Nội dung khiếu nại. ${t.authorRole === "LEARNER" ? "Gia sư" : "Học sinh"} sẽ đọc được, sau khi người gửi đồng ý`} maxLength={2000} onSubmit={(reason) => onReason("case-draft", { reason })} />
         : <p className="w-full text-xs text-muted-foreground">Gắn một buổi học trước khi đề nghị mở vụ việc.</p>)}
 
       <Modal title={t.assigneeId ? "Chuyển yêu cầu" : "Giao yêu cầu"} open={modal === "TRANSFER"} onClose={() => setModal(null)}>
-        <TransferForm ticket={ticket} mayRelease={working && !caseOpen} onSubmit={(body) => onReason("transfer", body)} onDone={() => setModal(null)} />
+        <TransferForm ticket={ticket} summary={ai("SUPPORT_SUMMARY")} mayRelease={working && !caseOpen} onSubmit={(body) => onReason("transfer", body)} onDone={() => setModal(null)} />
       </Modal>
       <Modal title={admin ? "Mức ưu tiên" : "Phân loại"} open={modal === "CLASSIFY"} onClose={() => setModal(null)}>
-        <ClassifyForm line={t} admin={admin} pending={pending} onSubmit={async (body) => { if (await onStep("", { version: t.version, ...body }, "PATCH")) setModal(null); }} />
+        <ClassifyForm line={t} admin={admin} ai={ai("SUPPORT_TRIAGE")} pending={pending} onSubmit={async (body) => { if (await onStep("", { version: t.version, ...body }, "PATCH")) setModal(null); }} />
       </Modal>
       <Modal title="Kết thúc yêu cầu" open={modal === "RESOLVE" && sure !== null} onClose={() => setModal(null)}>
         {sure && (
@@ -199,7 +206,7 @@ function Steps({ ticket, admin, pending, lastMessageId, onStep, onReason }: {
   );
 }
 
-function TransferForm({ ticket, mayRelease, onSubmit, onDone }: { ticket: StaffTicket; mayRelease: boolean; onSubmit: (body: Record<string, string>) => Promise<unknown>; onDone: () => void }) {
+function TransferForm({ ticket, summary, mayRelease, onSubmit, onDone }: { ticket: StaffTicket; summary: boolean; mayRelease: boolean; onSubmit: (body: Record<string, string>) => Promise<unknown>; onDone: () => void }) {
   const { data, error } = useLoad<StaffMember[]>("/v1/care/support/staff");
   const [to, setTo] = useState("");
   const [note, setNote] = useState("");
@@ -218,21 +225,40 @@ function TransferForm({ ticket, mayRelease, onSubmit, onDone }: { ticket: StaffT
         </NativeSelect>
       </Field>
       <Field label="Ghi chú bàn giao"><Textarea required maxLength={2000} placeholder="Đã làm gì, còn gì cần làm" value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+      {summary && <AiSummary ticketId={ticket.summary.id} purpose="HANDOVER" onText={(text) => setNote((now) => addText(now, text))} />}
       <ErrorBox error={error ?? act.error} />
       <Button type="submit" className="w-fit" disabled={act.pending || !note.trim()}>Chuyển</Button>
     </form>
   );
 }
 
-function ClassifyForm({ line, admin, pending, onSubmit }: { line: TicketLine; admin: boolean; pending: boolean; onSubmit: (body: Record<string, string>) => Promise<void> }) {
+function ClassifyForm({ line, admin, ai, pending, onSubmit }: { line: TicketLine; admin: boolean; ai: boolean; pending: boolean; onSubmit: (body: Record<string, string>) => Promise<void> }) {
   const [subject, setSubject] = useState(line.subject);
   const [category, setCategory] = useState<TicketCategory>(line.category);
   const [priority, setPriority] = useState<TicketPriority>(line.priority);
+  const [advice, setAdvice] = useState<AiTriage | null>(null);
+  const act = useAction();
   const known = CATEGORY_GROUPS.some((g) => g.items.includes(line.category));
   // Only what was changed: care-service raises the priority itself with some categories, unless one is chosen here.
   const changed = { ...(subject.trim() !== line.subject && { subject: subject.trim() }), ...(category !== line.category && { category }), ...(priority !== line.priority && { priority }) };
   return (
     <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); void onSubmit(changed); }}>
+      {ai && (
+        <div className="grid gap-2 text-sm">
+          <Button type="button" size="sm" variant="outline" className="w-fit" disabled={act.pending} onClick={() => void act.run(async () => {
+            const a = await api<AiTriage>("/v1/ai/support/triage", { method: "POST", body: { ticketId: line.id } });
+            setAdvice(a);
+            if (a.category) setCategory(a.category);
+            setPriority(a.priority);
+          })}>{act.pending ? "Đang đọc hội thoại…" : "AI gợi ý"}</Button>
+          {advice && (
+            <p role="status" className="flex flex-wrap items-center gap-1.5">
+              {advice.simulated && <Simulated />} AI đề nghị: {advice.category && `${TICKET_CATEGORY[advice.category]}, `}mức {TICKET_PRIORITY[advice.priority][0].toLowerCase()}. Chưa lưu, bạn kiểm tra rồi bấm Lưu.
+            </p>
+          )}
+          <ErrorBox error={act.error} />
+        </div>
+      )}
       {!admin && (
         <>
           <Field label="Tiêu đề"><Input required maxLength={200} value={subject} onChange={(e) => setSubject(e.target.value)} /></Field>
@@ -271,17 +297,28 @@ function Others({ authorId, current, onOpen }: { authorId: string; current: stri
   );
 }
 
-/** Starts empty: the conversation may hold names and amounts of one person, so nothing of it is copied. */
-function MakeFaq({ ticket }: { ticket: StaffTicket }) {
-  const [open, setOpen] = useState(false);
+/** Starts empty, or from a text by AI: the conversation may hold names and amounts of one person, so nothing of it is copied. */
+function MakeFaq({ ticket, ai }: { ticket: StaffTicket; ai: boolean }) {
+  const [form, setForm] = useState<{ draft: FaqDraft; ai: AiFaqDraft | null } | null>(null);
   const [saved, setSaved] = useState(false);
+  const act = useAction();
   const t = ticket.summary;
-  const category = CATEGORY_GROUPS.some((g) => g.items.includes(t.category)) ? t.category : "OTHER";
+  const empty: FaqDraft = { ...NEW_FAQ, category: CATEGORY_GROUPS.some((g) => g.items.includes(t.category)) ? t.category : "OTHER", sourceTicketId: t.id };
   return (
-    <div className="border-t pt-3">
-      {saved ? <p role="status" className="text-success">Đã lưu vào Kho kiến thức.</p> : <Button size="sm" variant="outline" onClick={() => setOpen(true)}>Tạo FAQ từ yêu cầu</Button>}
-      <Modal wide title="Câu hỏi mới từ yêu cầu" open={open} onClose={() => setOpen(false)}>
-        <FaqForm draft={{ ...NEW_FAQ, category, sourceTicketId: t.id }} onSaved={() => { setOpen(false); setSaved(true); }} />
+    <div className="grid gap-2 border-t pt-3">
+      {saved ? <p role="status" className="text-success">Đã lưu vào Kho kiến thức.</p> : (
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" onClick={() => setForm({ draft: empty, ai: null })}>Tạo FAQ từ yêu cầu</Button>
+          {ai && <Button size="sm" variant="outline" disabled={act.pending} onClick={() => void act.run(async () => {
+            const a = await api<AiFaqDraft>("/v1/ai/support/faq", { method: "POST", body: { ticketId: t.id } });
+            setForm({ draft: { ...empty, question: a.question, answer: a.answer, tags: a.tags }, ai: a });
+          })}>{act.pending ? "Đang soạn…" : "AI soạn nháp FAQ"}</Button>}
+        </div>
+      )}
+      <ErrorBox error={act.error} />
+      <Modal wide title="Câu hỏi mới từ yêu cầu" open={form !== null} onClose={() => setForm(null)}>
+        {form?.ai && <p className="mb-4 flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">{form.ai.simulated && <Simulated />} AI soạn. Bạn sửa, lưu bản nháp, rồi xuất bản ở Kho kiến thức.</p>}
+        {form && <FaqForm draft={form.draft} draftOnly={!!form.ai} onSaved={() => { setForm(null); setSaved(true); }} />}
       </Modal>
     </div>
   );

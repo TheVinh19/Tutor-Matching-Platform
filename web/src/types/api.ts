@@ -357,6 +357,10 @@ export type RatingLine = TicketRating & { ticketId: string; code: string; subjec
 export type PublicFaq = { id: string; question: string; answer: string; tags: string; category: TicketCategory };
 export type FaqStatus = "DRAFT" | "PUBLISHED" | "HIDDEN";
 export type Faq = PublicFaq & { status: FaqStatus; sourceTicketId: string | null; replacesId: string | null; createdAt: string; updatedAt: string };
+/** What AI proposes to staff; nothing is stored until they use it. sources: the rules and FAQ the text rests on. */
+export type AiReplyDraft = { text: string; sources: { type: "FAQ" | "POLICY"; ref: string; title: string; text: string }[]; simulated: boolean };
+export type AiTriage = { category: TicketCategory | null; priority: TicketPriority; simulated: boolean };
+export type AiFaqDraft = { question: string; answer: string; tags: string; simulated: boolean };
 export type FaqGap = { id: number; question: string; reason: "NO_ANSWER" | "UNHELPFUL"; accountId: string | null; resolved: boolean; createdAt: string };
 export type StrikeProposal = {
   id: number; learnerId: string; kind: "SELF_CANCEL" | "NO_SHOW"; sessionId: string | null; reason: string; proposedBy: string | null;
@@ -365,7 +369,7 @@ export type StrikeProposal = {
 
 // ---- P17 ----
 export type AiProvider = "OPENAI" | "GEMINI" | "CLAUDE" | "MOCK";
-export type AiFeature = "CHAT" | "GENERATE" | "EDIT" | "REVIEW" | "REPORT" | "PRACTICE" | "EXPLAIN" | "TEST";
+export type AiFeature = "CHAT" | "GENERATE" | "EDIT" | "REVIEW" | "REPORT" | "PRACTICE" | "EXPLAIN" | "TEST" | "SUPPORT_REPLY" | "SUPPORT_SUMMARY" | "SUPPORT_TRIAGE" | "SUPPORT_FAQ";
 /** INVALID: the model answered in the wrong form. */
 export type AiCallStatus = "OK" | "ERROR" | "INVALID" | "BLOCKED";
 /** TEST_ACCOUNTS: only the accounts an admin named reach the real provider, all others get the mock. */
@@ -400,7 +404,7 @@ export type AiLogPage = { items: AiLog[]; page: number; size: number; total: num
 export type AiUsage = { key: string; total: number; ok: number; error: number; blocked: number; tokensIn: number; tokensOut: number; costUsd: number; unpriced: number };
 export type AiUsageSummary = { from: string; to: string; total: AiUsage; byDay: AiUsage[]; byFeature: AiUsage[] };
 export type AiFeatureRule = {
-  feature: AiFeature; role: "LEARNER" | "TUTOR"; enabled: boolean; dailyLimit: number; maxItems: number | null; maxOutputTokens: number | null;
+  feature: AiFeature; role: "LEARNER" | "TUTOR" | "SUPPORT"; enabled: boolean; dailyLimit: number; maxItems: number | null; maxOutputTokens: number | null;
 };
 /** What a provider's terms say about people under 18. */
 export type AiMinorsRule = "NOT_ALLOWED" | "GUARDIAN_CONSENT" | "SAFEGUARDS" | "NONE";

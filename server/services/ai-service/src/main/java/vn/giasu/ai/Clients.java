@@ -15,7 +15,7 @@ import org.springframework.web.client.RestClientException;
 import vn.giasu.common.security.InternalClients;
 import vn.giasu.common.web.ApiException;
 
-/** Internal calls to care-service: FAQ, gaps and tickets. assessment-service calls this service and is never called back. */
+/** Internal calls to care-service: FAQ, gaps, tickets and what staff read in one. assessment-service calls this service and is never called back. */
 @Component
 public class Clients {
     private static final Logger log = LoggerFactory.getLogger(Clients.class);
@@ -27,6 +27,11 @@ public class Clients {
     record TicketRequest(UUID authorId, String authorRole, String body, UUID sourceRef, List<SentTurn> turns) {}
     @JsonIgnoreProperties(ignoreUnknown = true)
     record TicketRef(UUID id) {}
+    /** authorName: only to be hidden in the words. categories: the codes this request may have. */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record Transcript(String category, String status, String authorRole, String authorName, List<String> categories, List<Words> messages) {}
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record Words(String role, String text) {}
 
     private final RestClient care;
 
@@ -48,6 +53,19 @@ public class Clients {
             care.post().uri("/api/v1/care/internal/faq-gaps").body(new Gap(question, reason, accountId)).retrieve().toBodilessEntity();
         } catch (RestClientException e) {
             log.warn("FAQ gap not reported: {}", e.getMessage());
+        }
+    }
+
+    /** The words of a request, for the staff member in charge of it: 403 NOT_ASSIGNEE for anybody else. */
+    public Transcript transcript(UUID ticketId, UUID staffId) {
+        try {
+            return care.get().uri("/api/v1/care/internal/tickets/{id}/transcript?staffId={staff}", ticketId, staffId).retrieve().body(Transcript.class);
+        } catch (HttpClientErrorException.Forbidden e) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "NOT_ASSIGNEE", "Bạn không phụ trách yêu cầu này");
+        } catch (HttpClientErrorException.NotFound e) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "TICKET_NOT_FOUND", "Không tìm thấy yêu cầu hỗ trợ");
+        } catch (RestClientException e) {
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "CARE_UNAVAILABLE", "Chưa đọc được hội thoại, vui lòng thử lại");
         }
     }
 

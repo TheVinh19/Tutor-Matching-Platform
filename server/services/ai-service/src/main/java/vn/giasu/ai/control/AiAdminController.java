@@ -53,7 +53,7 @@ class AiAdminController {
                          @NotNull @Min(1) @Max(8192) Integer maxTokens, @NotNull @Min(1) @Max(10000) Integer dailyLimitPerUser,
                          @NotNull Boolean enabled, @NotNull Scope rollout, @NotNull Boolean hasMinors,
                          @DecimalMin("0.01") @DecimalMax("100000") @Digits(integer = 6, fraction = 2) BigDecimal dailyCostLimitUsd) {}
-    record FeatureRequest(@NotNull AiFeature feature, @NotNull @Pattern(regexp = "LEARNER|TUTOR") String role, @NotNull Boolean enabled,
+    record FeatureRequest(@NotNull AiFeature feature, @NotNull @Pattern(regexp = "LEARNER|TUTOR|SUPPORT") String role, @NotNull Boolean enabled,
                           @NotNull @Min(1) @Max(10000) Integer dailyLimit, @Min(1) @Max(50) Integer maxItems, @Min(256) @Max(65536) Integer maxOutputTokens) {}
     /** With a provider: these settings, temperature left out for the model's own. Without: the saved ones. guidance: tried with the fixed rules. */
     record PromptRequest(@NotBlank @Size(max = 4000) String prompt, AiProvider provider, @Size(max = 100) String model,
@@ -112,9 +112,11 @@ class AiAdminController {
         Config c = settings.current();
         int used = limits.usedToday(caller(jwt));
         List<State> features = limits.states(caller(jwt), jwt.getClaimAsString("role"));
-        boolean asked = rollout.needsConsent(c, caller(jwt));
+        boolean mockOnly = !features.isEmpty() && features.stream().allMatch(f -> f.feature().mockOnly());
+        boolean asked = !mockOnly && rollout.needsConsent(c, caller(jwt));
         boolean blocked = limits.isBlocked(caller(jwt));
-        return new StatusView(c.enabled() && !blocked, !c.enabled() ? AiLimits.DISABLED : blocked ? AiLimits.BLOCKED : null, !asked && rollout.pick(c, caller(jwt)).simulated(),
+        return new StatusView(c.enabled() && !blocked, !c.enabled() ? AiLimits.DISABLED : blocked ? AiLimits.BLOCKED : null,
+                mockOnly || !asked && rollout.pick(c, caller(jwt)).simulated(),
                 asked && !features.isEmpty(), c.dailyLimitPerUser(), used, Math.max(0, c.dailyLimitPerUser() - used), AiLimits.resetAt(), features,
                 limits.held(caller(jwt)));
     }

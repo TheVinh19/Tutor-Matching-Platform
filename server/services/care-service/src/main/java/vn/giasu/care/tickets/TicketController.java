@@ -9,6 +9,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.OffsetDateTime;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -35,6 +36,7 @@ import vn.giasu.care.tickets.TicketViews.AuthorTicket;
 import vn.giasu.care.tickets.TicketViews.Rating;
 import vn.giasu.care.tickets.TicketViews.StaffThread;
 import vn.giasu.care.tickets.TicketViews.StaffTicket;
+import vn.giasu.care.tickets.TicketViews.Transcript;
 import vn.giasu.care.tickets.Tickets.Message;
 import vn.giasu.care.tickets.Tickets.Row;
 import vn.giasu.common.time.AppTime;
@@ -97,7 +99,7 @@ class TicketController {
         Links links = links(author.id(), r.planId(), r.sessionId(), r.chargeId());
         String body = r.body().strip();
         String subject = r.subject() == null || r.subject().isBlank() ? firstLine(body) : r.subject().strip();
-        UUID id = desk.create(author.id(), author.role(), clients.accountName(author.id()),
+        UUID id = desk.create(author.id(), author.role(), clients.accountName(author.id(), author.role()),
                 new NewTicket(r.clientId(), r.source().name(), category, subject, body, links, r.previousId(), null, TRUE.equals(r.force()), List.of()));
         return AuthorTicket.of(tickets.get(id));
     }
@@ -193,9 +195,18 @@ class TicketController {
     @PostMapping("/api/v1/care/internal/tickets")
     TicketRef fromAssistant(@Valid @RequestBody InternalTicketRequest r) {
         String body = r.body().strip();
-        return new TicketRef(desk.create(r.authorId(), r.authorRole().name(), clients.accountName(r.authorId()),
+        return new TicketRef(desk.create(r.authorId(), r.authorRole().name(), clients.accountName(r.authorId(), r.authorRole().name()),
                 new NewTicket(null, "CHATBOT", Category.OTHER, firstLine(body), body, new Links(null, null, null), null, r.sourceRef(), true,
                         r.turns() == null ? List.of() : r.turns())));
+    }
+
+    /** For the AI of staff, on behalf of this staff member: 403 unless they are in charge. */
+    @GetMapping("/api/v1/care/internal/tickets/{id}/transcript")
+    Transcript transcript(@PathVariable UUID id, @RequestParam UUID staffId) {
+        Row t = TicketDesk.inCharge(tickets.get(id), new Caller(staffId, "SUPPORT", null));
+        List<String> categories = Arrays.stream(Category.values()).filter(c -> !c.tutorOnly() || "TUTOR".equals(t.authorRole())).map(Enum::name).toList();
+        String name = t.authorName() != null ? t.authorName() : clients.accountName(t.authorId(), t.authorRole()); // may have been given since
+        return new Transcript(t.category(), t.status(), t.authorRole(), name, categories, tickets.words(id));
     }
 
     private Links links(UUID author, UUID plan, UUID session, UUID charge) {

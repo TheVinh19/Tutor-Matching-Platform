@@ -31,6 +31,10 @@ public class MockAi {
             case EXPLAIN, PRACTICE_ASK -> MockReport.explain(p.data(), message(asked));
             case CHAT -> MockChat.answer(p.data());
             case CHAT_CLASSIFY -> MockChat.classify(message(asked));
+            case SUPPORT_REPLY -> MockSupport.reply(p.data());
+            case SUPPORT_SUMMARY -> MockSupport.summary(p.data(), message(asked));
+            case SUPPORT_TRIAGE -> MockSupport.triage(message(asked));
+            case SUPPORT_FAQ -> MockSupport.faq(p.data());
             case TEST -> REPLY;
         };
         // Roughly 4 characters per token, so the usage figures are not empty in a demo.

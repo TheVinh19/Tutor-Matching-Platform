@@ -4,6 +4,7 @@ Chăm sóc khách hàng theo P18, vai trò `SUPPORT` (nhân viên CSKH). Cổng 
 
 - `tickets/`: yêu cầu hỗ trợ là một hội thoại. `TicketFlow` là bảng chuyển trạng thái, `TicketDesk` giữ mọi bước ghi (khóa dòng yêu cầu trước), `TicketViews` tách kiểu trả về của người gửi và nhân viên. `Files` lưu tệp trong database, trần tổng `CARE_FILES_MAX_TOTAL_BYTES` (mặc định 2 GB).
 - `LookupController`: nhân viên phụ trách xem dữ liệu của người gửi theo nhóm vấn đề, mỗi lần gọi ghi `support_access_log`.
+- `TicketController.transcript` (nội bộ): phần chữ của một yêu cầu cho AI của nhân viên phụ trách. Thêm trường vào `TicketViews.Transcript` là đưa dữ liệu đó cho AI.
 - `CaseSync`: mở vụ việc ở booking sau khi người gửi đồng ý, nhận `CaseDecided`/`CaseAppealed`, hỏi lại booking theo chu kỳ. `TicketJob`: tự giải quyết và tự đóng sau 7 ngày.
 - `faq/`: FAQ bắt đầu là bản nháp; nhóm tiền, vi phạm, Hạng, tranh chấp do admin xuất bản. Bản đã xuất bản hiện ở `/help` và là nguồn của trợ lý AI; câu trợ lý chưa trả lời được về thành danh sách cần bổ sung.
 - Giờ thật (`real_now()` trong SQL) chỉ dùng cho trạng thái trực tuyến và chờ booking; còn lại theo `app_now()`. Giới hạn tần suất nằm trong bộ nhớ, đủ cho một bản chạy.

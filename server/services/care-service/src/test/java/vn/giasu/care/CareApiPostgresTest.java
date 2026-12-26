@@ -1,6 +1,7 @@
 package vn.giasu.care;
 
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasItems;
@@ -435,6 +436,24 @@ class CareApiPostgresTest {
         }
         assertEquals(1, jdbc.sql("SELECT count(*) FROM ticket_files WHERE ticket_id = ?").param(UUID.fromString(id)).query(Integer.class).single());
         assertEquals(0, jdbc.sql("SELECT count(*) FROM ticket_messages WHERE body = 'b.pdf'").query(Integer.class).single());
+    }
+
+    /** CS-14: the words of both sides and nothing else, for whoever is in charge. */
+    @Test
+    void aiReadsOnlyTheWordsAndOnlyForTheStaffInCharge() throws Exception {
+        UUID learner = UUID.randomUUID();
+        when(clients.accountName(learner, "LEARNER")).thenReturn(null, "Nguyễn Văn An"); // given after the request was opened
+        String id = claimed(learner, support, "\"category\":\"REFUND\",\"subject\":\"TIEU DE\"");
+        call(post("/api/v1/care/support/tickets/" + id + "/notes"), support, "SUPPORT", "{\"note\":\"BI MAT\"}").andExpect(status().isOk());
+        upload(id, learner, UUID.randomUUID(), "bien-lai.pdf", "%PDF-1.7".getBytes()).andExpect(status().isOk());
+        say(id, support, "SUPPORT", "Mình kiểm tra nhé").andExpect(status().isOk());
+        String path = "/api/v1/care/internal/tickets/" + id + "/transcript?staffId=";
+        call(get(path + support), UUID.randomUUID(), "SERVICE", null).andExpect(status().isOk())
+                .andExpect(jsonPath("$.keys()", containsInAnyOrder("category", "status", "authorRole", "authorName", "categories", "messages")))
+                .andExpect(jsonPath("$.messages[*].role", contains("LEARNER", "SUPPORT"))).andExpect(jsonPath("$.messages[*].text", contains("Nhờ hỗ trợ giúp", "Mình kiểm tra nhé")))
+                .andExpect(jsonPath("$.authorName").value("Nguyễn Văn An")).andExpect(jsonPath("$.categories", hasItem("REFUND"))).andExpect(jsonPath("$.categories", not(hasItem("PAYOUT"))));
+        call(get(path + UUID.randomUUID()), UUID.randomUUID(), "SERVICE", null).andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("NOT_ASSIGNEE"));
+        call(get(path + support), support, "SUPPORT", null).andExpect(status().isForbidden());
     }
 
     ResultActions upload(String id, UUID who, UUID clientId, String name, byte[] data) throws Exception {

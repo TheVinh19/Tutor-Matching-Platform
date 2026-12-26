@@ -35,7 +35,7 @@ export function Conversation({ messages, pending, notes = [], mine, name, more, 
   const count = messages.length + pending.length + notes.length;
   useLayoutEffect(() => {
     if (atEnd.current && box.current) box.current.scrollTop = box.current.scrollHeight;
-  }, [count]);
+  }, [count, className]); // className: a lower box would hide the last messages
   // Notes from before the oldest message shown would pile up at the top.
   const from = more && messages.length > 0 ? messages[0].createdAt : "";
   const lines = [
