@@ -25,8 +25,9 @@ public class Clients {
     record Gap(String question, String reason, UUID accountId) {}
     public record SentTurn(String question, String answer) {}
     record TicketRequest(UUID authorId, String authorRole, String body, UUID sourceRef, List<SentTurn> turns) {}
+    /** created: false when care had a request for this sourceRef already; then it took in nothing of what was sent this time. */
     @JsonIgnoreProperties(ignoreUnknown = true)
-    record TicketRef(UUID id) {}
+    public record Opened(UUID id, boolean created) {}
     /** authorName: only to be hidden in the words. categories: the codes this request may have. */
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record Transcript(String category, String status, String authorRole, String authorName, List<String> categories, List<Words> messages) {}
@@ -70,11 +71,9 @@ public class Clients {
     }
 
     /** sourceRef: what the ticket comes from; asked again with the same one, care gives back the ticket it already has. */
-    public UUID openTicket(UUID authorId, String authorRole, String body, UUID sourceRef, List<SentTurn> turns) {
+    public Opened openTicket(UUID authorId, String authorRole, String body, UUID sourceRef, List<SentTurn> turns) {
         try {
-            TicketRef ref = care.post().uri("/api/v1/care/internal/tickets").body(new TicketRequest(authorId, authorRole, body, sourceRef, turns))
-                    .retrieve().body(TicketRef.class);
-            return ref == null ? null : ref.id();
+            return care.post().uri("/api/v1/care/internal/tickets").body(new TicketRequest(authorId, authorRole, body, sourceRef, turns)).retrieve().body(Opened.class);
         } catch (HttpClientErrorException.TooManyRequests e) {
             throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "TOO_MANY_REQUESTS", "Bạn đang có nhiều yêu cầu hỗ trợ, vui lòng nhắn tiếp trong các yêu cầu đó hoặc thử lại sau");
         } catch (RestClientException e) {

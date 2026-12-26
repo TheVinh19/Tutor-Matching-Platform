@@ -10,8 +10,8 @@ public final class PiiMasker {
     private static final Pattern PHONE = Pattern.compile("(?<![\\w+])(?:\\+84|84|0)[ .-]{0,3}[1-9](?:[ .-]{0,3}\\d){8,9}(?!\\d)");
     private static final Pattern WRITTEN_PHONE = Pattern.compile("(?<![\\w+])\\+84[ .-]{0,3}[1-9](?:[ .-]{0,3}\\d){8,9}(?!\\d)");
     private static final Pattern LINK = Pattern.compile("(?i)\\b(?:(?:https?://|www\\.)\\S+|(?:[a-z0-9-]+\\.)+(?:com|vn|net|org|info|io|me|gle|ly)\\b(?:/\\S*)?)");
-    /** An invoice, a transaction, an account: letters and digits in one long word. */
-    private static final Pattern CODE = Pattern.compile("(?i)\\b(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|(?=[a-z]*\\d)(?=\\d*[a-z])[a-z0-9]{10,})\\b");
+    /** An invoice, a transaction, an account: letters and digits in one long word. The code of an invoice may have no digit at all. */
+    private static final Pattern CODE = Pattern.compile("(?i)\\b(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|lumi[0-9a-f]{10}|(?=[a-z]*\\d)(?=\\d*[a-z])[a-z0-9]{10,})\\b");
     /** Groups of digits with the same sign between them. */
     private static final Pattern NUMBER = Pattern.compile("(?<!\\d)\\d+(?:([ .-])\\d+(?:\\1\\d+)*)?");
     /** Written as money (12.000.000) or as a day (26-12-2026). */

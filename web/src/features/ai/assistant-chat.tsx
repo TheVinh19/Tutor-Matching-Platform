@@ -117,6 +117,8 @@ function Turn({ line, answered, ticket, role, busy, onAsk, onLeave, onTerms, onS
 }) {
   const [helpful, setHelpful] = useState(line.helpful);
   const [asking, setAsking] = useState(false);
+  /** Sent before from another device: what was written here did not go along. */
+  const [known, setKnown] = useState(false);
   const { run, pending, error } = useAction();
   const { id, scope, note, sources, related } = line;
   const rate = (value: boolean) => run(async () => { await api(`/v1/ai/chat/turns/${id}/feedback`, { method: "POST", body: { helpful: value } }); setHelpful(value); });
@@ -146,11 +148,11 @@ function Turn({ line, answered, ticket, role, busy, onAsk, onLeave, onTerms, onS
                 </>
               )}
               {helpful === true && <span className="text-muted-foreground">Cảm ơn bạn đã phản hồi.</span>}
-              {ticket ? <span role="status">Đã gửi cho nhân viên. <Link href={`/${role.toLowerCase()}/support/${ticket}`} onClick={onLeave} className="text-primary underline">Xem yêu cầu</Link></span>
+              {ticket ? <span role="status">{known ? "Câu này đã được gửi từ trước. Cần thêm gì, bạn nhắn trong yêu cầu." : "Đã gửi cho nhân viên."} <Link href={`/${role.toLowerCase()}/support/${ticket}`} onClick={onLeave} className="text-primary underline">Xem yêu cầu</Link></span>
                 : <Button size="sm" variant={scope === "ANSWERED" && helpful !== false ? "ghost" : "default"} aria-expanded={asking} onClick={() => setAsking(!asking)}>Gặp nhân viên</Button>}
             </div>
           )}
-          {at && asking && !ticket && <AskStaff at={at} offered={turnsToSend(answered, at)} onSent={onSent} onCancel={() => setAsking(false)} />}
+          {at && asking && !ticket && <AskStaff at={at} turns={answered} onSent={(id, turnIds, created) => { setKnown(!created); onSent(id, turnIds); }} onCancel={() => setAsking(false)} />}
           <ErrorBox error={error} />
         </div>
       )}
@@ -159,7 +161,9 @@ function Turn({ line, answered, ticket, role, busy, onAsk, onLeave, onTerms, onS
 }
 
 /** Shows what staff will receive, to change it first; no request exists before "Gửi cho nhân viên". */
-function AskStaff({ at, offered, onSent, onCancel }: { at: Sendable; offered: Sendable[]; onSent: (ticket: string, ids: string[]) => void; onCancel: () => void }) {
+function AskStaff({ at, turns, onSent, onCancel }: { at: Sendable; turns: Sendable[]; onSent: (ticket: string, ids: string[], created: boolean) => void; onCancel: () => void }) {
+  const [opened] = useState(() => Date.now()); // the list does not change under somebody reading it
+  const offered = turnsToSend(turns, at, opened);
   const [left, setLeft] = useState<string[]>([]);
   const [note, setNote] = useState(at.question);
   const { run, pending, error } = useAction();
@@ -167,8 +171,8 @@ function AskStaff({ at, offered, onSent, onCancel }: { at: Sendable; offered: Se
   useEffect(() => { form.current?.scrollIntoView({ block: "nearest" }); }, []);
   const send = () => run(async () => {
     const turnIds = offered.map((t) => t.id).filter((id) => !left.includes(id));
-    const { ticketId } = await api<{ ticketId: string }>(`/v1/ai/chat/turns/${at.id}/escalate`, { method: "POST", body: { turnIds, note: note.trim() } });
-    onSent(ticketId, [at.id, ...turnIds]);
+    const { ticketId, created } = await api<{ ticketId: string; created: boolean }>(`/v1/ai/chat/turns/${at.id}/escalate`, { method: "POST", body: { turnIds, note: note.trim() } });
+    onSent(ticketId, created ? [at.id, ...turnIds] : [at.id], created);
   });
   return (
     <form ref={form} className="grid gap-3 rounded-lg border p-3" onSubmit={(e) => { e.preventDefault(); void send(); }}>

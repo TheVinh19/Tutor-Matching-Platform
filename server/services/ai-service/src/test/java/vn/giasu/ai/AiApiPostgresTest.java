@@ -24,6 +24,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.ResultActions;
 import tools.jackson.databind.json.JsonMapper;
+import vn.giasu.ai.Clients.Opened;
 import vn.giasu.ai.control.AiClient.Reply;
 import vn.giasu.ai.control.AiClient.Stop;
 
@@ -63,8 +64,10 @@ class AiApiPostgresTest extends AiPostgresTest {
         verify(clients, never()).openTicket(any(), any(), any(), any(), any());
         UUID ticket = UUID.randomUUID();
         when(clients.openTicket(eq(learner), eq("LEARNER"), eq("Mình hỏi khuyến mãi"), eq(UUID.fromString(turn)), argThat(sent -> sent.size() == 2
-                && sent.getFirst().question().startsWith("Gia sư vào lớp trễ") && sent.getLast().question().contains("[PHONE]")))).thenReturn(ticket);
-        for (int i = 0; i < 2; i++) escalate(turn, learner, turn, lateTurn).andExpect(status().isOk()).andExpect(jsonPath("$.ticketId").value(ticket.toString()));
+                && sent.getFirst().question().startsWith("Gia sư vào lớp trễ") && sent.getLast().question().contains("[PHONE]")))).thenReturn(new Opened(ticket, true));
+        for (boolean created : List.of(true, false)) {
+            escalate(turn, learner, turn, lateTurn).andExpect(status().isOk()).andExpect(jsonPath("$.ticketId").value(ticket.toString())).andExpect(jsonPath("$.created").value(created));
+        }
         verify(clients).openTicket(any(), any(), any(), any(), any());
 
         call(post("/api/v1/ai/chat/turns/" + lateTurn + "/feedback"), learner, "LEARNER", "{\"helpful\":false}")
@@ -77,6 +80,19 @@ class AiApiPostgresTest extends AiPostgresTest {
                 .andExpect(jsonPath("$[2].ticketId").value(ticket.toString()));
         call(get("/api/v1/ai/admin/stats"), UUID.randomUUID(), "SUPPORT", null).andExpect(jsonPath("$.escalated").value(2));
         call(get("/api/v1/ai/admin/stats"), learner, "LEARNER", null).andExpect(status().isForbidden());
+    }
+
+    /** Another device was first, with a list of its own: what only this one chose never reached staff. */
+    @Test
+    void onlyWhatStaffReceivedIsMarkedAsSent() throws Exception {
+        UUID learner = UUID.randomUUID();
+        String at = JsonPath.read(ask(learner, "Gia sư vào lớp trễ 15 phút thì sao?"), "$.turnId");
+        String other = JsonPath.read(ask(learner, "Link Google Meet để học online ở đâu?"), "$.turnId");
+        UUID ticket = UUID.randomUUID();
+        when(clients.openTicket(any(), any(), any(), any(), any())).thenReturn(new Opened(ticket, false));
+        escalate(at, learner, at, other).andExpect(status().isOk()).andExpect(jsonPath("$.ticketId").value(ticket.toString())).andExpect(jsonPath("$.created").value(false));
+        call(get("/api/v1/ai/chat/history"), learner, "LEARNER", null).andExpect(jsonPath("$[0].id").value(other)).andExpect(jsonPath("$[0].ticketId").isEmpty())
+                .andExpect(jsonPath("$[1].ticketId").value(ticket.toString()));
     }
 
     /** CS-15: of the questions with an answer or without data; what is out of scope or not understood counts in neither share. */

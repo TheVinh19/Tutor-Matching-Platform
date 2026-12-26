@@ -35,13 +35,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -57,6 +60,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.context.WebApplicationContext;
 import org.testcontainers.junit.jupiter.Container;
@@ -85,6 +90,7 @@ class CareApiPostgresTest {
     @MockitoBean Notifier notifier;
     @MockitoBean StaffAccounts accounts;
     @Autowired JsonMapper json;
+    @Autowired PlatformTransactionManager transactions;
     MockMvc mvc;
     final UUID support = UUID.randomUUID();
 
@@ -259,21 +265,19 @@ class CareApiPostgresTest {
     void sentTwiceIsOneRequestAndASimilarOneIsPointedOut() throws Exception { // TH-10, limits
         UUID learner = UUID.randomUUID();
         String body = "{\"clientId\":\"" + UUID.randomUUID() + "\",\"source\":\"WEB\",\"category\":\"EXAM\",\"subject\":\"Điểm\",\"body\":\"Sai điểm\"}";
-        Set<String> made = ConcurrentHashMap.newKeySet();
-        try (ExecutorService both = Executors.newFixedThreadPool(2)) {
-            for (int i = 0; i < 2; i++) both.submit(() -> made.add(id(call(post("/api/v1/care/tickets"), learner, "LEARNER", body).andExpect(status().isCreated()))));
-        }
-        assertEquals(1, made.size());
+        List<ResultActions> both = atOnce(() -> call(post("/api/v1/care/tickets"), learner, "LEARNER", body));
+        for (ResultActions r : both) r.andExpect(status().isCreated());
+        String made = id(both.getFirst());
+        assertEquals(1, jdbc.sql("SELECT count(*) FROM tickets WHERE author_id = ?").param(learner).query(Integer.class).single());
         create(learner, "LEARNER", "\"category\":\"EXAM\"").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SIMILAR_OPEN"))
-                .andExpect(jsonPath("$.details.id").value(made.iterator().next()));
+                .andExpect(jsonPath("$.details.id").value(made));
         create(learner, "LEARNER", "\"category\":\"EXAM\",\"force\":true").andExpect(status().isCreated());
         for (String category : new String[] { "AI", "PROFILE", "SCHEDULE" }) open(learner, "LEARNER", "\"category\":\"" + category + "\"");
         create(learner, "LEARNER", "\"category\":\"ACCOUNT\"").andExpect(status().isTooManyRequests()).andExpect(jsonPath("$.code").value("TOO_MANY_OPEN"));
-        String done = made.iterator().next();
-        set(done, "status = 'RESOLVED', resolved_at = now()");
+        set(made, "status = 'RESOLVED', resolved_at = now()");
         jdbc.sql("INSERT INTO tickets (id, author_id, author_role, category, subject) VALUES (?, ?, 'LEARNER', 'ACCOUNT', 'x')").params(UUID.randomUUID(), learner).update();
-        author(done, "reopen", learner, "{\"reason\":\"Vẫn lỗi\"}").andExpect(status().isTooManyRequests()).andExpect(jsonPath("$.code").value("TOO_MANY_OPEN"));
-        assertEquals("RESOLVED", state(done));
+        author(made, "reopen", learner, "{\"reason\":\"Vẫn lỗi\"}").andExpect(status().isTooManyRequests()).andExpect(jsonPath("$.code").value("TOO_MANY_OPEN"));
+        assertEquals("RESOLVED", state(made));
         jdbc.sql("UPDATE tickets SET status = 'CLOSED' WHERE author_id = ?").param(learner).update();
         create(learner, "LEARNER", "\"category\":\"ACCOUNT\"").andExpect(status().isTooManyRequests()).andExpect(jsonPath("$.code").value("TOO_MANY_REQUESTS"));
     }
@@ -497,6 +501,17 @@ class CareApiPostgresTest {
                 .andExpect(jsonPath("$.authorName").value("Nguyễn Văn An")).andExpect(jsonPath("$.categories", hasItem("REFUND"))).andExpect(jsonPath("$.categories", not(hasItem("PAYOUT"))));
         call(get(path + UUID.randomUUID()), UUID.randomUUID(), "SERVICE", null).andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("NOT_ASSIGNEE"));
         call(get(path + support), support, "SUPPORT", null).andExpect(status().isForbidden());
+
+        // Passed on while the words are being read: whoever had it before gets nothing.
+        try (ExecutorService reader = Executors.newSingleThreadExecutor()) {
+            Future<ResultActions> read = new TransactionTemplate(transactions).execute(s -> {
+                set(id, "assignee_id = gen_random_uuid()");
+                Future<ResultActions> started = reader.submit(() -> call(get(path + support), UUID.randomUUID(), "SERVICE", null));
+                while (!started.isDone() && jdbc.sql("SELECT count(*) FROM pg_locks WHERE NOT granted").query(Integer.class).single() == 0) Thread.onSpinWait();
+                return started;
+            });
+            read.get().andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("NOT_ASSIGNEE"));
+        }
     }
 
     ResultActions upload(String id, UUID who, UUID clientId, String name, byte[] data) throws Exception {
@@ -634,6 +649,16 @@ class CareApiPostgresTest {
 
     }
 
+    /** Both answers, with the same id; a request that failed fails the test. */
+    List<ResultActions> atOnce(Callable<ResultActions> request) throws Exception {
+        try (ExecutorService both = Executors.newFixedThreadPool(2)) {
+            List<Future<ResultActions>> sent = both.invokeAll(List.of(request, request));
+            List<ResultActions> answers = List.of(sent.getFirst().get(), sent.getLast().get());
+            assertEquals(id(answers.getFirst()), id(answers.getLast()));
+            return answers;
+        }
+    }
+
     ResultActions fromAssistant(UUID asker, UUID turn, String body) throws Exception {
         return call(post("/api/v1/care/internal/tickets"), UUID.randomUUID(), "SERVICE", """
                 {"authorId":"%s","authorRole":"LEARNER","body":"%s","sourceRef":"%s","turns":[{"question":"Đổi giờ học?","answer":"Gửi yêu cầu đổi khung giờ."},
@@ -644,13 +669,13 @@ class CareApiPostgresTest {
     void whatTheAssistantWasAskedBecomesOneRequest() throws Exception { // TH-02
         UUID asker = UUID.randomUUID();
         UUID turn = UUID.randomUUID();
-        // the button pressed on two devices at once
-        Set<String> tickets = ConcurrentHashMap.newKeySet();
-        try (ExecutorService both = Executors.newFixedThreadPool(2)) {
-            for (int i = 0; i < 2; i++) both.submit(() -> tickets.add(id(fromAssistant(asker, turn, "Mình không đổi được giờ").andExpect(status().isOk()))));
-        }
-        assertEquals(1, tickets.size());
-        String id = tickets.iterator().next();
+        // The button pressed on two devices at once: only one is told that its words went in.
+        List<ResultActions> both = atOnce(() -> fromAssistant(asker, turn, "Mình không đổi được giờ"));
+        Set<Boolean> created = new HashSet<>();
+        for (ResultActions r : both) created.add(JsonPath.read(r.andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.created"));
+        assertEquals(Set.of(true, false), created);
+        assertEquals(1, jdbc.sql("SELECT count(*) FROM tickets WHERE source_ref = ?").param(turn).query(Integer.class).single());
+        String id = id(both.getFirst());
         thread(id, asker, "LEARNER").andExpect(jsonPath("$.ticket.source").value("CHATBOT")).andExpect(jsonPath("$.ticket.subject").value("Mình không đổi được giờ"))
                 .andExpect(jsonPath("$.ticket.unread").value(0)).andExpect(jsonPath("$.messages[*].authorRole", contains("LEARNER", "BOT", "LEARNER", "BOT", "LEARNER")))
                 .andExpect(jsonPath("$.messages[1].body").value("Gửi yêu cầu đổi khung giờ.")).andExpect(jsonPath("$.messages[4].body").value("Mình không đổi được giờ"));

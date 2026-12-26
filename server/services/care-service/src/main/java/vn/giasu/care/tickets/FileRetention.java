@@ -34,7 +34,10 @@ class FileRetention {
         this.clients = clients;
     }
 
-    /** An appeal has no time limit, so booking is asked right before each removal. Without an answer nothing goes. */
+    /**
+     * An appeal has no time limit, so booking is asked right before each removal. Without an answer nothing goes.
+     * shortcut: an appeal in the moment between that answer and the update still loses its files, let booking hold the period first if that ever matters.
+     */
     @Scheduled(fixedDelayString = "${care.files.purge-delay:3600000}", initialDelayString = "${care.files.purge-delay:3600000}")
     void purge() {
         OffsetDateTime over = AppTime.now().minusDays(KEEP_DAYS);

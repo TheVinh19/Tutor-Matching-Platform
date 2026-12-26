@@ -15,6 +15,7 @@ import { ANY_DAYS, Chatbot, DayRange, daysQuery, Figures, hours, percent, StaffT
 import { TicketPanel } from "@/features/care/ticket-panel";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtDate, fmtDateTime } from "@/lib/api";
+import { cn } from "@/lib/utils";
 import type { AccessLogLine, AdminAccount, Faq, FaqStatus, RatingLine, StaffMember, StrikeProposal, SupportStats, TicketCategory, TicketLine, TicketStatus } from "@/types/api";
 
 const TABS = [["WAITING", "Chờ Admin"], ["ALL", "Tất cả yêu cầu"], ["STATS", "Số liệu"], ["STAFF", "Nhân viên"], ["FAQ", "Kho kiến thức"], ["RATINGS", "Phản ánh"], ["LOG", "Nhật ký tra cứu"]] as const;
@@ -65,17 +66,17 @@ function Tickets({ view, me, selected, onOpen }: { view: "ADMIN" | "ALL"; me: st
 
 function Stats() {
   const [days, setDays] = useState(ANY_DAYS);
-  const { data: s, error, reload } = useLoad<SupportStats>(`/v1/care/admin/stats?${daysQuery(days)}`);
+  const { data: s, error, loading, reload } = useLoad<SupportStats>(`/v1/care/admin/stats?${daysQuery(days)}`);
   const used = s ? s.storageUsedBytes / s.storageMaxBytes : 0;
   return (
     <div className="grid gap-4">
       <div className="flex flex-wrap items-end gap-3">
         <DayRange days={days} onDays={setDays} />
-        {s && <p className="pb-2 text-sm text-muted-foreground">Yêu cầu tạo từ {fmtDate(s.from)} đến {fmtDate(s.to)}</p>}
+        {s && !error && <p className="pb-2 text-sm text-muted-foreground">Yêu cầu tạo từ {fmtDate(s.from)} đến {fmtDate(s.to)}</p>}
       </div>
       <ErrorBox error={error} onRetry={() => void reload()} />
-      {s && (
-        <>
+      {s && !error && (
+        <div aria-busy={loading} className={cn("grid gap-4", loading && "opacity-60")}>
           {used >= 0.8 && <p role="alert" className="rounded-lg bg-warning-soft px-3 py-2 text-sm text-warning">Tệp đính kèm đã dùng {percent(used)} dung lượng ({fmtBytes(s.storageUsedBytes)} trên {fmtBytes(s.storageMaxBytes)}). Khi đầy, người dùng không gửi được tệp mới.</p>}
           <Figures items={[["Tổng yêu cầu", s.total], ["Phản hồi đầu (giờ hỗ trợ)", hours(s.avgFirstResponseHours)], ["Tỷ lệ quá hạn", percent(s.lateRate)], ["Thời gian giải quyết", hours(s.avgResolveHours)],
             ["Tỷ lệ mở lại", percent(s.reopenRate)], ["Chuyển Admin", s.toAdmin], ["Điểm hài lòng", stars(s.avgStars, s.ratings)], ["Dung lượng tệp", `${fmtBytes(s.storageUsedBytes)} (${percent(used)})`]]} />
@@ -83,7 +84,7 @@ function Stats() {
             <CountTable title="Theo trạng thái" rows={(Object.keys(TICKET_STATUS) as TicketStatus[]).map((k) => [TICKET_STATUS[k][0], s.byStatus[k] ?? 0])} />
             <CountTable title="Theo nhóm vấn đề" rows={(Object.keys(TICKET_CATEGORY) as TicketCategory[]).filter((k) => s.byCategory[k]).map((k) => [TICKET_CATEGORY[k], s.byCategory[k] ?? 0])} />
           </div>
-        </>
+        </div>
       )}
       <StaffTable days={days} />
       <Chatbot days={days} />

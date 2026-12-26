@@ -26,6 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 import vn.giasu.ai.Clients;
+import vn.giasu.ai.Clients.Opened;
 import vn.giasu.ai.Clients.SentTurn;
 import vn.giasu.ai.assistant.Assistant.Note;
 import vn.giasu.ai.assistant.Assistant.Scope;
@@ -51,7 +52,8 @@ class ChatController {
                  OffsetDateTime createdAt) {}
     record Turn(UUID id, UUID conversationId, UUID accountId, String accountRole, String question, String answer, Scope scope, List<Source> sources,
                 Boolean helpful, UUID ticketId, OffsetDateTime createdAt) {}
-    record TicketRef(UUID ticketId) {}
+    /** created: false when this question had been sent before; then nothing of this call reached staff. */
+    record TicketRef(UUID ticketId, boolean created) {}
     /**
      * answeredPercent: of the questions about the platform. The other two: of those that were answered or had no data. selfResolvedPercent is only an
      * estimate, answered with no complaint and no request to staff, because people may leave without a word.
@@ -112,11 +114,12 @@ class ChatController {
         if (Stream.concat(Stream.of(at), sent.stream()).anyMatch(t -> t.scope() == Scope.OUT_OF_SCOPE)) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "OUT_OF_SCOPE", "Câu không phải về Lumi thì không gửi cho nhân viên được");
         }
-        if (at.ticketId() != null) return new TicketRef(at.ticketId());
-        UUID ticket = clients.openTicket(at.accountId(), at.accountRole(), r.note().strip(), id, sent.stream().map(t -> new SentTurn(t.question(), t.answer())).toList());
-        jdbc.sql("UPDATE chat_turns SET ticket_id = :ticket WHERE id IN (:ids) AND ticket_id IS NULL").param("ticket", ticket)
-                .param("ids", Stream.concat(Stream.of(id), sent.stream().map(Turn::id)).toList()).update();
-        return new TicketRef(ticket);
+        if (at.ticketId() != null) return new TicketRef(at.ticketId(), false);
+        Opened ticket = clients.openTicket(at.accountId(), at.accountRole(), r.note().strip(), id, sent.stream().map(t -> new SentTurn(t.question(), t.answer())).toList());
+        // Sent from another device at the same time, with another choice: only what staff received is marked as sent.
+        Stream<UUID> received = ticket.created() ? Stream.concat(Stream.of(id), sent.stream().map(Turn::id)) : Stream.of(id);
+        jdbc.sql("UPDATE chat_turns SET ticket_id = :ticket WHERE id IN (:ids) AND ticket_id IS NULL").param("ticket", ticket.id()).param("ids", received.toList()).update();
+        return new TicketRef(ticket.id(), ticket.created());
     }
 
     @GetMapping("/api/v1/ai/chat/history")

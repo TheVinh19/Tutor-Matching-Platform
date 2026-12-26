@@ -56,6 +56,7 @@ class PiiMaskerTest {
             Thẻ 9704 3600 1234 5678 hoặc 0123.4567.8901     | Thẻ [NUMBER] hoặc [NUMBER]
             Tổng đài 1900 1234                              | Tổng đài [NUMBER]
             Mã LUMI1A2B3C4D5E, giao dịch FT26361234567890   | Mã [CODE], giao dịch [CODE]
+            Mã LUMIABCDEFABCD, lumideadbeefaa               | Mã [CODE], [CODE]
             1f0c2b3a-1111-4222-8333-0123456789ab            | [CODE]
             Xem https://a.vn/x?id=1 và facebook.com/an.ng   | Xem [LINK] và [LINK]
             Trả 12.000.000đ ngày 26-12-2026 lúc 08:30       | Trả 12.000.000đ ngày 26-12-2026 lúc 08:30
