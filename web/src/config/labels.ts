@@ -101,6 +101,8 @@ export const PAYOUT_LINE: Record<PayoutLineResult, [string, Tone]> = {
   PAYOUT: ["Đưa vào lệnh chi", "success"], FEE_ONLY: ["Toàn bộ là phí", "outline"], LOCKED: ["Có vụ việc, hoãn", "destructive"],
   CHANGED: ["Đã đổi kết quả, hoãn", "warning"], NO_ACCOUNT: ["Thiếu tài khoản nhận", "warning"],
 };
+/** A line has no result between the closing on the 8th and payday. */
+export const payoutLine = (result: PayoutLineResult | null): [string, Tone] => result ? PAYOUT_LINE[result] : ["Chờ chi", "warning"];
 export const RECOVERY_STATUS: Record<RecoveryView["recovery"]["status"], [string, Tone]> = {
   DUE: ["Chưa xử lý", "warning"], RECOVERED: ["Đã thu đủ", "success"], HARD_TO_RECOVER: ["Khó thu hồi", "destructive"], SETTLED: ["Đã trả gia sư", "success"],
 };

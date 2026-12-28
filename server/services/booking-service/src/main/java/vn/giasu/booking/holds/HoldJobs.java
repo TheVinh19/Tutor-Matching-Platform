@@ -164,7 +164,7 @@ public class HoldJobs {
                         + " RETURNING id, plan_id, tutor_id, learner_id, start_at")
                 .query(Due.class).list();
         for (Due d : due) {
-            String body = "Buổi học bắt đầu lúc " + local(d.startAt()) + ".";
+            String body = "Buổi học bắt đầu lúc " + Schedule.text(d.startAt()) + ".";
             notifier.send(d.learnerId(), "SESSION_REMINDER", "Còn " + label + " phút tới buổi học", body, "SESSION", d.id());
             notifier.send(d.tutorId(), "SESSION_REMINDER", "Còn " + label + " phút tới buổi học", body, "SESSION", d.id());
         }
@@ -185,9 +185,5 @@ public class HoldJobs {
             notifier.send(d[1], "PLAN_RENEWAL_REMINDER", "Kỳ học sắp kết thúc", "Gia hạn để giữ việc học với gia sư.", "PLAN", d[0]);
         }
         return due.size();
-    }
-
-    private static String local(OffsetDateTime t) {
-        return t.atZoneSameInstant(Schedule.ZONE).toLocalDateTime().toString().replace('T', ' ');
     }
 }

@@ -130,7 +130,7 @@ class SlotChangeController {
                     .params(changeId, i.sessionId(), i.oldStart(), i.newStart(), i.amount()).update();
         }
         notifier.send(other(plan, me), "SLOT_CHANGE_REQUESTED", "Đề nghị đổi giờ học",
-                moves.size() + " buổi từ " + r.effectiveFrom() + " chuyển sang " + (r.toDay() == 7 ? "Chủ nhật" : "thứ " + (r.toDay() + 1))
+                moves.size() + " buổi từ " + Schedule.text(r.effectiveFrom()) + " chuyển sang " + (r.toDay() == 7 ? "Chủ nhật" : "thứ " + (r.toDay() + 1))
                         + " " + r.toTime() + (toMode == null ? "" : "ONLINE".equals(toMode) ? ", học trực tuyến" : ", học trực tiếp")
                         + (amount == 0 ? "." : amount > 0 ? ". Học viên đóng thêm phần chênh." : ". Học viên được hoàn phần chênh."), "PLAN", id);
         return changes.get(changeId);
@@ -211,7 +211,7 @@ class SlotChangeController {
             LocalDate date = s.startAt().atZoneSameInstant(Schedule.ZONE).toLocalDate().with(DayOfWeek.of(toDay));
             OffsetDateTime start = date.atTime(toTime).atZone(Schedule.ZONE).toOffsetDateTime();
             if (!start.isAfter(now)) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DATE_RANGE", "Giờ mới của buổi " + date + " đã qua, hãy chọn ngày áp dụng muộn hơn");
+                throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DATE_RANGE", "Giờ mới của buổi " + Schedule.text(date) + " đã qua, hãy chọn ngày áp dụng muộn hơn");
             }
             return new Item(s.id(), s.startAt(), start, 0);
         }).toList();

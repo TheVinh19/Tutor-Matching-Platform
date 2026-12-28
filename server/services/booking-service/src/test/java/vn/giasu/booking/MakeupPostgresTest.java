@@ -20,6 +20,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static vn.giasu.booking.NoticeTextTest.shown;
 
 import com.jayway.jsonpath.JsonPath;
 import java.time.DayOfWeek;
@@ -27,6 +28,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.time.temporal.TemporalAdjusters;
 import java.util.List;
 import java.util.Optional;
@@ -91,6 +93,9 @@ class MakeupPostgresTest {
         when(tutors.requireApproved(any())).thenAnswer(inv -> new TutorClient.TutorProfile(inv.getArgument(0), "GS", "APPROVED", "FLEX", 1,
                 List.of(new TutorClient.SubjectLevel("TOAN", "THPT")), false));
     }
+
+    @AfterEach
+    void noticesReadWell() { NoticeTextTest.check(notifier); }
 
     @AfterEach
     void realTime() throws Exception { clock(0); }
@@ -240,6 +245,30 @@ class MakeupPostgresTest {
                 .map(i -> i.getArguments()).filter(a -> who.equals(a[0]) && type.equals(a[1]) && "SESSION".equals(a[4]) && session.equals(a[5])).count());
     }
 
+    // ---- times in notifications
+
+    @Test
+    void proposalNoticeShowsTheDeadlineOnTheDemoClock() throws Exception {
+        clock(Duration.ofDays(3).toMillis());
+        UUID plan = planOf(period().get(0));
+        OffsetDateTime deadline = jdbc.sql("SELECT hold_expires_at FROM plans WHERE id = ?").param(plan).query(OffsetDateTime.class).single();
+        assertTrue(Duration.between(AppTime.now().plus(Schedule.HOLD), deadline).abs().toMinutes() < 5); // still 24 hours of business time
+        verify(notifier).send(learner, "PLAN_PROPOSED", "Gia sư đã gửi kế hoạch học", "4 buổi, cần xác nhận trước " + shown(deadline) + ".", "PLAN", plan);
+    }
+
+    /** The clock stands on Wednesday 17/01/2035; the new time of that week's Thursday lesson would have been on Tuesday. */
+    @Test
+    void slotChangeIntoThePastNamesTheDay() throws Exception {
+        UUID s = period().get(0);
+        jdbc.sql("UPDATE sessions SET start_at = '2035-01-18T08:00+07:00', end_at = '2035-01-18T10:00+07:00', block_until = '2035-01-18T11:00+07:00' WHERE id = ?")
+                .param(s).update();
+        clock(Duration.between(Instant.now(), Instant.parse("2035-01-17T05:00:00Z")).toMillis());
+        call(post("/api/v1/bookings/plans/" + planOf(s) + "/slot-changes"), learner, "LEARNER", """
+                {"fromDay":4,"fromTime":"08:00","toDay":2,"toTime":"14:00","effectiveFrom":"2035-01-18"}""")
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_DATE_RANGE"))
+                .andExpect(jsonPath("$.message").value("Giờ mới của buổi 16/01/2035 đã qua, hãy chọn ngày áp dụng muộn hơn"));
+    }
+
     // ---- cancelling
 
     @Test
@@ -251,6 +280,8 @@ class MakeupPostgresTest {
                 .andExpect(jsonPath("$.penaltyAmount").value(100_000)).andExpect(jsonPath("$.incident").value(nullValue()));
         learner("/cancel", s, reason).andExpect(jsonPath("$.status").value("MAKEUP_PENDING"));
         told(learner, "MAKEUP_NEEDED", s, 1);
+        verify(notifier).send(learner, "MAKEUP_NEEDED", "Chọn lịch học bù", "Buổi 08:00 " + shown(monday) + " sẽ được xếp bù, không hoàn tiền. Hãy chọn lịch trước "
+                + shown(deadline(s, "pick_deadline").atOffset(ZoneOffset.UTC)) + ".", "SESSION", s);
         // The old slot stays taken; nothing happens after 24 hours any more.
         advanceTo(in(2, 0));
         assertEquals("MAKEUP_PENDING", state(s));
@@ -426,6 +457,9 @@ class MakeupPostgresTest {
         assertEquals(deadline, deadline(s, "penalty_deadline"));
         assertEquals("CONFIRMED", planState(s)); // nothing is settled or closed yet
         call(get("/api/v1/bookings/admin/strike-proposals"), admin, "ADMIN", null).andExpect(jsonPath("$[*].learnerId", hasItem(learner.toString())));
+        OffsetDateTime missed = jdbc.sql("SELECT slot_start FROM session_incidents WHERE id = ?").param(incident(s)).query(OffsetDateTime.class).single();
+        assertEquals("Vắng buổi " + shown(missed) + ", gia sư báo: Gọi 2 lần không nghe",
+                jdbc.sql("SELECT reason FROM strike_proposals WHERE learner_id = ?").param(learner).query(String.class).single());
         penaltyPaid(s, AppTime.instant());
         assertEquals("MAKEUP_PENDING", state(s));
         assertEquals(1L, jdbc.sql("SELECT count(*) FROM strike_proposals WHERE learner_id = ? AND status = 'PENDING'").param(learner)
@@ -653,6 +687,9 @@ class MakeupPostgresTest {
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.toMode").value("OFFLINE")).andExpect(jsonPath("$.amount").value(150_000))
                 .andReturn().getResponse().getContentAsString(), "$.id");
         call(post("/api/v1/bookings/slot-changes/" + change + "/accept"), tutor, "TUTOR", null).andExpect(jsonPath("$.status").value("AWAITING_PAYMENT"));
+        OffsetDateTime payBy = jdbc.sql("SELECT expires_at FROM slot_changes WHERE id = ?").param(UUID.fromString(change)).query(OffsetDateTime.class).single();
+        verify(notifier).send(learner, "SLOT_CHANGE_PAYMENT", "Cần đóng thêm để đổi lịch học",
+                "Hai bên đã đồng ý. Đóng phần chênh trước " + shown(payBy) + ", quá hạn thì giữ lịch cũ.", "PLAN", plan);
         // Old sessions stay, the three new times are held and nobody sees them as sessions.
         assertEquals(3, count("SELECT count(*) FROM sessions WHERE status = 'CHANGE_HELD' AND plan_id = ?", plan));
         assertEquals(4, count("SELECT count(*) FROM sessions WHERE plan_id = ? AND extract(isodow FROM start_at AT TIME ZONE 'Asia/Ho_Chi_Minh') = 1 AND status = 'SCHEDULED'", plan));

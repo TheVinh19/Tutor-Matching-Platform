@@ -4,7 +4,6 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -108,10 +107,10 @@ public class Incidents {
         if ("LEARNER_EARLY".equals(kind)) {
             status(s.id(), "MAKEUP_PENDING");
             remindToPick(i.id(), now, i.pickDeadline());
-            notifier.send(s.learnerId(), "MAKEUP_NEEDED", "Chọn lịch học bù", "Buổi " + local(s.startAt())
-                    + " sẽ được xếp bù, không hoàn tiền. Hãy chọn lịch trước " + local(i.pickDeadline()) + ".", "SESSION", s.id());
+            notifier.send(s.learnerId(), "MAKEUP_NEEDED", "Chọn lịch học bù", "Buổi " + Schedule.text(s.startAt())
+                    + " sẽ được xếp bù, không hoàn tiền. Hãy chọn lịch trước " + Schedule.text(i.pickDeadline()) + ".", "SESSION", s.id());
             notifier.send(s.tutorId(), "SESSION_CANCEL_REPORTED", "Học viên báo hủy buổi học",
-                    "Buổi " + local(s.startAt()) + " cần xếp bù: " + reason, "SESSION", s.id());
+                    "Buổi " + Schedule.text(s.startAt()) + " cần xếp bù: " + reason, "SESSION", s.id());
         } else {
             lock(s, i, now, now.plusDays(Schedule.PENALTY_DAYS));
         }
@@ -128,7 +127,7 @@ public class Incidents {
         jdbc.sql("""
                 UPDATE sessions SET status = 'CANCEL_REPORTED', cancel_reason = ?, cancelled_by = ?, cancelled_at = app_now(), cancel_deadline = ?,
                     updated_at = app_now() WHERE id = ?""").params(reason, s.tutorId(), deadline, s.id()).update();
-        notifier.send(s.learnerId(), "SESSION_CANCEL_REPORTED", "Báo bận/hủy buổi học", "Buổi " + local(s.startAt()) + ": " + reason, "SESSION", s.id());
+        notifier.send(s.learnerId(), "SESSION_CANCEL_REPORTED", "Báo bận/hủy buổi học", "Buổi " + Schedule.text(s.startAt()) + ": " + reason, "SESSION", s.id());
     }
 
     /** The tutor reported an absence: the seven days start now, the choice comes once the learner agrees or does not object. */
@@ -147,7 +146,7 @@ public class Incidents {
         jdbc.sql("""
                 INSERT INTO strike_proposals (learner_id, kind, session_id, incident_id, reason)
                 SELECT ?, 'NO_SHOW', ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM strike_proposals WHERE incident_id = ?)""")
-                .params(s.learnerId(), s.id(), i.id(), "Vắng buổi " + local(i.slotStart()) + ", gia sư báo: " + i.reason(), i.id()).update();
+                .params(s.learnerId(), s.id(), i.id(), "Vắng buổi " + Schedule.text(i.slotStart()) + ", gia sư báo: " + i.reason(), i.id()).update();
     }
 
     private void lock(Session s, Incident i, OffsetDateTime at, OffsetDateTime deadline) {
@@ -157,10 +156,10 @@ public class Incidents {
         money.session(s.id(), at);
         money.penalty(i.id(), s.id(), Penalty.DUE, at, deadline);
         remindToPay(i.id(), at, deadline);
-        notifier.send(s.learnerId(), "SESSION_LOCKED", "Buổi học tạm khóa", "Buổi " + local(s.startAt()) + ": đóng phạt " + vnd(penaltyOf(s), "50% giá buổi")
-                + " trước " + local(deadline) + " để xếp lịch khác, hoặc bỏ buổi (không hoàn tiền).", "SESSION", s.id());
+        notifier.send(s.learnerId(), "SESSION_LOCKED", "Buổi học tạm khóa", "Buổi " + Schedule.text(s.startAt()) + ": đóng phạt " + vnd(penaltyOf(s), "50% giá buổi")
+                + " trước " + Schedule.text(deadline) + " để xếp lịch khác, hoặc bỏ buổi (không hoàn tiền).", "SESSION", s.id());
         notifier.send(s.tutorId(), "SESSION_LOCKED", "Buổi học tạm khóa",
-                "Buổi " + local(s.startAt()) + " chờ học viên đóng phạt để xếp bù hoặc bỏ buổi.", "SESSION", s.id());
+                "Buổi " + Schedule.text(s.startAt()) + " chờ học viên đóng phạt để xếp bù hoặc bỏ buổi.", "SESSION", s.id());
     }
 
     // ---- how it ends
@@ -184,9 +183,9 @@ public class Incidents {
         });
         money.session(s.id(), at);
         notifier.send(s.learnerId(), "SESSION_FORFEITED", "Đã mất buổi học",
-                "Buổi " + local(s.startAt()) + ": " + why + " Không hoàn lại " + vnd(s.price(), "tiền buổi học") + ".", "SESSION", s.id());
+                "Buổi " + Schedule.text(s.startAt()) + ": " + why + " Không hoàn lại " + vnd(s.price(), "tiền buổi học") + ".", "SESSION", s.id());
         notifier.send(s.tutorId(), "SESSION_FORFEITED", "Học viên mất buổi học",
-                "Buổi " + local(s.startAt()) + " không học bù; bạn được trả như buổi học viên vắng.", "SESSION", s.id());
+                "Buổi " + Schedule.text(s.startAt()) + " không học bù; bạn được trả như buổi học viên vắng.", "SESSION", s.id());
         plans.closeIfDone(s.planId());
     }
 
@@ -198,7 +197,7 @@ public class Incidents {
         open(s.id()).ifPresent(i -> close(i, "CANCELLED", at));
         waive(s.id(), null, at);
         money.session(s.id(), at);
-        String body = "Buổi " + local(s.startAt()) + " đã hủy: " + why;
+        String body = "Buổi " + Schedule.text(s.startAt()) + " đã hủy: " + why;
         notifier.send(s.learnerId(), "SESSION_CANCELLED", "Buổi học đã hủy", body + " Tiền buổi học được hoàn lại.", "SESSION", s.id());
         notifier.send(s.tutorId(), "SESSION_CANCELLED", "Buổi học đã hủy", body, "SESSION", s.id());
         plans.closeIfDone(s.planId());
@@ -222,10 +221,10 @@ public class Incidents {
         if (paused) return;
         money.penalty(i.id(), s.id(), Penalty.KEEP, now, null);
         remindToPick(i.id(), now, limits.pickDeadline());
-        notifier.send(s.learnerId(), "PENALTY_PAID", "Đã đóng phạt, chọn lịch học bù", "Buổi " + local(s.startAt())
-                + " đã mở khóa. Hãy chọn lịch trước " + local(limits.pickDeadline()) + ".", "SESSION", s.id());
+        notifier.send(s.learnerId(), "PENALTY_PAID", "Đã đóng phạt, chọn lịch học bù", "Buổi " + Schedule.text(s.startAt())
+                + " đã mở khóa. Hãy chọn lịch trước " + Schedule.text(limits.pickDeadline()) + ".", "SESSION", s.id());
         notifier.send(s.tutorId(), "MAKEUP_NEEDED", "Buổi học chờ xếp bù",
-                "Học viên đã đóng phạt buổi " + local(s.startAt()) + " và sẽ chọn lịch khác.", "SESSION", s.id());
+                "Học viên đã đóng phạt buổi " + Schedule.text(s.startAt()) + " và sẽ chọn lịch khác.", "SESSION", s.id());
     }
 
     // ---- cases
@@ -313,11 +312,11 @@ public class Incidents {
             Runnable again = () -> jdbc.sql("UPDATE incident_reminders SET sent_at = NULL WHERE incident_id = ? AND kind = ? AND due_at <= app_now()")
                     .params(r.incidentId(), r.kind()).update();
             if ("PENALTY".equals(r.kind())) {
-                notifier.send(i.learnerId(), "PENALTY_REMINDER", "Sắp hết hạn đóng phạt", "Buổi " + local(i.slotStart()) + ": đóng "
-                        + vnd(penaltyOf(s), "tiền phạt") + " trước " + local(i.penaltyDeadline()) + ", quá hạn sẽ mất buổi.", "SESSION", i.sessionId(), again);
+                notifier.send(i.learnerId(), "PENALTY_REMINDER", "Sắp hết hạn đóng phạt", "Buổi " + Schedule.text(i.slotStart()) + ": đóng "
+                        + vnd(penaltyOf(s), "tiền phạt") + " trước " + Schedule.text(i.penaltyDeadline()) + ", quá hạn sẽ mất buổi.", "SESSION", i.sessionId(), again);
             } else {
-                notifier.send(i.learnerId(), "MAKEUP_REMINDER", "Chưa chọn lịch học bù", "Buổi " + local(i.slotStart()) + ": chọn lịch trước "
-                        + local(i.pickDeadline()) + ", quá hạn sẽ mất buổi.", "SESSION", i.sessionId(), again);
+                notifier.send(i.learnerId(), "MAKEUP_REMINDER", "Chưa chọn lịch học bù", "Buổi " + Schedule.text(i.slotStart()) + ": chọn lịch trước "
+                        + Schedule.text(i.pickDeadline()) + ", quá hạn sẽ mất buổi.", "SESSION", i.sessionId(), again);
             }
         }
         return due.size();
@@ -432,9 +431,5 @@ public class Incidents {
 
     private static String vnd(Long amount, String unknown) {
         return amount == null ? unknown : String.format(Locale.US, "%,d", amount).replace(',', '.') + "đ";
-    }
-
-    private static String local(OffsetDateTime t) {
-        return t.atZoneSameInstant(Schedule.ZONE).toLocalDateTime().truncatedTo(ChronoUnit.MINUTES).toString().replace('T', ' ');
     }
 }

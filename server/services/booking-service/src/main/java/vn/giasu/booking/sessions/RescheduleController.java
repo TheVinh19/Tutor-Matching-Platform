@@ -114,7 +114,7 @@ class RescheduleController {
         incidents.rescheduled(id, AppTime.now());
         UUID other = me.equals(s.learnerId()) ? s.tutorId() : s.learnerId();
         notifier.send(other, "SESSION_RESCHEDULED", "Buổi học đã dời lịch",
-                "Buổi " + SessionController.local(s.startAt()) + " đã dời sang " + SessionController.local(start) + ".", "SESSION", id);
+                "Buổi " + Schedule.text(s.startAt()) + " đã dời sang " + Schedule.text(start) + ".", "SESSION", id);
         return plans.session(id, false);
     }
 
@@ -150,7 +150,7 @@ class RescheduleController {
         jdbc.sql("UPDATE sessions SET offer_from = ?, offer_to = ?, updated_at = app_now() WHERE id = ?").params(r.fromDate(), r.toDate(), id).update();
         jdbc.sql("UPDATE session_incidents SET offered_at = app_now(), declined_at = NULL WHERE session_id = ? AND result IS NULL").param(id).update();
         notifier.send(s.tutorId(), "SESSION_RESCHEDULE_OFFER", "Học viên gửi lịch có thể học",
-                "Chọn 1 ca để dời buổi " + SessionController.local(s.startAt()) + ".", "SESSION", id);
+                "Chọn 1 ca để dời buổi " + Schedule.text(s.startAt()) + ".", "SESSION", id);
         return plans.session(id, false);
     }
 
@@ -187,7 +187,7 @@ class RescheduleController {
 
     private void requireWithinMakeup(Session s, LocalDate date) {
         incidents.open(s.id()).filter(i -> date.isAfter(i.makeupUntil())).ifPresent(i -> {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "AFTER_MAKEUP_LIMIT", "Buổi học bù chậm nhất là ngày " + i.makeupUntil());
+            throw new ApiException(HttpStatus.BAD_REQUEST, "AFTER_MAKEUP_LIMIT", "Buổi học bù chậm nhất là ngày " + Schedule.text(i.makeupUntil()));
         });
     }
 

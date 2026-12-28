@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
+import vn.giasu.booking.Schedule;
 import vn.giasu.booking.makeup.Incidents;
 import vn.giasu.booking.plans.Plans;
 import vn.giasu.booking.plans.Plans.Session;
@@ -58,8 +59,8 @@ class RiskCancelController {
         List<UUID> ids = r.sessionIds().stream().distinct().sorted().toList();
         for (UUID id : ids) {
             Session s = plans.session(id, true);
-            Plans.require(s.tutorId().equals(tutorId), "NOT_SESSION_TUTOR", "Buổi " + SessionController.local(s.startAt()) + " không phải của gia sư này");
-            Plans.requireStatus(NOT_TAUGHT.contains(s.status()), "Buổi " + SessionController.local(s.startAt()) + " không còn ở trạng thái chưa dạy");
+            Plans.require(s.tutorId().equals(tutorId), "NOT_SESSION_TUTOR", "Buổi " + Schedule.text(s.startAt()) + " không phải của gia sư này");
+            Plans.requireStatus(NOT_TAUGHT.contains(s.status()), "Buổi " + Schedule.text(s.startAt()) + " không còn ở trạng thái chưa dạy");
             incidents.requireNoCase(id);
             jdbc.sql("UPDATE sessions SET cancel_reason = ?, cancelled_at = app_now() WHERE id = ?").params(r.reason().strip(), id).update();
             incidents.cancel(s, admin, r.reason().strip(), AppTime.now());

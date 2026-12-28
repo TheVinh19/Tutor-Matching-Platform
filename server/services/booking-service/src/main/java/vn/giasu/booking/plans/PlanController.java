@@ -110,7 +110,7 @@ class PlanController {
                         || "HET_KY_CON_NGHIA_VU".equals(old.status()) && !plans.disputed(id, plans.sessionsOf(id)),
                 "Chỉ gia hạn kỳ đang học hoặc đã kết thúc bình thường");
         if (old.endDate() != null && !r.startDate().isAfter(old.endDate())) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DATE_RANGE", "Kỳ gia hạn phải bắt đầu sau ngày kết thúc kỳ cũ " + old.endDate());
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DATE_RANGE", "Kỳ gia hạn phải bắt đầu sau ngày kết thúc kỳ cũ " + Schedule.text(old.endDate()));
         }
         // One live renewal per period: a pending one, or one already confirmed (the index guards the pending case under races).
         boolean exists = jdbc.sql("SELECT count(*) FROM plans WHERE renewed_from = ? AND status NOT IN ('REJECTED', 'CANCELLED', 'EXPIRED')")
@@ -129,7 +129,7 @@ class PlanController {
         OffsetDateTime blocked = cases.restrictedUntil(learnerId);
         if (blocked != null) {
             throw new ApiException(HttpStatus.CONFLICT, "LEARNER_RESTRICTED", "Tài khoản bị tạm khóa đặt đơn mới đến "
-                    + blocked.atZoneSameInstant(Schedule.ZONE).toLocalDate() + " (3 vi phạm trong 90 ngày)");
+                    + Schedule.text(blocked) + " (3 vi phạm trong 90 ngày)");
         }
         TutorClient.TutorProfile tutor = requireCanTakeNew(r.tutorId());
         if (!tutor.subjects().contains(new TutorClient.SubjectLevel(r.subjectCode(), r.levelCode()))) {
@@ -255,7 +255,7 @@ class PlanController {
                     proposed_at = app_now(), updated_at = app_now() WHERE id = ?""")
                 .params(start, end, hold, r.meetLink(), rank, id).update();
         notifier.send(plan.learnerId(), "PLAN_PROPOSED", "Gia sư đã gửi kế hoạch học",
-                generated.size() + " buổi, cần xác nhận trước " + hold.atZoneSameInstant(Schedule.ZONE).toLocalDateTime() + ".", "PLAN", id);
+                generated.size() + " buổi, cần xác nhận trước " + Schedule.text(hold) + ".", "PLAN", id);
         return detailOf(id);
     }
 

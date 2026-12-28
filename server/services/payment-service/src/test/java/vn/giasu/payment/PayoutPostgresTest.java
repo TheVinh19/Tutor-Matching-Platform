@@ -175,6 +175,10 @@ class PayoutPostgresTest {
         runAt("2030-03-08T23:59:00");
         assertEquals(4, count("SELECT count(*) FROM payout_lines WHERE result IS NULL"));
         assertEquals("ELIGIBLE", fund(0));
+        // Closed, not paid yet: the admin page reads the lines without a result.
+        call(get("/api/v1/payments/admin/payout-batches/" + text("SELECT id::text FROM payout_batches WHERE month = '2030-03-01'")), admin, "ADMIN")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.batch.paidAt").isEmpty()).andExpect(jsonPath("$.batch.tutorAmount").value(680000))
+                .andExpect(jsonPath("$.payouts.length()").value(0)).andExpect(jsonPath("$.lines.length()").value(4)).andExpect(jsonPath("$.lines[0].result").isEmpty());
         assertEquals(vn("2030-03-10T00:00:00").toInstant(), jobs.nextDue().orElseThrow());
         runAt("2030-03-10T00:00:00");
         jobs.runDue();

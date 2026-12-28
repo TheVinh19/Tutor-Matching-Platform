@@ -3,7 +3,9 @@ package vn.giasu.booking;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import vn.giasu.common.time.AppTime;
 
 /** Fixed schedule rules from the requirements (CA, DK, P02/P04/P08). Times are Vietnam local; DB stores timestamptz. */
@@ -41,6 +43,14 @@ public final class Schedule {
     public static final Duration SLOT_CHANGE_WINDOW = Duration.ofHours(24);
     public static final int DEFAULT_WEEKS = 4;
     public static final int MAX_WEEKS = 26;
+
+    private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy").withZone(ZONE);
+    private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+
+    /** A time as people read it in a notification: Vietnam time, "13:40 29/12/2026". */
+    public static String text(OffsetDateTime t) { return DATE_TIME.format(t); }
+
+    public static String text(LocalDate d) { return DATE.format(d); }
 
     public static LocalDate today() { return LocalDate.now(AppTime.clock(ZONE)); }
 }
