@@ -531,7 +531,7 @@ export type PayoutBatchDetail = {
   }[];
   lines: {
     sessionId: string; planId: string; tutorId: string; kind: FundKind; amount: number; feePercent: number; tutorAmount: number;
-    serviceDate: string | null; eligibleAt: string | null; result: PayoutLineResult; payoutId: string | null; caseId: string | null;
+    serviceDate: string | null; eligibleAt: string | null; /** Null from the closing on the 8th until payday. */ result: PayoutLineResult | null; payoutId: string | null; caseId: string | null;
   }[];
 };
 // ---- Finance dashboard (TASK 6.9.1) ----

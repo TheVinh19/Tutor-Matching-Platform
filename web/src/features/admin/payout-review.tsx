@@ -5,7 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Empty, ErrorBox, PageTitle, Skeleton, StatusBadge, useAction } from "@/components/common";
-import { FUND_KIND, PAYOUT_LINE, PAYOUT_STATUS, RECOVERY_STATUS, shortId } from "@/config/labels";
+import { FUND_KIND, PAYOUT_STATUS, payoutLine, RECOVERY_STATUS, shortId } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtDate, fmtDateTime, fmtMoney, fmtMonth, fmtUsd } from "@/lib/api";
 import type { PayoutBatch, PayoutBatchDetail, RecoveryKind, RecoveryView } from "@/types/api";
@@ -97,7 +97,7 @@ function Batch({ id, onChange }: { id: string; onChange: () => Promise<void> }) 
                   <tr key={`${l.sessionId}-${l.kind}-${i}`} className="border-t">
                     <td className="py-1.5">{fmtDate(l.serviceDate)}</td><td className="py-1.5 font-mono">{shortId(l.tutorId)}</td><td className="py-1.5">{FUND_KIND[l.kind]}</td>
                     <td className="py-1.5 text-right">{fmtMoney(l.amount)}</td><td className="py-1.5 text-right">{fmtMoney(l.amount - l.tutorAmount)} ({l.feePercent}%)</td>
-                    <td className="py-1.5 pr-4 text-right font-semibold">{fmtMoney(l.tutorAmount)}</td><td className="py-1.5"><StatusBadge value={PAYOUT_LINE[l.result]} /></td>
+                    <td className="py-1.5 pr-4 text-right font-semibold">{fmtMoney(l.tutorAmount)}</td><td className="py-1.5"><StatusBadge value={payoutLine(l.result)} /></td>
                   </tr>
                 ))}
               </tbody>
