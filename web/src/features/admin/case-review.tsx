@@ -6,7 +6,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Empty, ErrorBox, NativeSelect, PageTitle, StatusBadge, useAction } from "@/components/common";
 import { CASE_KIND, CASE_STATUS, STRIKE_LABEL } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
-import { api, fmtDate, fmtDateTime } from "@/lib/api";
+import { api, fmtClock, fmtDate, fmtDateTime } from "@/lib/api";
 import { CaseBox } from "@/features/disputes/case-box";
 import type { CaseInfo, Restriction } from "@/types/api";
 
@@ -65,7 +65,7 @@ function LearnerStrikes({ learnerId }: { learnerId: string }) {
         {data && (
           <p>
             {data.activeStrikes} vi phạm trong 90 ngày ·{" "}
-            {data.restrictedUntil ? <span className="font-medium text-destructive">khóa đặt đơn mới đến {fmtDate(data.restrictedUntil)}</span> : "chưa bị khóa"}
+            {data.restrictedUntil ? <span className="font-medium text-destructive">khóa đặt đơn mới đến {fmtClock(data.restrictedUntil)} {fmtDate(data.restrictedUntil)}</span> : "chưa bị khóa"}
           </p>
         )}
         <ul className="grid gap-0.5 text-xs text-muted-foreground">

@@ -81,7 +81,7 @@ class SlotChanges {
         }
         jdbc.sql("UPDATE slot_changes SET status = 'AWAITING_PAYMENT', expires_at = ? WHERE id = ?").params(deadline, c.id()).update();
         notifier.send(plan.learnerId(), "SLOT_CHANGE_PAYMENT", "Cần đóng thêm để đổi lịch học", "Hai bên đã đồng ý. Đóng phần chênh trước "
-                + deadline.atZoneSameInstant(Schedule.ZONE).toLocalDateTime().withNano(0).toString().replace('T', ' ') + ", quá hạn thì giữ lịch cũ.", "PLAN", plan.id());
+                + Schedule.text(deadline) + ", quá hạn thì giữ lịch cũ.", "PLAN", plan.id());
     }
 
     /** Moves the sessions, all or none; the held times become theirs. */

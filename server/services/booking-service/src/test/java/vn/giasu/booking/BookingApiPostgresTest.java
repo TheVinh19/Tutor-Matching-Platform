@@ -19,6 +19,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static vn.giasu.booking.NoticeTextTest.shown;
 
 import com.jayway.jsonpath.JsonPath;
 import java.time.DayOfWeek;
@@ -34,6 +35,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -86,6 +88,9 @@ class BookingApiPostgresTest {
         when(tutors.requireApproved(any())).thenAnswer(inv -> new TutorClient.TutorProfile(inv.getArgument(0), "GS", "APPROVED", "FLEX", 1,
                 List.of(new TutorClient.SubjectLevel("TOAN", "THPT")), false));
     }
+
+    @AfterEach
+    void noticesReadWell() { NoticeTextTest.check(notifier); }
 
     String token(UUID id, String role) { return "Bearer " + issuer.issue(id, role, "x@t.vn", Duration.ofHours(1)).getTokenValue(); }
 
@@ -395,7 +400,8 @@ class BookingApiPostgresTest {
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SLOT_NOT_AVAILABLE"));
         call(post("/api/v1/bookings/sessions/" + first + "/reschedule"), learner, "LEARNER", "{\"startAt\":\"" + monday.plusDays(1) + "T15:00:00+07:00\"}")
                 .andExpect(jsonPath("$.status").value("SCHEDULED")).andExpect(jsonPath("$.cancelReason").value(org.hamcrest.Matchers.nullValue()));
-        verify(notifier).send(eq(tutor), eq("SESSION_RESCHEDULED"), anyString(), anyString(), eq("SESSION"), eq(first));
+        verify(notifier).send(tutor, "SESSION_RESCHEDULED", "Buổi học đã dời lịch",
+                "Buổi 08:00 " + shown(monday) + " đã dời sang 15:00 " + shown(monday.plusDays(1)) + ".", "SESSION", first);
 
         // Learner sends Wednesday evening of week 2; tutor picks inside it, outside their public availability.
         call(post("/api/v1/bookings/sessions/" + second + "/cancel"), learner, "LEARNER", "{\"reason\":\"Ốm\"}").andExpect(status().isOk());
@@ -410,7 +416,7 @@ class BookingApiPostgresTest {
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("AFTER_MAKEUP_LIMIT")); // the period ends on day 27
         call(post("/api/v1/bookings/sessions/" + second + "/reschedule/offer"), learner, "LEARNER", offer.formatted(week2, monday.plusDays(13)))
                 .andExpect(jsonPath("$.offerFrom").value(week2));
-        verify(notifier).send(eq(tutor), eq("SESSION_RESCHEDULE_OFFER"), anyString(), anyString(), eq("SESSION"), eq(second));
+        verify(notifier).send(tutor, "SESSION_RESCHEDULE_OFFER", "Học viên gửi lịch có thể học", "Chọn 1 ca để dời buổi 08:00 " + shown(monday.plusWeeks(1)) + ".", "SESSION", second);
         call(get("/api/v1/bookings/sessions/" + second + "/reschedule/free?fromDate=" + week1), tutor, "TUTOR", null).andExpect(jsonPath("$", hasSize(0)));
         call(get("/api/v1/bookings/sessions/" + second + "/reschedule/free?fromDate=" + week2), tutor, "TUTOR", null)
                 .andExpect(jsonPath("$", hasSize(1))).andExpect(jsonPath("$[0].dayOfWeek").value(3));
@@ -493,6 +499,41 @@ class BookingApiPostgresTest {
         call(post("/api/v1/bookings/plans/" + declined + "/reject"), tutor, "TUTOR", "{\"reason\":\"Kín lịch\"}").andExpect(status().isConflict());
         call(get("/api/v1/bookings/admin/plans?status=REJECTED"), UUID.randomUUID(), "ADMIN", null)
                 .andExpect(jsonPath("$[*].id", hasItem(declined.toString())));
+    }
+
+    /** Only booking's own times are written for people; a date somebody types is theirs. */
+    @Test
+    void typedDatesStayAsTyped() throws Exception {
+        UUID tutor = UUID.randomUUID();
+        UUID learner = UUID.randomUUID();
+        UUID session = confirmedSessions(learner, tutor).get(0);
+        String typed = "Tôi có lịch thi ngày 2027-01-18, phòng mở lúc 2027-01-18T07:30:15";
+        String reason = "{\"reason\":\"" + typed + "\"}";
+        call(post("/api/v1/bookings/sessions/" + session + "/cancel"), learner, "LEARNER", reason).andExpect(jsonPath("$.cancelReason").value(typed));
+        verify(notifier).send(tutor, "SESSION_CANCEL_REPORTED", "Học viên báo hủy buổi học", "Buổi 08:00 " + shown(monday) + " cần xếp bù: " + typed, "SESSION", session);
+        UUID plan = requestPlan(learner, tutor);
+        call(post("/api/v1/bookings/plans/" + plan + "/reject"), tutor, "TUTOR", reason).andExpect(status().isOk());
+        verify(notifier).send(learner, "PLAN_REJECTED", "Gia sư từ chối yêu cầu", typed, "PLAN", plan);
+    }
+
+    @Test
+    void errorsShowDatesThePeopleWay() throws Exception {
+        UUID tutor = UUID.randomUUID();
+        UUID learner = UUID.randomUUID();
+        List<UUID> s = confirmedSessions(learner, tutor);
+        UUID plan = planOf(s.get(0));
+        jdbc.sql("UPDATE plans SET end_date = '2035-01-18' WHERE id = ?").param(plan).update();
+        call(post("/api/v1/bookings/plans/" + plan + "/renew"), learner, "LEARNER", """
+                {"sessionsPerWeek":1,"startDate":"2035-01-18","weeks":2,"preferredSlots":[{"dayOfWeek":1,"startTime":"08:00"}]}""")
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_DATE_RANGE"))
+                .andExpect(jsonPath("$.message").value("Kỳ gia hạn phải bắt đầu sau ngày kết thúc kỳ cũ 18/01/2035"));
+
+        call(post("/api/v1/bookings/sessions/" + s.get(0) + "/cancel"), learner, "LEARNER", "{\"reason\":\"Ốm\"}").andExpect(status().isOk());
+        jdbc.sql("UPDATE session_incidents SET makeup_until = '2035-01-18' WHERE session_id = ?").param(s.get(0)).update();
+        call(post("/api/v1/bookings/sessions/" + s.get(0) + "/reschedule/offer"), learner, "LEARNER", """
+                {"fromDate":"2035-01-10","toDate":"2035-01-19","windows":[{"dayOfWeek":3,"startTime":"18:00","endTime":"22:00"}]}""")
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("AFTER_MAKEUP_LIMIT"))
+                .andExpect(jsonPath("$.message").value("Buổi học bù chậm nhất là ngày 18/01/2035"));
     }
 
     // ---- session lifecycle, period closing, slot changes, renewals ----
@@ -671,7 +712,7 @@ class BookingApiPostgresTest {
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("PENDING"))
                 .andReturn().getResponse().getContentAsString();
         String change = JsonPath.read(body, "$.id");
-        verify(notifier).send(eq(tutor), eq("SLOT_CHANGE_REQUESTED"), anyString(), anyString(), eq("PLAN"), eq(plan));
+        verify(notifier).send(tutor, "SLOT_CHANGE_REQUESTED", "Đề nghị đổi giờ học", "3 buổi từ " + shown(monday.plusWeeks(1)) + " chuyển sang thứ 3 15:00.", "PLAN", plan);
         call(post(url), tutor, "TUTOR", moveMondayToTuesday(monday.plusWeeks(1)))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SLOT_CHANGE_PENDING"));
         call(get("/api/v1/bookings/plans/" + plan), learner, "LEARNER", null).andExpect(jsonPath("$.pendingSlotChange.id").value(change));
@@ -871,6 +912,14 @@ class BookingApiPostgresTest {
         call(post("/api/v1/bookings/plans"), learner, "LEARNER", """
                 {"tutorId":"%s","subjectCode":"TOAN","levelCode":"THPT","mode":"ONLINE"}""".formatted(tutor))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("LEARNER_RESTRICTED"));
+        // The block ends at an exact moment: the message has the time, and the day it is in Vietnam then.
+        for (String[] end : new String[][] {{"2035-01-18T08:30:45.123456Z", "15:30 18/01/2035"}, {"2035-01-18T18:05:00Z", "01:05 19/01/2035"}}) {
+            jdbc.sql("UPDATE learner_strikes SET restricted_until = cast(? AS timestamptz) WHERE learner_id = ? AND restricted_until IS NOT NULL").params(end[0], learner).update();
+            call(post("/api/v1/bookings/plans"), learner, "LEARNER", """
+                    {"tutorId":"%s","subjectCode":"TOAN","levelCode":"THPT","mode":"ONLINE"}""".formatted(tutor))
+                    .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("LEARNER_RESTRICTED"))
+                    .andExpect(jsonPath("$.message").value("Tài khoản bị tạm khóa đặt đơn mới đến " + end[1] + " (3 vi phạm trong 90 ngày)"));
+        }
         call(get("/api/v1/bookings/me/restriction"), learner, "LEARNER", null).andExpect(jsonPath("$.activeStrikes").value(3));
     }
 

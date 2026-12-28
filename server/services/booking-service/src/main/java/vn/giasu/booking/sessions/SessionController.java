@@ -105,7 +105,7 @@ class SessionController {
         Session s = tutorSession(jwt, id);
         Plans.requireStatus("HELD".equals(s.status()) || "SCHEDULED".equals(s.status()), "Chỉ đổi link cho buổi chưa diễn ra");
         jdbc.sql("UPDATE sessions SET meet_link = ?, updated_at = app_now() WHERE id = ?").params(r.meetLink(), id).update();
-        notifier.send(s.learnerId(), "MEET_LINK_CHANGED", "Link học đã thay đổi", "Buổi " + local(s.startAt()) + " có link mới.", "SESSION", id);
+        notifier.send(s.learnerId(), "MEET_LINK_CHANGED", "Link học đã thay đổi", "Buổi " + Schedule.text(s.startAt()) + " có link mới.", "SESSION", id);
         return plans.session(id, false);
     }
 
@@ -164,7 +164,7 @@ class SessionController {
                     early_end_by = ?, early_end_note = ?, updated_at = app_now() WHERE id = ?""")
                 .params(now.plus(Schedule.CONFIRM_WINDOW), early ? r.earlyEndBy().name() : null, early ? note : null, id).update();
         notifier.send(s.learnerId(), "SESSION_COMPLETED", "Xác nhận buổi học",
-                "Gia sư báo đã dạy buổi " + local(s.startAt()) + ". Bạn có 24 giờ để xác nhận hoặc phản đối.", "SESSION", id);
+                "Gia sư báo đã dạy buổi " + Schedule.text(s.startAt()) + ". Bạn có 24 giờ để xác nhận hoặc phản đối.", "SESSION", id);
         return plans.session(id, false);
     }
 
@@ -180,7 +180,7 @@ class SessionController {
                 .params(r.reason().strip(), AppTime.now().plus(Schedule.CONFIRM_WINDOW), id).update();
         incidents.absenceReported(s, r.reason().strip());
         notifier.send(s.learnerId(), "SESSION_LEARNER_ABSENT", "Gia sư báo bạn vắng buổi học",
-                "Buổi " + local(s.startAt()) + ": " + r.reason().strip() + ". Bạn có 24 giờ để phản đối.", "SESSION", id);
+                "Buổi " + Schedule.text(s.startAt()) + ": " + r.reason().strip() + ". Bạn có 24 giờ để phản đối.", "SESSION", id);
         return plans.session(id, false);
     }
 
@@ -196,7 +196,7 @@ class SessionController {
         jdbc.sql("UPDATE sessions SET status = 'TUTOR_ABSENT_REPORTED', absent_note = ?, updated_at = app_now() WHERE id = ?")
                 .params(r.reason().strip(), id).update();
         notifier.send(s.tutorId(), "SESSION_TUTOR_ABSENT", "Học sinh báo bạn không dạy buổi học",
-                "Buổi " + local(s.startAt()) + ": " + r.reason().strip(), "SESSION", id);
+                "Buổi " + Schedule.text(s.startAt()) + ": " + r.reason().strip(), "SESSION", id);
         cases.open(s, "TUTOR_ABSENT", r.reason().strip(), s.learnerId());
         plans.closeIfDone(s.planId());
         return plans.session(id, false);
@@ -268,9 +268,5 @@ class SessionController {
         if (AppTime.now().isBefore(from.plus(Schedule.ABSENT_WAIT))) {
             throw new ApiException(HttpStatus.CONFLICT, "TOO_EARLY_TO_REPORT_ABSENT", "Chỉ báo vắng sau khi đã đợi 15 phút");
         }
-    }
-
-    static String local(OffsetDateTime t) {
-        return t.atZoneSameInstant(Schedule.ZONE).toLocalDateTime().toString().replace('T', ' ');
     }
 }
