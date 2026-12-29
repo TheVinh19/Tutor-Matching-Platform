@@ -139,6 +139,7 @@ Duyệt hồ sơ `POST /api/v1/tutors/admin/profiles/{id}/approve` nhận thêm 
 | POST | `/api/v1/bookings/plans/{id}/reject` | TUTOR | `{reason}`, chỉ REQUESTED |
 | POST | `/api/v1/bookings/plans/{id}/cancel` | LEARNER chủ đơn | REQUESTED/PROPOSED, giải phóng lịch giữ |
 | GET | `/api/v1/bookings/sessions/me?from=&to=` | LEARNER/TUTOR | mặc định −7 đến +60 ngày |
+| GET | `/api/v1/bookings/sessions/me/moves` | LEARNER/TUTOR | mọi lần dời riêng từng buổi trong các kỳ của người gọi, cũ trước, `{sessionId,fromStart,movedAt}` như `moves` của một kế hoạch. Trang lịch gọi một lần cho mọi buổi. Không gồm đổi giờ hằng tuần |
 | GET | `/api/v1/bookings/sessions/{id}` | 2 bên hoặc ADMIN | |
 | PUT | `/api/v1/bookings/sessions/{id}/meet-link` | TUTOR | `{meetLink}` https, chỉ đổi buổi đó, báo Người thuê |
 | POST | `/api/v1/bookings/sessions/{id}/cancel` | 2 bên | `{reason,expectedKind?}`, trước giờ học. Gia sư → CANCEL_REPORTED, chờ dời lịch tới `cancelDeadline` = min(24h, giờ học), quá hạn → CANCELLED và hoàn tiền. Người học: từ 12 giờ và chưa hủy buổi này quá 2 lần → MAKEUP_PENDING; dưới 12 giờ hoặc từ lần thứ 3 → LOCKED (phải đóng phạt). `expectedKind` (`LEARNER_EARLY`/`LEARNER_LATE`/`LEARNER_REPEAT`) là loại giao diện đã hiện; đã đổi thì 409 `CANCEL_KIND_CHANGED` |

@@ -75,10 +75,14 @@ public class Plans {
     }
 
     /** Oldest first; a session moved twice is in here twice. */
-    public List<Move> movesOf(UUID planId) {
-        return jdbc.sql("""
-                SELECT session_id, slot_start AS from_start, closed_at AS moved_at FROM session_incidents
-                WHERE plan_id = ? AND result = 'RESCHEDULED' ORDER BY closed_at, created_at""").param(planId).query(Move.class).list();
+    public List<Move> movesOf(UUID planId) { return moves("plan_id", planId); }
+
+    /** The same over every plan of one person, for the calendar. */
+    public List<Move> movesOf(UUID person, boolean tutor) { return moves(tutor ? "tutor_id" : "learner_id", person); }
+
+    private List<Move> moves(String column, UUID id) {
+        return jdbc.sql("SELECT session_id, slot_start AS from_start, closed_at AS moved_at FROM session_incidents WHERE " + column
+                + " = ? AND result = 'RESCHEDULED' ORDER BY closed_at, created_at").param(id).query(Move.class).list();
     }
 
     public Session session(UUID id, boolean forUpdate) {

@@ -406,6 +406,14 @@ class BookingApiPostgresTest {
                 .andExpect(jsonPath("$.moves", hasSize(1))).andExpect(jsonPath("$.moves[0].sessionId").value(first.toString()))
                 .andReturn().getResponse().getContentAsString();
         assertEquals(monday.atTime(8, 0).atZone(Schedule.ZONE).toInstant(), java.time.OffsetDateTime.parse(JsonPath.read(moved, "$.moves[0].fromStart")).toInstant());
+        // The calendar of either side gets the same move without asking plan by plan; nobody else does.
+        String fromStart = JsonPath.read(moved, "$.moves[0].fromStart");
+        for (var side : java.util.Map.of(learner, "LEARNER", tutor, "TUTOR").entrySet()) {
+            call(get("/api/v1/bookings/sessions/me/moves"), side.getKey(), side.getValue(), null).andExpect(status().isOk())
+                    .andExpect(jsonPath("$", hasSize(1))).andExpect(jsonPath("$[0].sessionId").value(first.toString())).andExpect(jsonPath("$[0].fromStart").value(fromStart));
+        }
+        call(get("/api/v1/bookings/sessions/me/moves"), UUID.randomUUID(), "LEARNER", null).andExpect(jsonPath("$", hasSize(0)));
+        call(get("/api/v1/bookings/sessions/me/moves"), UUID.randomUUID(), "ADMIN", null).andExpect(status().isForbidden());
 
         // Learner sends Wednesday evening of week 2; tutor picks inside it, outside their public availability.
         call(post("/api/v1/bookings/sessions/" + second + "/cancel"), learner, "LEARNER", "{\"reason\":\"Ốm\"}").andExpect(status().isOk());
