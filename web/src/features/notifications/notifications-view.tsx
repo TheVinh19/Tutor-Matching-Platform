@@ -11,10 +11,11 @@ import { useCatalog } from "@/features/tutors/catalog";
 import { useLoad } from "@/hooks/use-load";
 import { useNow } from "@/hooks/use-now";
 import { api, fmtClock, fmtDateTime } from "@/lib/api";
+import { appNow } from "@/lib/app-time";
 import { fmtShift } from "@/lib/demo-time";
 import { cn } from "@/lib/utils";
 import type { MyTicket, Notice, Plan, Session, SlotChange } from "@/types/api";
-import { bucketOf, BUCKETS, groupNotices, mergeNotices, readable, withNames, type NoticeGroup } from "./notices";
+import { bucketOf, BUCKETS, groupNotices, mergeNotices, readable, refreshNotices, withNames, type NoticeGroup } from "./notices";
 import { linkOf, liveTodos, type Live } from "./todos";
 import { useUnread } from "./unread";
 
@@ -43,11 +44,23 @@ function useNotices(unreadOnly: boolean) {
   const [list, setList] = useState<Notice[] | null>(null);
   const [more, setMore] = useState(false);
   const cursor = useRef<string | null>(null);
-  const first = useCallback(async () => {
-    const page = await api<Notice[]>(`/v1/notifications/me?unreadOnly=${unreadOnly}`);
+  const shown = useRef<Notice[] | null>(null);
+  useEffect(() => { shown.current = list; }, [list]);
+  const latest = useRef(0);
+  const start = (page: Notice[]) => {
     cursor.current = page.at(-1)?.id ?? null;
     setMore(page.length === PAGE);
     setList(page);
+  };
+  /** From the beginning, or keep: put what is new into the list, which keeps its older pages. allRead: nothing in the list is unread any more. */
+  const first = useCallback(async (keep = false, allRead = false) => {
+    if (keep && !shown.current) return; // still on its way, and so new enough
+    const request = ++latest.current;
+    const page = await api<Notice[]>(`/v1/notifications/me?unreadOnly=${unreadOnly}`);
+    if (request !== latest.current) return;
+    const merge = (was: Notice[]) => refreshNotices(was, page, { unreadOnly, allRead, full: page.length === PAGE, now: appNow() });
+    if (keep && shown.current?.length && merge(shown.current)) setList((was) => was && merge(was));
+    else start(page);
   }, [unreadOnly]);
   const next = useCallback(async () => {
     const page = await api<Notice[]>(`/v1/notifications/me?unreadOnly=${unreadOnly}&before=${cursor.current}`);
@@ -62,6 +75,19 @@ export function NotificationsView({ base }: { base: "/learner" | "/tutor" }) {
   const role: Role = base === "/tutor" ? "TUTOR" : "LEARNER";
   const [tab, setTab] = useState<Tab>("ALL");
   const { unread, setUnread } = useUnread();
+  // Counts up when the number of unread notices changed by itself, not by a mark made here: the page is behind then.
+  const [news, setNews] = useState(0);
+  const known = useRef(unread);
+  useEffect(() => {
+    if (known.current !== null && unread !== known.current) setNews((was) => was + 1);
+    known.current = unread;
+  }, [unread]);
+  /** expected: what is left when nothing else happened. */
+  const marked = (count: number, expected: number) => {
+    known.current = count;
+    setUnread(count);
+    if (count !== expected) setNews((was) => was + 1);
+  };
   const { subject, level } = useCatalog();
   const now = useNow();
   // How things stand now. A notice only tells how they stood when it was sent.
@@ -73,13 +99,15 @@ export function NotificationsView({ base }: { base: "/learner" | "/tutor" }) {
   const live: Live | null = plans.data && sessions.data && changes.data ? { plans: plans.data, sessions: sessions.data, changes: changes.data, tickets: tickets.data ?? [] } : null;
   const todos = live && liveTodos(live, role, now, (p) => name(p.subjectCode, p.levelCode));
   const reloadLive = () => { void plans.reload(); void sessions.reload(); void changes.reload(); void tickets.reload(); };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- only news asks again
+  useEffect(() => { if (news) reloadLive(); }, [news]);
   const liveError = plans.error ?? sessions.error ?? changes.error ?? tickets.error;
 
   return (
     <>
       <PageTitle title="Thông báo" description="Cập nhật về kế hoạch, buổi học, thanh toán và hỗ trợ của bạn." />
       <TabBar value={tab} onChange={setTab} tabs={[["ALL", "Tất cả"], ["UNREAD", unread ? `Chưa đọc (${unread})` : "Chưa đọc"], ["TODO", todos?.length ? `Cần xử lý (${todos.length})` : "Cần xử lý"]]} />
-      {tab !== "TODO" ? <NoticeList key={tab} unreadOnly={tab === "UNREAD"} role={role} now={now} live={live} name={name} unread={unread} setUnread={setUnread} /> : (
+      {tab !== "TODO" ? <NoticeList key={tab} unreadOnly={tab === "UNREAD"} role={role} now={now} live={live} name={name} unread={unread} news={news} onMarked={marked} /> : (
         <div className="grid gap-3">
           <p className="text-sm text-muted-foreground">Việc đang chờ bạn lúc này, kể cả khi thông báo đã đọc.</p>
           {liveError && <ErrorBox error={liveError} onRetry={reloadLive} />}
@@ -110,23 +138,31 @@ function Loading() {
 }
 
 type ListProps = {
-  unreadOnly: boolean; role: Role; now: number; live: Live | null; name: (subject: string, level: string) => string; unread: number | null; setUnread: (count: number) => void;
+  unreadOnly: boolean; role: Role; now: number; live: Live | null; name: (subject: string, level: string) => string; unread: number | null; news: number; onMarked: (count: number, expected: number) => void;
 };
 
-function NoticeList({ unreadOnly, role, now, live, name, unread, setUnread }: ListProps) {
+function NoticeList({ unreadOnly, role, now, live, name, unread, news, onMarked }: ListProps) {
   const { list, setList, more, first, next } = useNotices(unreadOnly);
   const load = useAction();
   const act = useAction();
   const { run } = load;
-  // The bell counts more than before: something arrived that this list does not have.
+  // What is new could not be fetched: a button does it.
   const [newer, setNewer] = useState(false);
-  const counted = useRef(unread);
-  useEffect(() => {
-    if (counted.current !== null && unread !== null && unread > counted.current) setNewer(true);
-    counted.current = unread;
-  }, [unread]);
   const restart = useCallback(() => run(async () => { await first(); setNewer(false); }), [run, first]);
   useEffect(() => { void restart(); }, [restart]);
+  const seen = useRef(news);
+  useEffect(() => {
+    if (seen.current === news) return;
+    seen.current = news;
+    first(true, unread === 0).then(() => setNewer(false), () => setNewer(true));
+  }, [news, first, unread]);
+  /** Notices whose group is unfolded. By notice, as a group changes its place and its key when something new comes into it. */
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
+  const unfold = (g: NoticeGroup, open: boolean) => setUnfolded((was) => {
+    const next = new Set(was);
+    for (const n of g.notices) if (open) next.add(n.id); else next.delete(n.id);
+    return next;
+  });
 
   /** Marked at once on the page: the list keeps its places until it is loaded again. */
   const mark = (ids: string[]) => act.run(async () => {
@@ -134,11 +170,11 @@ function NoticeList({ unreadOnly, role, now, live, name, unread, setUnread }: Li
     let left = unread;
     for (let i = 0; i < ids.length; i += 200) left = await api<number>("/v1/notifications/me/read", { method: "POST", body: { ids: ids.slice(i, i + 200) } });
     setList((was) => was && was.map((n) => (ids.includes(n.id) ? { ...n, readAt: n.readAt ?? new Date(now).toISOString() } : n)));
-    if (left !== null) setUnread(left);
+    if (left !== null) onMarked(left, (unread ?? 0) - ids.length);
   });
   const markAll = () => act.run(async () => {
     if (!list?.length) return;
-    setUnread(await api<number>("/v1/notifications/me/read", { method: "POST", body: { upTo: list[0].id } }));
+    onMarked(await api<number>("/v1/notifications/me/read", { method: "POST", body: { upTo: list[0].id } }), 0);
     setList((was) => was && was.map((n) => ({ ...n, readAt: n.readAt ?? new Date(now).toISOString() })));
   });
 
@@ -160,7 +196,7 @@ function NoticeList({ unreadOnly, role, now, live, name, unread, setUnread }: Li
           <section key={bucket} className="grid grid-cols-[minmax(0,1fr)] gap-2">
             <h2 className="text-sm font-semibold text-muted-foreground">{bucket}</h2>
             <ul className="divide-y overflow-hidden rounded-xl border bg-card">
-              {own.map((g) => <Group key={g.key} group={g} clock={bucket === "Hôm nay" || bucket === "Hôm qua"} role={role} now={now} live={live} name={name} busy={act.pending} onRead={(ids) => void mark(ids)} />)}
+              {own.map((g) => <Group key={g.key} group={g} open={g.notices.some((n) => unfolded.has(n.id))} onOpen={(open) => unfold(g, open)} clock={bucket === "Hôm nay" || bucket === "Hôm qua"} role={role} now={now} live={live} name={name} busy={act.pending} onRead={(ids) => void mark(ids)} />)}
             </ul>
           </section>
         );
@@ -171,11 +207,10 @@ function NoticeList({ unreadOnly, role, now, live, name, unread, setUnread }: Li
   );
 }
 
-type GroupProps = { group: NoticeGroup; /** The heading already names the day. */ clock: boolean; role: Role; now: number; live: Live | null; name: ListProps["name"]; busy: boolean; onRead: (ids: string[]) => void };
+type GroupProps = { group: NoticeGroup; open: boolean; onOpen: (open: boolean) => void; /** The heading already names the day. */ clock: boolean; role: Role; now: number; live: Live | null; name: ListProps["name"]; busy: boolean; onRead: (ids: string[]) => void };
 
 /** The newest notice about one thing, with the older ones folded under it. Unfolding reads nothing; opening a notice reads that one. */
-function Group({ group, clock, role, now, live, name, busy, onRead }: GroupProps) {
-  const [open, setOpen] = useState(false);
+function Group({ group, open, onOpen, clock, role, now, live, name, busy, onRead }: GroupProps) {
   const id = useId();
   const [top, ...older] = group.notices;
   const unread = group.notices.filter((n) => !n.readAt).map((n) => n.id);
@@ -203,7 +238,7 @@ function Group({ group, clock, role, now, live, name, busy, onRead }: GroupProps
               <Link href={link.href} onClick={() => { if (!top.readAt) onRead([top.id]); }} className={link.act ? buttonVariants({ size: "sm" }) : "py-1.5 font-medium text-primary hover:underline"}>{link.label}</Link>
             )}
             {older.length > 0 && (
-              <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} className="flex items-center gap-1 py-1.5 text-muted-foreground hover:text-foreground">
+              <button type="button" aria-expanded={open} aria-controls={id} onClick={() => onOpen(!open)} className="flex items-center gap-1 py-1.5 text-muted-foreground hover:text-foreground">
                 {older.length} cập nhật trước đó{olderUnread > 0 && <><span className="sr-only">, {olderUnread} chưa đọc</span><span aria-hidden className="size-2 rounded-full bg-primary" /></>} <ChevronDown aria-hidden className={cn("size-4 transition-transform", open && "rotate-180")} />
               </button>
             )}

@@ -15,6 +15,9 @@ import { weeklySlots } from "./schedule";
 import type { Role } from "./session-state";
 
 export const slotLabel = (day: number, time: string) => `${DAY_LABEL[day]} ${fmtTime(time)}`;
+/** "Thứ 4 11:00 → Thứ 5 14:00, học trực tiếp" */
+export const changeText = (c: SlotChange) =>
+  `${slotLabel(c.fromDay, c.fromTime)} → ${slotLabel(c.toDay, c.toTime)}${c.toMode ? `, học ${MODE_LABEL[c.toMode].toLowerCase()}` : ""}`;
 type StudyMode = "ONLINE" | "OFFLINE";
 
 /** "học viên đóng thêm 150.000đ" / "học viên được hoàn 150.000đ" / null when the price stays. */
@@ -46,8 +49,7 @@ export function OpenSlotChange({ change, plan, role, onDone }: { change: SlotCha
   return (
     <div className="grid gap-2 text-sm">
       <p className="font-medium">
-        {mine ? "Bạn đề nghị" : role === "LEARNER" ? "Gia sư đề nghị" : "Học viên đề nghị"} đổi giờ học: {slotLabel(change.fromDay, change.fromTime)} → {slotLabel(change.toDay, change.toTime)}
-        {change.toMode && <>, học {MODE_LABEL[change.toMode].toLowerCase()}</>}, từ {fmtDate(change.effectiveFrom)}
+        {mine ? "Bạn đề nghị" : role === "LEARNER" ? "Gia sư đề nghị" : "Học viên đề nghị"} đổi giờ học: {changeText(change)}, từ {fmtDate(change.effectiveFrom)}
       </p>
       {price && <p>Học phí thay đổi: {price}{change.amount > 0 && " trước khi đổi lịch"}.</p>}
       <p className="text-muted-foreground">Hạn trả lời: {fmtDateTime(change.expiresAt)}. Quá hạn giữ lịch cũ.</p>

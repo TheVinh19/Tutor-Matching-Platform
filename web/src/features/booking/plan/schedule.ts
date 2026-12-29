@@ -1,5 +1,5 @@
 import { cellOf, dayOf, mondayOf, sameBlock, toMin, toTime, type Block } from "../../../lib/week.ts";
-import type { Session, SessionMove } from "@/types/api";
+import type { Session, SessionMove, SlotChange } from "@/types/api";
 
 /** What a summary needs of a session; the lines of an invoice have it too. */
 export type Dated = Pick<Session, "id" | "startAt" | "endAt">;
@@ -26,6 +26,17 @@ export function movedFrom(sessions: readonly Dated[], moves: readonly SessionMov
   for (const s of sessions) if (from.get(s.id) && new Date(from.get(s.id)!).getTime() === new Date(s.startAt).getTime()) from.delete(s.id);
   return from;
 }
+
+/** The earlier times of one session, the latest first. Empty also when nothing is on record: a change of the weekly time leaves no old time per session. */
+export const earlierTimes = (id: string, moves: readonly SessionMove[]) => moves.filter((m) => m.sessionId === id).reverse();
+
+/** The open request to change the weekly time that would move this session. Until it is in force the session keeps its time. */
+export const pendingChangeOf = (s: Pick<Session, "planId" | "status" | "startAt">, changes: readonly SlotChange[], now: number) =>
+  changes.find((c) => {
+    const cell = cellOf(s.startAt);
+    return c.planId === s.planId && s.status === "SCHEDULED" && ["PENDING", "AWAITING_PAYMENT"].includes(c.status) && now < Date.parse(c.expiresAt)
+      && cell.dayOfWeek === c.fromDay && cell.startTime === c.fromTime.slice(0, 5) && dayOf(s.startAt) >= c.effectiveFrom;
+  }) ?? null;
 
 /**
  * The weekly times of a period, read from its real sessions. A time counts as weekly when the learner asked for it or when two sessions

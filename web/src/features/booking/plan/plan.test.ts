@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { addDays } from "../../../lib/week.ts";
-import type { Session, SessionStatus } from "@/types/api";
+import type { Session, SessionStatus, SlotChange } from "@/types/api";
 import { exceptionsOf } from "./exceptions.ts";
-import { shapeOf, weeksOf, wishedGroups } from "./schedule.ts";
-import { actionsOf, nextSession, openAtFirst, progressOf, todoOf, whenText } from "./session-state.ts";
+import { earlierTimes, pendingChangeOf, shapeOf, weeksOf, wishedGroups } from "./schedule.ts";
+import { actionsOf, nextSession, openAtFirst, opensText, progressOf, todoOf, whenText } from "./session-state.ts";
 
 let serial = 0;
 function session(date: string, time = "11:00", status: SessionStatus = "SCHEDULED", more: Partial<Session> = {}): Session {
@@ -104,20 +104,20 @@ test("the next session: the one going on, else the nearest that is not over", ()
     ["Ngày mai", "Hôm nay", "Còn 2 ngày", "Đang trong giờ học"]);
 });
 
-test("actions are offered under the same conditions as before", () => {
+test("actions are offered under the conditions of booking-service", () => {
   const day = "2026-12-30";
   const can = (role: "LEARNER" | "TUTOR", status: SessionStatus, time: string, more: Partial<Session> = {}) => {
     const { main, more: rest } = actionsOf(session(day, "11:00", status, more), role, at(`${day}T${time}`));
     assert.equal(new Set([...main, ...rest]).size, main.length + rest.length);
     return `${main.join(" ")} | ${rest.join(" ")}`;
   };
-  assert.equal(can("LEARNER", "SCHEDULED", "10:00"), "join | detail cancel support");
+  assert.equal(can("LEARNER", "SCHEDULED", "10:00"), " | detail cancel support");
   assert.equal(can("LEARNER", "SCHEDULED", "11:14"), "join | detail support");
   assert.equal(can("LEARNER", "SCHEDULED", "11:15"), "join reportTutor | detail support");
-  assert.equal(can("LEARNER", "SCHEDULED", "14:00"), "reportTutor | join detail support");
+  assert.equal(can("LEARNER", "SCHEDULED", "14:00"), "reportTutor support | detail");
   assert.equal(can("LEARNER", "SCHEDULED", "10:00", { mode: "OFFLINE" }), " | detail cancel support");
-  assert.equal(can("TUTOR", "SCHEDULED", "10:00"), "join start | detail link cancel support");
-  assert.equal(can("TUTOR", "SCHEDULED", "14:00"), " | join detail link support");
+  assert.equal(can("TUTOR", "SCHEDULED", "10:00"), " | detail link cancel support");
+  assert.equal(can("TUTOR", "SCHEDULED", "14:00"), "support | detail link");
   assert.equal(can("TUTOR", "IN_PROGRESS", "11:05"), "join end | detail support");
   assert.equal(can("TUTOR", "IN_PROGRESS", "11:15"), "join end reportLearner | detail support");
   assert.equal(can("LEARNER", "IN_PROGRESS", "11:15"), "join | detail support");
@@ -137,10 +137,76 @@ test("actions are offered under the same conditions as before", () => {
     assert.equal(can(role, "CONFIRMED", "14:00", { disputeReason: "x" }), " | case detail support");
     assert.equal(can(role, "LEARNER_ABSENT", "14:00", { absentNote: "x" }), " | detail support");
   }
-  // Another day: no lesson buttons in the list, but on the card of the next session.
-  const far = session("2027-01-06");
-  assert.deepEqual(actionsOf(far, "TUTOR", at(`${day}T10:00`)).main, []);
-  assert.deepEqual(actionsOf(far, "TUTOR", at(`${day}T10:00`), true).main, ["join", "start"]);
+});
+
+test("the classroom and the start button: from 15 minutes before to the planned end", () => {
+  const day = "2026-12-30";
+  const s = session(day);
+  const main = (role: "LEARNER" | "TUTOR", now: number, of: Partial<Session> = {}) => actionsOf({ ...s, ...of }, role, now).main.filter((a) => ["join", "start", "end"].includes(a)).join(" ");
+  const times: [string, number, string, string][] = [
+    ["16 minutes before", at(`${day}T10:44`), "", ""], ["just before it opens", at(`${day}T10:45`) - 1, "", ""], ["15 minutes before", at(`${day}T10:45`), "join", "join start"],
+    ["at the start", at(`${day}T11:00`), "join", "join start"], ["in the lesson", at(`${day}T12:00`), "join", "join start"], ["just before the end", at(`${day}T13:00`) - 1, "join", "join start"],
+    ["at the end", at(`${day}T13:00`), "", ""], ["after the end", at(`${day}T13:01`), "", ""],
+  ];
+  for (const [when, now, learner, tutor] of times) {
+    assert.deepEqual([main("LEARNER", now), main("TUTOR", now)], [learner, tutor], when);
+    // Nowhere else either: not in the menu, not without a room to go to.
+    for (const role of ["LEARNER", "TUTOR"] as const) {
+      assert.ok(!actionsOf(s, role, now).more.includes("join"), when);
+      for (const roomless of [{ mode: "OFFLINE" as const }, { meetLink: null }, { meetLink: "javascript:alert(1)" }, { meetLink: "http://meet.example/x" }]) assert.ok(!main(role, now, roomless).includes("join"), when);
+    }
+    assert.equal(main("TUTOR", now, { mode: "OFFLINE" }), tutor.replace("join ", ""), when);
+  }
+  // A lesson going on: its tutor can end it at any time, also after the planned end, when nobody joins any more.
+  for (const [time, learner, tutor] of [["12:00", "join", "join end"], ["13:00", "", "end"], ["23:00", "", "end"]]) {
+    assert.deepEqual([main("LEARNER", at(`${day}T${time}`), { status: "IN_PROGRESS" }), main("TUTOR", at(`${day}T${time}`), { status: "IN_PROGRESS" })], [learner, tutor], time);
+  }
+  const none: SessionStatus[] = ["HELD", "RELEASED", "CANCELLED", "CANCEL_REPORTED", "MAKEUP_PENDING", "LOCKED", "FORFEITED", "FAILED_TUTOR", "TUTOR_ABSENT_REPORTED", "LEARNER_ABSENT",
+    "LEARNER_ABSENT_PENDING", "DISPUTED", "COMPLETED_PENDING_CONFIRM", "CONFIRMED"];
+  for (const status of none) for (const role of ["LEARNER", "TUTOR"] as const) {
+    const { main: shown, more } = actionsOf({ ...s, status }, role, at(`${day}T12:00`));
+    assert.deepEqual([...shown, ...more].filter((a) => a === "join" || a === "start"), [], status);
+  }
+});
+
+test("before the classroom opens the next session says when it does", () => {
+  const s = session("2026-12-30");
+  const early = at("2026-12-30T10:44");
+  assert.equal(opensText(s, "LEARNER", early), "Có thể vào lớp lúc 10:45");
+  assert.equal(opensText(s, "TUTOR", early), "Có thể vào lớp và bắt đầu buổi học lúc 10:45");
+  assert.equal(opensText({ ...s, mode: "OFFLINE" }, "LEARNER", early), null);
+  assert.equal(opensText({ ...s, meetLink: null }, "TUTOR", early), "Có thể bắt đầu buổi học lúc 10:45");
+  assert.equal(opensText(s, "LEARNER", at("2026-12-30T10:45")), null);
+  assert.equal(opensText({ ...s, status: "HELD" }, "LEARNER", early), null);
+});
+
+test("a lesson nobody started: both sides reach support, the tutor is warned", () => {
+  const s = session("2026-12-30");
+  const now = at("2026-12-30T13:00");
+  assert.deepEqual(actionsOf(s, "LEARNER", now).main, ["reportTutor", "support"]);
+  assert.deepEqual(actionsOf(s, "TUTOR", now).main, ["support"]);
+  assert.deepEqual([todoOf(s, "LEARNER", now)?.mine, todoOf(s, "TUTOR", now)?.mine, todoOf(s, "TUTOR", now)?.warn], [true, false, true]);
+  assert.equal(todoOf(s, "TUTOR", now - 1), null);
+});
+
+test("earlier times of a session, and a change that is only asked for", () => {
+  const s = session("2027-02-03", "14:00"); // moved on to another week, then to another month
+  const moves = [
+    { sessionId: s.id, fromStart: "2026-12-30T04:00:00Z", movedAt: "2026-12-29T00:00:00Z" }, { sessionId: "other", fromStart: "2026-12-30T04:00:00Z", movedAt: "2026-12-29T01:00:00Z" },
+    { sessionId: s.id, fromStart: "2027-01-07T04:00:00Z", movedAt: "2027-01-02T00:00:00Z" },
+  ];
+  assert.deepEqual(earlierTimes(s.id, moves).map((m) => m.fromStart), ["2027-01-07T04:00:00Z", "2026-12-30T04:00:00Z"]);
+  assert.deepEqual(earlierTimes("unknown", moves), []);
+  assert.deepEqual(weeksOf([s]).map((w) => [w.monday, w.sessions.length]), [["2027-02-01", 1]]); // once, where it is now
+
+  const change: SlotChange = { id: "c", planId: "p", requestedBy: "t", fromDay: 3, fromTime: "14:00:00", toDay: 4, toTime: "09:00:00", toMode: null, amount: 0, effectiveFrom: "2027-02-03", status: "PENDING",
+    declineReason: null, expiresAt: "2027-01-02T00:00:00Z", createdAt: "2027-01-01T00:00:00Z", decidedAt: null };
+  const now = at("2027-01-01T12:00");
+  assert.equal(pendingChangeOf(s, [change], now), change);
+  assert.equal(pendingChangeOf(s, [{ ...change, status: "AWAITING_PAYMENT" }], now)?.id, "c");
+  for (const other of [{ status: "ACCEPTED" as const }, { status: "DECLINED" as const }, { fromDay: 4 }, { fromTime: "15:00:00" }, { planId: "q" }, { effectiveFrom: "2027-02-04" }]) assert.equal(pendingChangeOf(s, [{ ...change, ...other }], now), null);
+  assert.equal(pendingChangeOf(s, [change], Date.parse(change.expiresAt)), null);
+  assert.equal(pendingChangeOf({ ...s, status: "CANCELLED" }, [change], now), null);
 });
 
 test("what waits for whom", () => {

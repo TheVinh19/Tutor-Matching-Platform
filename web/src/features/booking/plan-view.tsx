@@ -55,6 +55,7 @@ export function PlanView({ id, role }: { id: string; role: Role }) {
     await api(`/v1/bookings/plans/${id}/${path}`, { method: "POST", body });
     await reload();
   });
+  const changes = data.pendingSlotChange ? [data.pendingSlotChange] : [];
   const show = (session: string) => setFocus({ id: session, at: Date.now() });
 
   return (
@@ -82,7 +83,7 @@ export function PlanView({ id, role }: { id: string; role: Role }) {
           </Card>
           {running && (
             <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 xl:grid-cols-[repeat(auto-fit,minmax(300px,1fr))]">
-              <NextSessionCard sessions={sessions} role={role} now={now} onChange={reload} />
+              <NextSessionCard sessions={sessions} role={role} now={now} moves={data.moves} changes={changes} onChange={reload} />
               <PendingActions sessions={sessions} role={role} now={now} detail={data} onShow={show} onChange={reload} />
             </div>
           )}
@@ -92,7 +93,7 @@ export function PlanView({ id, role }: { id: string; role: Role }) {
                 <h2 className="text-lg font-semibold text-heading">{closed ? "Lịch sử buổi học" : "Các buổi học"}</h2>
                 {canChangeSlot && <Button ref={changer} size="sm" variant="outline" onClick={() => setChanging({})}><Repeat aria-hidden /> Đổi giờ học hằng tuần</Button>}
               </div>
-              <WeeklySessions sessions={sessions} role={role} now={now} moves={data.moves} startDate={plan.startDate} focus={focus} closed={closed && sessions.every(isDone)} onChange={reload}
+              <WeeklySessions sessions={sessions} role={role} now={now} moves={data.moves} changes={changes} startDate={plan.startDate} focus={focus} closed={closed && sessions.every(isDone)} onChange={reload}
                 onChangeSlot={canChangeSlot ? (session) => setChanging({ session }) : undefined} />
             </section>
           )}

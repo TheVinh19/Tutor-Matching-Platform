@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { MyTicket, Notice, Plan, Session, SlotChange } from "@/types/api";
-import { bucketOf, groupNotices, mergeNotices, readable, withNames } from "./notices.ts";
+import { bucketOf, groupNotices, mergeNotices, readable, refreshNotices, withNames } from "./notices.ts";
 import { linkOf, liveTodos, type Live } from "./todos.ts";
 
 const notice = (id: string, type: string, refType: string | null, refId: string | null, createdAt = "2026-12-30T03:00:00Z"): Notice => ({ id, type, title: type, body: "", refType, refId, createdAt, readAt: null });
@@ -93,4 +93,19 @@ test("a notice asks to pay or answer only while that is still open", () => {
   assert.equal(go("PAYOUT_DONE", "INCOME", null, "TUTOR"), "Xem thu nhập /tutor/income");
   assert.equal(go("X", "INCOME", null), null);
   assert.equal(go("LEARNER_STRIKE", null, null), null);
+});
+
+test("asking the first page again keeps the loaded ones and what is known to be read", () => {
+  const at = (id: string, hour: number, readAt: string | null = null) => ({ ...notice(id, "T", null, null, `2026-12-30T0${hour}:00:00Z`), readAt });
+  const list = [at("d", 4), at("c", 3, "x"), at("b", 2), at("a", 1)];
+  const now = NOW;
+  const show = (r: Notice[] | null) => r?.map((n) => n.id + (n.readAt ? "+" : "-")).join(" ");
+  // d was read elsewhere; c was read here after this page was asked for.
+  assert.equal(show(refreshNotices(list, [at("e", 5), at("d", 4, "y"), at("c", 3)], { unreadOnly: false, allRead: false, full: true, now })), "e- d+ c+ b- a-");
+  // Unread ones only: d is missing within reach of the page, a is beyond it.
+  assert.equal(show(refreshNotices(list, [at("e", 5), at("b", 2)], { unreadOnly: true, allRead: false, full: true, now })), "e- d+ c+ b- a-");
+  assert.equal(show(refreshNotices(list, [at("e", 5), at("b", 2)], { unreadOnly: true, allRead: false, full: false, now })), "e- d+ c+ b- a+");
+  assert.equal(show(refreshNotices(list, [at("d", 4, "y")], { unreadOnly: false, allRead: true, full: true, now })), "d+ c+ b+ a+");
+  // A whole page of new ones: some between them and the list may be missing.
+  assert.equal(refreshNotices(list, [at("g", 7), at("f", 6)], { unreadOnly: false, allRead: false, full: true, now }), null);
 });

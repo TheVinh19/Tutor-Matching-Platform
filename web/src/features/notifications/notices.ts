@@ -32,6 +32,19 @@ export function bucketOf(createdAt: string, now: number): (typeof BUCKETS)[numbe
   return days <= 0 ? "Hôm nay" : days === 1 ? "Hôm qua" : days <= 7 ? "7 ngày trước đây" : "Trước đó";
 }
 
+/**
+ * The list with its first page asked again: new notices on top, what was read elsewhere marked, the loaded older ones kept. full: there are more
+ * than this page; allRead: this person has no unread notice left. null when a full page does not reach what is there already, so notices between them are unknown and the list has to start again.
+ */
+export function refreshNotices(list: readonly Notice[], page: readonly Notice[], { unreadOnly, allRead, full, now }: { unreadOnly: boolean; allRead: boolean; full: boolean; now: number }): Notice[] | null {
+  const ids = new Set(page.map((n) => n.id));
+  if (full && !list.some((n) => ids.has(n.id))) return null;
+  const last = full ? Date.parse(page.at(-1)!.createdAt) : -Infinity;
+  // A page of unread notices that leaves one out within its reach says that it has been read.
+  const gone = (n: Notice) => !n.readAt && (allRead || (unreadOnly && !ids.has(n.id) && Date.parse(n.createdAt) > last));
+  return mergeNotices(list.map((n) => (gone(n) ? { ...n, readAt: new Date(now).toISOString() } : n)), page);
+}
+
 /** What a notice is about, null when that cannot be told for sure. Money notices name only the plan, not the transaction, so each stands alone. */
 function subjectOf(n: Notice): string | null {
   if (!n.refId || !n.refType || /^(PAYMENT|REFUND|PAYOUT)_/.test(n.type)) return null;
@@ -60,8 +73,9 @@ export function groupNotices(notices: readonly Notice[]): NoticeGroup[] {
   return groups;
 }
 
-/** Puts pages together, newest first; the copy that came last wins. */
+/** Puts pages together, newest first; the copy that came last wins, but a notice once read stays read: a page asked for before that may come after it. */
 export function mergeNotices(old: readonly Notice[], fresh: readonly Notice[]): Notice[] {
-  const byId = new Map([...old, ...fresh].map((n) => [n.id, n]));
+  const byId = new Map(old.map((n) => [n.id, n]));
+  for (const n of fresh) byId.set(n.id, { ...n, readAt: n.readAt ?? byId.get(n.id)?.readAt ?? null });
   return [...byId.values()].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || (a.id < b.id ? 1 : -1));
 }

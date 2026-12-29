@@ -8,10 +8,11 @@ import { MODE_LABEL, SESSION_STATUS } from "@/config/labels";
 import { fmtClock } from "@/lib/api";
 import { addDays, dayOf, dayText, mondayOf, shortDate } from "@/lib/week";
 import { cn } from "@/lib/utils";
-import type { Session, SessionMove } from "@/types/api";
-import { movedFrom, weeksOf } from "./schedule";
+import type { Session, SessionMove, SlotChange } from "@/types/api";
+import { movedFrom, pendingChangeOf, weeksOf } from "./schedule";
 import { SessionActions } from "./session-actions";
 import { actionsOf, isDone, openAtFirst, todoOf, UNSETTLED, type Role } from "./session-state";
+import { changeText } from "./slot-change";
 
 type Filter = "ALL" | "AHEAD" | "TAUGHT" | "TODO";
 const FILTERS: [Filter, string][] = [["ALL", "Tất cả"], ["AHEAD", "Sắp tới"], ["TAUGHT", "Đã học"], ["TODO", "Cần xử lý"]];
@@ -23,8 +24,8 @@ export type Focus = { id: string; at: number };
  * Sessions by week, Monday to Sunday; any number of weeks open at once, and they stay so when the data is loaded again. focus: opens its week,
  * scrolls there and lights the row up. plain: no filters and no week numbers, for sessions of several periods. latest: the newest week first.
  */
-export function WeeklySessions({ sessions, role, now, moves = [], startDate, focus, plain, latest, closed, nameOf, onChange, onChangeSlot }: {
-  sessions: Session[]; role: Role; now: number; moves?: SessionMove[]; startDate?: string | null; focus?: Focus | null; plain?: boolean; latest?: boolean; closed?: boolean;
+export function WeeklySessions({ sessions, role, now, moves = [], changes = [], startDate, focus, plain, latest, closed, nameOf, onChange, onChangeSlot }: {
+  sessions: Session[]; role: Role; now: number; moves?: SessionMove[]; changes?: SlotChange[]; startDate?: string | null; focus?: Focus | null; plain?: boolean; latest?: boolean; closed?: boolean;
   nameOf?: (s: Session) => string; onChange: () => void; onChangeSlot?: (s: Session) => void;
 }) {
   const weeks = weeksOf(sessions, startDate);
@@ -104,7 +105,7 @@ export function WeeklySessions({ sessions, role, now, moves = [], startDate, foc
               </h3>
               <ul id={ids + w.monday} hidden={!isOpen} className="divide-y border-t">
                 {isOpen && w.sessions.map((s) => (
-                  <SessionRow key={s.id} session={s} role={role} now={now} was={from.get(s.id)} lit={lit === s.id} name={nameOf?.(s)} onChange={onChange} onChangeSlot={onChangeSlot} />
+                  <SessionRow key={s.id} session={s} role={role} now={now} was={from.get(s.id)} moves={moves} changes={changes} lit={lit === s.id} name={nameOf?.(s)} onChange={onChange} onChangeSlot={onChangeSlot} />
                 ))}
               </ul>
             </section>
@@ -115,11 +116,12 @@ export function WeeklySessions({ sessions, role, now, moves = [], startDate, foc
   );
 }
 
-function SessionRow({ session: s, role, now, was, lit, name, onChange, onChangeSlot }: {
-  session: Session; role: Role; now: number; was?: string; lit: boolean; name?: string; onChange: () => void; onChangeSlot?: (s: Session) => void;
+function SessionRow({ session: s, role, now, was, moves, changes, lit, name, onChange, onChangeSlot }: {
+  session: Session; role: Role; now: number; was?: string; moves: SessionMove[]; changes: SlotChange[]; lit: boolean; name?: string; onChange: () => void; onChangeSlot?: (s: Session) => void;
 }) {
   const waiting = UNSETTLED.includes(s.status);
   const todo = todoOf(s, role, now, "buổi này");
+  const change = pendingChangeOf(s, changes, now);
   const quiet = !actionsOf(s, role, now).main.length; // only the menu: beside the text on a phone, not under it
   return (
     <li id={`buoi-${s.id}`} tabIndex={-1}
@@ -134,13 +136,15 @@ function SessionRow({ session: s, role, now, was, lit, name, onChange, onChangeS
         <div className="flex flex-wrap items-center gap-2">
           <StatusBadge value={SESSION_STATUS[s.status]} />
           <span className="text-muted-foreground">{MODE_LABEL[s.mode]}</span>
+          {was && !waiting && <Badge variant="outline">Đã đổi lịch</Badge>}
           {s.lateMinutes && <span className="text-muted-foreground">muộn {s.lateMinutes} phút</span>}
         </div>
         {was && !waiting && <p className="text-muted-foreground">Dời từ {dayText(was)}, {fmtClock(was)}</p>}
-        {todo && <p className={todo.mine ? "text-warning" : "text-muted-foreground"}>{todo.text}</p>}
+        {change && <p className="text-muted-foreground">Đề nghị {changeText(change)} chưa có hiệu lực</p>}
+        {todo && <p className={todo.mine || todo.warn ? "text-warning" : "text-muted-foreground"}>{todo.text}</p>}
       </div>
       <div className={quiet ? "max-sm:col-start-2 max-sm:row-span-2 max-sm:row-start-1" : "col-span-2 sm:col-span-1"}>
-        <SessionActions session={s} role={role} now={now} onChange={onChange} onChangeSlot={onChangeSlot} />
+        <SessionActions session={s} role={role} now={now} moves={moves} changes={changes} onChange={onChange} onChangeSlot={onChangeSlot} />
       </div>
     </li>
   );

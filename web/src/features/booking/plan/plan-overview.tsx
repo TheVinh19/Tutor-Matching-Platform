@@ -1,7 +1,6 @@
 "use client";
-import Link from "next/link";
 import { useState } from "react";
-import { CalendarCheck } from "lucide-react";
+import { CalendarCheck, TriangleAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { MODE_LABEL } from "@/config/labels";
@@ -9,10 +8,12 @@ import { useCountdown } from "@/hooks/use-countdown";
 import { useLoad } from "@/hooks/use-load";
 import { fmtClock, fmtDateTime } from "@/lib/api";
 import { fmtShift } from "@/lib/demo-time";
+import { cn } from "@/lib/utils";
 import { dayOf, longDayText } from "@/lib/week";
-import type { Obligation, PlanDetail, Session } from "@/types/api";
+import type { Obligation, PlanDetail, Session, SessionMove, SlotChange } from "@/types/api";
+import { movedFrom } from "./schedule";
 import { SessionActions } from "./session-actions";
-import { nextSession, progressOf, todoOf, whenText, type Role, type Todo } from "./session-state";
+import { nextSession, opensText, progressOf, todoOf, whenText, type Role, type Todo } from "./session-state";
 import { askedByMe, OpenSlotChange } from "./slot-change";
 
 /** Learned sessions against all of them. Bar and legend say the same, so the colours are not needed to read it. */
@@ -37,10 +38,13 @@ export function PlanProgress({ sessions }: { sessions: Session[] }) {
   );
 }
 
-export function NextSessionCard({ sessions, role, now, nameOf, onChange }: { sessions: Session[]; role: Role; now: number; nameOf?: (s: Session) => string; onChange: () => void }) {
+export function NextSessionCard({ sessions, role, now, moves = [], changes, nameOf, onChange }: {
+  sessions: Session[]; role: Role; now: number; moves?: SessionMove[]; changes?: SlotChange[]; nameOf?: (s: Session) => string; onChange: () => void;
+}) {
   const s = nextSession(sessions, now);
   const left = useCountdown(s?.startAt);
   const waiting = progressOf(sessions).open;
+  const opens = s && opensText(s, role, now);
   return (
     <Card>
       <CardHeader><CardTitle><h2>{s?.status === "IN_PROGRESS" ? "Buổi đang diễn ra" : "Buổi tiếp theo"}</h2></CardTitle></CardHeader>
@@ -57,11 +61,13 @@ export function NextSessionCard({ sessions, role, now, nameOf, onChange }: { ses
                 <span className="text-base font-medium tabular-nums">{fmtClock(s.startAt)} – {fmtClock(s.endAt)}</span>
                 <span className="text-muted-foreground">{MODE_LABEL[s.mode]}</span>
                 <Badge variant="info">{whenText(s.startAt, now)}</Badge>
+                {movedFrom([s], moves).size > 0 && <Badge variant="outline">Đã đổi lịch</Badge>}
               </p>
               {left > 0 && dayOf(s.startAt) === dayOf(new Date(now).toISOString()) && <p className="text-sm text-muted-foreground">Bắt đầu sau {fmtShift(left)}</p>}
               {s.mode === "ONLINE" && !s.meetLink && <p className="text-sm text-warning">{role === "TUTOR" ? "Chưa có link học. Thêm link trong menu của buổi." : "Gia sư chưa thêm link học."}</p>}
+              {opens && <p className="text-sm text-muted-foreground">{opens}</p>}
             </div>
-            <SessionActions session={s} role={role} now={now} soon onChange={onChange} />
+            <SessionActions session={s} role={role} now={now} moves={moves} changes={changes} onChange={onChange} />
           </>
         )}
       </CardContent>
@@ -101,13 +107,12 @@ export function PendingActions({ sessions, role, now, detail, nameOf, onShow, on
     <li key={session.id} className="grid gap-2 py-3 text-sm first:pt-0 last:pb-0">
       <div className="grid gap-0.5">
         {nameOf && <p className="text-xs text-muted-foreground">{nameOf(session)}</p>}
-        <p className="font-medium">{todo.text}</p>
+        <p className={cn("font-medium", todo.warn && "flex items-start gap-1.5 text-warning")}>{todo.warn && <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />}{todo.text}</p>
         {todo.deadline ? <p className="text-muted-foreground">Hạn {fmtDateTime(todo.deadline)}. {todo.after}</p>
           : session.status === "LOCKED" || session.status === "MAKEUP_PENDING" ? <ObligationDeadline id={session.id} /> : todo.after && <p className="text-muted-foreground">{todo.after}</p>}
       </div>
       <div className="flex flex-wrap items-start gap-2">
-        {todo.mine && <SessionActions bare session={session} role={role} now={now} onChange={onChange} />}
-        {!todo.mine && session.status === "SCHEDULED" && <Link className="text-primary hover:underline" href={`/${role === "TUTOR" ? "tutor" : "learner"}/support?plan=${session.planId}&session=${session.id}`}>Liên hệ hỗ trợ</Link>}
+        {(todo.mine || todo.warn) && <SessionActions bare session={session} role={role} now={now} onChange={onChange} />}
         <button type="button" className="min-h-8 text-primary hover:underline" onClick={() => onShow(session.id)}>Xem buổi</button>
       </div>
     </li>

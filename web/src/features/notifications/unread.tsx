@@ -1,22 +1,21 @@
 "use client";
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
+import { pollUnread } from "./unread-poll";
 
-type Unread = { /** null until it is known. */ unread: number | null; setUnread: (count: number) => void; refresh: () => void };
-const UnreadContext = createContext<Unread>({ unread: null, setUnread: () => {}, refresh: () => {} });
+type Unread = { /** null until it is known. */ unread: number | null; setUnread: (count: number) => void };
+const UnreadContext = createContext<Unread>({ unread: null, setUnread: () => {} });
 export const useUnread = () => useContext(UnreadContext);
 
-/** One number of unread notices for the bell and the notices page, asked again once a minute and when the tab comes back. */
+/** One number of unread notices for the bell and the notices page. Give it the account as key: another one starts from nothing. */
 export function UnreadProvider({ on, children }: { on: boolean; children: React.ReactNode }) {
-  const [unread, setUnread] = useState<number | null>(null);
-  const refresh = useCallback(() => { api<number>("/v1/notifications/me/unread-count").then(setUnread, () => {}); }, []);
+  const [unread, show] = useState<number | null>(null);
+  const poll = useRef<ReturnType<typeof pollUnread> | null>(null);
   useEffect(() => {
     if (!on) return;
-    refresh();
-    const timer = setInterval(refresh, 60_000);
-    const back = () => { if (document.visibilityState === "visible") refresh(); };
-    document.addEventListener("visibilitychange", back);
-    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", back); };
-  }, [on, refresh]);
-  return <UnreadContext value={{ unread, setUnread, refresh }}>{children}</UnreadContext>;
+    const own = poll.current = pollUnread((signal) => api<number>("/v1/notifications/me/unread-count", { signal }), show);
+    return () => own.stop();
+  }, [on]);
+  const setUnread = useCallback((count: number) => poll.current?.set(count), []);
+  return <UnreadContext value={{ unread, setUnread }}>{children}</UnreadContext>;
 }

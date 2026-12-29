@@ -11,14 +11,14 @@ import { MODE_LABEL, PARTY_LABEL, SESSION_STATUS } from "@/config/labels";
 import { RescheduleBox } from "@/features/booking/reschedule-box";
 import { CancelBox, ObligationBox } from "@/features/booking/session-obligation";
 import { CaseBox } from "@/features/disputes/case-box";
-import { api, fmtClock, fmtDateTime } from "@/lib/api";
+import { api, fmtClock, fmtDate, fmtDateTime } from "@/lib/api";
 import { appNow } from "@/lib/app-time";
 import { cn } from "@/lib/utils";
 import { dayText, longDayText } from "@/lib/week";
-import type { Session } from "@/types/api";
+import type { Session, SessionMove, SlotChange } from "@/types/api";
+import { earlierTimes, pendingChangeOf } from "./schedule";
 import { actionsOf, UNSETTLED, type Role, type SessionAction } from "./session-state";
-
-const EARLY = 15 * 60_000; // the tutor can start a lesson this long before its time
+import { changeText } from "./slot-change";
 
 /** Actions that first ask or show something, and the title of that dialog. */
 const DIALOG = {
@@ -31,23 +31,22 @@ const item = "flex min-h-9 cursor-default items-center gap-2 rounded-lg px-3 py-
 const icon = "size-4 shrink-0";
 
 /**
- * What this role can do with a session: buttons for what matters now, the rest behind "…". soon: the session is shown as the next one.
- * bare: only the buttons, where the session has its own row elsewhere. onChangeSlot adds the change of the weekly time to the menu.
+ * What this role can do with a session: buttons for what matters now, the rest behind "…". bare: only the buttons, where the session has its
+ * own row elsewhere. moves, changes: for the old and the asked-for time in the details. onChangeSlot adds the change of the weekly time to the menu.
  */
-export function SessionActions({ session: s, role, now, soon, bare, onChange, onChangeSlot }: {
-  session: Session; role: Role; now: number; soon?: boolean; bare?: boolean; onChange: () => void; onChangeSlot?: (s: Session) => void;
+export function SessionActions({ session: s, role, now, bare, moves = [], changes = [], onChange, onChangeSlot }: {
+  session: Session; role: Role; now: number; bare?: boolean; moves?: SessionMove[]; changes?: SlotChange[]; onChange: () => void; onChangeSlot?: (s: Session) => void;
 }) {
   const { pending, error, run } = useAction();
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const area = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const { main, more } = actionsOf(s, role, now, soon);
+  const { main, more } = actionsOf(s, role, now);
   const post = async (action: string, body?: unknown) => { await api(`/v1/bookings/sessions/${s.id}/${action}`, { method: "POST", body }); onChange(); };
   const close = () => setDialog(null);
   // Done, by this person or meanwhile by the other side: the action is gone, and its dialog with it.
   const open = dialog !== null && [...main, ...more].includes(dialog) ? dialog : null;
   const which = `buổi ${dayText(s.startAt)}, ${fmtClock(s.startAt)}`;
-  const startsAt = new Date(s.startAt).getTime() - EARLY;
   const support = `/${role === "LEARNER" ? "learner" : "tutor"}/support?plan=${s.planId}&session=${s.id}`;
 
   const button = (a: SessionAction) => {
@@ -55,12 +54,7 @@ export function SessionActions({ session: s, role, now, soon, bare, onChange, on
       case "join":
         return <a key={a} href={s.meetLink!} target="_blank" rel="noreferrer" className={buttonVariants({ size: "sm" })}><Video aria-hidden /> Vào lớp học</a>;
       case "start":
-        return (
-          <span key={a} className="flex flex-wrap items-center gap-2">
-            <Button size="sm" variant={main.includes("join") ? "outline" : "default"} disabled={pending || now < startsAt} onClick={() => run(() => post("start"))}>Bắt đầu buổi học</Button>
-            {now < startsAt && <span className="text-xs text-muted-foreground">Bấm được từ {fmtClock(new Date(startsAt).toISOString())}</span>}
-          </span>
-        );
+        return <Button key={a} size="sm" variant={main.includes("join") ? "outline" : "default"} disabled={pending} onClick={() => run(() => post("start"))}>Bắt đầu buổi học</Button>;
       case "end":
         return <Button key={a} size="sm" variant={main.includes("join") ? "outline" : "default"} disabled={pending} onClick={() => (appNow() < new Date(s.endAt).getTime() ? setDialog("end") : void run(() => post("complete")))}>Kết thúc buổi học</Button>;
       case "confirm":
@@ -76,6 +70,8 @@ export function SessionActions({ session: s, role, now, soon, bare, onChange, on
         return <Button key={a} size="sm" onClick={() => setDialog("arrange")}>{s.status === "LOCKED" ? "Đóng phạt hoặc bỏ buổi" : role === "TUTOR" ? "Chọn ca" : "Xếp lịch mới"}</Button>;
       case "case":
         return <Button key={a} size="sm" variant="outline" onClick={() => setDialog("case")}>{role === "TUTOR" ? "Xem và nộp bằng chứng" : "Xem vụ việc"}</Button>;
+      case "support":
+        return <Link key={a} href={support} className={buttonVariants({ size: "sm", variant: "outline" })}><LifeBuoy aria-hidden /> Liên hệ hỗ trợ</Link>;
       default:
         return null;
     }
@@ -85,7 +81,6 @@ export function SessionActions({ session: s, role, now, soon, bare, onChange, on
   );
   const entry = (a: SessionAction) => {
     switch (a) {
-      case "join": return <Menu.LinkItem key={a} className={item} href={s.meetLink!} target="_blank" rel="noreferrer"><Video className={icon} aria-hidden /> Vào lớp học</Menu.LinkItem>;
       case "detail": return opens(a, Info, "Xem chi tiết buổi");
       case "case": return opens(a, FileText, "Vụ việc và bằng chứng");
       case "arrange": return opens(a, CalendarSync, "Lịch mới của buổi");
@@ -143,7 +138,7 @@ export function SessionActions({ session: s, role, now, soon, bare, onChange, on
           ) : <ObligationBox session={s} role={role} onChange={onChange} />)}
           {open === "case" && <CaseBox path={`/v1/bookings/sessions/${s.id}/case`} viewer={role} onChange={onChange} />}
           {open === "link" && <MeetLink session={s} onDone={() => { close(); onChange(); }} onClose={close} />}
-          {open === "detail" && <SessionInfo session={s} role={role} />}
+          {open === "detail" && <SessionInfo session={s} role={role} now={now} moves={moves} changes={changes} />}
         </div>
       </Modal>
     </div>
@@ -186,12 +181,26 @@ function MeetLink({ session: s, onDone, onClose }: { session: Session; onDone: (
 }
 
 /** Everything on record about one session. */
-function SessionInfo({ session: s, role }: { session: Session; role: Role }) {
-  const rows: [string, React.ReactNode][] = [
-    ["Trạng thái", <StatusBadge key="s" value={SESSION_STATUS[s.status]} />],
-    [UNSETTLED.includes(s.status) ? "Giờ cũ" : "Thời gian", `${longDayText(s.startAt)}, ${fmtClock(s.startAt)} – ${fmtClock(s.endAt)}`],
-    ["Hình thức", MODE_LABEL[s.mode]],
-  ];
+function SessionInfo({ session: s, role, now, moves, changes }: { session: Session; role: Role; now: number; moves: SessionMove[]; changes: SlotChange[] }) {
+  const waiting = UNSETTLED.includes(s.status); // the time on record no longer stands
+  const earlier = earlierTimes(s.id, moves);
+  const change = pendingChangeOf(s, changes, now);
+  const time = `${longDayText(s.startAt)}, ${fmtClock(s.startAt)} – ${fmtClock(s.endAt)}`;
+  const rows: [string, React.ReactNode][] = [["Trạng thái", <StatusBadge key="s" value={SESSION_STATUS[s.status]} />]];
+  if (waiting) {
+    rows.push(["Lịch mới", s.offerFrom && s.status !== "LOCKED"
+      ? `Chưa có. Đang chờ ${role === "TUTOR" ? "bạn" : "gia sư"} chọn ca trong lịch học viên gửi${s.offerTo ? ` (${fmtDate(s.offerFrom)} – ${fmtDate(s.offerTo)})` : ""}.` : "Chưa có."]);
+  } else rows.push([earlier.length ? "Lịch mới" : "Thời gian", <span key="t" className="font-semibold text-heading">{time}</span>]);
+  if (waiting || earlier.length) {
+    rows.push(["Lịch cũ", (
+      <ul key="o" className="grid gap-0.5 text-muted-foreground">
+        {waiting && <li>{time}</li>}
+        {earlier.map((m) => <li key={m.movedAt}>{longDayText(m.fromStart)}, {fmtClock(m.fromStart)} (đổi lúc {fmtDateTime(m.movedAt)})</li>)}
+      </ul>
+    )]);
+  }
+  if (change) rows.push(["Đề nghị đổi giờ", `${changeText(change)}. ${change.status === "PENDING" ? "Đang chờ trả lời" : "Đang chờ đóng phần chênh"}, buổi này vẫn giữ giờ hiện tại.`]);
+  rows.push(["Hình thức", MODE_LABEL[s.mode]]);
   if (s.startedAt) rows.push(["Bắt đầu lúc", <>{fmtClock(s.startedAt)}{s.lateMinutes && <span className="font-medium text-destructive"> · muộn {s.lateMinutes} phút</span>}</>]);
   if (s.completedAt) rows.push(["Kết thúc lúc", fmtClock(s.completedAt)]);
   if (s.earlyEndBy) rows.push(["Kết thúc sớm", `${PARTY_LABEL[s.earlyEndBy]} muốn nghỉ: ${s.earlyEndNote}`]);

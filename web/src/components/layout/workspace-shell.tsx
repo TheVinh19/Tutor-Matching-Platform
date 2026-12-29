@@ -57,7 +57,7 @@ export function WorkspaceShell({ accountId, email, role, children }: Pick<Sessio
   const wide = usePathname() === "/support/tickets"; // three columns
   return (
     <DutyProvider on={role === "SUPPORT"}>
-    <UnreadProvider on={asks}>
+    <UnreadProvider key={accountId} on={asks}>
     <div className="min-h-screen bg-page lg:grid lg:grid-cols-[240px_1fr]">
       <aside className="sticky top-0 hidden h-screen flex-col border-r bg-white lg:flex">
         <div className="flex h-14 shrink-0 items-center border-b px-4"><Logo /></div>

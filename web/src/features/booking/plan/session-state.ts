@@ -1,3 +1,4 @@
+import { fmtClock } from "../../../lib/api.ts";
 import { appNow } from "../../../lib/app-time.ts";
 import { dayOf, dayText, mondayOf } from "../../../lib/week.ts";
 import { byStart, type Week } from "./schedule.ts";
@@ -6,6 +7,8 @@ import type { Session, SessionStatus } from "@/types/api";
 export type Role = "LEARNER" | "TUTOR";
 const MINUTE = 60_000;
 const at = (iso: string) => new Date(iso).getTime();
+/** The classroom opens and the tutor can start this long before the planned time (START_EARLY of booking-service). */
+const EARLY = 15 * MINUTE;
 
 /** Over without a lesson, by the same list booking-service closes a period with (Plans.DONE). */
 const CALLED_OFF: SessionStatus[] = ["CANCELLED", "FAILED_TUTOR", "RELEASED"];
@@ -42,7 +45,7 @@ export function whenText(startAt: string, now: number) {
 }
 
 /** mine: this person has to act; otherwise it waits for somebody else. deadline is null when the session does not carry it. */
-export type Todo = { text: string; mine: boolean; deadline: string | null; after?: string };
+export type Todo = { text: string; mine: boolean; deadline: string | null; after?: string; /** Nothing to press, but it must not be overlooked. */ warn?: boolean };
 
 /** which: how to call the session; a place that shows its date already says "buổi này". */
 export function todoOf(s: Session, role: Role, now: number, which = `buổi ${dayText(s.startAt)}`): Todo | null {
@@ -75,7 +78,7 @@ export function todoOf(s: Session, role: Role, now: number, which = `buổi ${da
     case "SCHEDULED":
       if (now < at(s.endAt)) return null;
       return learner ? { text: `Gia sư chưa bắt đầu ${which} dù đã hết giờ`, mine: true, deadline: null, after: "Báo cho Lumi nếu buổi học không diễn ra." }
-        : { text: `Bạn chưa bắt đầu ${which} và đã hết giờ`, mine: false, deadline: null, after: "Không bắt đầu được nữa. Liên hệ hỗ trợ nếu buổi học vẫn diễn ra." };
+        : { text: `Đã quá giờ ${which}, bạn không thể bắt đầu buổi học nữa`, mine: false, deadline: null, after: "Buổi học đã diễn ra mà bạn quên bấm bắt đầu? Hãy liên hệ hỗ trợ.", warn: true };
     default:
       return null;
   }
@@ -84,17 +87,29 @@ export function todoOf(s: Session, role: Role, now: number, which = `buổi ${da
 export type SessionAction = "join" | "start" | "end" | "confirm" | "agreeAbsent" | "dispute" | "reportLearner" | "reportTutor" | "arrange" | "case"
   | "link" | "cancel" | "detail" | "support";
 
-/** What this role can do with a session now. main: buttons; more: the menu. soon: the session shown as the next one, whose buttons are there early. */
-export function actionsOf(s: Session, role: Role, now: number, soon = false): { main: SessionAction[]; more: SessionAction[] } {
+type Timed = Pick<Session, "status" | "mode" | "meetLink" | "startAt" | "endAt">;
+const hasRoom = (s: Timed) => s.mode === "ONLINE" && /^https:\/\/\S+$/.test(s.meetLink ?? "");
+/** From 15 minutes before the planned start until the planned end, which is already outside. */
+const inClassTime = (s: Timed, now: number) => at(s.startAt) - EARLY <= now && now < at(s.endAt);
+
+/** Before the classroom opens: when it will, for the card of the next session. */
+export function opensText(s: Timed, role: Role, now: number): string | null {
+  const opens = at(s.startAt) - EARLY;
+  const can = [hasRoom(s) && "vào lớp", role === "TUTOR" && "bắt đầu buổi học"].filter(Boolean).join(" và ");
+  return s.status === "SCHEDULED" && now < opens && can ? `Có thể ${can} lúc ${fmtClock(new Date(opens).toISOString())}` : null;
+}
+
+/** What this role can do with a session now. main: buttons; more: the menu. */
+export function actionsOf(s: Session, role: Role, now: number): { main: SessionAction[]; more: SessionAction[] } {
   const main: SessionAction[] = [];
   const more: SessionAction[] = [];
   const learner = role === "LEARNER";
   const start = at(s.startAt);
   const waited = now >= start + 15 * MINUTE; // P11: the other side's absence can be reported 15 minutes after the planned start
-  const near = now < at(s.endAt) && (soon || dayOf(s.startAt) === dayOf(new Date(now).toISOString()));
+  const neverBegun = s.status === "SCHEDULED" && now >= at(s.endAt);
 
-  if (s.mode === "ONLINE" && s.meetLink && ["HELD", "SCHEDULED", "IN_PROGRESS"].includes(s.status)) (near && s.status !== "HELD" ? main : more).push("join");
-  if (!learner && s.status === "SCHEDULED" && near) main.push("start");
+  if (["SCHEDULED", "IN_PROGRESS"].includes(s.status) && hasRoom(s) && inClassTime(s, now)) main.push("join");
+  if (!learner && s.status === "SCHEDULED" && inClassTime(s, now)) main.push("start");
   if (!learner && s.status === "IN_PROGRESS") {
     main.push("end");
     if (waited) main.push("reportLearner");
@@ -110,7 +125,7 @@ export function actionsOf(s: Session, role: Role, now: number, soon = false): { 
   more.push("detail");
   if (!learner && s.mode === "ONLINE" && ["SCHEDULED", "HELD"].includes(s.status)) more.push("link");
   if (s.status === "SCHEDULED" && now < start) more.push("cancel");
-  more.push("support");
+  (neverBegun ? main : more).push("support");
   return { main, more };
 }
 
