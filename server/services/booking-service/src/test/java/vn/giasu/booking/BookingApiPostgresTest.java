@@ -1152,13 +1152,158 @@ class BookingApiPostgresTest {
         call(get(url.formatted(UUID.randomUUID())), service, "SERVICE", null).andExpect(status().isNotFound());
     }
 
-    void session(UUID tutor, LocalDate date, String from, String status) {
+    void session(UUID tutor, LocalDate date, String from, String status) { session(tutor, UUID.randomUUID(), date, from, status); }
+
+    void session(UUID tutor, UUID learner, LocalDate date, String from, String status) {
         UUID plan = UUID.randomUUID();
-        jdbc.sql("INSERT INTO plans (id, learner_id, tutor_id, subject_code, level_code, mode, status) VALUES (?, gen_random_uuid(), ?, 'TOAN', 'THPT', 'ONLINE', 'REQUESTED')")
-                .params(plan, tutor).update();
+        jdbc.sql("INSERT INTO plans (id, learner_id, tutor_id, subject_code, level_code, mode, status) VALUES (?, ?, ?, 'TOAN', 'THPT', 'ONLINE', 'REQUESTED')")
+                .params(plan, learner, tutor).update();
         java.time.OffsetDateTime start = date.atTime(java.time.LocalTime.parse(from)).atZone(Schedule.ZONE).toOffsetDateTime();
         jdbc.sql("INSERT INTO sessions (id, plan_id, tutor_id, learner_id, start_at, end_at, block_until, status) SELECT ?, id, tutor_id, learner_id, ?, ?, ?, ? FROM plans WHERE id = ?")
                 .params(UUID.randomUUID(), start, start.plusHours(2), start.plusHours(3), status, plan).update();
+    }
+
+    /** Asks for Mondays at that time, for four weeks from `monday`. */
+    ResultActions requestMondays(UUID learner, UUID tutor, String from) throws Exception {
+        return call(post("/api/v1/bookings/plans"), learner, "LEARNER", """
+                {"tutorId":"%s","subjectCode":"TOAN","levelCode":"THPT","mode":"ONLINE","sessionsPerWeek":1,"startDate":"%s","weeks":4,
+                 "preferredSlots":[{"dayOfWeek":1,"startTime":"%s"}]}""".formatted(tutor, monday, from));
+    }
+
+    UUID created(ResultActions request) throws Exception {
+        return UUID.fromString(JsonPath.read(request.andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.plan.id"));
+    }
+
+    /** Refused with exactly these sessions, "yyyy-MM-ddTHH:mm SIDE" in Vietnam time. */
+    void refused(ResultActions request, String... sessions) throws Exception {
+        String body = request.andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SCHEDULE_CONFLICT")).andReturn().getResponse().getContentAsString();
+        List<java.util.Map<String, Object>> details = JsonPath.read(body, "$.details");
+        assertEquals(List.of(sessions), details.stream().map(d -> java.time.OffsetDateTime.parse((String) d.get("startAt"))
+                .atZoneSameInstant(Schedule.ZONE).toLocalDateTime() + " " + d.get("side")).toList());
+        assertTrue(details.stream().allMatch(d -> d.keySet().equals(java.util.Set.of("startAt", "endAt", "side"))), body);
+    }
+
+    @Test
+    void requestIsRefusedWhenAnySessionOfThePeriodClashes() throws Exception {
+        for (int week : List.of(0, 1, 3)) {
+            UUID tutor = UUID.randomUUID();
+            UUID learner = UUID.randomUUID();
+            window(tutor, 1, "08:00", "22:00", "FLEX", Schedule.today(), null);
+            session(tutor, monday.plusWeeks(week), "14:00", "SCHEDULED");
+            refused(requestMondays(learner, tutor, "14:00"), monday.plusWeeks(week) + "T14:00 TUTOR");
+            refused(requestMondays(learner, tutor, "11:30"), monday.plusWeeks(week) + "T11:30 TUTOR"); // ends 30 minutes before
+            refused(requestMondays(learner, tutor, "16:30"), monday.plusWeeks(week) + "T16:30 TUTOR"); // starts 30 minutes after
+
+            // Refused: no plan, no wanted sessions, no message to the tutor.
+            assertEquals(0L, jdbc.sql("SELECT count(*) FROM plans WHERE learner_id = ?").param(learner).query(Long.class).single());
+            verify(notifier, org.mockito.Mockito.never()).send(eq(tutor), eq("PLAN_REQUESTED"), anyString(), anyString(), anyString(), any());
+
+            created(requestMondays(learner, tutor, "11:00")); // exactly 60 minutes before
+            created(requestMondays(learner, tutor, "17:00")); // exactly 60 minutes after
+        }
+    }
+
+    @Test
+    void learnerOnlyNeedsNoOverlap() throws Exception {
+        UUID tutor = UUID.randomUUID();
+        UUID learner = UUID.randomUUID();
+        window(tutor, 1, "08:00", "22:00", "FLEX", Schedule.today(), null);
+        session(UUID.randomUUID(), learner, monday.plusWeeks(2), "14:00", "SCHEDULED"); // with another tutor
+        refused(requestMondays(learner, tutor, "15:30"), monday.plusWeeks(2) + "T15:30 LEARNER");
+        created(requestMondays(learner, tutor, "16:00")); // back to back: the 60 minutes are for tutors
+        created(requestMondays(UUID.randomUUID(), tutor, "15:30")); // somebody else's own schedule does not matter
+
+        // The learner's own session with the same tutor: it is the learner who is busy.
+        session(tutor, learner, monday, "08:00", "SCHEDULED");
+        refused(requestMondays(learner, tutor, "08:00"), monday + "T08:00 LEARNER");
+    }
+
+    @Test
+    void requestLooksAtEverythingThatTakesTheTime() throws Exception {
+        for (String status : List.of("HELD", "SCHEDULED", "CANCEL_REPORTED", "DISPUTED")) {
+            UUID tutor = UUID.randomUUID();
+            window(tutor, 1, "08:00", "22:00", "FLEX", Schedule.today(), null);
+            session(tutor, monday, "14:00", status);
+            refused(requestMondays(UUID.randomUUID(), tutor, "14:00"), monday + "T14:00 TUTOR");
+        }
+        UUID tutor = UUID.randomUUID();
+        window(tutor, 1, "08:00", "22:00", "FLEX", Schedule.today(), null);
+        session(tutor, monday, "14:00", "CANCELLED");
+        session(tutor, monday, "14:00", "RELEASED");
+        created(requestMondays(UUID.randomUUID(), tutor, "14:00"));
+    }
+
+    @Test
+    void requestAfterAHoldRanOutIsAllowed() throws Exception {
+        UUID tutor = UUID.randomUUID();
+        openMondayMorning(tutor);
+        UUID held = requestPlan(UUID.randomUUID(), tutor);
+        propose(tutor, held, "08:00").andExpect(status().isOk());
+        refused(requestMondays(UUID.randomUUID(), tutor, "08:00"), monday + "T08:00 TUTOR", monday.plusWeeks(1) + "T08:00 TUTOR",
+                monday.plusWeeks(2) + "T08:00 TUTOR", monday.plusWeeks(3) + "T08:00 TUTOR");
+        // Over, but a payment made in time may still be on its way (2 minutes): the time stays taken.
+        jdbc.sql("UPDATE plans SET hold_expires_at = now() - interval '1 minute' WHERE id = ?").param(held).update();
+        requestMondays(UUID.randomUUID(), tutor, "08:00").andExpect(status().isConflict());
+        jdbc.sql("UPDATE plans SET hold_expires_at = now() - interval '3 minutes' WHERE id = ?").param(held).update();
+        created(requestMondays(UUID.randomUUID(), tutor, "08:00"));
+        assertEquals("EXPIRED", planStatus(held));
+    }
+
+    /** A request holds nothing: the first proposal takes the time, also against another request for it. */
+    @Test
+    void requestsForTheSameFreeTimeAreAllAcceptedButOnlyOneProposal() throws Exception {
+        UUID tutor = UUID.randomUUID();
+        openMondayMorning(tutor);
+        UUID one = created(requestMondays(UUID.randomUUID(), tutor, "08:00"));
+        UUID two = created(requestMondays(UUID.randomUUID(), tutor, "08:00"));
+        assertEquals(0L, jdbc.sql("SELECT count(*) FROM sessions WHERE tutor_id = ?").param(tutor).query(Long.class).single());
+        String slots = "{\"slots\":[{\"dayOfWeek\":1,\"startTime\":\"08:00\"}]}";
+        call(post("/api/v1/bookings/plans/" + one + "/propose"), tutor, "TUTOR", slots).andExpect(status().isOk());
+        call(post("/api/v1/bookings/plans/" + two + "/propose"), tutor, "TUTOR", slots)
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SCHEDULE_CONFLICT"));
+        assertEquals("REQUESTED", planStatus(two)); // not rejected on its own
+    }
+
+    /** P15: the price that counts uses the rank tutor-service gives when the tutor accepts, whatever the request says or happens later. */
+    @Test
+    void officialRankIsTheTutorsWhenAccepting() throws Exception {
+        UUID tutor = UUID.randomUUID();
+        openMondayMorning(tutor);
+        UUID plan = created(call(post("/api/v1/bookings/plans"), UUID.randomUUID(), "LEARNER", """
+                {"tutorId":"%s","subjectCode":"TOAN","levelCode":"THPT","mode":"ONLINE","sessionsPerWeek":1,"startDate":"%s","weeks":4,
+                 "preferredSlots":[{"dayOfWeek":1,"startTime":"08:00"}],"rank":1,"tutorRank":1,"perSession":1}""".formatted(tutor, monday)));
+        String quote = "/api/v1/bookings/internal/plans/" + plan + "/payment-quote";
+        for (int rank : List.of(3, 2)) { // rank 3 on accepting, then the rank drops
+            when(tutors.requireApproved(any())).thenReturn(new TutorClient.TutorProfile(tutor, "GS", "APPROVED", "FLEX", rank,
+                    List.of(new TutorClient.SubjectLevel("TOAN", "THPT")), false));
+            if (rank == 3) {
+                call(post("/api/v1/bookings/plans/" + plan + "/propose"), tutor, "TUTOR", "{\"slots\":[{\"dayOfWeek\":1,\"startTime\":\"08:00\"}]}").andExpect(status().isOk());
+            }
+            call(get(quote), UUID.randomUUID(), "SERVICE", null).andExpect(jsonPath("$.rank").value(3)).andExpect(jsonPath("$.sessions", hasSize(4)));
+        }
+    }
+
+    @Test
+    void requestOutsideTheTeachingDayIsRefused() throws Exception {
+        UUID tutor = UUID.randomUUID();
+        window(tutor, 1, "08:00", "22:00", "FLEX", Schedule.today(), null);
+        requestMondays(UUID.randomUUID(), tutor, "22:30").andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_SLOT")); // ends after midnight
+    }
+
+    @Test
+    void renewalIsRefusedWhenItsPeriodClashes() throws Exception {
+        UUID tutor = UUID.randomUUID();
+        UUID learner = UUID.randomUUID();
+        UUID old = planOf(confirmedSessions(learner, tutor).get(0));
+        LocalDate next = monday.plusWeeks(4);
+        session(tutor, next.plusWeeks(1), "08:00", "HELD");
+        String renew = """
+                {"sessionsPerWeek":1,"startDate":"%s","weeks":%d,"preferredSlots":[{"dayOfWeek":1,"startTime":"08:00"}]}""";
+        refused(call(post("/api/v1/bookings/plans/" + old + "/renew"), learner, "LEARNER", renew.formatted(next, 4)), next.plusWeeks(1) + "T08:00 TUTOR");
+        assertEquals(0L, jdbc.sql("SELECT count(*) FROM plans WHERE renewed_from = ?").param(old).query(Long.class).single());
+        // The old period is untouched and can still be renewed.
+        assertEquals("CONFIRMED", planStatus(old));
+        created(call(post("/api/v1/bookings/plans/" + old + "/renew"), learner, "LEARNER", renew.formatted(next, 1)));
     }
 
     /** "MODE start,start" per mode in which the tutor is free on the weekday of date, over four weeks from tomorrow. */

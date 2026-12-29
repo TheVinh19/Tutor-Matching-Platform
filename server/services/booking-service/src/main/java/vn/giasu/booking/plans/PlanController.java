@@ -91,6 +91,7 @@ class PlanController {
     @ResponseStatus(HttpStatus.CREATED)
     @Transactional
     PlanDetail request(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody CreateRequest r) {
+        releaseExpired();
         return create(Plans.caller(jwt), r, null);
     }
 
@@ -103,6 +104,7 @@ class PlanController {
     @ResponseStatus(HttpStatus.CREATED)
     @Transactional
     PlanDetail renew(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody RenewRequest r) {
+        releaseExpired();
         Plan old = plans.getForUpdate(id);
         Plans.require(old.learnerId().equals(Plans.caller(jwt)), "NOT_PLAN_OWNER", "Chỉ tài khoản đứng tên đơn được gia hạn");
         // A period that only waits for makeups can be renewed; one with an open dispute cannot.
@@ -157,7 +159,10 @@ class PlanController {
             if (preferred.stream().map(WeeklySlot::dayOfWeek).distinct().count() != preferred.size()) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "ONE_SLOT_PER_DAY", "Mỗi ngày chỉ chọn một ca");
             }
+            checkSlotRules(preferred);
             checkInsideAvailability(jdbc, r.tutorId(), r.mode().name(), preferred, start, end);
+            // The request still holds nothing: another one for the same time is fine, and propose checks again.
+            requireNoConflict(r.tutorId(), learnerId, gridSessions(preferred, start, end, AppTime.now()));
         }
         UUID id = UUID.randomUUID();
         jdbc.sql("""
@@ -193,8 +198,7 @@ class PlanController {
     @PreAuthorize("hasRole('TUTOR')")
     @Transactional
     PlanDetail propose(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody ProposeRequest r) {
-        holds.releaseExpired(); // expired holds of other plans must not block this proposal
-        holds.expireSlotChanges();
+        releaseExpired();
         Plan plan = plans.getForUpdate(id);
         Plans.require(plan.tutorId().equals(Plans.caller(jwt)), "NOT_PLAN_TUTOR", "Không phải gia sư của kế hoạch này");
         Plans.requireStatus("REQUESTED".equals(plan.status()), "Chỉ lập kế hoạch cho yêu cầu đang chờ");
@@ -223,11 +227,7 @@ class PlanController {
         checkInsideAvailability(jdbc, plan.tutorId(), plan.mode(), r.slots(), start, end);
 
         OffsetDateTime now = AppTime.now();
-        List<OffsetDateTime[]> generated = generate(r.slots(), start, end);
-        if (grid) {
-            // The learner picked the start date days ago: drop sessions now too close to confirm, instead of failing the tutor.
-            generated.removeIf(s -> !now.isBefore(s[0].minus(Schedule.CUTOFF_BEFORE_FIRST)));
-        }
+        List<OffsetDateTime[]> generated = grid ? gridSessions(r.slots(), start, end, now) : generate(r.slots(), start, end);
         if (generated.isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "NO_SESSIONS", "Khoảng ngày không có buổi nào khớp các thứ đã chọn");
         }
@@ -235,10 +235,7 @@ class PlanController {
         if (!now.isBefore(cutoff)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "FIRST_SESSION_TOO_SOON", "Buổi đầu phải cách thời điểm hiện tại hơn 12 giờ");
         }
-        List<Conflict> conflicts = conflicts(plan, generated);
-        if (!conflicts.isEmpty()) {
-            throw new ApiException(HttpStatus.CONFLICT, "SCHEDULE_CONFLICT", "Trùng lịch hoặc không đủ 60 phút giữa hai ca", conflicts);
-        }
+        requireNoConflict(plan.tutorId(), plan.learnerId(), generated);
         try {
             for (OffsetDateTime[] s : generated) {
                 jdbc.sql("INSERT INTO sessions (id, plan_id, tutor_id, learner_id, start_at, end_at, block_until, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'HELD')")
@@ -362,23 +359,44 @@ class PlanController {
         return sessions;
     }
 
+    /** The sessions a grid plan would hold. The learner picks the start date days ahead: those now too close to confirm are left out. */
+    private static List<OffsetDateTime[]> gridSessions(List<WeeklySlot> slots, LocalDate start, LocalDate end, OffsetDateTime now) {
+        List<OffsetDateTime[]> sessions = generate(slots, start, end);
+        sessions.removeIf(s -> !now.isBefore(s[0].minus(Schedule.CUTOFF_BEFORE_FIRST)));
+        return sessions;
+    }
+
+    /** Expired holds and unpaid slot changes must not block a new plan. Before any row lock: they run in their own transactions. */
+    private void releaseExpired() {
+        holds.releaseExpired();
+        holds.expireSlotChanges();
+    }
+
+    /** The one conflict rule, for requests, renewals and proposals. Says which of the caller's sessions clash, never with whom. */
+    private void requireNoConflict(UUID tutorId, UUID learnerId, List<OffsetDateTime[]> sessions) {
+        List<Conflict> conflicts = sessions.isEmpty() ? List.of() : conflicts(tutorId, learnerId, sessions);
+        if (!conflicts.isEmpty()) {
+            throw new ApiException(HttpStatus.CONFLICT, "SCHEDULE_CONFLICT", "Trùng lịch hoặc không đủ 60 phút giữa hai ca", conflicts);
+        }
+    }
+
     /** Overlaps with active sessions of the tutor (incl. 60-minute gap) or of the learner, for a readable 409. */
-    private List<Conflict> conflicts(Plan plan, List<OffsetDateTime[]> generated) {
+    private List<Conflict> conflicts(UUID tutorId, UUID learnerId, List<OffsetDateTime[]> generated) {
         OffsetDateTime from = generated.get(0)[0].minus(Schedule.GAP.plus(Schedule.SESSION_LENGTH));
         OffsetDateTime to = generated.get(generated.size() - 1)[1].plus(Schedule.GAP);
         List<Session> existing = jdbc.sql(Plans.SESSION_SELECT + " " + """
                  WHERE status NOT IN ('CANCELLED', 'RELEASED') AND (tutor_id = :tutor OR learner_id = :learner)
                    AND start_at < :to AND end_at > :from""")
-                .param("tutor", plan.tutorId()).param("learner", plan.learnerId()).param("from", from).param("to", to)
+                .param("tutor", tutorId).param("learner", learnerId).param("from", from).param("to", to)
                 .query(Session.class).list();
         List<Conflict> conflicts = new ArrayList<>();
         for (Session e : existing) {
             for (OffsetDateTime[] s : generated) {
-                boolean tutorClash = e.tutorId().equals(plan.tutorId())
+                boolean tutorClash = e.tutorId().equals(tutorId)
                         && e.startAt().isBefore(s[1].plus(Schedule.GAP)) && s[0].isBefore(e.endAt().plus(Schedule.GAP));
-                boolean learnerClash = e.learnerId().equals(plan.learnerId()) && e.startAt().isBefore(s[1]) && s[0].isBefore(e.endAt());
+                boolean learnerClash = e.learnerId().equals(learnerId) && e.startAt().isBefore(s[1]) && s[0].isBefore(e.endAt());
                 if (tutorClash || learnerClash) {
-                    conflicts.add(new Conflict(s[0], s[1], tutorClash ? "TUTOR" : "LEARNER"));
+                    conflicts.add(new Conflict(s[0], s[1], learnerClash ? "LEARNER" : "TUTOR"));
                 }
             }
         }

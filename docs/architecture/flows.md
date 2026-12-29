@@ -31,10 +31,12 @@ flowchart TD
 flowchart TD
     S([Học sinh]) --> A[Tìm gia sư<br/>GET /api/v1/tutors/search<br/>môn, cấp, Hạng, hình thức, khu vực, lịch]
     A --> B[Xem hồ sơ, nhận xét]
-    B --> C[Gửi yêu cầu học<br/>POST /api/v1/bookings/plans<br/>số buổi/tuần, số tuần, ngày bắt đầu, ô lịch mong muốn]
+    B --> B1[Xem học phí dự kiến<br/>GET /api/v1/tutors/id/tuition] --> C[Gửi yêu cầu học<br/>POST /api/v1/bookings/plans<br/>số buổi/tuần, số tuần, ngày bắt đầu, ô lịch mong muốn]
     C --> V1{Gia sư dạy môn/cấp<br/>và hình thức này?}
     V1 -->|không| X1[Lỗi SUBJECT_NOT_OFFERED<br/>hoặc MODE_NOT_OFFERED]
-    V1 -->|có| R[Plan REQUESTED<br/>báo gia sư]
+    V1 -->|có| V2{Ca trong lịch nhận dạy, mọi buổi của kỳ<br/>không trùng lịch gia sư, cách ≥ 60 phút,<br/>và không trùng lịch học sinh?}
+    V2 -->|không| X3[Lỗi OUTSIDE_AVAILABILITY /<br/>SCHEDULE_CONFLICT, không tạo yêu cầu] --> C
+    V2 -->|có, chưa giữ lịch| R[Plan REQUESTED<br/>báo gia sư]
     R --> T{Gia sư xử lý}
     R -->|học sinh hủy| CN[CANCELLED]
     T -->|từ chối + lý do| RJ[REJECTED<br/>báo học sinh]
