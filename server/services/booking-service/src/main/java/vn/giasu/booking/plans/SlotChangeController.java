@@ -21,6 +21,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -75,6 +76,21 @@ class SlotChangeController {
     static SlotChange pending(JdbcClient jdbc, UUID planId) {
         return jdbc.sql(SlotChanges.SELECT + " WHERE plan_id = ? AND status IN ('PENDING', 'AWAITING_PAYMENT') AND expires_at > app_now()").param(planId)
                 .query(SlotChange.class).optional().orElse(null);
+    }
+
+    /** The changes in force, oldest first. */
+    static List<SlotChange> accepted(JdbcClient jdbc, UUID planId) {
+        return jdbc.sql(SlotChanges.SELECT + " WHERE plan_id = ? AND status = 'ACCEPTED' ORDER BY decided_at").param(planId).query(SlotChange.class).list();
+    }
+
+    /** Every request still open in the caller's plans, for the list of things to do. */
+    @GetMapping("/api/v1/bookings/slot-changes/me")
+    @PreAuthorize("hasAnyRole('LEARNER', 'TUTOR')")
+    List<SlotChange> open(@AuthenticationPrincipal Jwt jwt) {
+        return jdbc.sql(SlotChanges.SELECT + " " + """
+                WHERE status IN ('PENDING', 'AWAITING_PAYMENT') AND expires_at > app_now()
+                   AND plan_id IN (SELECT id FROM plans WHERE learner_id = :me OR tutor_id = :me) ORDER BY expires_at""")
+                .param("me", Plans.caller(jwt)).query(SlotChange.class).list();
     }
 
     @PostMapping("/api/v1/bookings/plans/{id}/slot-changes")

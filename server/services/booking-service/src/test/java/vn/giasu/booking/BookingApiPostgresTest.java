@@ -402,6 +402,10 @@ class BookingApiPostgresTest {
                 .andExpect(jsonPath("$.status").value("SCHEDULED")).andExpect(jsonPath("$.cancelReason").value(org.hamcrest.Matchers.nullValue()));
         verify(notifier).send(tutor, "SESSION_RESCHEDULED", "Buổi học đã dời lịch",
                 "Buổi 08:00 " + shown(monday) + " đã dời sang 15:00 " + shown(monday.plusDays(1)) + ".", "SESSION", first);
+        String moved = call(get("/api/v1/bookings/plans/" + planOf(first)), learner, "LEARNER", null)
+                .andExpect(jsonPath("$.moves", hasSize(1))).andExpect(jsonPath("$.moves[0].sessionId").value(first.toString()))
+                .andReturn().getResponse().getContentAsString();
+        assertEquals(monday.atTime(8, 0).atZone(Schedule.ZONE).toInstant(), java.time.OffsetDateTime.parse(JsonPath.read(moved, "$.moves[0].fromStart")).toInstant());
 
         // Learner sends Wednesday evening of week 2; tutor picks inside it, outside their public availability.
         call(post("/api/v1/bookings/sessions/" + second + "/cancel"), learner, "LEARNER", "{\"reason\":\"Ốm\"}").andExpect(status().isOk());
@@ -715,7 +719,13 @@ class BookingApiPostgresTest {
         verify(notifier).send(tutor, "SLOT_CHANGE_REQUESTED", "Đề nghị đổi giờ học", "3 buổi từ " + shown(monday.plusWeeks(1)) + " chuyển sang thứ 3 15:00.", "PLAN", plan);
         call(post(url), tutor, "TUTOR", moveMondayToTuesday(monday.plusWeeks(1)))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SLOT_CHANGE_PENDING"));
-        call(get("/api/v1/bookings/plans/" + plan), learner, "LEARNER", null).andExpect(jsonPath("$.pendingSlotChange.id").value(change));
+        call(get("/api/v1/bookings/plans/" + plan), learner, "LEARNER", null).andExpect(jsonPath("$.pendingSlotChange.id").value(change))
+                .andExpect(jsonPath("$.slotChanges", hasSize(0)));
+        for (UUID party : List.of(learner, tutor)) {
+            call(get("/api/v1/bookings/slot-changes/me"), party, party.equals(tutor) ? "TUTOR" : "LEARNER", null)
+                    .andExpect(jsonPath("$", hasSize(1))).andExpect(jsonPath("$[0].id").value(change));
+        }
+        call(get("/api/v1/bookings/slot-changes/me"), UUID.randomUUID(), "LEARNER", null).andExpect(status().isOk()).andExpect(jsonPath("$", hasSize(0)));
 
         call(post("/api/v1/bookings/slot-changes/" + change + "/accept"), learner, "LEARNER", null)
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("NOT_OTHER_PARTY"));
@@ -728,6 +738,7 @@ class BookingApiPostgresTest {
         }
         call(get("/api/v1/bookings/plans/" + plan), learner, "LEARNER", null)
                 .andExpect(jsonPath("$.pendingSlotChange").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.slotChanges", hasSize(1))).andExpect(jsonPath("$.slotChanges[0].id").value(change)).andExpect(jsonPath("$.moves", hasSize(0)))
                 .andExpect(jsonPath("$.plan.endDate").value(monday.plusWeeks(4).minusDays(1).toString())); // moved dates stay inside the period
     }
 
