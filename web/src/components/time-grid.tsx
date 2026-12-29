@@ -1,49 +1,26 @@
 "use client";
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { Check } from "lucide-react";
 import { DAY_LABEL } from "@/config/labels";
 import { cn } from "@/lib/utils";
-import { appNow } from "@/lib/app-time";
+import { block, DAY_END, DAY_START, fitWindow, inside, sameBlock, SESSION, shortDay, STEP, toMin, type Block } from "@/lib/week";
 
-/** A weekday time range, "HH:MM". */
-export type Block = { dayOfWeek: number; startTime: string; endTime: string };
+export * from "@/lib/week";
 
-/** Same rules as booking-service Schedule: 08:00-22:00, 120-minute sessions, 60-minute gap between a tutor's sessions. */
-export const DAY_START = 8 * 60;
-export const DAY_END = 22 * 60;
-export const SESSION = 120;
-export const GAP = 60;
-/** Snap step of the calendar. shortcut: 30-minute snapping only; switch to 15 if quarter-hour starts are needed. */
-export const STEP = 30;
-const ROW = 20; // px per STEP
-const HEIGHT = ((DAY_END - DAY_START) / STEP) * ROW;
 const DAYS = [1, 2, 3, 4, 5, 6, 7];
-const HOURS = Array.from({ length: (DAY_END - DAY_START) / 60 + 1 }, (_, i) => 8 + i);
 
-export const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
-export const toTime = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
-export const block = (dayOfWeek: number, from: number, to: number): Block => ({ dayOfWeek, startTime: toTime(from), endTime: toTime(to) });
-/** API times come as "08:00:00"; also turns {dayOfWeek,startTime} session starts into 2h blocks. */
-export const norm = (b: { dayOfWeek: number; startTime: string; endTime?: string }) =>
-  block(b.dayOfWeek, toMin(b.startTime), b.endTime ? toMin(b.endTime) : toMin(b.startTime) + SESSION);
-export const sameBlock = (a: Block, b: Block) => a.dayOfWeek === b.dayOfWeek && a.startTime === b.startTime && a.endTime === b.endTime;
-/** Same day and closer than `gap` minutes (0 = plain overlap). */
-export const clashes = (a: Block, b: Block, gap = 0) =>
-  a.dayOfWeek === b.dayOfWeek && toMin(a.startTime) < toMin(b.endTime) + gap && toMin(b.startTime) < toMin(a.endTime) + gap;
-export const inside = (outer: Block, inner: Block) =>
-  outer.dayOfWeek === inner.dayOfWeek && toMin(outer.startTime) <= toMin(inner.startTime) && toMin(inner.endTime) <= toMin(outer.endTime);
-/** At least one session long and inside the teaching day. */
-export function fitWindow(day: number, from: number, to: number) {
-  const end = Math.min(DAY_END, Math.max(to, from + SESSION));
-  return block(day, Math.min(from, end - SESSION), end);
+const HOUR_LINES = "linear-gradient(to bottom, var(--color-border) 1px, transparent 1px)";
+/** Busy time, told apart from free time by more than its colour. */
+export const HATCH = "repeating-linear-gradient(135deg, transparent 0 5px, var(--color-border) 5px 7px)";
+
+/** The whole hours from the first free time to the last, or the teaching day. */
+export function hoursOf(zones: Block[]) {
+  if (zones.length === 0) return { from: DAY_START, to: DAY_END };
+  return {
+    from: Math.floor(Math.min(...zones.map((z) => toMin(z.startTime))) / 60) * 60,
+    to: Math.ceil(Math.max(...zones.map((z) => toMin(z.endTime))) / 60) * 60,
+  };
 }
-
-const shortDay = (d: number) => DAY_LABEL[d].replace("Thứ ", "T").replace("Chủ nhật", "CN");
-const top = (t: string) => ((toMin(t) - DAY_START) / STEP) * ROW;
-const height = (b: Block) => ((toMin(b.endTime) - toMin(b.startTime)) / STEP) * ROW;
-const minuteAt = (clientY: number, column: Element) => {
-  const m = DAY_START + Math.floor((clientY - column.getBoundingClientRect().top) / ROW) * STEP;
-  return Math.min(DAY_END - STEP, Math.max(DAY_START, m));
-};
 
 /**
  * Week calendar, 08:00-22:00. Three layers per day:
@@ -56,16 +33,31 @@ const minuteAt = (clientY: number, column: Element) => {
  * draw: press-drag on empty space to create a range. place: click inside a zone; place(day, minute) decides the block or null.
  * onEdit: blocks become editable like a calendar app: drag the body to move (also to another day), drag the top/bottom edge
  *   to resize (never under one session), ✕ or Delete key removes. Called on drop with (old, new) or (old, null).
+ * onMiss: click on time outside every zone. roomy: for a wide place; full day names, kept in view while the page scrolls, only the
+ *   hours of the zones, busy time hatched, a tick on the blocks.
+ * Keyboard: Tab reaches a zone, the up and down arrows move the ghost, Enter places it.
  */
-export function TimeGrid({ label, zones, blocks = [], locked = [], disabledDays = [], pastUntil, draw, place, onPlace, onBlockClick, onEdit, blockHint }: {
+export function TimeGrid({ label, zones, blocks = [], locked = [], disabledDays = [], pastUntil, draw, place, onPlace, onBlockClick, onEdit, blockHint, onMiss, roomy }: {
   label: string; zones?: Block[]; blocks?: Block[]; locked?: Block[]; disabledDays?: number[]; pastUntil?: { dayOfWeek: number; minute: number };
   draw?: (b: Block) => void;
   place?: (day: number, minute: number) => Block | null; onPlace?: (b: Block) => void;
   onBlockClick?: (b: Block) => void; onEdit?: (from: Block, to: Block | null) => void; blockHint?: string;
+  onMiss?: (day: number, minute: number) => void; roomy?: boolean;
 }) {
   const [ghost, setGhost] = useState<Block | null>(null);
+  const [spoken, setSpoken] = useState("");
   const [drag, setDrag] = useState<{ day: number; anchor: number; m: number } | null>(null);
   const [editing, setEditing] = useState<{ orig: Block; kind: "move" | "top" | "bottom"; y: number; cur: Block } | null>(null);
+  const { from: first, to: last } = roomy && zones ? hoursOf(zones) : { from: DAY_START, to: DAY_END };
+  const row = roomy ? (last - first <= 8 * 60 ? 24 : 16) : 20; // px per STEP
+  const total = ((last - first) / STEP) * row;
+  const hours = Array.from({ length: (last - first) / 60 + 1 }, (_, i) => first / 60 + i);
+  const top = (t: string) => ((toMin(t) - first) / STEP) * row;
+  const height = (b: Block) => ((toMin(b.endTime) - toMin(b.startTime)) / STEP) * row;
+  const minuteAt = (clientY: number, column: Element) => {
+    const m = first + Math.floor((clientY - column.getBoundingClientRect().top) / row) * STEP;
+    return Math.min(last - STEP, Math.max(first, m));
+  };
   const columns = useRef<Record<number, HTMLDivElement | null>>({});
   const dragBlock = drag && fitWindow(drag.day, Math.min(drag.anchor, drag.m), Math.max(drag.anchor, drag.m) + STEP);
   const preview = dragBlock ?? editing?.cur ?? ghost;
@@ -79,7 +71,7 @@ export function TimeGrid({ label, zones, blocks = [], locked = [], disabledDays 
   const moveEdit = (e: ReactPointerEvent<HTMLElement>) => {
     if (!editing) return;
     const { orig, kind } = editing;
-    const delta = Math.round((e.clientY - editing.y) / ROW) * STEP;
+    const delta = Math.round((e.clientY - editing.y) / row) * STEP;
     const from = toMin(orig.startTime);
     const to = toMin(orig.endTime);
     let cur: Block;
@@ -106,22 +98,32 @@ export function TimeGrid({ label, zones, blocks = [], locked = [], disabledDays 
     else if (place) setGhost(place(d, minuteAt(e.clientY, e.currentTarget)));
   };
 
+  const step = (d: number, z: Block, by: number) => {
+    const from = ghost && inside(z, ghost) ? toMin(ghost.startTime) + by : toMin(z.startTime);
+    const next = place?.(d, Math.min(toMin(z.endTime) - STEP, Math.max(toMin(z.startTime), from)));
+    if (!next) return;
+    setGhost(next);
+    setSpoken(`${next.startTime}–${next.endTime}`);
+  };
+
   return (
-    <div className="overflow-x-auto">
+    <div className={roomy ? undefined : "overflow-x-auto"}>
+      {place && <span className="sr-only" aria-live="polite">{spoken}</span>}
       <div role="group" aria-label={label} className="grid min-w-[520px] grid-cols-[2.75rem_repeat(7,minmax(0,1fr))] gap-x-1 select-none">
         <div />
-        {DAYS.map((d) => <div key={d} className={cn("pb-1 text-center text-xs font-medium text-muted-foreground", disabledDays.includes(d) && "opacity-40")}>{shortDay(d)}</div>)}
-        <div className="relative" style={{ height: HEIGHT }}>
-          {HOURS.map((h) => (
-            <span key={h} className="absolute right-1 -translate-y-1/2 text-[11px] text-muted-foreground" style={{ top: (h * 60 - DAY_START) / STEP * ROW }}>{h}:00</span>
+        {DAYS.map((d) => <div key={d} className={cn("pb-1 text-center text-xs font-medium text-muted-foreground", roomy && "sticky top-0 z-30 bg-white pt-1 text-sm font-semibold text-heading", disabledDays.includes(d) && "opacity-40")}>{roomy ? DAY_LABEL[d] : shortDay(d)}</div>)}
+        <div className="relative" style={{ height: total }}>
+          {hours.map((h) => (
+            <span key={h} className="absolute right-1 -translate-y-1/2 text-[11px] text-muted-foreground" style={{ top: (h * 60 - first) / STEP * row }}>{h}:00</span>
           ))}
         </div>
         {DAYS.map((d) => disabledDays.includes(d) ? (
-          <div key={d} aria-disabled title="Ngày đã qua" className="cursor-not-allowed rounded-md border bg-muted opacity-40" style={{ height: HEIGHT }} />
+          <div key={d} aria-disabled title="Ngày đã qua" className="cursor-not-allowed rounded-md border bg-muted opacity-40" style={{ height: total }} />
         ) : (
           <div key={d} ref={(el) => { columns.current[d] = el; }}
             className={cn("relative rounded-md border", zones ? "bg-muted/60" : "bg-background", draw && "cursor-crosshair touch-none")}
-            style={{ height: HEIGHT, backgroundImage: "linear-gradient(to bottom, var(--color-border) 1px, transparent 1px)", backgroundSize: `100% ${ROW * 2}px` }}
+            style={{ height: total, backgroundImage: roomy && zones ? `${HOUR_LINES}, ${HATCH}` : HOUR_LINES, backgroundSize: `100% ${row * 2}px${roomy && zones ? ", auto" : ""}` }}
+            onClick={onMiss ? (e) => { if (e.target === e.currentTarget) onMiss(d, minuteAt(e.clientY, e.currentTarget)); } : undefined}
             onPointerDown={draw ? (e) => {
               if (e.button !== 0) return;
               e.currentTarget.setPointerCapture(e.pointerId);
@@ -133,32 +135,44 @@ export function TimeGrid({ label, zones, blocks = [], locked = [], disabledDays 
             onPointerLeave={() => setGhost(null)}>
             {floor(d) > DAY_START && (
               <div aria-hidden title="Đã qua" className="absolute inset-x-0 top-0 z-[16] rounded-t-md bg-muted opacity-80"
-                style={{ height: ((floor(d) - DAY_START) / STEP) * ROW }} />
+                style={{ height: ((floor(d) - first) / STEP) * row }} />
             )}
             {zones?.filter((z) => z.dayOfWeek === d).map((z) => (
               <button key={z.startTime} type="button" disabled={!place} tabIndex={place ? 0 : -1}
                 aria-label={`${DAY_LABEL[d]} ${z.startTime}–${z.endTime}, còn trống`}
-                // Keyboard (detail 0) places at the start of the zone; pointer places where clicked.
+                onKeyDown={(e) => {
+                  if (!place || (e.key !== "ArrowDown" && e.key !== "ArrowUp")) return;
+                  e.preventDefault();
+                  step(d, z, e.key === "ArrowDown" ? STEP : -STEP);
+                }}
+                onBlur={() => setGhost(null)}
+                // Keyboard (detail 0) places at the ghost, else at the start of the zone; pointer places where clicked.
                 onClick={(e) => {
-                  const b = place?.(d, e.detail === 0 ? toMin(z.startTime) : minuteAt(e.clientY, e.currentTarget.parentElement!));
+                  const b = place?.(d, e.detail !== 0 ? minuteAt(e.clientY, e.currentTarget.parentElement!) : toMin((ghost && inside(z, ghost) ? ghost : z).startTime));
                   if (b) onPlace?.(b);
                 }}
                 className={cn("absolute inset-x-0.5 rounded-md border border-primary/40 bg-accent/60 px-1 text-left align-top text-[10px] text-muted-foreground",
+                  roomy && "flex flex-col items-start border-primary/50 bg-accent text-[11px] whitespace-nowrap lg:text-xs",
                   place && "cursor-pointer hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 outline-none")}
-                style={{ top: top(z.startTime), height: height(z) }}>
+                style={{ top: top(z.startTime), height: height(z), ...(roomy && {
+                  backgroundImage: "linear-gradient(to bottom, color-mix(in oklch, var(--color-primary) 15%, transparent) 1px, transparent 1px)",
+                  backgroundSize: `100% ${row * 2}px`, backgroundPositionY: -(top(z.startTime) % (row * 2)),
+                }) }}>
                 <span className="block pt-0.5">{z.startTime}–{z.endTime}</span>
               </button>
             ))}
             {blocks.filter((b) => b.dayOfWeek === d).map((b) => (
               <div key={b.startTime} className={cn("group absolute inset-x-0.5 z-10", editing && sameBlock(editing.orig, b) && "opacity-40")}
                 style={{ top: top(b.startTime), height: height(b) }}>
-                <button type="button" disabled={!onBlockClick && !onEdit} title={blockHint}
+                <button type="button" disabled={!onBlockClick && !onEdit} title={blockHint} aria-pressed={roomy && onBlockClick ? true : undefined}
                   aria-label={`${DAY_LABEL[d]} ${b.startTime}–${b.endTime}${blockHint ? `, ${blockHint}` : ""}`}
                   onPointerDown={startEdit(b, "move")} onPointerMove={moveEdit} onPointerUp={endEdit} onPointerCancel={() => setEditing(null)}
                   onClick={() => onBlockClick?.(b)}
                   onKeyDown={(e) => { if (onEdit && (e.key === "Delete" || e.key === "Backspace")) onEdit(b, null); }}
                   className={cn("size-full overflow-hidden rounded-md bg-primary px-1 text-left align-top text-[11px] font-medium text-primary-foreground shadow-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+                    roomy && "flex flex-col items-center justify-center gap-1 text-center font-semibold whitespace-nowrap tabular-nums lg:text-xs focus-visible:ring-offset-2",
                     onBlockClick && "cursor-pointer hover:bg-primary/85", onEdit && "cursor-grab touch-none hover:bg-primary/85 active:cursor-grabbing")}>
+                  {roomy && <Check className="size-4" aria-hidden />}
                   <span className="block pt-0.5">{b.startTime}–{b.endTime}</span>
                 </button>
                 {onEdit && (
@@ -197,41 +211,3 @@ export function TimeGrid({ label, zones, blocks = [], locked = [], disabledDays 
     </div>
   );
 }
-
-/** Adds a window, merging it with windows of the same day it touches or overlaps. */
-export function addWindow(windows: Block[], w: Block) {
-  let from = toMin(w.startTime);
-  let to = toMin(w.endTime);
-  const rest = windows.filter((x) => {
-    const touches = x.dayOfWeek === w.dayOfWeek && toMin(x.startTime) <= to && from <= toMin(x.endTime);
-    if (touches) { from = Math.min(from, toMin(x.startTime)); to = Math.max(to, toMin(x.endTime)); }
-    return !touches;
-  });
-  return [...rest, block(w.dayOfWeek, from, to)];
-}
-
-/** "T3 09:00–11:00, T5 17:30–19:30" for summaries. */
-export function describeBlocks(blocks: Block[]) {
-  return [...blocks]
-    .sort((a, b) => a.dayOfWeek - b.dayOfWeek || a.startTime.localeCompare(b.startTime))
-    .map((b) => `${shortDay(b.dayOfWeek)} ${b.startTime}–${b.endTime}`)
-    .join(", ");
-}
-
-/** Number of dated sessions the weekly blocks give between two ISO dates (inclusive). */
-export function countSessions(blocks: Block[], startDate: string, endDate: string) {
-  let n = 0;
-  for (let d = new Date(`${startDate}T00:00:00Z`); d <= new Date(`${endDate}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + 1)) {
-    const dow = d.getUTCDay() || 7;
-    n += blocks.filter((b) => b.dayOfWeek === dow).length;
-  }
-  return n;
-}
-
-/** ISO date helpers in Vietnam time. */
-export const isoToday = () => new Date(appNow()).toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" });
-export const addDays = (iso: string, days: number) => {
-  const d = new Date(`${iso}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-};

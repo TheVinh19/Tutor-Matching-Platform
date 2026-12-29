@@ -7,17 +7,17 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Empty, ErrorBox, ReasonAction, StatusBadge, useAction } from "@/components/common";
-import { addDays, block, clashes, countSessions, describeBlocks, GAP, inside, isoToday, norm, SESSION, TimeGrid, toMin, type Block } from "@/components/time-grid";
+import { addDays, block, cellOf, clashes, countSessions, describeBlocks, GAP, inside, isoToday, norm, SESSION, TimeGrid, toMin, type Block } from "@/components/time-grid";
 import { CLOSED_PLAN, DAY_LABEL, MODE_LABEL, PLAN_STATUS, STARTED_PLAN } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { api, ApiError, fmtDate, fmtDateTime, fmtMoney, fmtTime } from "@/lib/api";
-import { RequestWizard } from "@/features/booking/request-wizard";
+import { RenewButton } from "@/features/booking/request/renew-button";
 import { WAITING } from "@/features/booking/schedule-view";
 import { SessionCard } from "@/features/booking/session-card";
 import { useCatalog } from "@/features/tutors/catalog";
 import { Gradebook } from "@/features/assessment/gradebook";
 import { PayCard } from "@/features/payments/plan-payment";
-import type { Me, PlanContact, PlanDetail, PublicTutor, Session, WeekWindow } from "@/types/api";
+import type { Me, PlanContact, PlanDetail, Session, WeekWindow } from "@/types/api";
 
 type Role = "LEARNER" | "TUTOR";
 
@@ -116,7 +116,7 @@ export function PlanView({ id, role }: { id: string; role: Role }) {
           {(plan.status === "CONFIRMED" || plan.status === "HET_KY_CON_NGHIA_VU" || CLOSED_PLAN.includes(plan.status)) && <ContactCard planId={plan.id} role={role} />}
           {plan.status === "CONFIRMED" && <SlotChangeCard detail={data} role={role} onDone={reload} />}
           {role === "LEARNER" && CLOSED_PLAN.includes(plan.status) && <ReviewForm planId={plan.id} closedAt={plan.closedAt} />}
-          {role === "LEARNER" && (plan.status === "CONFIRMED" || plan.status === "HET_KY_CON_NGHIA_VU" || CLOSED_PLAN.includes(plan.status)) && <RenewCard detail={data} />}
+          {role === "LEARNER" && (plan.status === "CONFIRMED" || plan.status === "HET_KY_CON_NGHIA_VU" || CLOSED_PLAN.includes(plan.status)) && <RenewButton key={`${plan.id}:${describeBlocks(weeklySlots(data.sessions))}`} renewal={{ plan, slots: weeklySlots(data.sessions) }} />}
           {role === "TUTOR" && plan.status === "REQUESTED" && (
             <>
               <ProposeForm detail={data} onDone={reload} />
@@ -243,22 +243,12 @@ function ProposeForm({ detail, onDone }: { detail: PlanDetail; onDone: () => voi
   );
 }
 
-/** Weekday and "HH:MM" of an instant in Vietnam time. */
-function weekCell(iso: string): Block {
-  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Ho_Chi_Minh", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
-    .formatToParts(new Date(iso));
-  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
-  const day = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].indexOf(get("weekday")) + 1;
-  const start = toMin(`${get("hour")}:${get("minute")}`);
-  return block(day, start, start + SESSION);
-}
-
 /** The weekly sessions of a period: distinct weekday/time among its last 7 days of sessions (after any slot change). */
 function weeklySlots(sessions: Session[]): Block[] {
   const live = sessions.filter((s) => s.status !== "CANCELLED" && s.status !== "RELEASED");
   if (!live.length) return [];
   const last = Math.max(...live.map((s) => new Date(s.startAt).getTime()));
-  const cells = live.filter((s) => new Date(s.startAt).getTime() > last - 7 * 86_400_000).map((s) => weekCell(s.startAt));
+  const cells = live.filter((s) => new Date(s.startAt).getTime() > last - 7 * 86_400_000).map((s) => cellOf(s.startAt));
   return cells.filter((c, i) => cells.findIndex((o) => o.dayOfWeek === c.dayOfWeek && o.startTime === c.startTime) === i);
 }
 
@@ -423,16 +413,6 @@ function SlotChangeCard({ detail, role, onDone }: { detail: PlanDetail; role: Ro
       </CardContent>
     </Card>
   );
-}
-
-/** P09: renewal is a new request to the same tutor, prefilled with this period's weekly sessions; it holds nothing until confirmed. */
-function RenewCard({ detail }: { detail: PlanDetail }) {
-  const [open, setOpen] = useState(false);
-  const { data: tutor, error } = useLoad<PublicTutor>(open ? `/v1/tutors/${detail.plan.tutorId}` : null);
-  if (!open) return <Button variant="outline" onClick={() => setOpen(true)}>Gia hạn kỳ học</Button>;
-  if (error) return <ErrorBox error={error} />;
-  if (!tutor) return <p className="text-sm text-muted-foreground">Đang tải…</p>;
-  return <RequestWizard tutor={tutor} renew={{ plan: detail.plan, slots: weeklySlots(detail.sessions) }} />;
 }
 
 function ReviewForm({ planId, closedAt }: { planId: string; closedAt: string | null }) {

@@ -705,6 +705,37 @@ class TutorApiPostgresTest {
         recommend("subjects=REC_E&level=THPT").andExpect(status().isOk());
     }
 
+    ResultActions tuition(UUID tutor) throws Exception { return call(get("/api/v1/tutors/" + tutor + "/tuition?rank=1"), null, null, null); }
+
+    @Test
+    void tuitionShowsOnlyTheTutorsOwnRankAndModes() throws Exception {
+        when(payment.rankPrices()).thenReturn(List.of(new PaymentClient.RankPrice(1, Mode.OFFLINE, 250000), new PaymentClient.RankPrice(1, Mode.ONLINE, 200000),
+                new PaymentClient.RankPrice(2, Mode.OFFLINE, 360000), new PaymentClient.RankPrice(2, Mode.ONLINE, 300000)));
+        UUID both = approvedTutor("FLEX", newSubject("FEE_A"), "\"HN-CG\"");
+        String body = tuition(both).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertEquals("[{\"mode\":\"ONLINE\",\"perSession\":200000},{\"mode\":\"OFFLINE\",\"perSession\":250000}]", body); // nothing else gets out
+
+        jdbc.sql("UPDATE tutor_profiles SET rank = 2 WHERE account_id = ?").param(both).update();
+        tuition(both).andExpect(jsonPath("$[0].perSession").value(300000)).andExpect(jsonPath("$[1].perSession").value(360000)); // ?rank=1 changes nothing
+
+        tuition(approvedTutor("ONLINE", newSubject("FEE_B"), "")).andExpect(jsonPath("$[*].mode", is(List.of("ONLINE"))));
+        tuition(approvedTutor("OFFLINE", newSubject("FEE_C"), "\"HN-CG\"")).andExpect(jsonPath("$[*].mode", is(List.of("OFFLINE"))));
+    }
+
+    @Test
+    void tuitionIsAnErrorWhenThePriceIsUnknownAndHiddenWithTheProfile() throws Exception {
+        UUID tutor = approvedTutor("FLEX", newSubject("FEE_D"), "\"HN-CG\"");
+        when(payment.rankPrices()).thenReturn(List.of(new PaymentClient.RankPrice(1, Mode.ONLINE, 200000)));
+        tuition(tutor).andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("PAYMENT_SERVICE_UNAVAILABLE"));
+        when(payment.rankPrices()).thenThrow(PaymentClient.unavailable());
+        tuition(tutor).andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("PAYMENT_SERVICE_UNAVAILABLE"));
+        call(get("/api/v1/tutors/" + tutor), null, null, null).andExpect(status().isOk()); // the page itself still opens
+
+        jdbc.sql("UPDATE tutor_videos SET status = 'REJECTED' WHERE account_id = ?").param(tutor).update();
+        tuition(tutor).andExpect(status().isNotFound());
+        tuition(UUID.randomUUID()).andExpect(status().isNotFound());
+    }
+
     @Test
     void recommendationsReadProfilesAsOfOneMoment() throws Exception {
         UUID tutor = approvedTutor("ONLINE", newSubject("REC_F"), "");

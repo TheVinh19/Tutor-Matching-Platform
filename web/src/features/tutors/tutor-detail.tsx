@@ -2,9 +2,8 @@
 import Link from "next/link";
 import { BadgeCheck, CirclePlay } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Empty, ErrorBox } from "@/components/common";
+import { Empty, ErrorBox, Skeleton } from "@/components/common";
 import { EVIDENCE_LABEL, fmtRate, MODE_LABEL } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { fmtDate } from "@/lib/api";
@@ -12,13 +11,13 @@ import { isoToday, norm, TimeGrid } from "@/components/time-grid";
 import { useCatalog } from "@/features/tutors/catalog";
 import { groupSubjects } from "@/features/tutors/subject-groups";
 import { initials } from "@/lib/utils";
-import { RequestWizard } from "@/features/booking/request-wizard";
+import { BookingCard } from "@/features/booking/request/booking-card";
 import type { Role } from "@/lib/session";
 import type { PublicTutor, Review, WeekWindow } from "@/types/api";
 
 export function TutorDetail({ id, role }: { id: string; role: Role | null }) {
   const { data: tutor, error } = useLoad<PublicTutor>(`/v1/tutors/${id}`);
-  const { data: free } = useLoad<WeekWindow[]>(`/v1/bookings/availability/tutors/${id}/free?fromDate=${isoToday()}&weeks=4`);
+  const { data: free, error: freeError, reload: reloadFree } = useLoad<WeekWindow[]>(`/v1/bookings/availability/tutors/${id}/free?fromDate=${isoToday()}&weeks=4`);
   const { data: reviews } = useLoad<Review[]>(`/v1/tutors/${id}/reviews`);
   const { subject, level, levels, area } = useCatalog();
 
@@ -28,27 +27,31 @@ export function TutorDetail({ id, role }: { id: string; role: Role | null }) {
   const videos = tutor.videos ?? [];
   const groups = groupSubjects(tutor.subjects).map((g) => ({ ...g, credentials: tutor.credentials?.filter((c) => c.subjectCodes.includes(g.subjectCode)) ?? [] }));
 
+  // On small screens the booking card comes right after the name, not under the whole profile.
   return (
-    <div className="grid gap-6 lg:grid-cols-[1fr_440px]">
-      <div className="grid content-start gap-6">
-        <div className="grid gap-3">
-          <Link href="/tutors" className="w-fit text-sm text-muted-foreground hover:text-primary">← Danh sách gia sư</Link>
-          <Card className="gap-0 py-0">
-            <div className="h-20 bg-navy" aria-hidden />
-            <CardContent className="grid gap-2 pb-5">
-              <span className="-mt-10 flex size-20 items-center justify-center rounded-full border-4 border-white bg-accent text-2xl font-bold text-primary" aria-hidden>
-                {initials(tutor.fullName)}
-              </span>
-              <h1 className="text-2xl font-bold text-heading sm:text-3xl">{tutor.fullName}</h1>
-              <div className="flex flex-wrap gap-1.5">
-                <Badge>Hạng {tutor.rank}</Badge>
-                <Badge variant="outline">{MODE_LABEL[tutor.teachingMode]}</Badge>
-                {tutor.newcomer && <Badge variant="secondary">Mới tham gia</Badge>}
-              </div>
-              <p className="text-sm text-muted-foreground">{tutor.taughtSessions ?? 0} buổi đã dạy trên Lumi (tất cả các môn) · {reviews?.length ?? 0} nhận xét</p>
-            </CardContent>
-          </Card>
-        </div>
+    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:grid-rows-[auto_1fr]">
+      <div className="grid gap-3">
+        <Link href="/tutors" className="w-fit text-sm text-muted-foreground hover:text-primary">← Danh sách gia sư</Link>
+        <Card className="gap-0 py-0">
+          <div className="h-20 bg-navy" aria-hidden />
+          <CardContent className="grid gap-2 pb-5">
+            <span className="-mt-10 flex size-20 items-center justify-center rounded-full border-4 border-white bg-accent text-2xl font-bold text-primary" aria-hidden>
+              {initials(tutor.fullName)}
+            </span>
+            <h1 className="text-2xl font-bold text-heading sm:text-3xl">{tutor.fullName}</h1>
+            <div className="flex flex-wrap gap-1.5">
+              <Badge>Hạng {tutor.rank}</Badge>
+              <Badge variant="outline">{MODE_LABEL[tutor.teachingMode]}</Badge>
+              {tutor.newcomer && <Badge variant="secondary">Mới tham gia</Badge>}
+            </div>
+            <p className="text-sm text-muted-foreground">{tutor.taughtSessions ?? 0} buổi đã dạy trên Lumi (tất cả các môn) · {reviews?.length ?? 0} nhận xét</p>
+          </CardContent>
+        </Card>
+      </div>
+      <aside className="lg:sticky lg:top-20 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-start">
+        <BookingCard tutor={tutor} names={{ subject, level, area }} role={role} calendarId="lich-trong" />
+      </aside>
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-6">
         <Card>
           <CardHeader><CardTitle>Gia sư dạy gì?</CardTitle></CardHeader>
           <CardContent className="grid gap-4 text-sm">
@@ -103,16 +106,15 @@ export function TutorDetail({ id, role }: { id: string; role: Role | null }) {
             </CardContent>
           </Card>
         )}
-        {/* Learners see the same free time inside the booking form. */}
-        {role !== "LEARNER" && (
-          <Card>
-            <CardHeader><CardTitle>Khoảng còn trống 4 tuần tới</CardTitle></CardHeader>
-            <CardContent>
-              {free?.length ? <TimeGrid label="Khoảng còn trống của gia sư" zones={free.map(norm)} />
-                : <Empty>Gia sư chưa khai lịch rảnh hoặc đã kín lịch.</Empty>}
-            </CardContent>
-          </Card>
-        )}
+        <Card id="lich-trong" className="scroll-mt-20">
+          <CardHeader><CardTitle>Khoảng còn trống 4 tuần tới</CardTitle></CardHeader>
+          <CardContent>
+            {free?.length ? <TimeGrid label="Khoảng còn trống của gia sư" zones={free.map(norm)} />
+              : free ? <Empty>Gia sư chưa khai lịch rảnh hoặc đã kín lịch.</Empty>
+              : freeError ? <ErrorBox error={freeError} onRetry={() => void reloadFree()} />
+              : <><span role="status" className="sr-only">Đang tải lịch trống…</span><Skeleton className="h-64 w-full" /></>}
+          </CardContent>
+        </Card>
         <Card>
           <CardHeader><CardTitle>Nhận xét ({reviews?.length ?? 0})</CardTitle></CardHeader>
           <CardContent className="grid gap-3">
@@ -131,16 +133,6 @@ export function TutorDetail({ id, role }: { id: string; role: Role | null }) {
           </CardContent>
         </Card>
       </div>
-      <aside className="lg:sticky lg:top-20 lg:self-start">
-        {role === "LEARNER" ? <RequestWizard tutor={tutor} /> : (
-          <Card>
-            <CardContent className="grid gap-3 pt-6 text-sm">
-              <p>Đăng nhập bằng tài khoản Học sinh để gửi yêu cầu học.</p>
-              {!role && <Link href={`/login?next=/tutors/${id}`} className={buttonVariants()}>Đăng nhập</Link>}
-            </CardContent>
-          </Card>
-        )}
-      </aside>
     </div>
   );
 }
