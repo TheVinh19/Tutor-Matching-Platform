@@ -142,7 +142,12 @@ export type SlotChange = {
   effectiveFrom: string; status: "PENDING" | "AWAITING_PAYMENT" | "ACCEPTED" | "DECLINED" | "EXPIRED" | "CANCELLED"; declineReason: string | null;
   expiresAt: string; createdAt: string; decidedAt: string | null;
 };
-export type PlanDetail = { plan: Plan; sessions: Session[]; preferredSlots: WeekCell[]; pendingSlotChange: SlotChange | null };
+/** One session moved on its own, and where it was before. A session moved twice is listed twice, oldest first. */
+export type SessionMove = { sessionId: string; fromStart: string; movedAt: string };
+/** slotChanges: the weekly changes in force, oldest first. */
+export type PlanDetail = {
+  plan: Plan; sessions: Session[]; preferredSlots: WeekCell[]; pendingSlotChange: SlotChange | null; moves: SessionMove[]; slotChanges: SlotChange[];
+};
 export type PlanContact = { learnerPhone: string | null; tutorPhone: string | null };
 export type Me = { accountId: string; username: string | null; email: string | null; phone: string | null; /** Learners only; empty until they enter it. */ fullName: string | null; role: string; status: string };
 

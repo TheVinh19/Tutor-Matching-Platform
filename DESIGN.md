@@ -72,7 +72,7 @@ Breakpoint: dưới 768px một cột, `px-4`; từ 768px `px-6`; từ 1024px hi
 | `ScoreLine`, `TopicBars`, `TopicRadar`, `ExamKey` | `features/assessment/progress-charts.tsx` | Biểu đồ so các bài kiểm tra, không dùng thư viện. Chữ vẽ bằng HTML nên không co theo bề rộng. Luôn có chú giải và bảng số liệu đi kèm; chỉ vẽ chủ đề đủ dữ liệu. Nhận xét "Tiến bộ", "Giảm" lấy từ API, giao diện không tự suy ra. |
 | `Conversation`, `Composer` | `features/care/conversation-view.tsx` | Hội thoại hỗ trợ. Tin của người đang xem bên phải nền `accent`, bên kia bên trái nền `muted`, dòng hệ thống ở giữa. Tin đang gửi hiện mờ; tin lỗi có "Gửi lại". Ghi chú nội bộ nền `warning-soft`, viền đứt, nhãn "Chỉ nhân viên thấy"; khi soạn ghi chú thì ô nhập cũng đổi nền và nút là "Lưu ghi chú". |
 | `ReplyDraft`, `AiSummary` | `features/care/ai-help.tsx` | AI giúp nhân viên hỗ trợ. Nội dung nằm trong khung riêng có badge "Mô phỏng", kèm nguồn mở ra đọc được; chỉ vào ô nhập khi nhân viên bấm, không thay chữ họ đã gõ. AI tắt hoặc lỗi thì nút ẩn, không hiện thông báo. |
-| `ReasonAction` | `components/common.tsx` | Nút mở ô nhập lý do rồi mới gửi. `help` đặt một thành phần dưới ô, viết được vào ô, ví dụ "AI tóm tắt". |
+| `ReasonAction`, `ReasonForm` | `components/common.tsx` | Nút mở ô nhập lý do rồi mới gửi; `ReasonForm` là riêng phần ô nhập, dùng trong `Modal`. `help` đặt một thành phần dưới ô, viết được vào ô, ví dụ "AI tóm tắt". |
 | `FaqBrowser` | `features/care/faq-browser.tsx` | Tìm FAQ và lọc theo danh mục, dùng ở `/help` và trang Hỗ trợ. Câu trả lời mở bằng `details`. |
 | `StatusBadge` | `components/common.tsx` | Nhận `[nhãn, Tone]` từ `config/labels.ts`. |
 | `ErrorBox` | `components/common.tsx` | Lỗi từ backend; truyền `onRetry` khi lỗi tải dữ liệu để có nút "Thử lại". |
@@ -84,6 +84,11 @@ Breakpoint: dưới 768px một cột, `px-4`; từ 768px `px-6`; từ 1024px hi
 | `TutorCard` / `TutorCardSkeleton` | `features/tutors/tutor-card.tsx` | Chỉ dùng trường API tìm kiếm trả về. Có `match` thì thay môn dạy, địa bàn và giới thiệu bằng lý do (dấu tích, `success`) và lưu ý (tam giác, `warning`). |
 | `Recommendations` | `features/tutors/recommendations.tsx` | Khối "Phù hợp nhất với bạn" trên danh sách, chỉ ở trang đầu và khi đã chọn môn, cấp học. Tải và báo lỗi riêng. Không hiện điểm số. |
 | `BookingCard`, `RequestDialog` | `features/booking/request/` | Đặt lịch học: thẻ tóm tắt ở trang gia sư mở một hộp thoại bốn bước. Gia hạn kỳ học (`RenewButton`) dùng chính hộp thoại này với ba bước, bỏ bước môn học vì giữ môn, cấp và hình thức của kỳ cũ; chữ khác nhau giữa hai luồng nằm trong hai bảng `NEW` và `RENEW`. Học phí luôn ghi "dự kiến"; khi chưa tải được thì hiện chỗ chờ hoặc nút "Thử lại", không hiện 0đ và không chặn đặt lịch. Đầu và chân hộp thoại đứng yên, phần giữa cuộn; dưới 768px chiếm cả màn hình; bước chọn lịch rộng 1080px, các bước khác `max-w-2xl`. Nút "Tiếp tục" không bị khóa: bấm khi còn thiếu thì nêu lý do ngay trên nút. Đóng hộp thoại vẫn giữ bản nháp. Mọi quy tắc nằm trong `request-flow.ts`, component chỉ vẽ. |
+| `ScheduleSummary` | `features/booking/plan/schedule-summary.tsx` | Lịch của một kỳ trong vài dòng: các ca hằng tuần, tổng số buổi, thời gian, và mọi buổi đi khác lịch. Dùng ở chi tiết kế hoạch và trang thanh toán; `list` thêm nút "Xem chi tiết N buổi học". Ca hằng tuần chỉ gồm ca học sinh đã chọn hoặc có từ hai buổi thật; buổi còn lại ghi "Ngoài giờ cố định". Giờ cũ gạch ngang, chỉ hiện khi API trả về giờ cũ chính xác. |
+| `WeeklySessions` | `features/booking/plan/weekly-sessions.tsx` | Các buổi theo tuần Thứ 2 đến Chủ nhật, mở được nhiều tuần cùng lúc. Lần đầu mở tuần này (hoặc tuần của buổi gần nhất) và các tuần có việc cần làm; tải lại dữ liệu không đóng tuần đang mở. `focus` mở tuần, cuộn tới và làm nổi một buổi. Link tới một buổi là `/{learner,tutor}/sessions/{id}`. |
+| `SessionActions` | `features/booking/plan/session-actions.tsx` | Thao tác với một buổi: việc cần làm ngay là nút, phần còn lại trong menu "•••", hủy buổi màu `destructive`. Việc cần nhập hoặc có hậu quả thì mở `Modal`. Điều kiện của từng thao tác nằm trong `session-state.ts`, component chỉ vẽ. |
+| `NextSessionCard`, `PendingActions`, `PlanProgress` | `features/booking/plan/plan-overview.tsx` | Buổi tiếp theo, việc cần xử lý kèm hạn, tiến độ. Chỉ buổi đã xác nhận được tính là đã học, không tính theo giờ đã trôi qua. Việc của người đang xem đứng riêng với việc đang chờ người khác. |
+| `Expand` | `features/booking/plan/schedule-summary.tsx` | Nút mở phần chi tiết đang gập; nội dung chỉ được dựng khi mở. |
 | `DatePicker` | `components/date-picker.tsx` | Chọn ngày dạng dd/MM/yyyy với lịch tháng tiếng Việt, tuần bắt đầu từ Thứ 2, không phụ thuộc ngôn ngữ trình duyệt. Giá trị là `YYYY-MM-DD`. "Hôm nay" (viền `primary`) là ngày nghiệp vụ nên theo đồng hồ demo; ngày chọn có nền `primary`; ngày trước `min` mờ, gạch ngang và không bấm được. Bàn phím: mũi tên, Home/End, PageUp/PageDown, Enter, Esc. Dùng cho đặt lịch và gia hạn; các form khác vẫn dùng ô ngày của trình duyệt. |
 | `Options` | `features/booking/request/options.tsx` | Chọn một trong vài phương án, dạng thẻ (có dòng mô tả) hoặc ô nhỏ. Là radio thật; mục đang chọn có viền, nền `accent` và dấu tích. |
 | `TimeGrid` | `components/time-grid.tsx` | Lịch tuần. `roomy` cho chỗ rộng từ 690px: tên thứ đầy đủ và đứng yên khi cuộn, chỉ vẽ các giờ có khoảng trống, giờ bận gạch chéo, buổi đã chọn có dấu tích. Dưới 768px không ép bảy cột, dùng danh sách ca theo ngày. |
@@ -100,6 +105,13 @@ Breakpoint: dưới 768px một cột, `px-4`; từ 768px `px-6`; từ 1024px hi
 Danh sách có bộ lọc phải hiện các điều kiện đang áp dụng ngay cạnh hoặc ngay dưới số kết quả. Trên `/tutors`, bộ lọc, cách sắp xếp và số trang nằm trong URL.
 
 Chip chọn được: chưa chọn nền `muted`, đã chọn nền `accent` chữ `primary`, không viền. Chip chỉ để đọc luôn dùng nền `muted`.
+
+### Danh sách dài
+
+- Mặc định hiện bản tóm tắt; danh sách đầy đủ gập lại sau một nút ghi rõ số lượng. Trường hợp đặc biệt và việc cần xử lý không bị giấu khi gập.
+- Tiền gộp theo đơn giá (`features/payments/breakdown.ts`). Tổng luôn lấy từ API; các dòng gộp cộng không khớp tổng thì hiện từng buổi.
+- Thông báo gộp theo đúng một đối tượng (buổi, yêu cầu hỗ trợ, vụ việc, bài kiểm tra, vòng đời kế hoạch), xem `features/notifications/notices.ts`. Thông báo tiền không gộp. Chưa đọc có chấm, chữ đậm và nền `accent` nhạt. Nút hành động trên thông báo dựa trên trạng thái hiện tại, không dựa trên nội dung thông báo; việc không còn hiệu lực chỉ còn link xem.
+- Số chưa đọc ở chuông và trang Thông báo dùng chung `UnreadProvider`.
 
 ## 7. Tiếp cận
 

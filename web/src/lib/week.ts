@@ -69,6 +69,18 @@ export function cellOf(iso: string): Block {
   return block(local.getUTCDay() || 7, start, start + SESSION);
 }
 
+/** The date in Vietnam an instant falls on, "YYYY-MM-DD". */
+export const dayOf = (iso: string) => new Date(new Date(iso).getTime() + 7 * 3_600_000).toISOString().slice(0, 10);
+const weekdayOf = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay() || 7;
+/** The Monday of the week of a date. */
+export const mondayOf = (date: string) => addDays(date, 1 - weekdayOf(date));
+/** "06/01" from a date. */
+export const shortDate = (date: string) => `${date.slice(8, 10)}/${date.slice(5, 7)}`;
+/** "T4, 06/01" from an instant, for lists. */
+export const dayText = (iso: string) => `${shortDay(weekdayOf(dayOf(iso)))}, ${shortDate(dayOf(iso))}`;
+/** "Thứ 4, 06/01/2027" from an instant. */
+export const longDayText = (iso: string) => `${DAY_LABEL[weekdayOf(dayOf(iso))]}, ${shortDate(dayOf(iso))}/${dayOf(iso).slice(0, 4)}`;
+
 /** ISO date helpers in Vietnam time. */
 export const isoToday = () => new Date(appNow()).toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" });
 export const addDays = (iso: string, days: number) => {

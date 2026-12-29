@@ -5,12 +5,12 @@ import { Button } from "@/components/ui/button";
 import { Empty, ErrorBox, ReasonAction, useAction } from "@/components/common";
 import { addDays, addWindow, block, DAY_END, DAY_START, isoToday, norm, SESSION, STEP, TimeGrid, toMin, type Block } from "@/components/time-grid";
 import { DAY_LABEL } from "@/config/labels";
+import { mondayOf } from "@/lib/week";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtDate } from "@/lib/api";
 import type { Session, WeekWindow } from "@/types/api";
 import { appNow } from "@/lib/app-time";
 
-const mondayOf = (iso: string) => addDays(iso, -((new Date(`${iso}T00:00:00Z`).getUTCDay() + 6) % 7));
 /**
  * What is already past in the week starting `week` (a Monday), Vietnam time: earlier dates are disabled; today keeps only
  * the time from now (rounded up to the grid step), or is disabled too once a 2h session no longer fits before 22:00.

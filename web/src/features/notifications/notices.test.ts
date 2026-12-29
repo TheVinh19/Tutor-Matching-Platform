@@ -1,0 +1,96 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { MyTicket, Notice, Plan, Session, SlotChange } from "@/types/api";
+import { bucketOf, groupNotices, mergeNotices, readable, withNames } from "./notices.ts";
+import { linkOf, liveTodos, type Live } from "./todos.ts";
+
+const notice = (id: string, type: string, refType: string | null, refId: string | null, createdAt = "2026-12-30T03:00:00Z"): Notice => ({ id, type, title: type, body: "", refType, refId, createdAt, readAt: null });
+const NOW = Date.parse("2026-12-30T10:00:00+07:00");
+
+test("stored times become readable, nothing else changes", () => {
+  assert.equal(readable("Hạn 2026-12-28T22:47:17.918747865."), "Hạn 22:47 ngày 28/12/2026.");
+  assert.equal(readable("Buổi 2026-12-26 08:00: bận"), "Buổi 08:00 ngày 26/12/2026: bận");
+  assert.equal(readable("Từ 2027-01-13, Thứ 5"), "Từ 13/01/2027, Thứ 5");
+  assert.equal(readable("lúc 2026-12-31T18:30:00Z"), "lúc 01:30 ngày 01/01/2027");
+  assert.equal(readable("lúc 2026-12-31T18:30:00+07:00"), "lúc 18:30 ngày 31/12/2026");
+  assert.equal(readable("Buổi 08:00 26/12/2026 → 09:00 27/12/2026"), "Buổi 08:00 ngày 26/12/2026 → 09:00 ngày 27/12/2026");
+  for (const same of ["08:00 ngày 26/12/2026", "2026-02-30", "2026-13-01T10:00", "HD-2026-12-28-01", "https://x.vn/2026-12-28/a", "a?d=2026-12-28", "2026-12-28.pdf", "10000000-0000-0000-0000-000000000001", "150.000đ"]) {
+    assert.equal(readable(same), same);
+  }
+});
+
+test("a request names its subject instead of the codes", () => {
+  const n = { ...notice("1", "PLAN_REQUESTED", "PLAN", "p"), body: "Có Học sinh gửi yêu cầu học TOAN LUYEN_THI." };
+  assert.equal(withNames(n, (s, l) => `${s.toLowerCase()}/${l.toLowerCase()}`), "Có Học sinh gửi yêu cầu học toan/luyen_thi.");
+  assert.equal(withNames({ ...n, type: "PLAN_REJECTED" }, () => "x"), n.body);
+});
+
+test("days are those of Vietnam", () => {
+  assert.equal(bucketOf("2026-12-29T17:00:00Z", NOW), "Hôm nay"); // midnight there
+  assert.equal(bucketOf("2026-12-29T16:59:59Z", NOW), "Hôm qua");
+  assert.equal(bucketOf("2026-12-23T03:00:00Z", NOW), "7 ngày trước đây");
+  assert.equal(bucketOf("2026-12-22T03:00:00Z", NOW), "Trước đó");
+  assert.equal(bucketOf("2027-01-05T03:00:00Z", NOW), "Hôm nay");
+});
+
+test("groups: the same thing only", () => {
+  const list = [
+    notice("1", "SESSION_COMPLETED", "SESSION", "a"), notice("2", "SESSION_REMINDER", "SESSION", "b"), notice("3", "SESSION_REMINDER", "SESSION", "a"),
+    notice("4", "PLAN_CONFIRMED", "PLAN", "p"), notice("5", "PAYMENT_RECEIVED", "PLAN", "p"), notice("6", "PLAN_PROPOSED", "PLAN", "p"), notice("7", "PAYMENT_RECEIVED", "PLAN", "p"),
+    notice("8", "PLAN_PROPOSED", "PLAN", "q"), notice("9", "PAYOUT_DONE", "INCOME", null), notice("10", "PAYOUT_DONE", "INCOME", null), notice("11", "X", "TICKET", "t1"), notice("12", "X", "TICKET", "t2"),
+  ];
+  const groups = groupNotices(list);
+  assert.deepEqual(groups.map((g) => g.notices.map((n) => n.id).join()), ["1,3", "2", "4,6", "5", "7", "8", "9", "10", "11", "12"]);
+  assert.equal(new Set(groups.map((g) => g.key)).size, groups.length);
+  assert.equal(groups.flatMap((g) => g.notices).length, list.length);
+});
+
+test("groups: one change of the weekly times is not another", () => {
+  const slot = (id: string, what: string) => notice(id, `SLOT_CHANGE_${what}`, "PLAN", "p");
+  const parts = (list: Notice[]) => groupNotices(list).map((g) => g.notices.map((n) => n.id).join());
+  assert.deepEqual(parts([slot("5", "REQUESTED"), slot("4", "ACCEPTED"), slot("3", "PAYMENT"), slot("2", "REQUESTED"), slot("1", "DECLINED")]), ["5", "4,3,2", "1"]);
+  assert.deepEqual(parts([slot("2", "REQUESTED"), slot("1", "REQUESTED")]), ["2", "1"]);
+});
+
+test("pages are put together without doubles", () => {
+  const old = [notice("b", "T", null, null, "2026-12-30T02:00:00Z"), notice("a", "T", null, null, "2026-12-30T01:00:00Z")];
+  const read = { ...old[0], readAt: "2026-12-30T03:00:00Z" };
+  assert.deepEqual(mergeNotices(old, [notice("c", "T", null, null, "2026-12-30T01:00:00Z"), read]).map((n) => [n.id, !!n.readAt]), [["b", true], ["c", false], ["a", false]]);
+});
+
+const plan = (id: string, status: Plan["status"], more: Partial<Plan> = {}) => ({ id, status, learnerId: "l", tutorId: "t", holdExpiresAt: null, ...more }) as Plan;
+const change = (more: Partial<SlotChange>) => ({ id: "c", planId: "on", requestedBy: "l", status: "PENDING", expiresAt: "2026-12-31T00:00:00Z", ...more }) as SlotChange;
+const over = { id: "s", planId: "on", status: "COMPLETED_PENDING_CONFIRM", startAt: "2026-12-30T01:00:00Z", endAt: "2026-12-30T03:00:00Z", confirmDeadline: "2026-12-30T20:00:00Z", offerFrom: null } as Session;
+const live: Live = {
+  plans: [plan("held", "PROPOSED", { holdExpiresAt: "2026-12-30T12:00:00Z" }), plan("late", "PROPOSED", { holdExpiresAt: "2026-12-29T12:00:00Z" }), plan("new", "REQUESTED"), plan("on", "CONFIRMED")],
+  sessions: [over, { ...over, id: "done", status: "CONFIRMED" }], changes: [change({})],
+  tickets: [{ id: "k", code: "HT-1", subject: "x", status: "WAITING_USER" }, { id: "k2", status: "RESOLVED" }] as MyTicket[],
+};
+
+test("the to-do list goes by how things stand, not by notices", () => {
+  assert.deepEqual(liveTodos(live, "LEARNER", NOW, () => "Toán").map((t) => t.key), ["PLAN:held", "SESSION:s", "TICKET:k"]);
+  assert.deepEqual(liveTodos(live, "TUTOR", NOW, () => "Toán").map((t) => t.key), ["SLOT:c", "PLAN:new", "TICKET:k"]);
+  const unpaid = { ...live, changes: [change({ status: "AWAITING_PAYMENT" })] };
+  assert.equal(liveTodos(unpaid, "LEARNER", NOW, () => "Toán").find((t) => t.key === "SLOT:c")?.href, "/learner/plans/on/slot-changes/c");
+  assert.equal(liveTodos(unpaid, "TUTOR", NOW, () => "Toán").some((t) => t.key === "SLOT:c"), false);
+});
+
+test("a notice asks to pay or answer only while that is still open", () => {
+  const go = (type: string, refType: string | null, refId: string | null, role: "LEARNER" | "TUTOR" = "LEARNER", now: Live | null = live) => {
+    const link = linkOf(notice("n", type, refType, refId), role, NOW, now);
+    return link && `${link.label} ${link.href}${link.act ? " !" : ""}`;
+  };
+  assert.equal(go("PLAN_PROPOSED", "PLAN", "held"), "Thanh toán ngay /learner/plans/held/payment !");
+  assert.equal(go("PLAN_PROPOSED", "PLAN", "late"), "Xem kế hoạch /learner/plans/late");
+  assert.equal(go("PLAN_PROPOSED", "PLAN", "on"), "Xem kế hoạch /learner/plans/on");
+  assert.equal(go("PLAN_PROPOSED", "PLAN", "held", "LEARNER", null), "Xem kế hoạch /learner/plans/held");
+  assert.equal(go("PLAN_REQUESTED", "PLAN", "new", "TUTOR"), "Trả lời yêu cầu /tutor/plans/new !");
+  assert.equal(go("SLOT_CHANGE_REQUESTED", "PLAN", "on", "TUTOR"), "Trả lời đề nghị /tutor/plans/on !");
+  assert.equal(go("SLOT_CHANGE_REQUESTED", "PLAN", "on"), "Xem kế hoạch /learner/plans/on");
+  assert.equal(go("PAYMENT_REFUNDED", "PLAN", "on"), "Xem thanh toán /learner/plans/on/payment");
+  assert.equal(go("SESSION_COMPLETED", "SESSION", "s"), "Xác nhận buổi học /learner/sessions/s !");
+  assert.equal(go("SESSION_COMPLETED", "SESSION", "done"), "Xem buổi học /learner/sessions/done");
+  assert.equal(go("PAYOUT_DONE", "INCOME", null, "TUTOR"), "Xem thu nhập /tutor/income");
+  assert.equal(go("X", "INCOME", null), null);
+  assert.equal(go("LEARNER_STRIKE", null, null), null);
+});

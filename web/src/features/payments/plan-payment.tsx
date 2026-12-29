@@ -5,11 +5,26 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Empty, ErrorBox, StatusBadge, useAction } from "@/components/common";
 import { CHARGE_STATUS, FUND_KIND, FUND_STATUS, MODE_LABEL, PROVIDER_LABEL, REFUND_REASON, REFUND_STATUS, failMessage } from "@/config/labels";
+import { Expand, ScheduleSummary } from "@/features/booking/plan/schedule-summary";
 import { useCatalog } from "@/features/tutors/catalog";
 import { useCountdown } from "@/hooks/use-countdown";
 import { useLoad } from "@/hooks/use-load";
 import { api, ApiError, fmtDateTime, fmtMoney } from "@/lib/api";
-import type { Charge, PaymentQuote, PlanDetail, PublicTutor, Refund, SessionFund } from "@/types/api";
+import { fmtShift } from "@/lib/demo-time";
+import type { Charge, ChargeItem, PaymentQuote, PlanDetail, PublicTutor, Refund, SessionFund } from "@/types/api";
+import { fundTotals, priceLines } from "./breakdown";
+
+/** Phone: what to pay first. From 1024px it stands on the right. */
+const COLUMNS = "grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px] lg:[&>*:first-child]:order-last";
+
+function PlanCard({ detail }: { detail: PlanDetail }) {
+  return (
+    <Card>
+      <CardHeader><CardTitle><h2>Kế hoạch học</h2></CardTitle></CardHeader>
+      <CardContent><ScheduleSummary detail={detail} list /></CardContent>
+    </Card>
+  );
+}
 
 /** Opens (or reopens) the payment request of the proposal and goes to VNPAY. The other channels stay in the API, not here. */
 async function payNow(planId: string) {
@@ -18,23 +33,45 @@ async function payNow(planId: string) {
   else window.location.href = `/learner/plans/${planId}/payment`;
 }
 
+/** Sessions of the same price as one line, then the official total. When lines would not add up to it, every session is listed. */
+function Prices({ items, total }: { items: ChargeItem[]; total: number }) {
+  const lines = priceLines(items, total);
+  return (
+    <dl className="grid gap-2 text-sm">
+      {lines ? lines.map((l) => (
+        <div key={`${l.each}-${l.rank}-${l.mode}`} className="flex items-baseline justify-between gap-x-4">
+          <dt>{l.count} buổi × {fmtMoney(l.each)}<span className="block text-xs text-muted-foreground">{MODE_LABEL[l.mode]}, Hạng {l.rank}</span></dt>
+          <dd className="tabular-nums">{fmtMoney(l.amount)}</dd>
+        </div>
+      )) : items.map((i) => (
+        <div key={i.sessionId} className="flex justify-between gap-4"><dt>{fmtDateTime(i.startAt)}</dt><dd className="tabular-nums">{fmtMoney(i.amount)}</dd></div>
+      ))}
+      <div className="flex items-baseline justify-between gap-4 border-t pt-2">
+        <dt className="font-semibold">Tổng học phí</dt><dd className="text-xl font-bold text-heading tabular-nums">{fmtMoney(total)}</dd>
+      </div>
+    </dl>
+  );
+}
+
 /** On a proposed plan: the amount per session, then "Thanh toán" (or "Thử lại" after a failure). The plan is confirmed once the money is held. */
 export function PayCard({ planId, label = "Thanh toán" }: { planId: string; label?: string }) {
   const { data: quote, error } = useLoad<PaymentQuote>(`/v1/payments/plans/${planId}/quote`);
   const action = useAction();
+  const left = useCountdown(quote?.holdExpiresAt);
   return (
-    <Card className="border-primary/40">
-      <CardContent className="grid gap-3 pt-6 text-sm">
+    <Card className="ring-primary/40">
+      <CardHeader><CardTitle><h2>Học phí</h2></CardTitle></CardHeader>
+      <CardContent className="grid gap-3 text-sm">
         <ErrorBox error={error ?? action.error} />
         {quote && (
-          <div className="grid gap-1">
-            <p>{quote.items.length} buổi × {fmtMoney(quote.unitPrice)}/buổi 120 phút <span className="text-muted-foreground">(Hạng {quote.rank}, {MODE_LABEL[quote.mode]})</span></p>
-            <p className="text-lg font-semibold">Tổng: {fmtMoney(quote.amount)}</p>
+          <>
+            <Prices items={quote.items} total={quote.amount} />
+            {left > 0 && <p>Giữ lịch đến <b>{fmtDateTime(quote.holdExpiresAt)}</b>, còn <span className="tabular-nums">{fmtShift(left)}</span>.</p>}
             <p className="text-muted-foreground">Lumi giữ tiền và trả cho gia sư theo từng buổi đã học. Lịch được chốt ngay sau khi nhận đủ tiền.</p>
-          </div>
+          </>
         )}
         {!error && (
-          <Button disabled={action.pending || !quote} onClick={() => action.run(() => payNow(planId))}>
+          <Button size="lg" disabled={action.pending || !quote} onClick={() => action.run(() => payNow(planId))}>
             {action.pending ? "Đang tạo hóa đơn…" : label}
           </Button>
         )}
@@ -49,7 +86,7 @@ export function PayCard({ planId, label = "Thanh toán" }: { planId: string; lab
  */
 export function PaymentStatus({ planId }: { planId: string }) {
   const { data: charge, error, reload } = useLoad<Charge>(`/v1/payments/plans/${planId}/charge`);
-  const { data: detail } = useLoad<PlanDetail>(`/v1/bookings/plans/${planId}`);
+  const { data: detail, error: detailError, reload: reloadDetail } = useLoad<PlanDetail>(`/v1/bookings/plans/${planId}`);
   const { data: funds, reload: reloadFunds } = useLoad<SessionFund[]>(`/v1/payments/plans/${planId}/funds`);
   const { data: tutor } = useLoad<PublicTutor>(detail ? `/v1/tutors/${detail.plan.tutorId}` : null);
   const { subject, level } = useCatalog();
@@ -67,9 +104,21 @@ export function PaymentStatus({ planId }: { planId: string }) {
 
   const back = <Link href={`/learner/plans/${planId}`} className="text-sm text-muted-foreground hover:text-primary">← Kế hoạch học</Link>;
   if (error instanceof ApiError && error.code === "NO_CHARGE") {
-    return <div className="grid gap-4">{back}<Empty>Kế hoạch chưa có giao dịch thanh toán.</Empty></div>;
+    if (!detail) return detailError ? <ErrorBox error={detailError} onRetry={reloadDetail} /> : <p className="text-muted-foreground">Đang tải…</p>;
+    return (
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
+        <div>
+          {back}
+          <h1 className="mt-2 text-2xl font-semibold">Thanh toán kỳ học</h1>
+          <p className="mt-1 text-sm text-muted-foreground">{subject(detail.plan.subjectCode)} {level(detail.plan.levelCode)}{tutor && ` · Gia sư ${tutor.fullName}`}</p>
+        </div>
+        {detail.plan.status !== "PROPOSED" ? <Empty>Kế hoạch chưa có giao dịch thanh toán.</Empty> : (
+          <div className={COLUMNS}><PayCard planId={planId} /><PlanCard detail={detail} /></div>
+        )}
+      </div>
+    );
   }
-  if (error) return <ErrorBox error={error} />;
+  if (error && !charge) return <ErrorBox error={error} onRetry={reload} />;
   if (!charge) return <p className="text-muted-foreground">Đang tải…</p>;
 
   const check = () => action.run(async () => { await api(`/v1/payments/charges/${charge.id}/check`, { method: "POST" }); await Promise.all([reload(), reloadFunds()]); });
@@ -94,66 +143,13 @@ export function PaymentStatus({ planId }: { planId: string }) {
         </p>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[1fr_400px]">
-        <Card>
-          <CardHeader><CardTitle>Số tiền theo buổi</CardTitle></CardHeader>
-          <CardContent>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead className="text-left text-muted-foreground">
-                  <tr>
-                    <th className="py-1.5 font-medium">Buổi</th><th className="py-1.5 font-medium">Bắt đầu</th>
-                    <th className="py-1.5 pr-4 text-right font-medium">Số tiền</th>{showFunds && <th className="py-1.5 font-medium">Tiền đang ở đâu</th>}
-                  </tr>
-                </thead>
-                <tbody>
-                  {charge.items.map((item, i) => {
-                    const own = funds?.filter((f) => f.sessionId === item.sessionId) ?? [];
-                    const fee = own.find((f) => f.kind === "SESSION");
-                    const extra = own.filter((f) => f.kind !== "SESSION");
-                    return (
-                      <Fragment key={item.sessionId}>
-                        <tr className="border-t">
-                          <td className="py-1.5">{i + 1}</td>
-                          <td className="py-1.5">{fmtDateTime(starts.get(item.sessionId) ?? item.startAt)}</td>
-                          <td className="py-1.5 pr-4 text-right tabular-nums">{fmtMoney(item.amount)}</td>
-                          {showFunds && <td className="py-1.5">{fee && <StatusBadge value={FUND_STATUS[fee.status]} />}</td>}
-                        </tr>
-                        {extra.map((f, k) => (
-                          <tr key={k} className="text-muted-foreground">
-                            <td />
-                            <td className="pb-1.5">{FUND_KIND[f.kind]}</td>
-                            <td className="pb-1.5 pr-4 text-right tabular-nums">{fmtMoney(f.amount)}</td>
-                            <td className="pb-1.5"><StatusBadge value={FUND_STATUS[f.status]} /></td>
-                          </tr>
-                        ))}
-                      </Fragment>
-                    );
-                  })}
-                </tbody>
-                <tfoot>
-                  <tr className="border-t font-semibold"><td className="py-1.5" colSpan={2}>Tổng học phí</td><td className="py-1.5 pr-4 text-right tabular-nums">{fmtMoney(charge.amount)}</td>{showFunds && <td />}</tr>
-                </tfoot>
-              </table>
-            </div>
-            {showFunds && (
-              <p className="mt-3 text-xs text-muted-foreground">
-                Lumi giữ tiền của bạn cho tới khi buổi học được xác nhận. "Đã trả gia sư" nghĩa là gia sư đã nhận được tiền; trước đó bạn vẫn được hoàn nếu buổi không diễn ra vì lỗi gia sư.
-              </p>
-            )}
-            {charge.items[0] && (
-              <p className="mt-3 text-xs text-muted-foreground">
-                Đơn giá {fmtMoney(charge.items[0].unitPrice)}/buổi 120 phút: Hạng {charge.items[0].rank}, {MODE_LABEL[charge.items[0].mode]} (bảng giá P15).
-              </p>
-            )}
-          </CardContent>
-        </Card>
-
+      <div className={COLUMNS}>
         <div className="grid content-start gap-4">
           <Card>
-            <CardContent className="grid gap-2 pt-6 text-sm">
+            <CardContent className="grid gap-2 text-sm">
               {charge.status === "PENDING" && (
                 <>
+                  <p className="flex items-baseline justify-between gap-4"><span className="font-medium">Cần thanh toán</span><span className="text-xl font-bold text-heading tabular-nums">{fmtMoney(charge.amount)}</span></p>
                   <p>Còn <span className="font-semibold tabular-nums">{Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}</span> để thanh toán (hạn {fmtDateTime(charge.expiresAt)}).</p>
                   <p className="text-muted-foreground">Đã trả nhưng trang chưa cập nhật? Bấm "Kiểm tra trạng thái".</p>
                 </>
@@ -164,7 +160,7 @@ export function PaymentStatus({ planId }: { planId: string }) {
               {charge.status === "FAILED" && <p>{failMessage(charge.failReason)} Có thể thử lại nếu kế hoạch còn giữ lịch.</p>}
               {charge.status === "VOID" && <p>Đã nhận tiền nhưng không chốt được lịch học. Toàn bộ số tiền được hoàn lại, xem mục Hoàn tiền.</p>}
               {paid && (
-                <dl className="mt-2 grid grid-cols-[120px_1fr] gap-1 text-muted-foreground">
+                <dl className="mt-2 grid grid-cols-[110px_minmax(0,1fr)] gap-1 text-muted-foreground">
                   <dt>Cách trả</dt><dd className="text-foreground">{PROVIDER_LABEL[charge.provider]}</dd>
                   <dt>Đã thu</dt><dd className="text-foreground">{fmtMoney(charge.paidAmount)}</dd>
                   <dt>Lúc trả</dt><dd className="text-foreground">{fmtDateTime(charge.paidAt)}</dd>
@@ -187,7 +183,78 @@ export function PaymentStatus({ planId }: { planId: string }) {
           )}
           {confirmed && <Link href={`/learner/plans/${planId}`} className={buttonVariants()}>Xem lịch học</Link>}
         </div>
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
+          <Card>
+            <CardHeader><CardTitle><h2>{charge.status === "EXPIRED" || charge.status === "FAILED" ? "Hóa đơn cũ" : "Học phí"}</h2></CardTitle></CardHeader>
+            <CardContent className="grid grid-cols-[minmax(0,1fr)] gap-4">
+              <Prices items={charge.items} total={charge.amount} />
+              {showFunds && <FundSummary funds={funds} />}
+              <Expand label={`Đối chiếu từng buổi (${charge.items.length})`} openLabel="Thu gọn đối chiếu">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead className="text-left text-muted-foreground">
+                      <tr>
+                        <th className="py-1.5 font-medium">Buổi</th><th className="py-1.5 font-medium">Bắt đầu</th>
+                        <th className="py-1.5 pr-4 text-right font-medium">Số tiền</th>{showFunds && <th className="py-1.5 font-medium">Tiền đang ở đâu</th>}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {charge.items.map((item, i) => {
+                        const own = funds?.filter((f) => f.sessionId === item.sessionId) ?? [];
+                        const fee = own.find((f) => f.kind === "SESSION");
+                        const extra = own.filter((f) => f.kind !== "SESSION");
+                        return (
+                          <Fragment key={item.sessionId}>
+                            <tr className="border-t">
+                              <td className="py-1.5">{i + 1}</td>
+                              <td className="py-1.5">{fmtDateTime(starts.get(item.sessionId) ?? item.startAt)}</td>
+                              <td className="py-1.5 pr-4 text-right tabular-nums">{fmtMoney(item.amount)}</td>
+                              {showFunds && <td className="py-1.5">{fee && <StatusBadge value={FUND_STATUS[fee.status]} />}</td>}
+                            </tr>
+                            {extra.map((f, k) => (
+                              <tr key={k} className="text-muted-foreground">
+                                <td />
+                                <td className="pb-1.5">{FUND_KIND[f.kind]}</td>
+                                <td className="pb-1.5 pr-4 text-right tabular-nums">{fmtMoney(f.amount)}</td>
+                                <td className="pb-1.5"><StatusBadge value={FUND_STATUS[f.status]} /></td>
+                              </tr>
+                            ))}
+                          </Fragment>
+                        );
+                      })}
+                    </tbody>
+                    <tfoot>
+                      <tr className="border-t font-semibold"><td className="py-1.5" colSpan={2}>Tổng học phí</td><td className="py-1.5 pr-4 text-right tabular-nums">{fmtMoney(charge.amount)}</td>{showFunds && <td />}</tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </Expand>
+            </CardContent>
+          </Card>
+          {detail && <PlanCard detail={detail} />}
+        </div>
       </div>
+    </div>
+  );
+}
+
+/** Where the money of the period is, in total. Money outside the tuition is named line by line. */
+function FundSummary({ funds }: { funds: SessionFund[] }) {
+  const extra = funds.filter((f) => f.kind !== "SESSION");
+  return (
+    <div className="grid gap-2 rounded-lg bg-muted/60 p-3 text-sm">
+      <p className="font-medium">Tiền đang ở đâu</p>
+      <ul className="grid gap-1.5">
+        {fundTotals(funds).map((t) => (
+          <li key={t.status} className="flex flex-wrap items-center gap-x-3 gap-y-1"><StatusBadge value={FUND_STATUS[t.status]} /><span>{t.count} buổi</span><span className="ml-auto tabular-nums">{fmtMoney(t.amount)}</span></li>
+        ))}
+        {extra.map((f, i) => (
+          <li key={i} className="flex flex-wrap items-center gap-x-3 gap-y-1"><StatusBadge value={FUND_STATUS[f.status]} /><span>{FUND_KIND[f.kind]}</span><span className="ml-auto tabular-nums">{fmtMoney(f.amount)}</span></li>
+        ))}
+      </ul>
+      <p className="text-xs text-muted-foreground">
+        Lumi giữ tiền của bạn cho tới khi buổi học được xác nhận. "Đã trả gia sư" nghĩa là gia sư đã nhận được tiền; trước đó bạn vẫn được hoàn nếu buổi không diễn ra vì lỗi gia sư.
+      </p>
     </div>
   );
 }
