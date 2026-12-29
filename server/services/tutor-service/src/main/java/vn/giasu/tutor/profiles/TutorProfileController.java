@@ -4,6 +4,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -18,6 +19,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 import vn.giasu.common.web.ApiException;
+import vn.giasu.tutor.PaymentClient;
 import vn.giasu.tutor.experience.ExpLedger;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import vn.giasu.tutor.ranks.RankFlags;
@@ -48,6 +50,9 @@ class TutorProfileController {
     /** Evidence an admin checked, per approved subject. The document link itself is never public. */
     record Credential(String kind, String title, List<String> subjectCodes) {}
 
+    /** VND for one 120-minute session at the tutor's rank today. An estimate: the price that counts is fixed when the tutor accepts (P15). */
+    record Tuition(Mode mode, long perSession) {}
+
     /** For booking-service: is this tutor allowed to take learners. */
     record InternalProfile(UUID accountId, String fullName, Status status, Mode teachingMode, int rank, List<SubjectLevel> subjects,
                            boolean rankUnderReview) {}
@@ -56,12 +61,14 @@ class TutorProfileController {
     private final ExpLedger ledger;
     private final RankFlags flags;
     private final JdbcClient jdbc;
+    private final PaymentClient payment;
 
-    TutorProfileController(ProfileStore store, ExpLedger ledger, RankFlags flags, JdbcClient jdbc) {
+    TutorProfileController(ProfileStore store, ExpLedger ledger, RankFlags flags, JdbcClient jdbc, PaymentClient payment) {
         this.store = store;
         this.ledger = ledger;
         this.flags = flags;
         this.jdbc = jdbc;
+        this.payment = payment;
     }
 
     @GetMapping("/api/v1/tutors/me/profile")
@@ -128,6 +135,17 @@ class TutorProfileController {
         ExpLedger.Stats s = ledger.stats(accountId);
         return new PublicProfile(p.accountId(), p.fullName(), p.bio(), p.experience(), p.teachingMode(), p.rank(), p.subjects(), p.areaCodes(),
                 s.taughtSessions(), RankRules.completionRate(s.taughtSessions(), s.tutorFaultFailed()), s.tutorFaultFailed(), videos, credentials, newcomer);
+    }
+
+    /** One row per mode the tutor teaches. The rank comes from the profile, never from the caller; a missing price is an error, not 0. */
+    @GetMapping("/api/v1/tutors/{accountId}/tuition")
+    List<Tuition> tuition(@PathVariable UUID accountId) {
+        PublicProfile tutor = publicProfile(accountId);
+        boolean both = tutor.teachingMode() == Mode.FLEX;
+        List<Tuition> prices = payment.rankPrices().stream().filter(p -> p.rank() == tutor.rank() && (both || p.mode() == tutor.teachingMode()))
+                .map(p -> new Tuition(p.mode(), p.perSession())).sorted(Comparator.comparing(Tuition::mode)).toList();
+        if (prices.size() != (both ? 2 : 1)) throw PaymentClient.unavailable();
+        return prices;
     }
 
     @GetMapping("/api/v1/tutors/internal/profiles/{accountId}")

@@ -44,6 +44,7 @@ Identity gửi thư sau khi giao dịch đã commit qua `POST /api/v1/notificati
 | GET | `/api/v1/tutors/search` | công khai | `subjects=TOAN,ANH` (khớp ≥1 môn, mỗi gia sư 1 lần), `level`, `ranks=1,2`, `mode` (ONLINE/OFFLINE/FLEX), `area`, `day`(1–7)+`from`+`to` (HH:mm) [+`fromDate`,`toDate`], lặp bộ ba tối đa 7 lần (`day=2&from=08:00&to=10:00&day=3&from=...`) để lọc gia sư rảnh trọn mọi buổi, `sort` (xem dưới), `page`, `size`≤50. Không lọc giá |
 | GET | `/api/v1/tutors/recommendations` | công khai | tối đa 5 gia sư phù hợp nhất, kèm lý do (xem [Gợi ý gia sư](#gợi-ý-gia-sư)) |
 | GET | `/api/v1/tutors/{accountId}` | công khai | chỉ hồ sơ APPROVED |
+| GET | `/api/v1/tutors/{accountId}/tuition` | công khai | Học phí dự kiến: `[{mode: ONLINE\|OFFLINE, perSession}]`, VND cho một buổi 120 phút, chỉ gồm hình thức gia sư dạy. Hạng lấy từ hồ sơ hiện tại, không nhận tham số Hạng; giá lấy từ bảng giá của payment. Chỉ hồ sơ công khai (khác → `404 TUTOR_NOT_FOUND`); payment lỗi hoặc thiếu giá → `503 PAYMENT_SERVICE_UNAVAILABLE`. Đây không phải số tiền phải đóng: học phí chính thức chốt theo Hạng lúc gia sư nhận yêu cầu |
 | GET | `/api/v1/tutors/{accountId}/reviews` | công khai | 50 nhận xét mới nhất, không lộ người viết |
 | GET/PUT | `/api/v1/tutors/me/profile` | TUTOR | PUT chỉ khi DRAFT/REJECTED (`409 PROFILE_LOCKED`), mã danh mục sai → `400 UNKNOWN_CATALOG_CODE` |
 | POST | `/api/v1/tutors/me/profile/submit` | TUTOR | DRAFT/REJECTED → PENDING; cần ≥1 môn và địa bàn nếu không chỉ online |
