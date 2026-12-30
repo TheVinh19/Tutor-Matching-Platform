@@ -1,6 +1,6 @@
 # Thiết kế lại luồng đăng nhập, đăng ký, Google và Facebook
 
-Ngày: 2026-12-30 · Nhánh: `feature/login-flow` · Trạng thái: **đã duyệt 2026-12-30, chưa sửa code**
+Ngày: 2026-12-30 · Nhánh: `feature/login-flow` · Trạng thái: **đã làm 2026-12-30, còn chờ thử bằng tài khoản Google và Facebook thật**
 
 Số dòng trích dẫn tính theo working tree ngày 2026-12-30, gồm cả phần giao diện đăng nhập chưa commit.
 
@@ -395,7 +395,7 @@ Không cần migration. Không đổi hình dạng request hoặc response.
 |---|---|
 | `identity/authentication/AuthController.java` | Nhánh tài khoản chưa xác minh của Google và Facebook. |
 | `identity/accounts/Account.java` | Một phương thức đặt vai trò, từ chối khi email đã xác minh. |
-| `AuthApiTest.java` | Test: danh sách ở mục 11. |
+| `DemoAccountsPostgresTest.java` | Test: danh sách ở mục 11. |
 
 ### API và tài liệu
 
@@ -410,7 +410,7 @@ Chín file chưa commit trên nhánh trùng với phạm vi này. Giữ: link `/
 ## 11. Kiểm tra khi làm xong
 
 1. `npm --prefix web run typecheck`, `test`, `build`; test của `identity-service` nếu sửa backend.
-2. Test backend trong `AuthApiTest`, đếm số tài khoản trước và sau từng bước:
+2. Test backend trong `DemoAccountsPostgresTest` (cần Docker, vì phải đếm bản ghi thật), đếm số tài khoản trước và sau từng bước:
    - thiếu `role` với email mới hoặc chưa xác minh: `ROLE_REQUIRED`, không tạo bản ghi;
    - tài khoản đã xác minh: giữ vai trò dù gửi `role` khác;
    - Facebook sai mã: chưa đổi vai trò; đúng mã: nhận vai trò của lần xác nhận cuối;

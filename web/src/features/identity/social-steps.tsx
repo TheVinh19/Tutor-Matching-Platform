@@ -47,7 +47,7 @@ function WhoIsIt({ person: { name, picture, email } }: { person: Person }) {
         ? <img src={picture} alt="" referrerPolicy="no-referrer" className="size-16 rounded-full object-cover" onError={() => setBroken(true)} />
         : <span aria-hidden className="flex size-16 items-center justify-center rounded-full bg-accent text-xl font-bold text-primary">{name ? initials(name) : email![0].toUpperCase()}</span>}
       {name && <p className="mt-1 font-semibold text-heading">{name}</p>}
-      {email && <p className="text-sm break-all text-muted-foreground">{email}</p>}
+      {email && <p className="text-sm break-words text-muted-foreground">{email}</p>}
     </div>
   );
 }
@@ -57,7 +57,7 @@ export function CodeStep({ step: { account, sentAt }, social }: Step<"code">) {
   const wait = useResendWait(sentAt);
   return (
     <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); social.enterCode(code); }}>
-      <p className="text-center text-sm">Nhập mã 6 số vừa gửi đến {account.person.email ? <strong className="break-all">{account.person.email}</strong> : "email Facebook của bạn"}.</p>
+      <p className="text-center text-sm">Nhập mã 6 số vừa gửi đến {account.person.email ? <strong className="break-words">{account.person.email}</strong> : "email Facebook của bạn"}.</p>
       <div className="grid gap-1.5">
         <Label htmlFor="facebook-code">Mã xác nhận</Label>
         <Input id="facebook-code" required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" title="Nhập đủ 6 chữ số" maxLength={6}
@@ -74,7 +74,7 @@ export function OtherRoleStep({ step: { account, wanted, role }, social, onConti
   return (
     <div className="grid gap-4 text-center">
       <p className="text-sm">
-        <strong className="break-all">{account.person.email ?? "Email này"}</strong> đang là tài khoản {ROLE_WORD[role]} trên Lumi.{" "}
+        <strong className="break-words">{account.person.email ?? "Email này"}</strong> đang là tài khoản {ROLE_WORD[role]} trên Lumi.{" "}
         {wanted === "TUTOR" ? "Để dạy học" : "Để tìm gia sư và đặt lịch học"}, hãy đăng ký bằng một email khác.
       </p>
       <ErrorBox error={social.error} />
