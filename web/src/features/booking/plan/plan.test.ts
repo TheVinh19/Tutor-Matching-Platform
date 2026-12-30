@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { addDays } from "../../../lib/week.ts";
 import type { Session, SessionStatus, SlotChange } from "@/types/api";
 import { exceptionsOf } from "./exceptions.ts";
-import { earlierTimes, pendingChangeOf, shapeOf, weeksOf, wishedGroups } from "./schedule.ts";
+import { earlierTimes, movedFrom, pendingChangeOf, shapeOf, weeksOf, wishedGroups } from "./schedule.ts";
 import { actionsOf, nextSession, openAtFirst, opensText, progressOf, todoOf, whenText } from "./session-state.ts";
 
 let serial = 0;
@@ -197,6 +197,8 @@ test("earlier times of a session, and a change that is only asked for", () => {
   ];
   assert.deepEqual(earlierTimes(s.id, moves).map((m) => m.fromStart), ["2027-01-07T04:00:00Z", "2026-12-30T04:00:00Z"]);
   assert.deepEqual(earlierTimes("unknown", moves), []);
+  assert.deepEqual([...movedFrom([s], moves)], [[s.id, "2026-12-30T04:00:00Z"]]);
+  assert.equal(movedFrom([session("2027-02-05")], moves).size, 0); // moves of other sessions say nothing about this one
   assert.deepEqual(weeksOf([s]).map((w) => [w.monday, w.sessions.length]), [["2027-02-01", 1]]); // once, where it is now
 
   const change: SlotChange = { id: "c", planId: "p", requestedBy: "t", fromDay: 3, fromTime: "14:00:00", toDay: 4, toTime: "09:00:00", toMode: null, amount: 0, effectiveFrom: "2027-02-03", status: "PENDING",

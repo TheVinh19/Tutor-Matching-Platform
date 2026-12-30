@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { MyTicket, Notice, Plan, Session, SlotChange } from "@/types/api";
-import { bucketOf, groupNotices, mergeNotices, readable, refreshNotices, withNames } from "./notices.ts";
+import { bucketOf, groupNotices, markRead, mergeNotices, readable, refreshNotices, withNames } from "./notices.ts";
 import { linkOf, liveTodos, type Live } from "./todos.ts";
 
 const notice = (id: string, type: string, refType: string | null, refId: string | null, createdAt = "2026-12-30T03:00:00Z"): Notice => ({ id, type, title: type, body: "", refType, refId, createdAt, readAt: null });
@@ -93,6 +93,13 @@ test("a notice asks to pay or answer only while that is still open", () => {
   assert.equal(go("PAYOUT_DONE", "INCOME", null, "TUTOR"), "Xem thu nhập /tutor/income");
   assert.equal(go("X", "INCOME", null), null);
   assert.equal(go("LEARNER_STRIKE", null, null), null);
+});
+
+test("marking reads only what was there when it was asked for", () => {
+  const [b, a] = [notice("b", "T", null, null), { ...notice("a", "T", null, null), readAt: "x" }];
+  const sent = new Set([b, a].map((n) => n.id));
+  const list = markRead([notice("new", "T", null, null), b, a], sent, NOW); // "new" came in before the answer
+  assert.deepEqual(list.map((n) => n.readAt), [null, new Date(NOW).toISOString(), "x"]);
 });
 
 test("asking the first page again keeps the loaded ones and what is known to be read", () => {

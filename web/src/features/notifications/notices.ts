@@ -32,9 +32,13 @@ export function bucketOf(createdAt: string, now: number): (typeof BUCKETS)[numbe
   return days <= 0 ? "Hôm nay" : days === 1 ? "Hôm qua" : days <= 7 ? "7 ngày trước đây" : "Trước đó";
 }
 
+/** The list with these marked as read, and no other: it may have taken in new ones while the mark was on its way. */
+export const markRead = (list: readonly Notice[], ids: ReadonlySet<string>, now: number): Notice[] =>
+  list.map((n) => (ids.has(n.id) && !n.readAt ? { ...n, readAt: new Date(now).toISOString() } : n));
+
 /**
  * The list with its first page asked again: new notices on top, what was read elsewhere marked, the loaded older ones kept. full: there are more
- * than this page; allRead: this person has no unread notice left. null when a full page does not reach what is there already, so notices between them are unknown and the list has to start again.
+ * than this page; allRead: this person has no unread notice left. null when a full page does not reach what is there already: the notices between them are unknown.
  */
 export function refreshNotices(list: readonly Notice[], page: readonly Notice[], { unreadOnly, allRead, full, now }: { unreadOnly: boolean; allRead: boolean; full: boolean; now: number }): Notice[] | null {
   const ids = new Set(page.map((n) => n.id));

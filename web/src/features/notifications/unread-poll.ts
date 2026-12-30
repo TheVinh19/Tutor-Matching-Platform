@@ -7,26 +7,28 @@ const PATIENCE = 20_000; // a question without an answer must not stop the next 
  */
 export function pollUnread(ask: (signal: AbortSignal) => Promise<number>, show: (count: number) => void) {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let asking = false;
+  let question: AbortController | null = null;
   let stopped = false;
-  let version = 0;
   const visible = () => document.visibilityState === "visible";
+  /** No timer and no open question; the answer to a dropped one is not looked at. */
+  const rest = () => { clearTimeout(timer); question?.abort(); question = null; };
+  const later = () => { if (visible()) timer = setTimeout(refresh, EVERY); };
   const refresh = async () => {
+    if (stopped || question || !visible()) return;
     clearTimeout(timer);
-    if (stopped || asking || !visible()) return;
-    asking = true;
-    const asked = version;
-    const count = await ask(AbortSignal.timeout(PATIENCE)).catch(() => null);
-    asking = false;
-    if (stopped) return;
-    if (count !== null && asked === version) show(count);
-    if (visible()) timer = setTimeout(refresh, EVERY);
+    const own = question = new AbortController();
+    timer = setTimeout(() => own.abort(), PATIENCE);
+    const count = await ask(own.signal).catch(() => null);
+    if (question !== own) return;
+    rest();
+    if (count !== null) show(count);
+    later();
   };
-  const turned = () => { if (visible()) void refresh(); else clearTimeout(timer); };
+  const turned = () => { if (visible()) void refresh(); else rest(); };
   document.addEventListener("visibilitychange", turned);
   void refresh();
   return {
-    set(count: number) { if (stopped) return; version++; show(count); },
-    stop() { stopped = true; clearTimeout(timer); document.removeEventListener("visibilitychange", turned); },
+    set(count: number) { if (stopped) return; rest(); show(count); later(); },
+    stop() { stopped = true; rest(); document.removeEventListener("visibilitychange", turned); },
   };
 }

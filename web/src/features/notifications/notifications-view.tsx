@@ -15,7 +15,7 @@ import { appNow } from "@/lib/app-time";
 import { fmtShift } from "@/lib/demo-time";
 import { cn } from "@/lib/utils";
 import type { MyTicket, Notice, Plan, Session, SlotChange } from "@/types/api";
-import { bucketOf, BUCKETS, groupNotices, mergeNotices, readable, refreshNotices, withNames, type NoticeGroup } from "./notices";
+import { bucketOf, BUCKETS, groupNotices, markRead, mergeNotices, readable, refreshNotices, withNames, type NoticeGroup } from "./notices";
 import { linkOf, liveTodos, type Live } from "./todos";
 import { useUnread } from "./unread";
 
@@ -52,15 +52,25 @@ function useNotices(unreadOnly: boolean) {
     setMore(page.length === PAGE);
     setList(page);
   };
-  /** From the beginning, or keep: put what is new into the list, which keeps its older pages. allRead: nothing in the list is unread any more. */
-  const first = useCallback(async (keep = false, allRead = false) => {
-    if (keep && !shown.current) return; // still on its way, and so new enough
+  // What is new could not be put into the list: a button starts it again.
+  const [newer, setNewer] = useState(false);
+  const first = useCallback(async () => {
     const request = ++latest.current;
     const page = await api<Notice[]>(`/v1/notifications/me?unreadOnly=${unreadOnly}`);
     if (request !== latest.current) return;
-    const merge = (was: Notice[]) => refreshNotices(was, page, { unreadOnly, allRead, full: page.length === PAGE, now: appNow() });
-    if (keep && shown.current?.length && merge(shown.current)) setList((was) => was && merge(was));
-    else start(page);
+    start(page);
+    setNewer(false);
+  }, [unreadOnly]);
+  /** Puts what is new into the list, which keeps its older pages. allRead: nothing in the list is unread any more. */
+  const refresh = useCallback(async (allRead: boolean) => {
+    const request = ++latest.current;
+    const page = await api<Notice[]>(`/v1/notifications/me?unreadOnly=${unreadOnly}`).catch(() => null);
+    if (request !== latest.current) return;
+    const merge = (was: Notice[]) => page && (was.length ? refreshNotices(was, page, { unreadOnly, allRead, full: page.length === PAGE, now: appNow() }) : page);
+    const fits = !!merge(shown.current ?? []);
+    if (page && !shown.current?.length) start(page); // nothing to keep, and the older pages begin after this one
+    else if (fits) setList((was) => was && merge(was));
+    setNewer(!fits);
   }, [unreadOnly]);
   const next = useCallback(async () => {
     const page = await api<Notice[]>(`/v1/notifications/me?unreadOnly=${unreadOnly}&before=${cursor.current}`);
@@ -68,7 +78,7 @@ function useNotices(unreadOnly: boolean) {
     setMore(page.length === PAGE);
     setList((was) => mergeNotices(was ?? [], page));
   }, [unreadOnly]);
-  return { list, setList, more, first, next };
+  return { list, setList, more, newer, first, refresh, next };
 }
 
 export function NotificationsView({ base }: { base: "/learner" | "/tutor" }) {
@@ -142,20 +152,19 @@ type ListProps = {
 };
 
 function NoticeList({ unreadOnly, role, now, live, name, unread, news, onMarked }: ListProps) {
-  const { list, setList, more, first, next } = useNotices(unreadOnly);
+  const { list, setList, more, newer, first, refresh, next } = useNotices(unreadOnly);
   const load = useAction();
   const act = useAction();
   const { run } = load;
-  // What is new could not be fetched: a button does it.
-  const [newer, setNewer] = useState(false);
-  const restart = useCallback(() => run(async () => { await first(); setNewer(false); }), [run, first]);
+  const restart = useCallback(() => run(first), [run, first]);
   useEffect(() => { void restart(); }, [restart]);
   const seen = useRef(news);
+  const ready = !!list && !load.pending; // news during a load waits for its end: the page on its way may be older
   useEffect(() => {
-    if (seen.current === news) return;
+    if (seen.current === news || !ready) return;
     seen.current = news;
-    first(true, unread === 0).then(() => setNewer(false), () => setNewer(true));
-  }, [news, first, unread]);
+    void refresh(unread === 0);
+  }, [news, ready, refresh, unread]);
   /** Notices whose group is unfolded. By notice, as a group changes its place and its key when something new comes into it. */
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
   const unfold = (g: NoticeGroup, open: boolean) => setUnfolded((was) => {
@@ -169,13 +178,14 @@ function NoticeList({ unreadOnly, role, now, live, name, unread, news, onMarked 
     if (!ids.length) return;
     let left = unread;
     for (let i = 0; i < ids.length; i += 200) left = await api<number>("/v1/notifications/me/read", { method: "POST", body: { ids: ids.slice(i, i + 200) } });
-    setList((was) => was && was.map((n) => (ids.includes(n.id) ? { ...n, readAt: n.readAt ?? new Date(now).toISOString() } : n)));
+    setList((was) => was && markRead(was, new Set(ids), now));
     if (left !== null) onMarked(left, (unread ?? 0) - ids.length);
   });
   const markAll = () => act.run(async () => {
     if (!list?.length) return;
+    const sent = new Set(list.map((n) => n.id));
     onMarked(await api<number>("/v1/notifications/me/read", { method: "POST", body: { upTo: list[0].id } }), 0);
-    setList((was) => was && was.map((n) => ({ ...n, readAt: n.readAt ?? new Date(now).toISOString() })));
+    setList((was) => was && markRead(was, sent, now));
   });
 
   if (!list) return load.error ? <ErrorBox error={load.error} onRetry={() => void restart()} /> : <Loading />;

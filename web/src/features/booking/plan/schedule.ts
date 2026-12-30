@@ -19,11 +19,13 @@ const minutesOf = (s: Dated) => (new Date(s.endAt).getTime() - new Date(s.startA
 export const byStart = <T extends Pick<Dated, "id" | "startAt">>(sessions: readonly T[]) =>
   [...sessions].sort((a, b) => new Date(a.startAt).getTime() - new Date(b.startAt).getTime() || a.id.localeCompare(b.id));
 
-/** Where each moved session was first; sessions that are back at their old time are left out. */
+/** Where each of these sessions that was moved was first; sessions that are back at their old time are left out. */
 export function movedFrom(sessions: readonly Dated[], moves: readonly SessionMove[]): Map<string, string> {
   const from = new Map<string, string>();
-  for (const m of moves) if (!from.has(m.sessionId)) from.set(m.sessionId, m.fromStart);
-  for (const s of sessions) if (from.get(s.id) && new Date(from.get(s.id)!).getTime() === new Date(s.startAt).getTime()) from.delete(s.id);
+  for (const s of sessions) {
+    const first = moves.find((m) => m.sessionId === s.id)?.fromStart;
+    if (first && new Date(first).getTime() !== new Date(s.startAt).getTime()) from.set(s.id, first);
+  }
   return from;
 }
 

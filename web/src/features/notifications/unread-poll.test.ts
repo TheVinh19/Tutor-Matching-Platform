@@ -8,10 +8,10 @@ const turn = (state: "visible" | "hidden") => { page.visibilityState = state; pa
 const settle = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
 const wait = async (ms: number) => { mock.timers.tick(ms); await settle(); };
 
-let answers: { resolve: (count: number) => void; reject: () => void }[];
+let answers: { resolve: (count: number) => void; reject: () => void; signal: AbortSignal }[];
 let shown: number[];
 let poll: ReturnType<typeof pollUnread>;
-const start = () => pollUnread(() => new Promise<number>((resolve, reject) => answers.push({ resolve, reject })), (count) => shown.push(count));
+const start = () => pollUnread((signal) => new Promise<number>((resolve, reject) => { answers.push({ resolve, reject, signal }); signal.addEventListener("abort", reject); }), (count) => shown.push(count));
 const answer = async (i: number, count: number) => { answers[i].resolve(count); await settle(); };
 
 beforeEach(() => { mock.timers.enable({ apis: ["setTimeout"] }); page.visibilityState = "visible"; answers = []; shown = []; poll = start(); });
@@ -19,7 +19,7 @@ afterEach(() => { poll.stop(); mock.timers.reset(); });
 
 test("asks at once, then 30 seconds after each answer, and never twice at a time", async () => {
   assert.equal(answers.length, 1);
-  await wait(60_000); // no answer yet
+  await wait(19_999); // no answer yet
   turn("visible");
   assert.equal(answers.length, 1);
   await answer(0, 3);
@@ -55,6 +55,25 @@ test("hidden while an answer is on its way: no timer is left behind", async () =
   assert.equal(answers.length, 1);
 });
 
+test("back while an old question is still open: asked again at once, the old answer is not looked at", async () => {
+  turn("hidden");
+  assert.equal(answers[0].signal.aborted, true);
+  turn("visible");
+  assert.equal(answers.length, 2);
+  await answer(1, 7);
+  await answer(0, 3);
+  assert.deepEqual(shown, [7]);
+  await wait(30_000);
+  assert.equal(answers.length, 3);
+});
+
+test("a question without an answer is given up after 20 seconds", async () => {
+  await wait(20_000);
+  assert.equal(answers[0].signal.aborted, true);
+  await wait(30_000);
+  assert.equal(answers.length, 2);
+});
+
 test("a late answer does not replace the count of a mark", async () => {
   await answer(0, 5);
   await wait(30_000);
@@ -68,6 +87,7 @@ test("a late answer does not replace the count of a mark", async () => {
 
 test("stopped: nothing is asked or shown, whatever still arrives", async () => {
   poll.stop();
+  assert.equal(answers[0].signal.aborted, true);
   await answer(0, 9);
   poll.set(8);
   turn("hidden");
