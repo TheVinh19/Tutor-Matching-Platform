@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import vn.giasu.common.web.ApiException;
 import vn.giasu.tutor.PaymentClient;
@@ -56,6 +57,8 @@ class TutorProfileController {
     /** For booking-service: is this tutor allowed to take learners. */
     record InternalProfile(UUID accountId, String fullName, Status status, Mode teachingMode, int rank, List<SubjectLevel> subjects,
                            boolean rankUnderReview) {}
+
+    record Card(UUID accountId, String fullName, int rank) {}
 
     private final ProfileStore store;
     private final ExpLedger ledger;
@@ -154,6 +157,14 @@ class TutorProfileController {
                 .map(p -> new InternalProfile(p.accountId(), p.fullName(), p.status(), p.teachingMode(), p.rank(), p.subjects(),
                         flags.underReview(accountId)))
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "TUTOR_NOT_FOUND", "Không tìm thấy gia sư"));
+    }
+
+    /** Names for the lists of booking-service, whatever the state of the profile; unknown ids are left out. */
+    @GetMapping("/api/v1/tutors/internal/cards")
+    List<Card> cards(@RequestParam List<UUID> ids) {
+        if (ids.size() > 100) throw new ApiException(HttpStatus.BAD_REQUEST, "TOO_MANY_IDS", "Tối đa 100 id mỗi lần");
+        if (ids.isEmpty()) return List.of();
+        return jdbc.sql("SELECT account_id, full_name, rank FROM tutor_profiles WHERE account_id IN (:ids)").param("ids", ids).query(Card.class).list();
     }
 
     static UUID id(Jwt jwt) { return UUID.fromString(jwt.getSubject()); }

@@ -1,7 +1,12 @@
 package vn.giasu.booking;
 
+import java.time.Duration;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -11,7 +16,7 @@ import org.springframework.web.client.RestClientException;
 import vn.giasu.common.security.InternalClients;
 import vn.giasu.common.web.ApiException;
 
-/** Reads tutor approval state from tutor-service: only APPROVED tutors may open slots or receive requests (GS01). */
+/** Reads tutor names and approval state from tutor-service: only APPROVED tutors may open slots or receive requests (GS01). */
 @Component
 public class TutorClient {
     public record SubjectLevel(String subjectCode, String levelCode) {}
@@ -19,10 +24,21 @@ public class TutorClient {
     public record TutorProfile(UUID accountId, String fullName, String status, String teachingMode, int rank, List<SubjectLevel> subjects,
                                boolean rankUnderReview) {}
 
+    record Card(UUID accountId, String fullName) {}
+
     private final RestClient client;
+    /** For names a page can do without. */
+    private final RestClient quick;
 
     TutorClient(InternalClients clients, @Value("${TUTOR_SERVICE_URL:http://localhost:8082}") String baseUrl) {
         this.client = clients.create(baseUrl);
+        this.quick = clients.create(baseUrl, Duration.ofSeconds(3));
+    }
+
+    /** Tutor to name; unknown tutors, or all when tutor-service does not answer, are left out. */
+    public Map<UUID, String> names(Collection<UUID> tutorIds) {
+        return Lookups.all(tutorIds, ids -> Arrays.stream(quick.get().uri("/api/v1/tutors/internal/cards?ids={ids}", ids).retrieve().body(Card[].class))
+                .collect(Collectors.toMap(Card::accountId, Card::fullName)));
     }
 
     /** Returns the tutor profile if approved, otherwise throws 409 TUTOR_NOT_APPROVED. */

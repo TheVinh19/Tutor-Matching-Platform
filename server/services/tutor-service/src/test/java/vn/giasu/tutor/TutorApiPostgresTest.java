@@ -328,6 +328,21 @@ class TutorApiPostgresTest {
                 .andExpect(jsonPath("$.subjects[0].subjectCode").value("TOAN"));
     }
 
+    /** Names for booking's lists, also of a tutor who is not approved (any more): old courses keep theirs. */
+    @Test
+    void internalCardsNameManyTutorsAtOnce() throws Exception {
+        UUID approved = approvedTutor("FLEX", TOAN, "");
+        UUID draft = UUID.randomUUID();
+        jdbc.sql("INSERT INTO tutor_profiles (account_id, full_name, teaching_mode) VALUES (?, 'Nháp', 'ONLINE')").param(draft).update();
+        String url = "/api/v1/tutors/internal/cards?ids=";
+        call(get(url + approved), approved, "TUTOR", null).andExpect(status().isForbidden());
+        call(get(url + approved + "," + draft + "," + UUID.randomUUID()), UUID.randomUUID(), "SERVICE", null).andExpect(status().isOk())
+                .andExpect(jsonPath("$", org.hamcrest.Matchers.hasSize(2)))
+                .andExpect(jsonPath("$[?(@.accountId == '" + draft + "')].fullName", hasItem("Nháp")));
+        String many = java.util.stream.Stream.generate(() -> UUID.randomUUID().toString()).limit(101).collect(java.util.stream.Collectors.joining(","));
+        call(get(url + many), UUID.randomUUID(), "SERVICE", null).andExpect(status().isBadRequest());
+    }
+
     static final String TOAN = "{\"subjectCode\":\"TOAN\",\"levelCode\":\"THCS\"}";
 
     @Test

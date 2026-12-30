@@ -19,7 +19,7 @@ Các quy tắc đã thống nhất trong tài liệu nghiệp vụ. Cách chia s
 | Đường dẫn | Vai trò |
 |---|---|
 | `server/api-gateway/` | Định tuyến API và chính sách truy cập đầu vào. Service vẫn kiểm tra quyền và quyền sở hữu dữ liệu. |
-| `server/services/identity-service/` | Tài khoản, xác minh email, đăng nhập, phiên, vai trò (gồm `SUPPORT` cho nhân viên CSKH) và hạn chế tài khoản. Hồ sơ và ảnh của học sinh; tên và ảnh gia sư thuộc `tutor-service`. |
+| `server/services/identity-service/` | Tài khoản, xác minh email, đăng nhập, phiên, vai trò (gồm `SUPPORT` cho nhân viên CSKH) và hạn chế tài khoản. Hồ sơ và ảnh của học sinh; tên và ảnh gia sư thuộc `tutor-service`. `booking-service` giữ một bản chụp hồ sơ học sinh trên từng kế hoạch; gia sư chỉ đọc bản chụp đó. |
 | `server/services/tutor-service/` | Hồ sơ gia sư, danh mục, xét duyệt, tìm kiếm, nhận xét, EXP và Hạng. |
 | `server/services/booking-service/` | Kết nối/trao đổi, lịch trống, kế hoạch, giữ lịch, kỳ học, buổi học và vụ việc. |
 | `server/services/payment-service/` | Giá, QR mô phỏng, giao dịch, sổ tiền, hoàn/thu hồi/chi mô phỏng. |

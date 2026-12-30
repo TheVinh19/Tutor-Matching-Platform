@@ -148,6 +148,19 @@ export type SessionMove = { sessionId: string; fromStart: string; movedAt: strin
 export type PlanDetail = {
   plan: Plan; sessions: Session[]; preferredSlots: WeekCell[]; pendingSlotChange: SlotChange | null; moves: SessionMove[]; slotChanges: SlotChange[];
 };
+/** Who studies, as the learner's profile said it when the request was sent. goal and area: only on the page of one plan, while the request is alive. */
+export type PlanLearner = { kind: "SELF" | "CHILD" | null; studentName: string | null; grade: number | null; goal: string | null; area: string | null };
+/** The other person of a plan. name: null when it is not known. avatarUrl: an API path. learner: for the tutor only. */
+export type Partner = { id: string; name: string | null; avatarUrl: string | null; learner: PlanLearner | null };
+/** One of my plans. courseId: the first period of the course it belongs to, null while it is only a request. */
+export type PlanCard = Plan & {
+  courseId: string | null; partner: Partner; sessionCounts: Partial<Record<SessionStatus, number>>; weekly: WeekCell[];
+  nextSession: Pick<Session, "id" | "startAt" | "endAt" | "status" | "mode"> | null;
+};
+/** One period of a course, or a renewal that came to nothing. */
+export type Period = { planId: string; renewedFrom: string | null; status: PlanStatus; startDate: string | null; endDate: string | null };
+/** partner: null for an admin. periods: the whole course, oldest first. */
+export type PlanPage = PlanDetail & { partner: Partner | null; periods: Period[] };
 export type PlanContact = { learnerPhone: string | null; tutorPhone: string | null };
 export type Me = { accountId: string; username: string | null; email: string | null; phone: string | null; /** Learners only; empty until they enter it. */ fullName: string | null; role: string; status: string;
   /** Learners only. An uploaded cover comes before the ready-made one. */ avatarId: string | null; coverId: string | null; coverPreset: CoverPreset | null };

@@ -1,5 +1,6 @@
 package vn.giasu.booking.plans;
 
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -32,6 +33,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import vn.giasu.booking.IdentityClient;
 import vn.giasu.booking.Notifier;
 import vn.giasu.booking.Schedule;
 import vn.giasu.booking.TutorClient;
@@ -69,6 +71,9 @@ class PlanController {
     /** moves and slotChanges: how the calendar came to differ from the one agreed on, so the page need not guess. */
     record PlanDetail(Plan plan, List<Session> sessions, List<Plans.Cell> preferredSlots, SlotChangeController.SlotChange pendingSlotChange,
                       List<Plans.Move> moves, List<SlotChangeController.SlotChange> slotChanges) {}
+    /** periods: the whole course by renewal, oldest first, with the renewals that came to nothing. */
+    record PlanPage(@JsonUnwrapped PlanDetail detail, PlanCards.Partner partner, List<PlanCards.Period> periods) {}
+    record Waiting(long waiting) {}
     record Conflict(OffsetDateTime startAt, OffsetDateTime endAt, String side) {}
     record Eligibility(UUID planId, UUID learnerId, UUID tutorId, String status, OffsetDateTime closedAt) {}
 
@@ -78,14 +83,18 @@ class PlanController {
     private final Notifier notifier;
     private final HoldJobs holds;
     private final Cases cases;
+    private final PlanCards cards;
+    private final IdentityClient identity;
 
-    PlanController(JdbcClient jdbc, Plans plans, TutorClient tutors, Notifier notifier, HoldJobs holds, Cases cases) {
+    PlanController(JdbcClient jdbc, Plans plans, TutorClient tutors, Notifier notifier, HoldJobs holds, Cases cases, PlanCards cards, IdentityClient identity) {
         this.jdbc = jdbc;
         this.plans = plans;
         this.tutors = tutors;
         this.notifier = notifier;
         this.holds = holds;
         this.cases = cases;
+        this.cards = cards;
+        this.identity = identity;
     }
 
     @PostMapping("/api/v1/bookings/plans")
@@ -113,9 +122,7 @@ class PlanController {
         Plans.requireStatus(List.of("CONFIRMED", "HOAN_TAT_NGHIA_VU", "KET_THUC_CO_HOAN_MOT_PHAN").contains(old.status())
                         || "HET_KY_CON_NGHIA_VU".equals(old.status()) && !plans.disputed(id, plans.sessionsOf(id)),
                 "Chỉ gia hạn kỳ đang học hoặc đã kết thúc bình thường");
-        if (old.endDate() != null && !r.startDate().isAfter(old.endDate())) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DATE_RANGE", "Kỳ gia hạn phải bắt đầu sau ngày kết thúc kỳ cũ " + Schedule.text(old.endDate()));
-        }
+        requireAfter(old, r.startDate());
         // One live renewal per period: a pending one, or one already confirmed (the index guards the pending case under races).
         boolean exists = jdbc.sql("SELECT count(*) FROM plans WHERE renewed_from = ? AND status NOT IN ('REJECTED', 'CANCELLED', 'EXPIRED')")
                 .param(id).query(Long.class).single() > 0;
@@ -167,12 +174,14 @@ class PlanController {
             requireNoConflict(r.tutorId(), learnerId, gridSessions(preferred, start, end, AppTime.now()));
         }
         UUID id = UUID.randomUUID();
+        IdentityClient.LearnerSnapshot learner = identity.learnerSnapshot(learnerId);
         jdbc.sql("""
                 INSERT INTO plans (id, learner_id, tutor_id, subject_code, level_code, mode, note, status, sessions_per_week, weeks, start_date, end_date,
-                                   renewed_from)
-                VALUES (?, ?, ?, ?, ?, ?, ?, 'REQUESTED', ?, ?, ?, ?, ?)""")
+                                   renewed_from, learner_name, learner_kind, student_name, grade, goal, area)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'REQUESTED', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
                 .params(id, learnerId, r.tutorId(), r.subjectCode(), r.levelCode(), r.mode().name(), r.note() == null ? "" : r.note().strip(),
-                        r.sessionsPerWeek(), r.weeks(), start, end, renewedFrom)
+                        r.sessionsPerWeek(), r.weeks(), start, end, renewedFrom,
+                        learner.fullName(), learner.learnerKind(), learner.studentName(), learner.grade(), learner.goal(), learner.area())
                 .update();
         for (WeeklySlot c : preferred) {
             jdbc.sql("INSERT INTO plan_preferred_slots (plan_id, day_of_week, start_time) VALUES (?, ?, ?)").params(id, c.dayOfWeek(), c.startTime()).update();
@@ -183,17 +192,23 @@ class PlanController {
 
     @GetMapping("/api/v1/bookings/plans/me")
     @PreAuthorize("hasAnyRole('LEARNER', 'TUTOR')")
-    List<Plan> mine(@AuthenticationPrincipal Jwt jwt, @RequestParam(required = false) String status) {
-        String column = "TUTOR".equals(jwt.getClaimAsString("role")) ? "tutor_id" : "learner_id";
-        return jdbc.sql(Plans.PLAN_SELECT + " WHERE " + column + " = :me AND (cast(:status AS varchar) IS NULL OR status = :status) ORDER BY created_at DESC")
-                .param("me", Plans.caller(jwt)).param("status", status).query(Plan.class).list();
+    List<PlanCards.PlanCard> mine(@AuthenticationPrincipal Jwt jwt, @RequestParam(required = false) String status) {
+        return cards.of(Plans.caller(jwt), isTutor(jwt), status);
+    }
+
+    /** The number beside "Yêu cầu" in the menu: requests this person has to answer, or to pay for while the time is still held. */
+    @GetMapping("/api/v1/bookings/plans/me/waiting-count")
+    @PreAuthorize("hasAnyRole('LEARNER', 'TUTOR')")
+    Waiting waiting(@AuthenticationPrincipal Jwt jwt) {
+        String waits = isTutor(jwt) ? "tutor_id = ? AND status = 'REQUESTED'" : "learner_id = ? AND status = 'PROPOSED' AND hold_expires_at > app_now()";
+        return new Waiting(jdbc.sql("SELECT count(*) FROM plans WHERE " + waits).param(Plans.caller(jwt)).query(Long.class).single());
     }
 
     @GetMapping("/api/v1/bookings/plans/{id}")
-    PlanDetail detail(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+    PlanPage detail(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
         Plan plan = plans.get(id);
         Plans.requireParticipantOrAdmin(jwt, plan.learnerId(), plan.tutorId());
-        return detailOf(id);
+        return new PlanPage(detailOf(id), cards.partnerOf(plan, Plans.caller(jwt)), cards.periods(id));
     }
 
     @PostMapping("/api/v1/bookings/plans/{id}/propose")
@@ -225,6 +240,7 @@ class PlanController {
         if (start.isBefore(Schedule.today()) || end.isBefore(start) || end.isAfter(start.plusWeeks(Schedule.MAX_WEEKS))) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DATE_RANGE", "Ngày bắt đầu/kết thúc không hợp lệ (tối đa 26 tuần)");
         }
+        if (plan.renewedFrom() != null) requireAfter(plans.get(plan.renewedFrom()), start); // the tutor may have sent another date
         checkSlotRules(r.slots());
         checkInsideAvailability(jdbc, plan.tutorId(), plan.mode(), r.slots(), start, end);
 
@@ -307,6 +323,15 @@ class PlanController {
             throw new ApiException(HttpStatus.CONFLICT, "RANK_UNDER_REVIEW", "Gia sư đang chờ admin xét lại Hạng, tạm dừng nhận kế hoạch mới");
         }
         return tutor;
+    }
+
+    private static boolean isTutor(Jwt jwt) { return "TUTOR".equals(jwt.getClaimAsString("role")); }
+
+    /** Two periods of one course never overlap. */
+    private static void requireAfter(Plan old, LocalDate start) {
+        if (old.endDate() != null && !start.isAfter(old.endDate())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DATE_RANGE", "Kỳ gia hạn phải bắt đầu sau ngày kết thúc kỳ cũ " + Schedule.text(old.endDate()));
+        }
     }
 
     private PlanDetail detailOf(UUID id) {
