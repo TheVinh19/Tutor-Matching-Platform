@@ -1,5 +1,6 @@
 import { DAY_LABEL } from "../../../config/labels.ts";
 import { ApiError, fmtDate } from "../../../lib/api.ts";
+import { keepBooking, keptBooking } from "../../../lib/keep.ts";
 import { addDays, block, cellOf, DAY_END, DAY_START, inside, isoToday, norm, sameBlock, SESSION, STEP, toMin, toTime, type Block } from "../../../lib/week.ts";
 import type { Plan, PlanDetail, PublicTutor, SubjectLevel, WeekWindow } from "@/types/api";
 
@@ -129,16 +130,39 @@ export function conflictText(details: unknown): string {
   ].filter(Boolean).join(" ");
 }
 
+type Position = Pick<RequestState, "step" | "reached" | "draft">;
+/** What an expired session interrupted, or null when nothing usable is stored. Whether the times are still free is checked when the dialog opens. */
+function restored(stored: unknown, fresh: Position, tutor: PublicTutor, earliest: string, renew: boolean): Position & Pick<RequestState, "error"> | null {
+  const { draft: old, reached } = (stored ?? {}) as Partial<Position>;
+  if (!old || !PER_WEEK.includes(old.perWeek) || !WEEKS.includes(old.weeks) || typeof old.startDate !== "string" || !Array.isArray(old.picked)) return null;
+  const clock = /^\d\d:\d\d$/;
+  if (!old.picked.every((b) => DAY_LABEL[b?.dayOfWeek] && clock.test(b.startTime) && clock.test(b.endTime))) return null;
+  const subject = tutor.subjects.find((s) => s.subjectCode === old.subject?.subjectCode && s.levelCode === old.subject?.levelCode) ?? null;
+  const mode = modesOf(tutor).find((m) => m === old.mode) ?? null;
+  // A choice the tutor has dropped is asked again, never swapped for the one that is left.
+  const dropped = renew ? [] : [old.subject && !subject && "môn và cấp học", old.mode && !mode && "hình thức học"].filter(Boolean);
+  const draft: Draft = {
+    perWeek: old.perWeek, weeks: old.weeks, startDate: old.startDate, picked: old.picked,
+    ...(renew ? { subject: fresh.draft.subject, mode: fresh.draft.mode }
+      : { subject: old.subject ? subject : fresh.draft.subject, mode: old.mode ? mode : fresh.draft.mode }),
+  };
+  // Not straight to the review: it shows the picks as they are, so the calendar has to check them first.
+  const upTo = Math.min(3, Math.max(fresh.step, Number(reached) || 1)) as Step;
+  const step = ([1, 2] as const).find((n) => n >= fresh.step && n < upTo && problem(n, { draft, free: { kind: "none" } }, earliest)) ?? upTo;
+  return { step, reached: step, draft, error: dropped.length ? `Gia sư không còn nhận ${dropped.join(", ")} bạn đã chọn. Hãy chọn lại.` : null };
+}
+
 /**
  * The booking dialog of one tutor and one account: one draft through the steps, kept while the page is open. The free time always belongs to
  * the draft shown; an answer for an earlier date, length or mode is thrown away. renew: continue that period with the same tutor, subject
- * and mode, so step 1 is left out and the new period starts after the old one.
+ * and mode, so step 1 is left out and the new period starts after the old one. draftKey: where to keep the draft in this tab until it is sent.
  */
-export function requestFlow({ tutor, call, today = isoToday, renew }: {
+export function requestFlow({ tutor, call, today = isoToday, renew, draftKey }: {
   tutor: PublicTutor;
   call: <T>(path: string, init?: { method: string; body: unknown }) => Promise<T>;
   today?: () => string;
   renew?: Renewal;
+  draftKey?: string;
 }) {
   const modes = modesOf(tutor);
   const first: Step = renew ? 2 : 1;
@@ -155,12 +179,14 @@ export function requestFlow({ tutor, call, today = isoToday, renew }: {
       perWeek: 2, startDate: firstStart(today()), weeks: WEEKS[0], picked: [],
     },
   });
-  let state: RequestState = { ...fresh(), open: false, sending: false, sent: null };
+  const start = fresh();
+  let state: RequestState = { ...start, ...(draftKey && restored(keptBooking(draftKey), start, tutor, earliest(), !!renew)), open: false, sending: false, sent: null };
   let latest = 0;
   const listeners = new Set<() => void>();
 
   const set = (patch: Partial<RequestState>) => {
     state = { ...state, ...patch };
+    if (draftKey && (patch.draft || patch.step)) keepBooking(draftKey, patch.sent ? null : { reached: state.reached, draft: state.draft });
     listeners.forEach((l) => l());
   };
   const pathOf = (d: Draft) => (d.mode && validDate(d.startDate, earliest()) ? freePath(tutor.accountId, d.startDate, d.weeks, d.mode) : null);

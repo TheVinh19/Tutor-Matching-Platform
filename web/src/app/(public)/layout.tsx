@@ -9,7 +9,7 @@ export default async function PublicLayout({ children }: { children: React.React
     <>
       <PublicHeader account={s && { accountId: s.accountId, email: s.email, role: s.role }} demoPassword={process.env.DEMO_PASSWORD || null} facebookAppId={process.env.FACEBOOK_APP_ID?.trim()} googleClientId={process.env.GOOGLE_CLIENT_ID?.trim()} />
       <main>{children}</main>
-      <SiteFooter />
+      <SiteFooter signedIn={!!s} />
     </>
   );
 }

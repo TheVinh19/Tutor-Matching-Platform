@@ -174,15 +174,7 @@ class AuthController {
             throw new ApiException(HttpStatus.BAD_REQUEST, "FACEBOOK_EMAIL_REQUIRED", "Hãy cấp quyền chia sẻ email Facebook hoặc đăng nhập bằng email.");
         }
         String email = normalizeEmail(profile.email());
-        Account account = accounts.lockByEmail(email).orElse(null);
-        if (account == null) {
-            if (request.role() == null) {
-                throw new ApiException(HttpStatus.CONFLICT, "ROLE_REQUIRED", "Vui lòng chọn vai trò");
-            }
-            accounts.insertIfAvailable(UUID.randomUUID(), null, email, randomPasswordHash(), request.role().name());
-            account = accounts.lockByEmail(email).orElseThrow();
-        }
-        requireActive(account);
+        Account account = lockOrCreate(email, request.role());
         if (account.getFacebookSubject() != null || account.getRole() == Account.Role.ADMIN || account.getRole() == Account.Role.SUPPORT) {
             throw new ApiException(HttpStatus.FORBIDDEN, "FACEBOOK_LINK_DENIED", "Không thể liên kết tài khoản này. Hãy đăng nhập bằng email.");
         }
@@ -191,10 +183,7 @@ class AuthController {
             throw new FacebookCodeRequired();
         }
         codes.consume(account.getId(), Purpose.FACEBOOK, request.code());
-        if (!account.hasVerifiedEmail()) {
-            account.setPasswordHash(randomPasswordHash());
-            account.verifyEmail();
-        }
+        proveEmail(account, request.role());
         codes.clear(account.getId());
         account.linkFacebook(profile.subject());
         return tokenFor(account, TOKEN_TTL);
@@ -204,21 +193,40 @@ class AuthController {
     @Transactional
     LoginResponse googleLogin(@Valid @RequestBody GoogleRequest request) {
         String email = google.verifiedEmail(request.credential());
-        Account account = accounts.lockByEmail(email).orElse(null);
-        if (account == null) {
-            if (request.role() == null) {
-                throw new ApiException(HttpStatus.CONFLICT, "ROLE_REQUIRED", "Vui lòng chọn vai trò");
-            }
-            accounts.insertIfAvailable(UUID.randomUUID(), null, email, randomPasswordHash(), request.role().name());
-            account = accounts.lockByEmail(email).orElseThrow();
-        }
-        requireActive(account);
+        Account account = lockOrCreate(email, request.role());
         if (!account.hasVerifiedEmail()) {
-            account.setPasswordHash(randomPasswordHash());
-            account.verifyEmail();
+            proveEmail(account, request.role());
             codes.clear(account.getId());
         }
         return tokenFor(account, TOKEN_TTL);
+    }
+
+    /**
+     * For Google and Facebook. An account whose email nobody has proven yet counts as new, so whoever left it behind does not decide the role.
+     * A role means the person has confirmed that an account may be created.
+     */
+    private Account lockOrCreate(String email, SignUpRole role) {
+        Account account = accounts.lockByEmail(email).orElse(null);
+        if (account == null) {
+            requireRole(role);
+            accounts.insertIfAvailable(UUID.randomUUID(), null, email, randomPasswordHash(), role.name());
+            account = accounts.lockByEmail(email).orElseThrow();
+        }
+        requireActive(account);
+        if (account.isUnclaimed()) requireRole(role);
+        return account;
+    }
+
+    /** Only now is the inbox theirs: the role they confirmed counts, and a password someone else may have set does not. */
+    private void proveEmail(Account account, SignUpRole role) {
+        if (account.hasVerifiedEmail()) return;
+        if (account.isUnclaimed()) account.chooseRole(Account.Role.valueOf(role.name()));
+        account.setPasswordHash(randomPasswordHash());
+        account.verifyEmail();
+    }
+
+    private static void requireRole(SignUpRole role) {
+        if (role == null) throw new ApiException(HttpStatus.CONFLICT, "ROLE_REQUIRED", "Vui lòng chọn vai trò");
     }
 
     @GetMapping("/me")

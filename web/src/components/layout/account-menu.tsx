@@ -1,25 +1,17 @@
 "use client";
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import Link from "next/link";
 import { Menu } from "@base-ui/react/menu";
 import { ChevronDown, LayoutDashboard, LogOut } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { ErrorBox, useAction } from "@/components/common";
 import { ROLE_LABEL } from "@/components/layout/nav-config";
-import { Modal } from "@/components/modal";
-import { unsaved } from "@/lib/keep";
-import { logout } from "@/lib/logout";
+import { useSignOut } from "@/components/layout/sign-out";
 import { HOME_BY_ROLE, type Session } from "@/lib/session";
 
 const item = "flex cursor-default items-center gap-2 rounded-lg px-3 py-2 text-sm text-heading outline-none data-highlighted:bg-muted";
 
-/** Signing out also removes work of this account that only this browser has, so it asks first when there is some. */
 export function AccountMenu({ accountId, email, role }: Pick<Session, "accountId" | "email" | "role">) {
-  const [asking, setAsking] = useState<"UNSAVED" | "FAILED" | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const { run, pending, error } = useAction();
-  const leave = () => run(() => logout(accountId));
-  const stay = () => setAsking(null);
+  const { signOut, dialog } = useSignOut(accountId, { focusAfter: () => trigger.current });
   return (
     <>
       <Menu.Root>
@@ -41,25 +33,14 @@ export function AccountMenu({ accountId, email, role }: Pick<Session, "accountId
               <Menu.LinkItem className={item} render={<Link href={HOME_BY_ROLE[role]} />}>
                 <LayoutDashboard className="size-4" aria-hidden /> Trang của tôi
               </Menu.LinkItem>
-              <Menu.Item className={item} onClick={async () => { if (unsaved(accountId)) setAsking("UNSAVED"); else if (!(await leave())) setAsking("FAILED"); }}>
+              <Menu.Item className={item} onClick={() => void signOut()}>
                 <LogOut className="size-4" aria-hidden /> Đăng xuất
               </Menu.Item>
             </Menu.Popup>
           </Menu.Positioner>
         </Menu.Portal>
       </Menu.Root>
-      <Modal title={asking === "FAILED" ? "Chưa đăng xuất được" : "Còn thay đổi chưa lưu"} open={asking !== null} onClose={stay} focusAfter={() => trigger.current}>
-        <div className="grid gap-4 text-sm">
-          {asking === "UNSAVED" && <p>Một số thay đổi trong đề hoặc bài làm chưa gửi được lên máy chủ. Đăng xuất bây giờ thì phần đó bị xóa khỏi trình duyệt này và không lấy lại được.</p>}
-          <ErrorBox error={error} />
-          <div className="flex flex-wrap gap-2">
-            <Button autoFocus onClick={stay}>Ở lại</Button>
-            {asking === "UNSAVED"
-              ? <Button variant="destructive" disabled={pending} onClick={() => void leave()}>Đăng xuất và bỏ thay đổi</Button>
-              : <Button variant="outline" disabled={pending} onClick={() => { if (unsaved(accountId)) setAsking("UNSAVED"); else void leave(); }}>Thử lại</Button>}
-          </div>
-        </div>
-      </Modal>
+      {dialog}
     </>
   );
 }

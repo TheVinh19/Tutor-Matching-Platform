@@ -8,16 +8,18 @@ import { Label } from "@/components/ui/label";
 import { ErrorBox, useAction } from "@/components/common";
 import { useResendWait } from "@/hooks/use-resend-wait";
 import { ApiError } from "@/lib/api";
-import { emailPage, postAuth } from "./auth-client";
+import type { Role } from "@/lib/session";
+import { postAuth } from "./auth-client";
+import { authLink, landing } from "./auth-flow";
 
 const copy = {
-  verify: { title: "Xác minh email", hint: "Nhập mã 6 chữ số được gửi đến email của bạn.", submit: "Xác minh và đăng nhập" },
+  verify: { title: "Xác minh email", hint: "Nhập mã 6 chữ số được gửi đến email của bạn. Mã có hiệu lực trong 10 phút; mã đã hết hạn thì bấm “Gửi lại mã”.", submit: "Xác minh và đăng nhập" },
   forgot: { title: "Quên mật khẩu", hint: "Nhập email bạn đã dùng khi tạo tài khoản.", submit: "Gửi mã đặt lại mật khẩu" },
   reset: { title: "Đặt lại mật khẩu", hint: "Nếu email này có tài khoản, bạn sẽ nhận được mã gồm 6 chữ số. Mã có hiệu lực trong 10 phút.", submit: "Đặt lại mật khẩu" },
 };
 
-export function EmailForm({ mode, initialEmail = "", sentAt = 0 }: {
-  mode: keyof typeof copy; initialEmail?: string; sentAt?: number;
+export function EmailForm({ mode, initialEmail = "", sentAt = 0, next }: {
+  mode: keyof typeof copy; initialEmail?: string; sentAt?: number; next?: string;
 }) {
   const [email, setEmail] = useState(initialEmail);
   const [code, setCode] = useState("");
@@ -31,14 +33,14 @@ export function EmailForm({ mode, initialEmail = "", sentAt = 0 }: {
   function submitForm() {
     return run(async () => {
       if (mode === "verify") {
-        const session = await postAuth<{ home: string }>("/auth/verify-email", { email, code });
-        window.location.href = session.home;
+        const session = await postAuth<{ role: Role }>("/auth/verify-email", { email, code });
+        window.location.href = landing(session.role, next, true); // an email is only ever verified here once
       } else if (mode === "forgot") {
         await postAuth("/bff/v1/identity/auth/password/forgot", { email });
-        window.location.href = emailPage("/reset-password", email);
+        window.location.href = authLink("/reset-password", { email, next });
       } else {
         await postAuth("/bff/v1/identity/auth/password/reset", { email, code, newPassword });
-        window.location.href = "/login?reset=success";
+        window.location.href = authLink("/login", { reset: "success", next });
       }
     });
   }
@@ -87,8 +89,8 @@ export function EmailForm({ mode, initialEmail = "", sentAt = 0 }: {
               const input = event.currentTarget.form?.elements.namedItem("email") as HTMLInputElement | null;
               if (input?.reportValidity()) void resend();
             }}>{seconds > 0 ? `Gửi lại mã sau ${seconds}s` : "Gửi lại mã"}</Button>}
-          {mode === "reset" && <Link href="/forgot-password" className="text-center text-sm font-medium text-primary hover:underline">Yêu cầu mã mới</Link>}
-          <Link href="/login" className="text-center text-sm font-medium text-primary hover:underline">Quay lại đăng nhập</Link>
+          {mode === "reset" && <Link href={authLink("/forgot-password", { next })} className="text-center text-sm font-medium text-primary hover:underline">Yêu cầu mã mới</Link>}
+          <Link href={authLink("/login", { next })} className="text-center text-sm font-medium text-primary hover:underline">Quay lại đăng nhập</Link>
         </form>
       </CardContent>
     </Card>

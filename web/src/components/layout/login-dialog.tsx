@@ -1,16 +1,19 @@
 "use client";
-import { Suspense } from "react";
-import { usePathname } from "next/navigation";
+import { Suspense, useState } from "react";
 import { Dialog } from "@base-ui/react/dialog";
 import { X } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
-import { LoginForm } from "@/features/identity/login-form";
+import { LoginForm, type LoginStep } from "@/features/identity/login-form";
 
 /** "Đăng nhập" button that opens the login form in a popup; /login stays for redirects from protected pages. */
-export function LoginDialog({ demoPassword, facebookAppId, googleClientId }: { demoPassword: string | null; facebookAppId?: string; googleClientId?: string }) {
-  const pathname = usePathname();
+export function LoginDialog({ demoPassword, facebookAppId, googleClientId, next }: { demoPassword: string | null; facebookAppId?: string; googleClientId?: string; next?: string | null }) {
+  const [open, setOpen] = useState(false);
+  const [step, setStep] = useState<LoginStep>({ locked: false });
   return (
-    <Dialog.Root>
+    <Dialog.Root open={open} disablePointerDismissal={step.locked} onOpenChange={(wanted) => {
+      if (!wanted && step.leaveTo) window.location.href = step.leaveTo;
+      else setOpen(wanted);
+    }}>
       <Dialog.Trigger className={buttonVariants({ variant: "outline" })}>Đăng nhập</Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-40 bg-navy/60 backdrop-blur-sm transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0" />
@@ -20,7 +23,7 @@ export function LoginDialog({ demoPassword, facebookAppId, googleClientId }: { d
             className="absolute top-3 right-3 flex size-9 items-center justify-center rounded-full text-heading hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
             <X className="size-5" aria-hidden />
           </Dialog.Close>
-          <Suspense><LoginForm demoPassword={demoPassword} facebookAppId={facebookAppId} googleClientId={googleClientId} inDialog next={pathname} /></Suspense>
+          <Suspense><LoginForm demoPassword={demoPassword} facebookAppId={facebookAppId} googleClientId={googleClientId} inDialog next={next} onStep={setStep} /></Suspense>
         </Dialog.Popup>
       </Dialog.Portal>
     </Dialog.Root>

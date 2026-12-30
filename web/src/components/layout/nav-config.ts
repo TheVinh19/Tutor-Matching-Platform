@@ -78,6 +78,8 @@ export const NAV: Record<Role, NavGroup[]> = {
 };
 
 export const ROLE_LABEL: Record<Role, string> = { LEARNER: "Học sinh", TUTOR: "Gia sư", ADMIN: "Quản trị", SUPPORT: "CSKH" };
+/** Inside a sentence: "tài khoản học sinh". */
+export const ROLE_WORD: Record<Role, string> = { LEARNER: "học sinh", TUTOR: "gia sư", ADMIN: "quản trị", SUPPORT: "CSKH" };
 
 /** Only learners and tutors have a notifications page. */
 export const NOTIFICATIONS_HREF: Partial<Record<Role, string>> = { LEARNER: "/learner/notifications", TUTOR: "/tutor/notifications" };

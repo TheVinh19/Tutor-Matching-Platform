@@ -45,7 +45,7 @@ export default async function Home() {
                 <p className="mt-2 text-white/80">Khai hồ sơ, chờ duyệt rồi nhận học sinh.</p>
               </div>
             </div>
-            <Link href="/register" className={cn(buttonVariants({ size: "lg" }), "relative bg-white text-primary hover:bg-white/90")}>Trở thành gia sư</Link>
+            <Link href="/register?role=TUTOR" className={cn(buttonVariants({ size: "lg" }), "relative bg-white text-primary hover:bg-white/90")}>Trở thành gia sư</Link>
           </div>
         </section>
       )}

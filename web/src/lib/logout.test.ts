@@ -43,4 +43,6 @@ test("a confirmed one leaves the page and forgets the work on the way out", asyn
   assert.equal(unsaved("me"), true);
   leave.forEach((listener) => listener());
   assert.equal(unsaved("me"), false);
+  await logout("me", "/login?next=%2Ftutors%2Ft1");
+  assert.equal(page.location.href, "/login?next=%2Ftutors%2Ft1");
 });

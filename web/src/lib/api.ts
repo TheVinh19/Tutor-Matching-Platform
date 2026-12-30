@@ -40,7 +40,7 @@ async function answer<T>(response: Response): Promise<T> {
   const data = parsed(text) as { code?: string; message?: string; details?: unknown } | null;
   if (!response.ok) {
     if (response.status === 401 && typeof window !== "undefined" && !window.location.pathname.startsWith("/login")) {
-      window.location.href = `/login?next=${encodeURIComponent(window.location.pathname)}`;
+      window.location.href = `/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`;
     }
     throw new ApiError(response.status, data?.code ?? `HTTP_${response.status}`, data?.message ?? "Có lỗi xảy ra", data?.details);
   }

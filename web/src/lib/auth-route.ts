@@ -19,7 +19,7 @@ export async function forwardAuth(request: Request, identityPath: SessionPath | 
   }
 }
 
-/** Keep the JWT in an httpOnly cookie and expose only the role and landing page. */
+/** Keep the JWT in an httpOnly cookie and expose only the role. */
 export async function exchangeForSession(request: Request, identityPath: SessionPath) {
   const upstream = await forwardAuth(request, identityPath);
   const data = await upstream.json().catch(() => ({}));
@@ -30,8 +30,7 @@ export async function exchangeForSession(request: Request, identityPath: Session
       || !Number.isSafeInteger(data.expiresIn) || data.expiresIn <= 0) {
     return NextResponse.json({ code: "INVALID_SESSION", message: "Máy chủ chưa cấp được phiên đăng nhập" }, { status: 502 });
   }
-  const home = identityPath === "verify-email" && role === "TUTOR" ? "/tutor/profile" : HOME_BY_ROLE[role];
-  const response = NextResponse.json({ role, home });
+  const response = NextResponse.json({ role });
   response.cookies.set(SESSION_COOKIE, data.accessToken, {
     httpOnly: true,
     sameSite: "lax",
