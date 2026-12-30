@@ -1,6 +1,6 @@
 # Thiết kế lại luồng đăng nhập, đăng ký, Google và Facebook
 
-Ngày: 2026-12-30 · Nhánh: `feature/login-flow` · Trạng thái: **chờ duyệt, chưa sửa code**
+Ngày: 2026-12-30 · Nhánh: `feature/login-flow` · Trạng thái: **đã duyệt 2026-12-30, chưa sửa code**
 
 Số dòng trích dẫn tính theo working tree ngày 2026-12-30, gồm cả phần giao diện đăng nhập chưa commit.
 
@@ -82,6 +82,8 @@ Một hàm thuần `landing(role, home, next)` quyết định, dùng ở mọi 
 3. `next` thuộc khu của đúng vai trò: dùng.
 4. Còn lại: về trang chủ của vai trò.
 5. Tài khoản gia sư vừa tạo luôn tới `/tutor/profile`, bỏ qua `next`.
+
+"Vừa tạo" có hai tín hiệu: xác minh email lần đầu (`verify-email`), hoặc đăng nhập Google, Facebook thành công sau khi đã đi qua bước xác nhận tạo tài khoản. Gia sư đã có tài khoản mà đăng nhập từ màn đăng ký không qua bước xác nhận, nên vẫn về đúng `next`. Nơi gọi truyền tín hiệu này vào `landing`. Đường dẫn khai hồ sơ là một hằng số duy nhất, vì Task workspace sẽ đổi nó sang `/tutor/teaching-profile`.
 
 Hàm này chỉ phục vụ điều hướng. Quyền thật vẫn do backend kiểm tra: `POST /api/v1/bookings/plans` đã có `hasRole('LEARNER')` (`PlanController.java:91-92`).
 
@@ -259,6 +261,8 @@ Thay cả form, để không bấm được "Đăng nhập" khi yêu cầu Googl
 
 - Luồng gia sư ghi: "Bạn sẽ tạo tài khoản gia sư. Sau đó bạn khai hồ sơ và chờ Lumi duyệt để nhận lớp."
 - Thiếu ảnh thì hiện chữ cái đầu. Thiếu tên thì bỏ dòng tên. Không điền thay.
+- Google: tên, ảnh, email đọc từ ID token. Facebook: web gọi `FB.api("/me", {fields: "name,picture,email"})` bằng phiên vừa cấp; quyền `public_profile,email` đang xin đã đủ. Dữ liệu này chỉ để hiển thị, không gửi lên backend; backend vẫn tự kiểm tra token và lấy email. Lệnh lỗi thì hiện bước xác nhận không kèm tên và ảnh.
+- **Lần gọi đầu không gửi `role`**, vì backend hiểu có `role` là được phép tạo tài khoản. Nhận `ROLE_REQUIRED` mới hiện bước này, và chỉ gửi `role` khi người dùng bấm "Tạo tài khoản và tiếp tục". Đóng hoặc quay lại trước đó không tạo bản ghi nào.
 - Dòng "Bạn là gia sư?" đổi vai trò ngay tại chỗ, không phải xác thực lại. Dòng này không hiện khi đến từ nút đặt lịch.
 
 ### 6.6 Nhập mã Facebook
@@ -330,6 +334,8 @@ Nút đổi tài khoản đăng xuất rồi mở `/login?next=/tutors/{id}?book
 
 Việc này không trái với quy tắc "không đổi vai trò tài khoản đã tồn tại". Tài khoản có email chưa xác minh không đăng nhập được bằng cách nào mà không xác minh trước, nên chưa ai dùng nó. Tài khoản đã xác minh giữ nguyên vai trò.
 
+**Hai đường khác cũng kích hoạt tài khoản:** `verify-email` và `password/reset` (`AuthController.java:119-155`). Cả hai giữ vai trò đang ghi trong bản ghi. Không đổi hành vi này: người đăng ký bằng email đã tự chọn vai trò, và chặn đặt lại mật khẩu sẽ làm họ kẹt nếu quên mật khẩu trước khi xác minh. Giới hạn đã biết: người bỏ dở Facebook với vai trò này, xác nhận lại với vai trò khác nhưng không nhập mã, rồi đặt lại mật khẩu bằng email thì nhận vai trò của lần đầu. Hành vi này có test để không đổi ngoài ý muốn.
+
 Không cần migration. Không đổi hình dạng request hoặc response.
 
 ## 8. Phản biện định hướng ban đầu
@@ -359,7 +365,7 @@ Không cần migration. Không đổi hình dạng request hoặc response.
 | Email đăng ký đã có tài khoản | Lỗi `EMAIL_TAKEN` kèm link "Đăng nhập", giữ `next`. |
 | Đăng nhập đúng mật khẩu nhưng chưa xác minh | Sang `/verify-email`, giữ `next`. Mã cũ có thể đã hết hạn, nên câu hướng dẫn nhắc bấm "Gửi lại mã". |
 | Đã đăng nhập ở tab khác rồi mở `/login?next=…` | `proxy.ts` dùng cùng hàm `landing` thay vì luôn về trang chủ. |
-| Hết phiên khi đang đặt lịch | Bản nháp lưu trong `sessionStorage` theo tài khoản và gia sư. Đăng nhập lại cùng tài khoản thì khôi phục; tài khoản khác không thấy. Ca không còn trống bị bỏ kèm thông báo sẵn có. |
+| Hết phiên khi đang đặt lịch | Bản nháp lưu trong `sessionStorage` theo tài khoản, gia sư và loại thao tác (đặt mới, hoặc gia hạn kèm id kỳ), và bị xóa khi gửi thành công. Đăng nhập lại cùng tài khoản thì khôi phục; tài khoản khác không thấy. Ca không còn trống bị bỏ kèm thông báo sẵn có. |
 | Trình duyệt chặn `sessionStorage` | Đặt lịch vẫn chạy, chỉ không khôi phục được bản nháp. |
 | `next` độc hại: `//evil.com`, `/\evil.com`, `https://…` | Bị bỏ, về trang chủ của vai trò. |
 
@@ -389,7 +395,7 @@ Không cần migration. Không đổi hình dạng request hoặc response.
 |---|---|
 | `identity/authentication/AuthController.java` | Nhánh tài khoản chưa xác minh của Google và Facebook. |
 | `identity/accounts/Account.java` | Một phương thức đặt vai trò, từ chối khi email đã xác minh. |
-| `AuthApiTest.java` | Test: chưa xác minh thì hỏi vai trò; đã xác minh thì giữ vai trò; Facebook sai mã thì chưa đổi vai trò. |
+| `AuthApiTest.java` | Test: danh sách ở mục 11. |
 
 ### API và tài liệu
 
@@ -404,13 +410,19 @@ Chín file chưa commit trên nhánh trùng với phạm vi này. Giữ: link `/
 ## 11. Kiểm tra khi làm xong
 
 1. `npm --prefix web run typecheck`, `test`, `build`; test của `identity-service` nếu sửa backend.
-2. Trên trình duyệt ở 360px và 1280px, cả popup và trang riêng: đăng nhập, đăng ký hai vai trò, xác minh email qua Mailpit, quên mật khẩu, mỗi luồng có và không có `next`.
-3. Đặt lịch: khách, học sinh, gia sư, hết phiên giữa chừng.
-4. Google và Facebook thật: tài khoản mới, đã có, sai vai trò, hủy, dùng tài khoản khác. Cần tài khoản thử của chủ dự án.
+2. Test backend trong `AuthApiTest`, đếm số tài khoản trước và sau từng bước:
+   - thiếu `role` với email mới hoặc chưa xác minh: `ROLE_REQUIRED`, không tạo bản ghi;
+   - tài khoản đã xác minh: giữ vai trò dù gửi `role` khác;
+   - Facebook sai mã: chưa đổi vai trò; đúng mã: nhận vai trò của lần xác nhận cuối;
+   - Google xác minh trong lúc Facebook đang chờ mã: mã Facebook cũ không còn dùng được;
+   - đặt lại mật khẩu và xác minh email trên tài khoản chưa xác minh: giữ vai trò đã ghi.
+3. Trên trình duyệt ở 360px và 1280px, cả popup và trang riêng: đăng nhập, đăng ký hai vai trò, xác minh email qua Mailpit, quên mật khẩu, mỗi luồng có và không có `next`.
+4. Đặt lịch: khách, học sinh, gia sư, hết phiên giữa chừng.
+5. Google và Facebook thật: tài khoản mới, đã có, sai vai trò, hủy, dùng tài khoản khác. Cần tài khoản thử của chủ dự án.
 
-## 12. Cần chủ dự án quyết định
+## 12. Quyết định đã duyệt (2026-12-30)
 
-| # | Câu hỏi | Đề xuất |
+| # | Câu hỏi | Quyết định |
 |---|---|---|
 | 1 | Sửa backend cho đăng ký chưa kích hoạt (mục 7)? | Có. Nếu không, vẫn còn đường vào sai vai trò mà không qua xác nhận. |
 | 2 | Khách đăng nhập trước rồi mới chọn lịch, hay chọn lịch trước? | Đăng nhập trước. |
