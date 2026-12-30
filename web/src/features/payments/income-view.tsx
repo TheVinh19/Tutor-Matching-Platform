@@ -61,14 +61,28 @@ export function IncomeView() {
               </CardContent>
             </Card>
           </div>
-          <Funds funds={data.funds} />
+          <Funds funds={data.funds} cut={data.funds.length === INCOME_LIMIT} />
         </div>
       )}
     </>
   );
 }
 
-function Funds({ funds }: { funds: Income["funds"] }) {
+/** The lines of one period, in a tab of its page. */
+export function PeriodIncome({ planId }: { planId: string }) {
+  const { data, error, reload } = useLoad<Income>("/v1/payments/tutor/income");
+  if (!data) return error ? <ErrorBox error={error} onRetry={reload} /> : <><span role="status" className="sr-only">Đang tải…</span><Skeleton className="h-28 rounded-xl" /></>;
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
+      <Funds funds={data.funds.filter((f) => f.planId === planId)} cut={data.funds.length === INCOME_LIMIT} />
+      <Link href="/tutor/income" className="w-fit text-sm text-primary hover:underline">Tất cả thu nhập và kỳ chi</Link>
+    </div>
+  );
+}
+
+const INCOME_LIMIT = 500; // of the API
+
+function Funds({ funds, cut }: { funds: Income["funds"]; cut: boolean }) {
   return (
     <Card>
       <CardHeader><CardTitle>Từng buổi</CardTitle></CardHeader>
@@ -102,9 +116,9 @@ function Funds({ funds }: { funds: Income["funds"] }) {
                 ))}
               </tbody>
             </table>
-            {funds.length === 500 && <p className="mt-2 text-xs text-muted-foreground">Chỉ hiện 500 khoản mới nhất. Tổng phía trên tính đủ.</p>}
           </div>
         )}
+        {cut && <p className="text-xs text-muted-foreground">Chỉ xét {INCOME_LIMIT} khoản mới nhất. Tổng ở trang Thu nhập tính đủ.</p>}
       </CardContent>
     </Card>
   );

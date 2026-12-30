@@ -125,9 +125,11 @@ class CoursesPostgresTest {
         // The first period has another status than the one asked for.
         asTutor("/me?status=PROPOSED").andExpect(jsonPath("$", hasSize(1))).andExpect(jsonPath("$[0].courseId").value(first.toString()));
 
+        jdbc.sql("UPDATE plans SET reject_reason = 'Kín lịch' WHERE id = ?").param(refused).update();
         for (UUID p : List.of(first, third)) {
             asLearner("/" + p).andExpect(jsonPath("$.periods", hasSize(4))).andExpect(jsonPath("$.periods[0].planId").value(first.toString()))
-                    .andExpect(jsonPath("$.periods[?(@.planId == '" + refused + "')].status", contains("REJECTED")));
+                    .andExpect(jsonPath("$.periods[?(@.planId == '" + refused + "')].status", contains("REJECTED")))
+                    .andExpect(jsonPath("$.periods[?(@.planId == '" + refused + "')].rejectReason", contains("Kín lịch")));
         }
     }
 

@@ -11,6 +11,7 @@ import { useCountdown } from "@/hooks/use-countdown";
 import { useLoad } from "@/hooks/use-load";
 import { api, ApiError, fmtDateTime, fmtMoney } from "@/lib/api";
 import { fmtShift } from "@/lib/demo-time";
+import { cn } from "@/lib/utils";
 import type { Charge, ChargeItem, PaymentQuote, PlanDetail, PublicTutor, Refund, SessionFund } from "@/types/api";
 import { fundTotals, priceLines } from "./breakdown";
 
@@ -82,13 +83,15 @@ export function PayCard({ planId, label = "Thanh toán" }: { planId: string; lab
 
 /**
  * Payment status page, reopenable from the plan at any time: what was received, and whether the schedule was confirmed or the
- * money is being refunded. "Kiểm tra trạng thái" asks the gateway instead of waiting for its webhook.
+ * money is being refunded. "Kiểm tra trạng thái" asks the gateway instead of waiting for its webhook. within: the plan whose page
+ * shows this in a tab, so without a title and without what that page already says.
  */
-export function PaymentStatus({ planId }: { planId: string }) {
+export function PaymentStatus({ planId, within }: { planId: string; within?: PlanDetail }) {
   const { data: charge, error, reload } = useLoad<Charge>(`/v1/payments/plans/${planId}/charge`);
-  const { data: detail, error: detailError, reload: reloadDetail } = useLoad<PlanDetail>(`/v1/bookings/plans/${planId}`);
+  const { data: loaded, error: detailError, reload: reloadDetail } = useLoad<PlanDetail>(within ? null : `/v1/bookings/plans/${planId}`);
+  const detail = within ?? loaded;
   const { data: funds, reload: reloadFunds } = useLoad<SessionFund[]>(`/v1/payments/plans/${planId}/funds`);
-  const { data: tutor } = useLoad<PublicTutor>(detail ? `/v1/tutors/${detail.plan.tutorId}` : null);
+  const { data: tutor } = useLoad<PublicTutor>(loaded ? `/v1/tutors/${loaded.plan.tutorId}` : null);
   const { subject, level } = useCatalog();
   const action = useAction();
   const left = useCountdown(charge?.status === "PENDING" ? charge.expiresAt : null);
@@ -104,6 +107,7 @@ export function PaymentStatus({ planId }: { planId: string }) {
 
   const back = <Link href={`/learner/plans/${planId}`} className="text-sm text-muted-foreground hover:text-primary">← Kế hoạch học</Link>;
   if (error instanceof ApiError && error.code === "NO_CHARGE") {
+    if (within) return <Empty>Kỳ học này không có giao dịch thanh toán.</Empty>;
     if (!detail) return detailError ? <ErrorBox error={detailError} onRetry={reloadDetail} /> : <p className="text-muted-foreground">Đang tải…</p>;
     return (
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
@@ -132,14 +136,14 @@ export function PaymentStatus({ planId }: { planId: string }) {
   return (
     <div className="grid gap-6">
       <div>
-        {back}
-        <div className="mt-2 flex flex-wrap items-center gap-3">
-          <h1 className="text-2xl font-semibold">Thanh toán kỳ học</h1>
+        {!within && back}
+        <div className={cn("flex flex-wrap items-center gap-3", !within && "mt-2")}>
+          {!within && <h1 className="text-2xl font-semibold">Thanh toán kỳ học</h1>}
           <StatusBadge value={[label, tone]} />
         </div>
         <p className="mt-1 text-sm text-muted-foreground">
           Hóa đơn <span className="font-mono">{charge.code}</span>
-          {detail && ` · ${subject(detail.plan.subjectCode)} ${level(detail.plan.levelCode)}`}{tutor && ` · Gia sư ${tutor.fullName}`}
+          {!within && detail && ` · ${subject(detail.plan.subjectCode)} ${level(detail.plan.levelCode)}`}{tutor && ` · Gia sư ${tutor.fullName}`}
         </p>
       </div>
 
@@ -181,7 +185,7 @@ export function PaymentStatus({ planId }: { planId: string }) {
           {(charge.status === "PENDING" || charge.status === "EXPIRED" || refunding || (paid && charge.provider === "SEPAY_SANDBOX")) && (
             <Button variant="outline" disabled={action.pending} onClick={check}>{action.pending ? "Đang kiểm tra…" : "Kiểm tra trạng thái"}</Button>
           )}
-          {confirmed && <Link href={`/learner/plans/${planId}`} className={buttonVariants()}>Xem lịch học</Link>}
+          {confirmed && !within && <Link href={`/learner/plans/${planId}`} className={buttonVariants()}>Xem lịch học</Link>}
         </div>
         <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
           <Card>
@@ -231,7 +235,7 @@ export function PaymentStatus({ planId }: { planId: string }) {
               </Expand>
             </CardContent>
           </Card>
-          {detail && <PlanCard detail={detail} />}
+          {!within && detail && <PlanCard detail={detail} />}
         </div>
       </div>
     </div>

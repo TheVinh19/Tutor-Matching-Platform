@@ -158,7 +158,7 @@ export type PlanCard = Plan & {
   nextSession: Pick<Session, "id" | "startAt" | "endAt" | "status" | "mode"> | null;
 };
 /** One period of a course, or a renewal that came to nothing. */
-export type Period = { planId: string; renewedFrom: string | null; status: PlanStatus; startDate: string | null; endDate: string | null };
+export type Period = { planId: string; renewedFrom: string | null; status: PlanStatus; startDate: string | null; endDate: string | null; holdExpiresAt: string | null; rejectReason: string | null };
 /** partner: null for an admin. periods: the whole course, oldest first. */
 export type PlanPage = PlanDetail & { partner: Partner | null; periods: Period[] };
 export type PlanContact = { learnerPhone: string | null; tutorPhone: string | null };

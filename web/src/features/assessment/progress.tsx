@@ -28,7 +28,7 @@ export function Progress({ planId, base }: { planId: string; base: "/learner" | 
   const chained = (book?.planChain.length ?? 0) > 1;
   return (
     <>
-      <Link href={`${base}/plans/${planId}`} className="mb-4 inline-block text-sm text-primary hover:underline">← Kỳ học</Link>
+      <Link href={`${base}/plans/${planId}?tab=bai-kiem-tra`} className="mb-4 inline-block text-sm text-primary hover:underline">← Kỳ học</Link>
       <PageTitle title={done[0] ? `Tiến bộ ${subject(done[0].exam.subjectCode)} ${level(done[0].exam.levelCode)}` : "Tiến bộ"}
         description={chained ? `Gồm bài của ${book!.planChain.length} kỳ nối tiếp (gia hạn).` : undefined} />
       {error ? <ErrorBox error={error} onRetry={() => void reload()} />

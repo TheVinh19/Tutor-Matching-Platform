@@ -3,10 +3,11 @@ import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Tabs } from "@base-ui/react/tabs";
 
-/** Tabs of one page, the chosen one in the URL (?tab=...). A tab is built when first opened, then stays, so nothing typed is lost. */
-export function UrlTabs({ tabs, label }: { tabs: { id: string; title: string; content: React.ReactNode }[]; label: string }) {
+/** Tabs of one page, the chosen one in the URL (?tab=...). A tab is built when first opened, then stays, so nothing typed is lost.
+ * initial: the tab while the URL names none; else the first. */
+export function UrlTabs({ tabs, label, initial }: { tabs: { id: string; title: string; content: React.ReactNode }[]; label: string; initial?: string }) {
   const params = useSearchParams();
-  const wanted = params.get("tab");
+  const wanted = params.get("tab") ?? initial;
   const tab = tabs.find((t) => t.id === wanted)?.id ?? tabs[0].id;
   const [opened, setOpened] = useState([tab]);
   if (!opened.includes(tab)) setOpened([...opened, tab]);

@@ -33,7 +33,7 @@ class PlanCards {
     record NextSession(UUID id, OffsetDateTime startAt, OffsetDateTime endAt, String status, String mode) {}
     record PlanCard(@JsonUnwrapped Plan plan, UUID courseId, Partner partner, Map<String, Long> sessionCounts, List<Cell> weekly, NextSession nextSession) {}
     /** One period of a course; a renewal that came to nothing is one too. */
-    record Period(UUID planId, UUID renewedFrom, String status, LocalDate startDate, LocalDate endDate) {}
+    record Period(UUID planId, UUID renewedFrom, String status, LocalDate startDate, LocalDate endDate, OffsetDateTime holdExpiresAt, String rejectReason) {}
 
     private record Lesson(UUID planId, UUID id, OffsetDateTime startAt, OffsetDateTime endAt, String status, String mode) {}
     private record Wish(UUID planId, int dayOfWeek, LocalTime startTime) {}
@@ -85,7 +85,7 @@ class PlanCards {
     }
 
     List<Period> periods(UUID planId) {
-        return plans.chain(planId).stream().map(p -> new Period(p.id(), p.renewedFrom(), p.status(), p.startDate(), p.endDate())).toList();
+        return plans.chain(planId).stream().map(p -> new Period(p.id(), p.renewedFrom(), p.status(), p.startDate(), p.endDate(), p.holdExpiresAt(), p.rejectReason())).toList();
     }
 
     /** A course is the periods linked by renewal, known by the first of them; a new request is none until it is paid. Never guessed from names or subjects. */
