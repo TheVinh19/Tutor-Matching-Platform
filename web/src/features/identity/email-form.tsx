@@ -1,11 +1,12 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ErrorBox, useAction } from "@/components/common";
+import { useResendWait } from "@/hooks/use-resend-wait";
 import { ApiError } from "@/lib/api";
 import { emailPage, postAuth } from "./auth-client";
 
@@ -22,23 +23,10 @@ export function EmailForm({ mode, initialEmail = "", sentAt = 0 }: {
   const [code, setCode] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [sent, setSent] = useState(false);
-  const [seconds, setSeconds] = useState(0);
   const [lastSent, setLastSent] = useState(sentAt);
+  const seconds = useResendWait(lastSent);
   const { pending, error, run } = useAction();
   const { title, hint, submit } = copy[mode];
-
-  useEffect(() => {
-    if (!lastSent) return;
-    const deadline = Math.min(lastSent, Date.now()) + 60_000;
-    function tick() {
-      const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
-      setSeconds(remaining);
-      return remaining;
-    }
-    if (!tick()) return;
-    const timer = window.setInterval(() => { if (!tick()) window.clearInterval(timer); }, 1000);
-    return () => window.clearInterval(timer);
-  }, [lastSent]);
 
   function submitForm() {
     return run(async () => {
