@@ -147,6 +147,14 @@ Web (Next.js + Tailwind + shadcn/ui, theme cam kiểu Eduport, sidebar theo vai 
 
 Người dùng mới đăng ký bằng username, email và mật khẩu rồi nhập mã từ Mailpit. Trang quên mật khẩu cũng gửi mã qua email. Để bật đăng nhập Google, đặt `GOOGLE_CLIENT_ID` trong `.env` và khai báo origin của web (ví dụ `http://localhost:8088`) trong Authorized JavaScript origins của OAuth Web client. Khi đặt `DEMO_PASSWORD`, các tài khoản demo dùng chung mật khẩu đó và đăng nhập trực tiếp.
 
+**Đăng nhập mạng xã hội** trên popup, `/login` và `/register`
+
+- Google dùng OAuth Web client và nút Google Identity Services. Thêm từng origin được dùng, gồm cả cổng nếu có.
+- Trong Meta for Developers, cấu hình Facebook Login cho web, bật JavaScript SDK, khai báo miền HTTPS của web và cho phép quyền email. Khi ứng dụng còn ở chế độ phát triển, dùng tài khoản có quyền thử nghiệm. Đặt `FACEBOOK_APP_ID` và `FACEBOOK_APP_SECRET` trong `.env`. Chỉ identity-service nhận secret. Web dùng SDK và Graph API v24.0.
+- Khi liên kết Facebook lần đầu, chọn vai trò nếu email mới và nhập mã từ email (local xem Mailpit ở http://localhost:8025). Sau đó Lumi nhận diện theo ID Facebook trong ứng dụng. Tài khoản ADMIN/SUPPORT không liên kết Facebook.
+- Sau khi thay đổi `.env`, chạy `docker compose --env-file .env -f infra/compose.yaml --profile app up -d --no-deps identity-service web` rồi `docker compose --env-file .env -f infra/compose.yaml --profile app restart api-gateway`. Nút chưa cấu hình sẽ bị vô hiệu hóa.
+
+
 | Email | Vai trò | Dữ liệu demo (profile `demo`) |
 |---|---|---|
 | `admin@demo.giasu.vn` | ADMIN | Duyệt hồ sơ |

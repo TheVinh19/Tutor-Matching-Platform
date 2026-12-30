@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { GATEWAY_URL, HOME_BY_ROLE, SESSION_COOKIE, type Role } from "@/lib/session";
 
-type SessionPath = "login" | "google" | "verify-email";
+type SessionPath = "login" | "google" | "facebook" | "verify-email";
 
 export async function forwardAuth(request: Request, identityPath: SessionPath | "register") {
   if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {

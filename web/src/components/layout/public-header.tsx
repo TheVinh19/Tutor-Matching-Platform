@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 type Account = Pick<Session, "accountId" | "email" | "role"> | null;
 
 /** loginLink: plain /login link instead of the popup (on /login and /register the popup would sit on top of the same form). */
-export function PublicHeader({ account, demoPassword = null, googleClientId, loginLink }: { account: Account; demoPassword?: string | null; googleClientId?: string; loginLink?: boolean }) {
+export function PublicHeader({ account, demoPassword = null, facebookAppId, googleClientId, loginLink }: { account: Account; demoPassword?: string | null; facebookAppId?: string; googleClientId?: string; loginLink?: boolean }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   // Signed-in users get redirected away from /register, so the link is only for guests.
@@ -36,7 +36,7 @@ export function PublicHeader({ account, demoPassword = null, googleClientId, log
   ) : (
     <>
       {/* No close() here: closing the mobile panel would unmount the popup it opens. */}
-      {loginLink ? <Link href="/login" onClick={close} className={buttonVariants({ variant: "outline" })}>Đăng nhập</Link> : <LoginDialog demoPassword={demoPassword} googleClientId={googleClientId} />}
+      {loginLink ? <Link href="/login" onClick={close} className={buttonVariants({ variant: "outline" })}>Đăng nhập</Link> : <LoginDialog demoPassword={demoPassword} facebookAppId={facebookAppId} googleClientId={googleClientId} />}
       <Link href="/register" onClick={close} className={buttonVariants()}>Đăng ký</Link>
     </>
   );

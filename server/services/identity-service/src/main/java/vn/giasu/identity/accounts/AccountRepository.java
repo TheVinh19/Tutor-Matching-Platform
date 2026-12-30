@@ -10,6 +10,8 @@ import org.springframework.data.jpa.repository.Query;
 
 public interface AccountRepository extends JpaRepository<Account, UUID> {
     Optional<Account> findByEmail(String email);
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<Account> findByFacebookSubject(String facebookSubject);
     Optional<Account> findByUsername(String username);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
