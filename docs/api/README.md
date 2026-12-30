@@ -35,7 +35,7 @@ Mọi API đi qua gateway `:8080` (hoặc Nginx `:8088`), prefix `/api/v1/<khu>`
 
 Mã email gồm 6 chữ số, dùng một lần trong 10 phút. Hệ thống hủy mã sau 5 lần sai và chỉ phát mã mới cùng mục đích sau 60 giây. Tài khoản cũ chỉ có username và tài khoản demo vẫn đăng nhập bằng mật khẩu.
 
-Identity gửi thư sau khi giao dịch đã commit qua `POST /api/v1/notifications/internal/email` (JWT role SERVICE, body `{to,subject,body}`). Xem thư local trong Mailpit tại `http://localhost:8025`.
+Identity gửi thư sau khi giao dịch đã commit qua `POST /api/v1/notifications/internal/email` (JWT role SERVICE, body `{to,subject,body}`). Xem thư local trong Mailpit tại `http://localhost:8025`; khi đặt `MAIL_USERNAME`, thư đi qua máy chủ SMTP thật và bắt buộc TLS.
 
 ## Tutor
 
