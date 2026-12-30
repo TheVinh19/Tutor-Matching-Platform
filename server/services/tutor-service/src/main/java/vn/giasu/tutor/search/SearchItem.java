@@ -8,8 +8,9 @@ import vn.giasu.tutor.profiles.ProfileStore.Profile;
 
 /** What a tutor card shows, in search results and in recommendations. */
 public record SearchItem(UUID accountId, String fullName, String bio, Mode teachingMode, int rank,
-                         List<ProfileStore.SubjectLevel> subjects, List<String> areaCodes) {
+                         List<ProfileStore.SubjectLevel> subjects, List<String> areaCodes, String avatarUrl) {
     public static SearchItem of(Profile p) {
-        return new SearchItem(p.accountId(), p.fullName(), p.bio(), p.teachingMode(), p.rank(), p.subjects(), p.areaCodes());
+        return new SearchItem(p.accountId(), p.fullName(), p.content().bio(), p.teachingMode(), p.rank(), p.subjects(), p.areaCodes(),
+                ProfileStore.photoUrl(p.content().avatarId()));
     }
 }

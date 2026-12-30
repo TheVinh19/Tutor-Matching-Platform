@@ -227,7 +227,7 @@ class ProfileExtrasController {
         if (!"PENDING".equals(v.status())) throw new ApiException(HttpStatus.CONFLICT, "INVALID_STATUS", "Video đã được xử lý");
         jdbc.sql("UPDATE tutor_videos SET status = ?, reject_reason = ?, reviewed_by = ?, reviewed_at = app_now() WHERE id = ?")
                 .params(to, reason, UUID.fromString(jwt.getSubject()), id).update();
-        logDecision(jwt, v.accountId(), "VIDEO", id.toString(), to, reason);
+        store.logDecision(jwt, v.accountId(), "VIDEO", id.toString(), to, reason);
         return extras(v.accountId());
     }
 
@@ -243,7 +243,7 @@ class ProfileExtrasController {
                 WHERE id = ? AND status = 'PENDING' RETURNING account_id""")
                 .params(to, reason, UUID.fromString(jwt.getSubject()), id).query(UUID.class).optional()
                 .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "INVALID_STATUS", "Không có minh chứng đang chờ duyệt này"));
-        logDecision(jwt, accountId, "EVIDENCE", String.valueOf(id), to, reason);
+        store.logDecision(jwt, accountId, "EVIDENCE", String.valueOf(id), to, reason);
         return extras(accountId);
     }
 
@@ -263,13 +263,8 @@ class ProfileExtrasController {
                 .params(to, reason, UUID.fromString(jwt.getSubject()), r.accountId(), r.subjectCode(), r.levelCodes().toArray(String[]::new)).update();
         if (updated == 0) throw new ApiException(HttpStatus.CONFLICT, "INVALID_STATUS", "Không có môn đang chờ duyệt này");
         store.approveCoveredLevels(r.accountId());
-        logDecision(jwt, r.accountId(), "SUBJECT", r.subjectCode(), to, reason);
+        store.logDecision(jwt, r.accountId(), "SUBJECT", r.subjectCode(), to, reason);
         return extras(r.accountId());
-    }
-
-    private void logDecision(Jwt jwt, UUID accountId, String type, String itemId, String status, String reason) {
-        jdbc.sql("INSERT INTO item_decisions (account_id, item_type, item_id, status, reason, actor_id, actor_email) VALUES (?, ?, ?, ?, ?, ?, ?)")
-                .params(accountId, type, itemId, status, reason, UUID.fromString(jwt.getSubject()), jwt.getClaimAsString("email")).update();
     }
 
     private Extras extras(UUID accountId) {

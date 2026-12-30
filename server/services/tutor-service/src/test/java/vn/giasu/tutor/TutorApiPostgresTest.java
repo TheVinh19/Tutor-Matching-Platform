@@ -11,7 +11,9 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -32,6 +34,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -793,6 +796,157 @@ class TutorApiPostgresTest {
         for (String slots : List.of("&day=1", "&from=18:00", "&day=1&from=18:00&day=1&from=08:00", "&day=1&from=07:59", "&day=1&from=20:01", "&day=1&from=18:00&day=2",
                 "&day=1&from=18:00:30", "&day=1&day=2&from=&from=18:00", "&day=&day=2&from=19:00&from=18:00")) {
             recommend(base + slots).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_SCHEDULE_FILTER"));
+        }
+    }
+
+    // ---- edits of an approved profile, and pictures ----
+
+    static final String REVISION = "/api/v1/tutors/me/profile/revision";
+
+    static String revisionJson(String bio, String avatar) {
+        return """
+                {"fullName":"Gia sư Test","bio":"%s","experience":"2 năm","education":"ĐH Sư phạm","teachingMethod":"Học qua bài tập","avatarId":%s}"""
+                .formatted(bio, avatar == null ? null : "\"" + avatar + "\"");
+    }
+
+    ResultActions uploadPhoto(UUID tutor, String kind, byte[] data) throws Exception {
+        return mvc.perform(multipart("/api/v1/tutors/me/photos").file(new MockMultipartFile("file", "a.png", "image/png", data)).param("kind", kind)
+                .header("Authorization", token(tutor, "TUTOR")));
+    }
+
+    String photo(UUID tutor, String kind) throws Exception {
+        var out = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(20, 20, java.awt.image.BufferedImage.TYPE_INT_RGB), "png", out);
+        return JsonPath.read(uploadPhoto(tutor, kind, out.toByteArray()).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.id");
+    }
+
+    /** Sends an edit and returns its id, as an admin reads it. */
+    int sendRevision(UUID tutor, String bio, String avatar) throws Exception {
+        call(put(REVISION), tutor, "TUTOR", revisionJson(bio, avatar)).andExpect(status().isNoContent());
+        return JsonPath.read(call(get("/api/v1/tutors/admin/profiles/" + tutor), admin, "ADMIN", null).andExpect(jsonPath("$.revision.content.bio").value(bio))
+                .andReturn().getResponse().getContentAsString(), "$.revision.id");
+    }
+
+    ResultActions decideRevision(int id, boolean approve) throws Exception {
+        return call(post("/api/v1/tutors/admin/revisions/" + id + (approve ? "/approve" : "/reject")), admin, "ADMIN", approve ? null : "{\"reason\":\"Thiếu minh chứng\"}");
+    }
+
+    ResultActions publicPage(UUID tutor) throws Exception { return call(get("/api/v1/tutors/" + tutor), null, null, null).andExpect(status().isOk()); }
+
+    int photoStatus(String id, UUID who, String role) throws Exception {
+        return call(get("/api/v1/tutors/photos/" + id), who, role, null).andReturn().getResponse().getStatus();
+    }
+
+    @Test
+    void anEditWaitsForTheAdminWhileTheOldVersionStaysPublic() throws Exception {
+        UUID tutor = approvedTutor("FLEX", "{\"subjectCode\":\"SINH\",\"levelCode\":\"THPT\"}", "\"HN-CG\"");
+        int first = sendRevision(tutor, "Bản một", null);
+        publicPage(tutor).andExpect(jsonPath("$.bio").value("Giới thiệu")).andExpect(jsonPath("$.education").value(""));
+        call(get("/api/v1/tutors/search?subjects=SINH&size=50"), null, null, null).andExpect(jsonPath("$.items[*].accountId", hasItem(tutor.toString())))
+                .andExpect(jsonPath("$.items[*].bio", not(hasItem("Bản một"))));
+        call(get("/api/v1/tutors/admin/review-queue"), admin, "ADMIN", null).andExpect(jsonPath("$[*].accountId", hasItem(tutor.toString())));
+        call(get("/api/v1/tutors/me/profile"), tutor, "TUTOR", null).andExpect(jsonPath("$.status").value("APPROVED")).andExpect(jsonPath("$.publicVisible").value(true))
+                .andExpect(jsonPath("$.bio").value("Giới thiệu")).andExpect(jsonPath("$.revision.status").value("PENDING")).andExpect(jsonPath("$.revision.content.bio").value("Bản một"));
+
+        // Another one replaces it: what the admin was reading can no longer be approved.
+        int second = sendRevision(tutor, "Bản hai", null);
+        decideRevision(first, true).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("REVISION_CHANGED"));
+        publicPage(tutor).andExpect(jsonPath("$.bio").value("Giới thiệu"));
+
+        // Changed at once meanwhile, and still there after the approval.
+        call(put("/api/v1/tutors/me/teaching-settings"), tutor, "TUTOR", "{\"teachingMode\":\"OFFLINE\",\"areaCodes\":[\"HN-DD\"],\"languages\":[\"VI\",\"EN\"],\"coverPreset\":\"cover-3\"}")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.areaCodes[0]").value("HN-DD"));
+        decideRevision(second, true).andExpect(status().isNoContent());
+        publicPage(tutor).andExpect(jsonPath("$.bio").value("Bản hai")).andExpect(jsonPath("$.education").value("ĐH Sư phạm")).andExpect(jsonPath("$.rank").value(1))
+                .andExpect(jsonPath("$.teachingMode").value("OFFLINE")).andExpect(jsonPath("$.areaCodes", is(List.of("HN-DD"))))
+                .andExpect(jsonPath("$.languages", is(List.of("VI", "EN")))).andExpect(jsonPath("$.coverPreset").value("cover-3"));
+        call(get("/api/v1/tutors/me/profile"), tutor, "TUTOR", null).andExpect(jsonPath("$.revision").doesNotExist());
+        call(get("/api/v1/tutors/admin/profiles/" + tutor), admin, "ADMIN", null).andExpect(jsonPath("$.revision").doesNotExist()).andExpect(jsonPath("$.history.length()").value(2));
+        call(get("/api/v1/tutors/admin/profiles/" + tutor + "/decisions"), admin, "ADMIN", null).andExpect(jsonPath("$[0].itemType").value("REVISION"));
+        call(put(REVISION), tutor, "TUTOR", revisionJson("Bản hai", null)).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("NO_CHANGES"));
+    }
+
+    @Test
+    void picturesArePublicOnlyOnceApprovedAndTheOldOneIsNeverLost() throws Exception {
+        UUID tutor = approvedTutor("ONLINE", "{\"subjectCode\":\"SINH\",\"levelCode\":\"THCS\"}", "");
+        UUID other = UUID.randomUUID();
+        String one = photo(tutor, "AVATAR");
+        int revision = sendRevision(tutor, "Có ảnh", one);
+        assertEquals(List.of(404, 404, 200, 200), List.of(photoStatus(one, null, null), photoStatus(one, other, "TUTOR"), photoStatus(one, tutor, "TUTOR"), photoStatus(one, admin, "ADMIN")));
+        decideRevision(revision, true).andExpect(status().isNoContent());
+        assertEquals(200, photoStatus(one, null, null));
+        String url = "/v1/tutors/photos/" + one;
+        publicPage(tutor).andExpect(jsonPath("$.avatarUrl").value(url));
+        call(get("/api/v1/tutors/search?subjects=SINH&size=50"), null, null, null).andExpect(jsonPath("$.items[*].avatarUrl", hasItem(url)));
+        call(get("/api/v1/tutors/internal/cards?ids=" + tutor), UUID.randomUUID(), "SERVICE", null).andExpect(jsonPath("$[0].avatarUrl").value(url));
+
+        // Uploaded, sent, sent back: the public one stays, and the tutor can send the same picture again.
+        String two = photo(tutor, "AVATAR");
+        decideRevision(sendRevision(tutor, "Ảnh khác", two), false).andExpect(status().isNoContent());
+        publicPage(tutor).andExpect(jsonPath("$.avatarUrl").value(url)).andExpect(jsonPath("$.bio").value("Có ảnh"));
+        call(get("/api/v1/tutors/me/profile"), tutor, "TUTOR", null).andExpect(jsonPath("$.status").value("APPROVED"))
+                .andExpect(jsonPath("$.revision.rejectReason").value("Thiếu minh chứng")).andExpect(jsonPath("$.revision.content.avatarId").value(two));
+        sendRevision(tutor, "Ảnh khác", two);
+        call(delete(REVISION), tutor, "TUTOR", null).andExpect(status().isNoContent());
+        call(delete(REVISION), tutor, "TUTOR", null).andExpect(status().isConflict());
+        assertEquals(List.of(200, 404), List.of(photoStatus(one, null, null), photoStatus(two, tutor, "TUTOR")));
+
+        // Someone else's picture, a picture of the other kind, a page dressed up as a picture, a picture in use.
+        for (String wrong : new String[] {photo(other, "AVATAR"), photo(tutor, "COVER")}) {
+            call(put(REVISION), tutor, "TUTOR", revisionJson("Sai ảnh", wrong)).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("PHOTO_NOT_FOUND"));
+        }
+        uploadPhoto(tutor, "AVATAR", "<html>".getBytes()).andExpect(status().isUnsupportedMediaType());
+        call(delete("/api/v1/tutors/me/photos/" + one), tutor, "TUTOR", null).andExpect(status().isConflict());
+        call(delete("/api/v1/tutors/me/photos/" + one), other, "TUTOR", null).andExpect(status().isConflict());
+        assertEquals(200, photoStatus(one, null, null));
+    }
+
+    @Test
+    void twoEditsSentAtOnceLeaveOneWaiting() throws Exception {
+        UUID tutor = approvedTutor("ONLINE", "{\"subjectCode\":\"SINH\",\"levelCode\":\"LUYEN_THI\"}", "");
+        List<CompletableFuture<Integer>> sent = java.util.stream.IntStream.range(0, 6).mapToObj(i -> CompletableFuture.supplyAsync(() -> {
+            try {
+                return call(put(REVISION), tutor, "TUTOR", revisionJson("Bản " + i, null)).andReturn().getResponse().getStatus();
+            } catch (Exception e) { throw new IllegalStateException(e); }
+        })).toList();
+        for (var s : sent) assertEquals(204, s.get());
+        assertEquals(1, jdbc.sql("SELECT count(*) FROM profile_revisions WHERE account_id = ? AND status = 'PENDING'").param(tutor).query(Integer.class).single());
+    }
+
+    @Test
+    void onlyAnApprovedTutorSendsEditsAndOthersSaveDirectly() throws Exception {
+        UUID tutor = UUID.randomUUID();
+        call(put(REVISION), tutor, "TUTOR", revisionJson("x", null)).andExpect(status().isNotFound());
+        String avatar = photo(tutor, "AVATAR"); // before the first save
+        String json = profileJson("ONLINE", "{\"subjectCode\":\"SINH\",\"levelCode\":\"THPT\"}", "").replaceFirst("\\{", "{\"avatarId\":\"" + avatar + "\",\"education\":\"ĐH\",\"languages\":[\"EN\"],");
+        call(put("/api/v1/tutors/me/profile"), tutor, "TUTOR", json).andExpect(status().isOk()).andExpect(jsonPath("$.avatarId").value(avatar))
+                .andExpect(jsonPath("$.education").value("ĐH")).andExpect(jsonPath("$.languages[0]").value("EN")).andExpect(jsonPath("$.publicVisible").value(false));
+        call(put(REVISION), tutor, "TUTOR", revisionJson("x", null)).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PROFILE_NOT_APPROVED"));
+        call(put("/api/v1/tutors/me/teaching-settings"), tutor, "TUTOR", "{\"teachingMode\":\"OFFLINE\",\"areaCodes\":[],\"languages\":[]}").andExpect(status().isConflict());
+        assertEquals(404, photoStatus(avatar, null, null));
+        for (String path : new String[] {"approve", "reject"}) {
+            call(post("/api/v1/tutors/admin/revisions/1/" + path), tutor, "TUTOR", "{\"reason\":\"x\"}").andExpect(status().isForbidden());
+        }
+        call(put("/api/v1/tutors/me/teaching-settings"), tutor, "LEARNER", "{\"teachingMode\":\"OFFLINE\",\"areaCodes\":[],\"languages\":[]}").andExpect(status().isForbidden());
+    }
+
+    @Autowired javax.sql.DataSource dataSource;
+
+    /** The upgrade of a database in use: approval, subjects, evidence and what search finds stay as they are. */
+    @Test
+    void upgradeFromV9KeepsProfilesAsTheyWere() {
+        var settings = org.flywaydb.core.Flyway.configure().dataSource(dataSource).schemas("upgrade").defaultSchema("upgrade").locations("classpath:db/migration");
+        settings.target("9").load().migrate();
+        UUID id = UUID.randomUUID();
+        jdbc.sql("INSERT INTO upgrade.tutor_profiles (account_id, full_name, teaching_mode, rank, status, reviewed_at) VALUES (?, 'Cũ', 'FLEX', 3, 'APPROVED', now())").param(id).update();
+        jdbc.sql("INSERT INTO upgrade.tutor_subjects (account_id, subject_code, level_code, status) VALUES (?, 'TOAN', 'THPT', 'APPROVED')").param(id).update();
+        jdbc.sql("INSERT INTO upgrade.tutor_evidence (account_id, kind, title, url, status) VALUES (?, 'DEGREE', 'Cử nhân', 'https://x.vn', 'APPROVED')").param(id).update();
+        List<String> tables = List.of("tutor_profiles", "tutor_subjects", "tutor_evidence");
+        var before = tables.stream().map(t -> jdbc.sql("SELECT * FROM upgrade." + t).query().singleRow()).toList();
+        settings.target("latest").load().migrate();
+        for (int i = 0; i < tables.size(); i++) {
+            var after = jdbc.sql("SELECT * FROM upgrade." + tables.get(i)).query().singleRow();
+            before.get(i).forEach((column, value) -> assertEquals(value, after.get(column), column));
         }
     }
 }

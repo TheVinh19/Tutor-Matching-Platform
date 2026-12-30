@@ -24,7 +24,8 @@ public class TutorClient {
     public record TutorProfile(UUID accountId, String fullName, String status, String teachingMode, int rank, List<SubjectLevel> subjects,
                                boolean rankUnderReview) {}
 
-    record Card(UUID accountId, String fullName) {}
+    /** avatarUrl: null unless the picture is public. */
+    public record Card(UUID accountId, String fullName, String avatarUrl) {}
 
     private final RestClient client;
     /** For names a page can do without. */
@@ -35,10 +36,10 @@ public class TutorClient {
         this.quick = clients.create(baseUrl, Duration.ofSeconds(3));
     }
 
-    /** Tutor to name; unknown tutors, or all when tutor-service does not answer, are left out. */
-    public Map<UUID, String> names(Collection<UUID> tutorIds) {
+    /** Tutor to name and picture; unknown tutors, or all when tutor-service does not answer, are left out. */
+    public Map<UUID, Card> cards(Collection<UUID> tutorIds) {
         return Lookups.all(tutorIds, ids -> Arrays.stream(quick.get().uri("/api/v1/tutors/internal/cards?ids={ids}", ids).retrieve().body(Card[].class))
-                .collect(Collectors.toMap(Card::accountId, Card::fullName)));
+                .collect(Collectors.toMap(Card::accountId, c -> c)));
     }
 
     /** Returns the tutor profile if approved, otherwise throws 409 TUTOR_NOT_APPROVED. */

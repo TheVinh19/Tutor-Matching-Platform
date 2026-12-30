@@ -71,7 +71,7 @@ class CoursesPostgresTest {
         mvc = MockMvcBuilders.webAppContextSetup(context)
                 .addFilters(context.getBean("springSecurityFilterChain", jakarta.servlet.Filter.class)).build();
         when(identity.learnerSnapshot(any())).thenReturn(AN);
-        when(tutors.names(any())).thenReturn(Map.of(tutor, "Trần Thị Bình"));
+        when(tutors.cards(any())).thenReturn(Map.of(tutor, new TutorClient.Card(tutor, "Trần Thị Bình", "/v1/tutors/photos/1")));
         when(tutors.requireApproved(any())).thenAnswer(inv -> new TutorClient.TutorProfile(inv.getArgument(0), "GS", "APPROVED", "FLEX", 1,
                 List.of(new TutorClient.SubjectLevel("TOAN", "THPT")), false));
         for (int day = 1; day <= 7; day++) {
@@ -180,7 +180,7 @@ class CoursesPostgresTest {
         asTutor("/" + asked).andExpect(jsonPath("$.partner.learner.goal").value("Lấy lại gốc")).andExpect(jsonPath("$.partner.learner.area").value("Cầu Giấy, Hà Nội"));
 
         // The learner sees the tutor, and nothing about the profile goes to the other readers of a plan.
-        asLearner("/" + asked).andExpect(jsonPath("$.partner.name").value("Trần Thị Bình")).andExpect(jsonPath("$.partner.learner").value(nullValue()));
+        asLearner("/" + asked).andExpect(jsonPath("$.partner.name").value("Trần Thị Bình")).andExpect(jsonPath("$.partner.avatarUrl").value("/v1/tutors/photos/1")).andExpect(jsonPath("$.partner.learner").value(nullValue()));
         for (String path : List.of(PLANS + "/" + asked, "/api/v1/bookings/admin/plans")) {
             String seen = call(get(path), UUID.randomUUID(), "ADMIN", null).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
             assertThat(seen).doesNotContain("Hoa", "Lấy lại gốc", "Cầu Giấy", "\"An\"");
@@ -194,7 +194,7 @@ class CoursesPostgresTest {
 
     @Test
     void pagesWorkWithoutTheNames() throws Exception {
-        when(tutors.names(any())).thenReturn(Map.of());
+        when(tutors.cards(any())).thenReturn(Map.of());
         when(identity.learnerSnapshot(any())).thenReturn(new LearnerSnapshot(null, null, null, null, null, null));
         UUID asked = requested();
         asLearner("/me").andExpect(jsonPath("$[0].partner.id").value(tutor.toString())).andExpect(jsonPath("$[0].partner.name").value(nullValue()));

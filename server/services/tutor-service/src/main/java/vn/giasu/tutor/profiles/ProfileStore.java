@@ -1,5 +1,6 @@
 package vn.giasu.tutor.profiles;
 
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
@@ -9,6 +10,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Repository;
 import vn.giasu.common.web.ApiException;
 
@@ -17,14 +19,29 @@ import vn.giasu.common.web.ApiException;
 public class ProfileStore {
     public enum Mode { ONLINE, OFFLINE, FLEX }
     public enum Status { DRAFT, PENDING, APPROVED, REJECTED }
+    public enum Language { VI, EN, ZH, JA, KO, FR, DE }
 
     public record SubjectLevel(String subjectCode, String levelCode) {}
 
-    public record Profile(UUID accountId, String fullName, String bio, String experience, Mode teachingMode, int rank,
+    /** The part of a profile an admin approves as a whole. */
+    public record Content(String fullName, String bio, String experience, String education, String teachingMethod, UUID avatarId, UUID coverId) {
+        static Content of(String fullName, String bio, String experience, String education, String teachingMethod, UUID avatarId, UUID coverId) {
+            return new Content(fullName.strip(), bio.strip(), experience.strip(), education == null ? "" : education.strip(),
+                    teachingMethod == null ? "" : teachingMethod.strip(), avatarId, coverId);
+        }
+    }
+
+    /** The part an approved tutor may change at once. */
+    public record Settings(Mode teachingMode, List<String> areaCodes, List<Language> languages, String coverPreset) {}
+
+    /** coverPreset: one of the covers the web draws itself, shown while there is no coverId. */
+    public record Profile(UUID accountId, @JsonUnwrapped Content content, Mode teachingMode, List<Language> languages, String coverPreset, int rank,
                           Status status, String rejectReason, Instant submittedAt, Instant reviewedAt,
                           List<SubjectLevel> subjects, List<String> areaCodes) {
+        public String fullName() { return content.fullName(); }
+
         Profile withDetails(List<SubjectLevel> subjects, List<String> areaCodes) {
-            return new Profile(accountId, fullName, bio, experience, teachingMode, rank, status, rejectReason,
+            return new Profile(accountId, content, teachingMode, languages, coverPreset, rank, status, rejectReason,
                     submittedAt, reviewedAt, subjects, areaCodes);
         }
     }
@@ -37,9 +54,7 @@ public class ProfileStore {
             v.status = 'APPROVED' AND (v.subject_code IS NULL OR EXISTS (SELECT 1 FROM tutor_subjects vs WHERE vs.account_id = v.account_id
                 AND vs.subject_code = v.subject_code AND vs.level_code = v.level_code AND vs.status = 'APPROVED'))""";
 
-    private static final String SELECT = """
-            SELECT account_id, full_name, bio, experience, teaching_mode, rank, status, reject_reason, submitted_at, reviewed_at
-            FROM tutor_profiles""";
+    private static final String SELECT = "SELECT * FROM tutor_profiles";
 
     private final JdbcClient jdbc;
 
@@ -62,11 +77,12 @@ public class ProfileStore {
         return withDetails(base);
     }
 
-    /** Approved profiles with a subject, video or piece of evidence still waiting for a decision. */
+    /** Approved profiles with an edit, subject, video or piece of evidence still waiting for a decision. */
     public List<Profile> findWithPendingItems() {
         return withDetails(jdbc.sql(SELECT + """
                  p WHERE status = 'APPROVED' AND (
-                    EXISTS (SELECT 1 FROM tutor_subjects x WHERE x.account_id = p.account_id AND x.status = 'PENDING')
+                    EXISTS (SELECT 1 FROM profile_revisions x WHERE x.account_id = p.account_id AND x.status = 'PENDING')
+                    OR EXISTS (SELECT 1 FROM tutor_subjects x WHERE x.account_id = p.account_id AND x.status = 'PENDING')
                     OR EXISTS (SELECT 1 FROM tutor_videos x WHERE x.account_id = p.account_id AND x.status = 'PENDING')
                     OR EXISTS (SELECT 1 FROM tutor_evidence x WHERE x.account_id = p.account_id AND x.status = 'PENDING'))
                 ORDER BY full_name, account_id""").query(this::row).list());
@@ -101,24 +117,54 @@ public class ProfileStore {
                 .collect(Collectors.groupingBy(Map.Entry::getKey, Collectors.mapping(Map.Entry::getValue, Collectors.toList())));
     }
 
-    public void upsert(UUID accountId, String fullName, String bio, String experience, Mode mode,
-                       List<SubjectLevel> subjects, List<String> areaCodes) {
+    /** Locks the profile until the transaction ends. */
+    Status lock(UUID accountId) {
+        return jdbc.sql("SELECT status FROM tutor_profiles WHERE account_id = ? FOR UPDATE").param(accountId).query(Status.class).optional()
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "PROFILE_NOT_FOUND", "Chưa có hồ sơ"));
+    }
+
+    public void upsert(UUID accountId, Content content, Settings settings, List<SubjectLevel> subjects) {
         jdbc.sql("""
-                INSERT INTO tutor_profiles (account_id, full_name, bio, experience, teaching_mode, status)
-                VALUES (:id, :name, :bio, :exp, :mode, 'DRAFT')
-                ON CONFLICT (account_id) DO UPDATE SET full_name = :name, bio = :bio, experience = :exp,
-                    teaching_mode = :mode, status = 'DRAFT', updated_at = app_now()""")
-                .param("id", accountId).param("name", fullName).param("bio", bio).param("exp", experience)
-                .param("mode", mode.name()).update();
+                INSERT INTO tutor_profiles (account_id, full_name, teaching_mode, status) VALUES (:id, :name, :mode, 'DRAFT')
+                ON CONFLICT (account_id) DO UPDATE SET status = 'DRAFT'""")
+                .param("id", accountId).param("name", content.fullName()).param("mode", settings.teachingMode().name()).update();
+        saveContent(accountId, content);
+        saveSettings(accountId, settings);
         // Subjects that stay keep their decision, so after a rejection the tutor only has to fix what was marked.
         String[] keep = subjects.stream().map(s -> s.subjectCode() + "|" + s.levelCode()).toArray(String[]::new);
         jdbc.sql("DELETE FROM tutor_subjects WHERE account_id = ? AND subject_code || '|' || level_code <> ALL (?)").params(accountId, keep).update();
-        jdbc.sql("DELETE FROM tutor_areas WHERE account_id = ?").param(accountId).update();
         subjects.stream().distinct().forEach(s -> jdbc.sql("INSERT INTO tutor_subjects (account_id, subject_code, level_code, status) VALUES (?, ?, ?, 'PENDING') ON CONFLICT DO NOTHING")
                 .params(accountId, s.subjectCode(), s.levelCode()).update());
-        areaCodes.stream().distinct().forEach(a -> jdbc.sql("INSERT INTO tutor_areas (account_id, area_code) VALUES (?, ?)")
+    }
+
+    void saveContent(UUID accountId, Content c) {
+        jdbc.sql("""
+                UPDATE tutor_profiles SET full_name = ?, bio = ?, experience = ?, education = ?, teaching_method = ?, avatar_id = ?, cover_id = ?,
+                    updated_at = app_now() WHERE account_id = ?""")
+                .params(c.fullName(), c.bio(), c.experience(), c.education(), c.teachingMethod(), c.avatarId(), c.coverId(), accountId).update();
+    }
+
+    void saveSettings(UUID accountId, Settings s) {
+        jdbc.sql("UPDATE tutor_profiles SET teaching_mode = ?, languages = ?, cover_preset = ?, updated_at = app_now() WHERE account_id = ?")
+                .params(s.teachingMode().name(), s.languages().stream().distinct().map(Enum::name).toArray(String[]::new), s.coverPreset(), accountId).update();
+        jdbc.sql("DELETE FROM tutor_areas WHERE account_id = ?").param(accountId).update();
+        s.areaCodes().stream().distinct().forEach(a -> jdbc.sql("INSERT INTO tutor_areas (account_id, area_code) VALUES (?, ?)")
                 .params(accountId, a).update());
     }
+
+    /** P12: approved, with a video learners may see. */
+    boolean isPublic(UUID accountId) {
+        return jdbc.sql("SELECT EXISTS (SELECT 1 FROM tutor_profiles p JOIN tutor_videos v ON v.account_id = p.account_id WHERE p.account_id = ? AND p.status = 'APPROVED' AND "
+                + PUBLIC_VIDEO + ")").param(accountId).query(Boolean.class).single();
+    }
+
+    void logDecision(Jwt admin, UUID accountId, String type, String itemId, String status, String reason) {
+        jdbc.sql("INSERT INTO item_decisions (account_id, item_type, item_id, status, reason, actor_id, actor_email) VALUES (?, ?, ?, ?, ?, ?, ?)")
+                .params(accountId, type, itemId, status, reason, UUID.fromString(admin.getSubject()), admin.getClaimAsString("email")).update();
+    }
+
+    /** Address of a picture as the web asks for it; null when there is none. */
+    public static String photoUrl(UUID id) { return id == null ? null : "/v1/tutors/photos/" + id; }
 
     /** Conditional status change; returns false if the profile was not in one of the expected statuses (race-safe). */
     public boolean transition(UUID accountId, Collection<Status> from, Status to, UUID actorId, String reason) {
@@ -209,11 +255,16 @@ public class ProfileStore {
         return codes.stream().filter(c -> !found.contains(c)).distinct().toList();
     }
 
-    Profile row(java.sql.ResultSet rs, int n) throws java.sql.SQLException {
-        return new Profile(rs.getObject("account_id", UUID.class), rs.getString("full_name"), rs.getString("bio"),
-                rs.getString("experience"), Mode.valueOf(rs.getString("teaching_mode")), rs.getInt("rank"),
+    public Profile row(java.sql.ResultSet rs, int n) throws java.sql.SQLException {
+        return new Profile(rs.getObject("account_id", UUID.class), content(rs), Mode.valueOf(rs.getString("teaching_mode")),
+                java.util.Arrays.stream((String[]) rs.getArray("languages").getArray()).map(Language::valueOf).toList(), rs.getString("cover_preset"), rs.getInt("rank"),
                 Status.valueOf(rs.getString("status")), rs.getString("reject_reason"),
                 instant(rs, "submitted_at"), instant(rs, "reviewed_at"), List.of(), List.of());
+    }
+
+    static Content content(java.sql.ResultSet rs) throws java.sql.SQLException {
+        return new Content(rs.getString("full_name"), rs.getString("bio"), rs.getString("experience"), rs.getString("education"), rs.getString("teaching_method"),
+                rs.getObject("avatar_id", UUID.class), rs.getObject("cover_id", UUID.class));
     }
 
     static Instant instant(java.sql.ResultSet rs, String column) throws java.sql.SQLException {

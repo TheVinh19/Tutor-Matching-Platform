@@ -117,8 +117,11 @@ class PlanCards {
         Map<UUID, Partner> partners = new HashMap<>();
         if (plans.isEmpty()) return partners;
         if (!tutor) {
-            Map<UUID, String> names = tutors.names(plans.stream().map(Plan::tutorId).toList());
-            plans.forEach(p -> partners.put(p.id(), new Partner(p.tutorId(), names.get(p.tutorId()), null, null)));
+            Map<UUID, TutorClient.Card> cards = tutors.cards(plans.stream().map(Plan::tutorId).toList());
+            for (Plan p : plans) {
+                TutorClient.Card card = cards.get(p.tutorId());
+                partners.put(p.id(), card == null ? new Partner(p.tutorId(), null, null, null) : new Partner(p.tutorId(), card.fullName(), card.avatarUrl(), null));
+            }
             return partners;
         }
         Map<UUID, Snapshot> snapshots = jdbc.sql("SELECT id, learner_name, learner_kind, student_name, grade, goal, area FROM plans WHERE id IN (:ids)")

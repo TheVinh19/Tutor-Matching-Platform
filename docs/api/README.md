@@ -49,13 +49,18 @@ Identity gửi thư sau khi giao dịch đã commit qua `POST /api/v1/notificati
 | GET | `/api/v1/tutors/catalog` | công khai | môn, cấp học, địa bàn |
 | GET | `/api/v1/tutors/search` | công khai | `subjects=TOAN,ANH` (khớp ≥1 môn, mỗi gia sư 1 lần), `level`, `ranks=1,2`, `mode` (ONLINE/OFFLINE/FLEX), `area`, `day`(1–7)+`from`+`to` (HH:mm) [+`fromDate`,`toDate`], lặp bộ ba tối đa 7 lần (`day=2&from=08:00&to=10:00&day=3&from=...`) để lọc gia sư rảnh trọn mọi buổi, `sort` (xem dưới), `page`, `size`≤50. Không lọc giá |
 | GET | `/api/v1/tutors/recommendations` | công khai | tối đa 5 gia sư phù hợp nhất, kèm lý do (xem [Gợi ý gia sư](#gợi-ý-gia-sư)) |
-| GET | `/api/v1/tutors/{accountId}` | công khai | chỉ hồ sơ APPROVED |
+| GET | `/api/v1/tutors/{accountId}` | công khai | chỉ hồ sơ APPROVED có video đã duyệt. Có `education`, `teachingMethod`, `languages` (VI, EN, ZH, JA, KO, FR, DE), `avatarUrl`, `coverUrl`, `coverPreset` (dùng khi không có `coverUrl`). Kết quả tìm kiếm và gợi ý cũng có `avatarUrl` |
 | GET | `/api/v1/tutors/{accountId}/tuition` | công khai | Học phí dự kiến: `[{mode: ONLINE\|OFFLINE, perSession}]`, VND cho một buổi 120 phút, chỉ gồm hình thức gia sư dạy. Hạng lấy từ hồ sơ hiện tại, không nhận tham số Hạng; giá lấy từ bảng giá của payment. Chỉ hồ sơ công khai (khác → `404 TUTOR_NOT_FOUND`); payment lỗi hoặc thiếu giá → `503 PAYMENT_SERVICE_UNAVAILABLE`. Đây không phải số tiền phải đóng: học phí chính thức chốt theo Hạng lúc gia sư nhận yêu cầu |
 | GET | `/api/v1/tutors/{accountId}/reviews` | công khai | 50 nhận xét mới nhất, không lộ người viết |
-| GET/PUT | `/api/v1/tutors/me/profile` | TUTOR | PUT chỉ khi DRAFT/REJECTED (`409 PROFILE_LOCKED`), mã danh mục sai → `400 UNKNOWN_CATALOG_CODE` |
+| GET/PUT | `/api/v1/tutors/me/profile` | TUTOR | PUT chỉ khi DRAFT/REJECTED (`409 PROFILE_LOCKED`), ghi lại toàn bộ hồ sơ: trường không gửi thành rỗng. Mã danh mục sai → `400 UNKNOWN_CATALOG_CODE`. Kết quả có `publicVisible` (người học mở được trang công khai) và `revision {id,status,rejectReason,createdAt,reviewedAt,content}`: bản sửa đang chờ hoặc vừa bị từ chối, không thì `null` |
+| PUT/DELETE | `/api/v1/tutors/me/profile/revision` | TUTOR, hồ sơ APPROVED | Gửi bản sửa chờ duyệt / thu hồi. `{fullName,bio,experience,education,teachingMethod,avatarId,coverId}`; `avatarId` rỗng là bỏ ảnh. Bản công khai, tìm kiếm và Hạng giữ nguyên trong lúc chờ. Mỗi gia sư một bản chờ: gửi lại thì thay bản cũ, id mới. `409 PROFILE_NOT_APPROVED`, `400 NO_CHANGES`, `400 PHOTO_NOT_FOUND`; thu hồi khi không có bản chờ → `409 INVALID_STATUS` |
+| PUT | `/api/v1/tutors/me/teaching-settings` | TUTOR, hồ sơ APPROVED | `{teachingMode,areaCodes,languages,coverPreset}`, có hiệu lực ngay, không đổi kế hoạch đã có. Duyệt bản sửa không ghi đè các trường này |
+| POST/DELETE | `/api/v1/tutors/me/photos?kind=AVATAR\|COVER`, `/me/photos/{id}` | TUTOR | Tải ảnh (multipart `file`, JPG/PNG ≤2 MB, ≤4096 px, mã hóa lại) → `{id}`. Tải lên chưa làm gì công khai và không đụng ảnh đang dùng. Xóa ảnh đang dùng → `409 PHOTO_IN_USE` |
+| GET | `/api/v1/tutors/photos/{id}` | công khai nếu hồ sơ APPROVED đang dùng | Ảnh khác chỉ chủ ảnh và ADMIN xem được, người khác nhận 404 |
+| POST | `/api/v1/tutors/admin/revisions/{id}/approve` · `/reject` | ADMIN | reject cần `{reason}`. Duyệt đúng bản đã đọc: bản đã bị thay, thu hồi hoặc xử lý → `409 REVISION_CHANGED` |
 | POST | `/api/v1/tutors/me/profile/submit` | TUTOR | DRAFT/REJECTED → PENDING; cần ≥1 môn và địa bàn nếu không chỉ online |
 | GET | `/api/v1/tutors/admin/profiles?status=PENDING` | ADMIN | |
-| GET | `/api/v1/tutors/admin/profiles/{id}` | ADMIN | hồ sơ + lịch sử duyệt |
+| GET | `/api/v1/tutors/admin/profiles/{id}` | ADMIN | `{profile,history,revision}`: hồ sơ đang công khai, lịch sử duyệt, bản sửa đang chờ (nếu có) |
 | POST | `/api/v1/tutors/admin/profiles/{id}/approve` | ADMIN | body tùy chọn `{note}`; chỉ PENDING |
 | POST | `/api/v1/tutors/admin/profiles/{id}/reject` | ADMIN | `{reason}` bắt buộc |
 | POST | `/api/v1/tutors/reviews` | LEARNER | `{planId,content}` 10–2000 ký tự; chỉ chủ đơn, kỳ HOAN_TAT_NGHIA_VU/KET_THUC_CO_HOAN_MOT_PHAN, trong 14 ngày, 1 lần/kỳ |
@@ -71,16 +76,16 @@ Identity gửi thư sau khi giao dịch đã commit qua `POST /api/v1/notificati
 | POST | `/api/v1/tutors/admin/ranks/{id}/decide` | ADMIN | `{rank,reason}`; lên đúng 1 bậc khi ELIGIBLE_UP (`409 NOT_ELIGIBLE`), hạ luôn được |
 | POST | `/api/v1/tutors/admin/ranks/{id}/penalties` | ADMIN | `{points:30\|100\|200,reason,refType:SESSION\|PLAN,refId}`; một phạt/ref (`409 PENALTY_EXISTS`) |
 | GET | `/api/v1/tutors/internal/profiles/{id}` | SERVICE | trạng thái duyệt, hình thức, Hạng, môn/cấp |
-| GET | `/api/v1/tutors/internal/cards?ids=` | SERVICE | `[{accountId,fullName,rank}]` để booking hiện tên trong danh sách, kể cả hồ sơ chưa hoặc không còn được duyệt; bỏ id không có; tối đa 100 id (`400 TOO_MANY_IDS`) |
+| GET | `/api/v1/tutors/internal/cards?ids=` | SERVICE | `[{accountId,fullName,rank,avatarUrl}]` để booking hiện tên và ảnh trong danh sách (`avatarUrl` chỉ khi hồ sơ APPROVED), kể cả hồ sơ chưa hoặc không còn được duyệt; bỏ id không có; tối đa 100 id (`400 TOO_MANY_IDS`) |
 
 | GET | `/api/v1/tutors/me/extras` | TUTOR | `{videos,subjects,evidence}`, mỗi mục có `status` và `rejectReason` (giữ lý do lần trước khi gửi lại) (admin: `/admin/profiles/{id}/extras`) |
 | POST | `/api/v1/tutors/me/videos` | TUTOR | `{url,title,subjectCode,levelCode}` link YouTube; môn/cấp phải đã khai (`400 SUBJECT_NOT_DECLARED`); tối đa 3 chưa bị từ chối (`409 VIDEO_LIMIT`). `PUT .../{id}` sửa hoặc thay video, luôn về chờ duyệt (`409 INVALID_STATUS` nếu video đang được admin duyệt) |
 | POST | `/api/v1/tutors/me/subjects` | TUTOR (hồ sơ APPROVED) | `{subjectCode,levelCode}` → chờ duyệt riêng; được duyệt ngay nếu đã có cấp cao hơn của môn (`409 SUBJECT_EXISTS`) |
 | POST | `/api/v1/tutors/me/evidence` | TUTOR | `{kind: DEGREE\|EXPERIENCE, title, url, note?, subjectCodes[]}`; chỉ `title` được công khai. `PUT .../{id}` gửi lại minh chứng bị yêu cầu sửa |
-| GET | `/api/v1/tutors/admin/review-queue` | ADMIN | hồ sơ đã duyệt còn môn, video hoặc minh chứng chờ duyệt (chi tiết: `/admin/profiles/{id}/extras`) |
+| GET | `/api/v1/tutors/admin/review-queue` | ADMIN | hồ sơ đã duyệt còn bản sửa, môn, video hoặc minh chứng chờ duyệt (chi tiết: `/admin/profiles/{id}/extras`) |
 | POST | `/api/v1/tutors/admin/videos/{id}/approve` · `/reject` | ADMIN | reject cần `{reason}` |
 | POST | `/api/v1/tutors/admin/evidence/{id}/approve` · `/reject` | ADMIN | reject cần `{reason}`; không duyệt được khi thiếu tiêu đề hoặc môn (`409 EVIDENCE_INCOMPLETE`) |
-| GET | `/api/v1/tutors/admin/profiles/{id}/decisions` | ADMIN | mọi quyết định theo mục, mới nhất trước: `{itemType,itemId,status,reason,actorEmail,createdAt}` |
+| GET | `/api/v1/tutors/admin/profiles/{id}/decisions` | ADMIN | mọi quyết định theo mục, mới nhất trước: `{itemType,itemId,status,reason,actorEmail,createdAt}`, `itemType` là SUBJECT, EVIDENCE, VIDEO hoặc REVISION |
 | POST | `/api/v1/tutors/admin/subjects/approve` · `/reject` | ADMIN | `{accountId,subjectCode,levelCodes[],reason?}` (reject cần reason); `levelCodes` là các cấp đang chờ, cấp được duyệt bao các cấp thấp hơn đã khai; hồ sơ phải PENDING hoặc APPROVED; gia sư Hạng 2 đầu vào cần đủ minh chứng cho môn (`409 EVIDENCE_REQUIRED`) |
 
 #### Sắp xếp kết quả tìm kiếm

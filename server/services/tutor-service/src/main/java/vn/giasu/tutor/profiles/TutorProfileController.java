@@ -1,8 +1,10 @@
 package vn.giasu.tutor.profiles;
 
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.util.Comparator;
 import java.util.List;
@@ -25,10 +27,14 @@ import vn.giasu.tutor.experience.ExpLedger;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import vn.giasu.tutor.ranks.RankFlags;
 import vn.giasu.tutor.ranks.RankRules;
+import vn.giasu.tutor.profiles.ProfileStore.Content;
+import vn.giasu.tutor.profiles.ProfileStore.Language;
 import vn.giasu.tutor.profiles.ProfileStore.Mode;
 import vn.giasu.tutor.profiles.ProfileStore.Profile;
+import vn.giasu.tutor.profiles.ProfileStore.Settings;
 import vn.giasu.tutor.profiles.ProfileStore.Status;
 import vn.giasu.tutor.profiles.ProfileStore.SubjectLevel;
+import vn.giasu.tutor.profiles.Revisions.Revision;
 
 @RestController
 class TutorProfileController {
@@ -38,7 +44,20 @@ class TutorProfileController {
                           @NotNull @Size(max = 2000) String experience,
                           @NotNull Mode teachingMode,
                           @NotNull @Size(max = 30) List<@Valid @NotNull SubjectLevelRequest> subjects,
-                          @NotNull @Size(max = 20) List<@NotBlank @Size(max = 32) String> areaCodes) {}
+                          @NotNull @Size(max = 20) List<@NotBlank @Size(max = 32) String> areaCodes,
+                          @Size(max = 1000) String education, @Size(max = 2000) String teachingMethod, UUID avatarId, UUID coverId,
+                          @Size(max = 10) List<@NotNull Language> languages, @Pattern(regexp = COVER) String coverPreset) {
+        Content content() { return Content.of(fullName, bio, experience, education, teachingMethod, avatarId, coverId); }
+        Settings settings() { return new Settings(teachingMode, areaCodes, languages == null ? List.of() : languages, coverPreset); }
+    }
+    record SettingsRequest(@NotNull Mode teachingMode, @NotNull @Size(max = 20) List<@NotBlank @Size(max = 32) String> areaCodes,
+                           @NotNull @Size(max = 10) List<@NotNull Language> languages, @Pattern(regexp = COVER) String coverPreset) {
+        Settings settings() { return new Settings(teachingMode, areaCodes, languages, coverPreset); }
+    }
+    private static final String COVER = "cover-[1-4]";
+
+    /** publicVisible: learners can open the page. revision: see {@link Revisions#open}. */
+    record MyProfile(@JsonUnwrapped Profile profile, boolean publicVisible, Revision revision) {}
 
     /**
      * What anyone may see: approved profiles with an approved video, no review notes. P12 public numbers: taught sessions, rank
@@ -46,7 +65,8 @@ class TutorProfileController {
      */
     record PublicProfile(UUID accountId, String fullName, String bio, String experience, Mode teachingMode, int rank,
                          List<SubjectLevel> subjects, List<String> areaCodes, int taughtSessions, Double completionRate, int tutorFaultFailed,
-                         List<PublicVideo> videos, List<Credential> credentials, boolean newcomer) {}
+                         List<PublicVideo> videos, List<Credential> credentials, boolean newcomer, String education, String teachingMethod,
+                         List<Language> languages, String avatarUrl, String coverUrl, String coverPreset) {}
     record PublicVideo(String url, String title, String subjectCode, String levelCode) {}
     /** Evidence an admin checked, per approved subject. The document link itself is never public. */
     record Credential(String kind, String title, List<String> subjectCodes) {}
@@ -58,57 +78,83 @@ class TutorProfileController {
     record InternalProfile(UUID accountId, String fullName, Status status, Mode teachingMode, int rank, List<SubjectLevel> subjects,
                            boolean rankUnderReview) {}
 
-    record Card(UUID accountId, String fullName, int rank) {}
+    record Card(UUID accountId, String fullName, int rank, String avatarUrl) {}
 
     private final ProfileStore store;
     private final ExpLedger ledger;
     private final RankFlags flags;
     private final JdbcClient jdbc;
     private final PaymentClient payment;
+    private final Revisions revisions;
+    private final Photos photos;
 
-    TutorProfileController(ProfileStore store, ExpLedger ledger, RankFlags flags, JdbcClient jdbc, PaymentClient payment) {
+    TutorProfileController(ProfileStore store, ExpLedger ledger, RankFlags flags, JdbcClient jdbc, PaymentClient payment, Revisions revisions, Photos photos) {
         this.store = store;
         this.ledger = ledger;
         this.flags = flags;
         this.jdbc = jdbc;
         this.payment = payment;
+        this.revisions = revisions;
+        this.photos = photos;
     }
 
     @GetMapping("/api/v1/tutors/me/profile")
     @PreAuthorize("hasRole('TUTOR')")
-    Profile myProfile(@AuthenticationPrincipal Jwt jwt) {
-        return store.find(id(jwt)).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "PROFILE_NOT_FOUND", "Chưa có hồ sơ"));
+    MyProfile myProfile(@AuthenticationPrincipal Jwt jwt) { return mine(id(jwt)); }
+
+    private MyProfile mine(UUID accountId) {
+        Profile profile = store.find(accountId).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "PROFILE_NOT_FOUND", "Chưa có hồ sơ"));
+        return new MyProfile(profile, store.isPublic(accountId), revisions.open(accountId).orElse(null));
     }
 
-    // shortcut: approved/pending profiles are locked (409); re-review of edits on an approved profile comes later.
+    /** Before approval only. Afterwards: a revision for what an admin approves, teaching-settings for the rest. */
     @PutMapping("/api/v1/tutors/me/profile")
     @PreAuthorize("hasRole('TUTOR')")
     @Transactional
-    Profile saveMyProfile(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody ProfileRequest request) {
+    MyProfile saveMyProfile(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody ProfileRequest request) {
         UUID accountId = id(jwt);
         store.find(accountId).filter(p -> p.status() == Status.PENDING || p.status() == Status.APPROVED).ifPresent(p -> {
             throw new ApiException(HttpStatus.CONFLICT, "PROFILE_LOCKED", "Hồ sơ đang chờ duyệt hoặc đã duyệt, không sửa được");
         });
         List<SubjectLevel> subjects = request.subjects().stream().map(s -> new SubjectLevel(s.subjectCode(), s.levelCode())).toList();
-        List<String> unknown = store.unknownCodes(subjects, request.areaCodes());
-        if (!unknown.isEmpty()) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "UNKNOWN_CATALOG_CODE", "Mã danh mục không tồn tại", unknown);
-        }
+        requireKnown(subjects, request.areaCodes());
         List<String> notPrimary = store.notPrimarySchool(subjects);
         if (!notPrimary.isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "LEVEL_NOT_ALLOWED", "Tiểu học chỉ nhận Toán, Ngữ văn, Tiếng Anh", notPrimary);
         }
-        store.upsert(accountId, request.fullName().strip(), request.bio().strip(), request.experience().strip(),
-                request.teachingMode(), subjects, request.areaCodes());
-        return store.find(accountId).orElseThrow();
+        photos.requireOwn(accountId, request.avatarId(), request.coverId());
+        store.upsert(accountId, request.content(), request.settings(), subjects);
+        photos.deleteUnused(accountId);
+        return mine(accountId);
+    }
+
+    /** Plans already agreed keep their mode and place. */
+    @PutMapping("/api/v1/tutors/me/teaching-settings")
+    @PreAuthorize("hasRole('TUTOR')")
+    @Transactional
+    MyProfile saveSettings(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody SettingsRequest request) {
+        UUID accountId = id(jwt);
+        if (store.lock(accountId) != Status.APPROVED) {
+            throw new ApiException(HttpStatus.CONFLICT, "PROFILE_NOT_APPROVED", "Hồ sơ chưa được duyệt: sửa trong hồ sơ giảng dạy");
+        }
+        requireKnown(List.of(), request.areaCodes());
+        store.saveSettings(accountId, request.settings());
+        return mine(accountId);
+    }
+
+    private void requireKnown(List<SubjectLevel> subjects, List<String> areaCodes) {
+        List<String> unknown = store.unknownCodes(subjects, areaCodes);
+        if (!unknown.isEmpty()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "UNKNOWN_CATALOG_CODE", "Mã danh mục không tồn tại", unknown);
+        }
     }
 
     @PostMapping("/api/v1/tutors/me/profile/submit")
     @PreAuthorize("hasRole('TUTOR')")
     @Transactional
-    Profile submit(@AuthenticationPrincipal Jwt jwt) {
+    MyProfile submit(@AuthenticationPrincipal Jwt jwt) {
         UUID accountId = id(jwt);
-        Profile profile = myProfile(jwt);
+        Profile profile = mine(accountId).profile();
         if (profile.subjects().isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "PROFILE_INCOMPLETE", "Cần chọn ít nhất một môn/cấp học");
         }
@@ -117,7 +163,7 @@ class TutorProfileController {
         }
         jdbc.sql("UPDATE tutor_subjects SET status = 'PENDING' WHERE account_id = ? AND status = 'REJECTED'").param(accountId).update();
         store.approveCoveredLevels(accountId);
-        return store.find(accountId).orElseThrow();
+        return mine(accountId);
     }
 
     @GetMapping("/api/v1/tutors/{accountId}")
@@ -136,8 +182,10 @@ class TutorProfileController {
                         .filter(code -> p.subjects().stream().anyMatch(x -> x.subjectCode().equals(code))).toList()))
                 .filter(c -> !c.subjectCodes().isEmpty()).toList();
         ExpLedger.Stats s = ledger.stats(accountId);
-        return new PublicProfile(p.accountId(), p.fullName(), p.bio(), p.experience(), p.teachingMode(), p.rank(), p.subjects(), p.areaCodes(),
-                s.taughtSessions(), RankRules.completionRate(s.taughtSessions(), s.tutorFaultFailed()), s.tutorFaultFailed(), videos, credentials, newcomer);
+        Content c = p.content();
+        return new PublicProfile(p.accountId(), c.fullName(), c.bio(), c.experience(), p.teachingMode(), p.rank(), p.subjects(), p.areaCodes(),
+                s.taughtSessions(), RankRules.completionRate(s.taughtSessions(), s.tutorFaultFailed()), s.tutorFaultFailed(), videos, credentials, newcomer,
+                c.education(), c.teachingMethod(), p.languages(), ProfileStore.photoUrl(c.avatarId()), ProfileStore.photoUrl(c.coverId()), p.coverPreset());
     }
 
     /** One row per mode the tutor teaches. The rank comes from the profile, never from the caller; a missing price is an error, not 0. */
@@ -159,12 +207,13 @@ class TutorProfileController {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "TUTOR_NOT_FOUND", "Không tìm thấy gia sư"));
     }
 
-    /** Names for the lists of booking-service, whatever the state of the profile; unknown ids are left out. */
+    /** Names for the lists of booking-service, whatever the state of the profile, and the picture if it is public; unknown ids are left out. */
     @GetMapping("/api/v1/tutors/internal/cards")
     List<Card> cards(@RequestParam List<UUID> ids) {
         if (ids.size() > 100) throw new ApiException(HttpStatus.BAD_REQUEST, "TOO_MANY_IDS", "Tối đa 100 id mỗi lần");
         if (ids.isEmpty()) return List.of();
-        return jdbc.sql("SELECT account_id, full_name, rank FROM tutor_profiles WHERE account_id IN (:ids)").param("ids", ids).query(Card.class).list();
+        return jdbc.sql("SELECT * FROM tutor_profiles WHERE account_id IN (:ids)").param("ids", ids).query(store::row).list().stream()
+                .map(p -> new Card(p.accountId(), p.fullName(), p.rank(), p.status() == Status.APPROVED ? ProfileStore.photoUrl(p.content().avatarId()) : null)).toList();
     }
 
     static UUID id(Jwt jwt) { return UUID.fromString(jwt.getSubject()); }
