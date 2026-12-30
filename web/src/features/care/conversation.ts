@@ -1,3 +1,4 @@
+import { plain } from "../../lib/plain.ts";
 import type { TicketMessage } from "@/types/api";
 
 /** Old and new messages by id, oldest first: the same message may come twice. */
@@ -23,7 +24,6 @@ export function pollDelay({ hidden, staff, errors, quietMs }: { hidden: boolean;
 /** "HT-000123" → 123, the cursor of a list of requests. */
 export const ticketNo = (code: string) => Number(code.replace(/\D/g, ""));
 
-const plain = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/gi, "d").toLowerCase();
 /** Every word of the search is somewhere in the text; accents and case do not matter. */
 export const matches = (query: string, ...text: string[]) => {
   const all = plain(text.join(" "));

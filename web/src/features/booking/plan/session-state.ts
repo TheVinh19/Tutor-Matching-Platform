@@ -19,10 +19,18 @@ export const isDone = (s: Pick<Session, "status">) => s.status === "CONFIRMED" |
 
 export type Progress = { total: number; taught: number; waiting: number; missed: number; calledOff: number; open: number; left: number; percent: number };
 
+export type StatusCounts = Partial<Record<SessionStatus, number>>;
 /** Only a lesson the learner accepted counts as taught; a lesson whose time has passed does not. */
 export function progressOf(sessions: readonly Pick<Session, "status">[]): Progress {
-  const count = (list: SessionStatus[]) => sessions.filter((s) => list.includes(s.status)).length;
-  const total = sessions.length;
+  const counts: StatusCounts = {};
+  for (const s of sessions) counts[s.status] = (counts[s.status] ?? 0) + 1;
+  return progressFrom(counts);
+}
+
+/** The same from numbers alone, for a list of plans that comes without its sessions. */
+export function progressFrom(counts: StatusCounts): Progress {
+  const count = (list: SessionStatus[]) => list.reduce((n, status) => n + (counts[status] ?? 0), 0);
+  const total = Object.values(counts).reduce((n, x) => n + x, 0);
   const taught = count(["CONFIRMED"]);
   return {
     total, taught, waiting: count(["COMPLETED_PENDING_CONFIRM"]), missed: count(MISSED), calledOff: count(CALLED_OFF),

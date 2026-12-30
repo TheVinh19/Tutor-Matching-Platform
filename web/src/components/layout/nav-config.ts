@@ -1,6 +1,6 @@
 import {
-  BadgeCheck, Banknote, Bell, CalendarClock, CalendarDays, ChartColumn, CircleQuestionMark, ClipboardList, Dumbbell, FastForward, HeartHandshake, LayoutDashboard, LifeBuoy,
-  ListChecks, MessageSquareText, Percent, ReceiptText, Scale, ScrollText, SlidersHorizontal, Ticket, Trophy, UserRound, UserSearch, Wallet, type LucideIcon,
+  BadgeCheck, Banknote, Bell, BookOpen, CalendarClock, CalendarDays, ChartColumn, CircleQuestionMark, ClipboardList, Dumbbell, FastForward, HeartHandshake, Inbox, LayoutDashboard, LifeBuoy,
+  ListChecks, MessageSquareText, Percent, ReceiptText, Scale, ScrollText, Send, SlidersHorizontal, Ticket, Trophy, UserRound, UserSearch, Wallet, type LucideIcon,
 } from "lucide-react";
 import type { Role } from "@/lib/session";
 
@@ -11,7 +11,9 @@ export const NAV: Record<Role, NavGroup[]> = {
   LEARNER: [
     { title: "Học tập", items: [
       { href: "/learner", label: "Tổng quan", icon: LayoutDashboard },
+      { href: "/learner/courses", label: "Khóa học của tôi", icon: BookOpen },
       { href: "/learner/schedule", label: "Lịch học", icon: CalendarDays },
+      { href: "/learner/requests", label: "Yêu cầu đã gửi", icon: Send },
       { href: "/learner/exams", label: "Bài kiểm tra", icon: ClipboardList },
       { href: "/learner/practice", label: "Tự luyện", icon: Dumbbell },
       { href: "/tutors", label: "Tìm gia sư", icon: UserSearch },
@@ -25,8 +27,10 @@ export const NAV: Record<Role, NavGroup[]> = {
   TUTOR: [
     { title: "Giảng dạy", items: [
       { href: "/tutor", label: "Tổng quan", icon: LayoutDashboard },
-      { href: "/tutor/availability", label: "Lịch rảnh", icon: CalendarClock },
+      { href: "/tutor/courses", label: "Lớp học của tôi", icon: BookOpen },
+      { href: "/tutor/requests", label: "Yêu cầu học", icon: Inbox },
       { href: "/tutor/schedule", label: "Lịch dạy", icon: CalendarDays },
+      { href: "/tutor/availability", label: "Lịch rảnh", icon: CalendarClock },
       { href: "/tutor/exams", label: "Khảo thí", icon: ClipboardList },
       { href: "/tutor/income", label: "Thu nhập", icon: Banknote },
     ] },

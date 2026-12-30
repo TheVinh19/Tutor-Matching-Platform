@@ -18,6 +18,28 @@ export const PLAN_STATUS: Record<PlanStatus, [string, Tone]> = {
   REJECTED: ["Gia sư từ chối", "destructive"],
   CANCELLED: ["Đã hủy", "outline"], EXPIRED: ["Hết hạn giữ lịch", "outline"],
 };
+/**
+ * A plan as one of its two people sees it. Bright when it waits for them. A hold that is over is not called expired before the backend says so:
+ * a payment made in the last minute is still on its way.
+ */
+export function planLabel(p: { status: PlanStatus; startDate: string | null; holdExpiresAt: string | null }, role: "LEARNER" | "TUTOR", now: number): [string, Tone] {
+  const learner = role === "LEARNER";
+  switch (p.status) {
+    case "REQUESTED": return learner ? ["Chờ gia sư phản hồi", "outline"] : ["Chờ bạn trả lời", "warning"];
+    case "PROPOSED":
+      if (p.holdExpiresAt && Date.parse(p.holdExpiresAt) <= now) return learner ? ["Hết giờ thanh toán, đang cập nhật kết quả", "outline"] : ["Đang chờ kết quả thanh toán", "outline"];
+      return learner ? ["Chờ bạn thanh toán", "warning"] : ["Chờ học sinh thanh toán", "outline"];
+    case "EXPIRED": return ["Hết hạn giữ chỗ", "outline"];
+    case "REJECTED": return learner ? ["Gia sư từ chối", "destructive"] : ["Bạn đã từ chối", "outline"];
+    case "CANCELLED": return learner ? ["Bạn đã hủy", "outline"] : ["Học sinh đã hủy", "outline"];
+    case "CONFIRMED":
+      if (p.startDate && Date.parse(`${p.startDate}T00:00:00+07:00`) > now) return ["Sắp bắt đầu", "secondary"];
+      return [learner ? "Đang học" : "Đang dạy", "info"];
+    case "HET_KY_CON_NGHIA_VU": return ["Còn việc cần xử lý", "warning"];
+    case "HOAN_TAT_NGHIA_VU": return ["Đã hoàn thành", "success"];
+    case "KET_THUC_CO_HOAN_MOT_PHAN": return ["Đã kết thúc, có hoàn tiền", "outline"];
+  }
+}
 /** What the learner sees on the payment status page (spec 2026-12-10, mục 7). */
 export const CHARGE_STATUS: Record<ChargeStatus, [string, Tone]> = {
   PENDING: ["Chờ thanh toán", "warning"], EXPIRED: ["Yêu cầu đã hết hạn", "outline"], FAILED: ["Thanh toán không thành công", "destructive"],
