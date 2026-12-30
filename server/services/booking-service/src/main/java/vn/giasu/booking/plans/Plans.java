@@ -33,6 +33,9 @@ public class Plans {
                           OffsetDateTime startedAt, Integer lateMinutes, String earlyEndBy, String earlyEndNote,
                           String absentNote, OffsetDateTime absentDeadline, OffsetDateTime cancelDeadline, Long price, String mode) {}
 
+    /** One session that was moved to a new time on its own: where it was before. A weekly slot change is not in here. */
+    public record Move(UUID sessionId, OffsetDateTime fromStart, OffsetDateTime movedAt) {}
+
     public static final String PLAN_SELECT = """
             SELECT id, learner_id, tutor_id, subject_code, level_code, mode, note, status, payment_status, reject_reason,
                    start_date, end_date, hold_expires_at, meet_link, created_at, proposed_at, confirmed_at, closed_at,
@@ -69,6 +72,17 @@ public class Plans {
 
     public List<Session> sessionsOf(UUID planId) {
         return jdbc.sql(SESSION_SELECT + " WHERE plan_id = ? AND status NOT IN ('RELEASED', 'CHANGE_HELD') ORDER BY start_at").param(planId).query(Session.class).list();
+    }
+
+    /** Oldest first; a session moved twice is in here twice. */
+    public List<Move> movesOf(UUID planId) { return moves("plan_id", planId); }
+
+    /** The same over every plan of one person, for the calendar. */
+    public List<Move> movesOf(UUID person, boolean tutor) { return moves(tutor ? "tutor_id" : "learner_id", person); }
+
+    private List<Move> moves(String column, UUID id) {
+        return jdbc.sql("SELECT session_id, slot_start AS from_start, closed_at AS moved_at FROM session_incidents WHERE " + column
+                + " = ? AND result = 'RESCHEDULED' ORDER BY closed_at, created_at").param(id).query(Move.class).list();
     }
 
     public Session session(UUID id, boolean forUpdate) {

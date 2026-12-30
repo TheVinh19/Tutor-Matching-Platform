@@ -11,6 +11,7 @@ import { Logo } from "@/components/layout/logo";
 import { NAV, NOTIFICATIONS_HREF, ROLE_LABEL } from "@/components/layout/nav-config";
 import type { Role, Session } from "@/lib/session";
 import { DutyProvider, useDuty } from "@/features/care/duty";
+import { UnreadProvider, useUnread } from "@/features/notifications/unread";
 import { AssistantChat } from "@/features/ai/assistant-chat";
 import { cn } from "@/lib/utils";
 
@@ -38,6 +39,17 @@ function SideNav({ role, label, onNavigate }: { role: Role; label: string; onNav
   );
 }
 
+function BellLink({ href }: { href: string }) {
+  const { unread } = useUnread();
+  return (
+    <Link href={href} aria-label={unread ? `Thông báo, ${unread} chưa đọc` : "Thông báo"}
+      className="relative flex size-10 items-center justify-center rounded-full text-heading hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+      <Bell className="size-5" aria-hidden />
+      {!!unread && <span aria-hidden className="absolute top-0.5 right-0 flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-primary px-1 text-[11px] font-semibold text-primary-foreground tabular-nums">{unread > 99 ? "99+" : unread}</span>}
+    </Link>
+  );
+}
+
 export function WorkspaceShell({ accountId, email, role, children }: Pick<Session, "accountId" | "email" | "role"> & { children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const notifications = NOTIFICATIONS_HREF[role];
@@ -45,6 +57,7 @@ export function WorkspaceShell({ accountId, email, role, children }: Pick<Sessio
   const wide = usePathname() === "/support/tickets"; // three columns
   return (
     <DutyProvider on={role === "SUPPORT"}>
+    <UnreadProvider key={accountId} on={asks}>
     <div className="min-h-screen bg-page lg:grid lg:grid-cols-[240px_1fr]">
       <aside className="sticky top-0 hidden h-screen flex-col border-r bg-white lg:flex">
         <div className="flex h-14 shrink-0 items-center border-b px-4"><Logo /></div>
@@ -60,10 +73,7 @@ export function WorkspaceShell({ accountId, email, role, children }: Pick<Sessio
           <div className="lg:hidden"><Logo /></div>
           <div className="ml-auto flex items-center gap-2">
             {notifications && (
-              <Link href={notifications} aria-label="Thông báo"
-                className="flex size-10 items-center justify-center rounded-full text-heading hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
-                <Bell className="size-5" aria-hidden />
-              </Link>
+              <BellLink href={notifications} />
             )}
             <AccountMenu accountId={accountId} email={email} role={role} />
           </div>
@@ -78,6 +88,7 @@ export function WorkspaceShell({ accountId, email, role, children }: Pick<Sessio
       </div>
       {asks && <AssistantChat role={role} />}
     </div>
+    </UnreadProvider>
     </DutyProvider>
   );
 }

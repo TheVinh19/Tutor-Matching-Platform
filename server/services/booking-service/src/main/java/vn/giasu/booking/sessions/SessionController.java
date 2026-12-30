@@ -83,6 +83,13 @@ class SessionController {
                 .query(Session.class).list();
     }
 
+    /** Where the caller's sessions were before they were moved one by one; the calendar asks once for all of them. */
+    @GetMapping("/api/v1/bookings/sessions/me/moves")
+    @PreAuthorize("hasAnyRole('LEARNER', 'TUTOR')")
+    List<Plans.Move> myMoves(@AuthenticationPrincipal Jwt jwt) {
+        return plans.movesOf(Plans.caller(jwt), "TUTOR".equals(jwt.getClaimAsString("role")));
+    }
+
     @GetMapping("/api/v1/bookings/sessions/{id}")
     Session detail(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
         Session session = plans.session(id, false);

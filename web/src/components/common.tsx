@@ -143,27 +143,36 @@ export function useAction() {
   return { pending, error, run };
 }
 
-/** Button that first asks for a reason (reject, cancel report, dispute), then calls onSubmit(reason). help: something under the box that can write in it. */
-export function ReasonAction({ label, placeholder, variant = "outline", maxLength = 1000, help, onSubmit }: {
-  label: string; placeholder: string; variant?: "outline" | "destructive"; maxLength?: number;
+type ReasonProps = {
+  placeholder: string; variant?: "default" | "outline" | "destructive"; maxLength?: number;
   help?: (write: (change: (now: string) => string) => void) => React.ReactNode; onSubmit: (reason: string) => Promise<unknown>;
+};
+
+/** Asks for a reason, then calls onSubmit(reason). help: something under the box that can write in it. submit, cancel: labels of the buttons. */
+export function ReasonForm({ placeholder, variant = "outline", maxLength = 1000, help, onSubmit, onClose, submit = "Gửi", cancel = "Hủy" }: ReasonProps & {
+  onClose: () => void; submit?: string; cancel?: string;
 }) {
-  const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
   const { pending, error, run } = useAction();
-  if (!open) return <Button size="sm" variant={variant} onClick={() => setOpen(true)}>{label}</Button>;
   return (
     <div className="flex w-full flex-col gap-2">
       <Textarea aria-label={placeholder} placeholder={placeholder} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={maxLength} />
       {help?.(setReason)}
       <ErrorBox error={error} />
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <Button size="sm" variant={variant} disabled={pending || !reason.trim()}
-          onClick={async () => { if (await run(() => onSubmit(reason.trim()))) setOpen(false); }}>
-          Gửi
+          onClick={async () => { if (await run(() => onSubmit(reason.trim()))) onClose(); }}>
+          {pending ? "Đang gửi…" : submit}
         </Button>
-        <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>Hủy</Button>
+        <Button size="sm" variant="ghost" onClick={onClose}>{cancel}</Button>
       </div>
     </div>
   );
+}
+
+/** Button that first asks for a reason (reject, cancel report, dispute). */
+export function ReasonAction({ label, variant = "outline", ...form }: ReasonProps & { label: string }) {
+  const [open, setOpen] = useState(false);
+  return open ? <ReasonForm variant={variant} {...form} onClose={() => setOpen(false)} />
+    : <Button size="sm" variant={variant} onClick={() => setOpen(true)}>{label}</Button>;
 }

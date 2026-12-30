@@ -127,9 +127,10 @@ Duyệt hồ sơ `POST /api/v1/tutors/admin/profiles/{id}/approve` nhận thêm 
 | DELETE | `/api/v1/bookings/availability/{id}` | TUTOR | không ảnh hưởng buổi đã giữ/chốt |
 | POST | `/api/v1/bookings/plans` | LEARNER | `{tutorId,subjectCode,levelCode,mode,note?,sessionsPerWeek,startDate,weeks,preferredSlots:[{dayOfWeek,startTime}]}` → REQUESTED; môn/cấp và hình thức phải nằm trong hồ sơ đã duyệt. Bốn trường lưới đi cùng nhau (thiếu → `INCOMPLETE_PREFERENCES`); đúng sessionsPerWeek buổi 2 tiếng (`WRONG_SLOT_COUNT`), mỗi ngày tối đa một buổi (`ONE_SLOT_PER_DAY`), giờ bắt đầu tùy ý, nằm trong lịch rảnh và trong 08:00-22:00 (`INVALID_SLOT`). Mọi buổi của cả kỳ được kiểm tra trùng như lúc propose: buổi khác của gia sư cách ít nhất 60 phút, buổi khác của học sinh không chồng giờ; trùng → `409 SCHEDULE_CONFLICT`, `details: [{startAt,endAt,side: TUTOR\|LEARNER}]` là các buổi của chính yêu cầu bị trùng, không tạo gì. Đây là lịch học sinh muốn; gia sư nhận nguyên hoặc từ chối. Yêu cầu không giữ chỗ: nhiều yêu cầu cùng giờ đều hợp lệ, propose kiểm tra lại. Yêu cầu kiểu cũ không có ca thì không kiểm tra trùng |
 | GET | `/api/v1/bookings/plans/me?status=` | LEARNER/TUTOR | |
-| GET | `/api/v1/bookings/plans/{id}` | 2 bên hoặc ADMIN | kế hoạch + buổi + `preferredSlots` + `pendingSlotChange` |
+| GET | `/api/v1/bookings/plans/{id}` | 2 bên hoặc ADMIN | kế hoạch + buổi + `preferredSlots` + `pendingSlotChange` + `moves` + `slotChanges`. `moves`: các lần dời riêng từng buổi, cũ trước, `{sessionId,fromStart,movedAt}` (`fromStart` là giờ trước lần dời đó). `slotChanges`: các lần đổi giờ hằng tuần đã có hiệu lực, cũ trước |
 | POST | `/api/v1/bookings/plans/{id}/renew` | LEARNER chủ đơn | Gia hạn (P09): kỳ CONFIRMED/HOAN_TAT_NGHIA_VU/KET_THUC_CO_HOAN_MOT_PHAN, hoặc HET_KY_CON_NGHIA_VU khi chỉ còn buổi chờ bù. `{note?,sessionsPerWeek,startDate,weeks,preferredSlots}`; gia sư/môn/cấp/hình thức chép từ kỳ cũ; `startDate` sau `endDate` kỳ cũ; kiểm tra lịch rảnh và trùng lịch như khi tạo yêu cầu. Tạo kế hoạch REQUESTED có `renewedFrom`, đi luồng propose/confirm. Mỗi kỳ một gia hạn → `409 RENEWAL_EXISTS`. `renewalQualifiedAt` đặt một lần khi kỳ mới CONFIRMED và kỳ cũ HOAN_TAT_NGHIA_VU |
 | POST | `/api/v1/bookings/plans/{id}/slot-changes` | 2 bên | Đổi giờ học (DOI05), kỳ CONFIRMED: `{fromDay,fromTime,toDay,toTime,effectiveFrom}`; mọi buổi SCHEDULED của ca cũ từ `effectiveFrom` dời sang thứ mới trong cùng tuần. Ca mới trong lịch rảnh. Một đề nghị chờ/kỳ (`409 SLOT_CHANGE_PENDING`). Hết hạn min(24h, buổi sớm nhất bị ảnh hưởng). Khung trống lấy từ `availability/tutors/{tutorId}/free`. Thêm `toMode?: ONLINE\|OFFLINE` để đổi hình thức học (có thể chỉ đổi hình thức, giữ giờ). Giá theo hình thức mới của Hạng đã trả (G06): chênh lệch → gửi kèm `expectedAmount` bằng tổng chênh (dương phải đóng thêm, âm được hoàn), thiếu hoặc khác → `409 PRICE_CHANGED`, `details.amount` là số đúng. Gia sư không dạy hình thức đó → `409 MODE_NOT_OFFERED`. Kết quả có `toMode`, `amount` |
+| GET | `/api/v1/bookings/slot-changes/me` | LEARNER/TUTOR | các đề nghị đổi giờ còn hạn (`PENDING`, `AWAITING_PAYMENT`) trong mọi kỳ của người gọi |
 | POST | `/api/v1/bookings/slot-changes/{id}/accept` | bên còn lại | dời toàn bộ trong một transaction; trùng → `409 SCHEDULE_CONFLICT`, không dời buổi nào; buổi bị ảnh hưởng đã đổi từ lúc đề nghị → `409 SCHEDULE_CHANGED`. `amount > 0`: giữ giờ mới, chuyển `AWAITING_PAYMENT` tới min(24h, buổi sớm nhất cũ hoặc mới); học viên đóng thêm (payment, mục dưới), trả đủ → dời buổi và giải phóng giờ cũ một lần; hết hạn → `EXPIRED`, bỏ giờ giữ, báo hai bên. `amount < 0`: dời ngay, phát `PriceDropped` để hoàn phần chênh |
 | POST | `/api/v1/bookings/slot-changes/{id}/decline` | bên còn lại | `{reason}`, giữ lịch cũ |
 | POST | `/api/v1/bookings/slot-changes/{id}/cancel` | người đề nghị; học viên khi `AWAITING_PAYMENT` | khi còn chờ hoặc chưa đóng thêm; bỏ giờ đang giữ |
@@ -138,6 +139,7 @@ Duyệt hồ sơ `POST /api/v1/tutors/admin/profiles/{id}/approve` nhận thêm 
 | POST | `/api/v1/bookings/plans/{id}/reject` | TUTOR | `{reason}`, chỉ REQUESTED |
 | POST | `/api/v1/bookings/plans/{id}/cancel` | LEARNER chủ đơn | REQUESTED/PROPOSED, giải phóng lịch giữ |
 | GET | `/api/v1/bookings/sessions/me?from=&to=` | LEARNER/TUTOR | mặc định −7 đến +60 ngày |
+| GET | `/api/v1/bookings/sessions/me/moves` | LEARNER/TUTOR | mọi lần dời riêng từng buổi trong các kỳ của người gọi, cũ trước, `{sessionId,fromStart,movedAt}` như `moves` của một kế hoạch. Trang lịch gọi một lần cho mọi buổi. Không gồm đổi giờ hằng tuần |
 | GET | `/api/v1/bookings/sessions/{id}` | 2 bên hoặc ADMIN | |
 | PUT | `/api/v1/bookings/sessions/{id}/meet-link` | TUTOR | `{meetLink}` https, chỉ đổi buổi đó, báo Người thuê |
 | POST | `/api/v1/bookings/sessions/{id}/cancel` | 2 bên | `{reason,expectedKind?}`, trước giờ học. Gia sư → CANCEL_REPORTED, chờ dời lịch tới `cancelDeadline` = min(24h, giờ học), quá hạn → CANCELLED và hoàn tiền. Người học: từ 12 giờ và chưa hủy buổi này quá 2 lần → MAKEUP_PENDING; dưới 12 giờ hoặc từ lần thứ 3 → LOCKED (phải đóng phạt). `expectedKind` (`LEARNER_EARLY`/`LEARNER_LATE`/`LEARNER_REPEAT`) là loại giao diện đã hiện; đã đổi thì 409 `CANCEL_KIND_CHANGED` |
@@ -453,9 +455,10 @@ Có `learnerId` (gia sư gửi bài làm của học sinh) và provider thật �
 
 | Method | Path | Quyền | Ghi chú |
 |---|---|---|---|
-| GET | `/api/v1/notifications/me?unreadOnly=` | đã đăng nhập | 50 thông báo mới nhất |
+| GET | `/api/v1/notifications/me?unreadOnly=&before=` | đã đăng nhập | mới trước, 50 mỗi trang; `before`: id thông báo cuối đã có, trả trang kế tiếp (id không phải của mình thì trả danh sách rỗng) |
 | GET | `/api/v1/notifications/me/unread-count` | đã đăng nhập | |
 | PATCH | `/api/v1/notifications/{id}/read` | người nhận | |
+| POST | `/api/v1/notifications/me/read` | người nhận | đúng một trong hai: `{ids:[1..200 id]}` hoặc `{upTo:id}` (thông báo đó và mọi cái cũ hơn, nên cái mới đến sau vẫn chưa đọc). Trả số thông báo còn chưa đọc. Sai thân → `400 INVALID_READ_SCOPE` |
 | POST | `/api/v1/notifications/internal` | SERVICE | booking, assessment, care gửi sau khi commit; chưa có outbox (có thể mất nếu notification-service tắt) |
 
 Springdoc OpenAPI và Postman collection bổ sung ở Task 5. Xem [domain map](../architecture/domain-map.md) và [hợp đồng mock dự kiến](../mock-contract.md).

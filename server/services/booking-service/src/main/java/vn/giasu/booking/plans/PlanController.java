@@ -66,7 +66,9 @@ class PlanController {
     /** Renewal: same tutor, subject, level and mode as the old period; the learner picks the new weekly slots freely. */
     record RenewRequest(@Size(max = 1000) String note, @NotNull @Min(1) @Max(7) Integer sessionsPerWeek, @NotNull LocalDate startDate,
                         @NotNull @Min(1) @Max(26) Integer weeks, @NotNull @Size(min = 1, max = 35) List<@Valid @NotNull WeeklySlot> preferredSlots) {}
-    record PlanDetail(Plan plan, List<Session> sessions, List<Plans.Cell> preferredSlots, SlotChangeController.SlotChange pendingSlotChange) {}
+    /** moves and slotChanges: how the calendar came to differ from the one agreed on, so the page need not guess. */
+    record PlanDetail(Plan plan, List<Session> sessions, List<Plans.Cell> preferredSlots, SlotChangeController.SlotChange pendingSlotChange,
+                      List<Plans.Move> moves, List<SlotChangeController.SlotChange> slotChanges) {}
     record Conflict(OffsetDateTime startAt, OffsetDateTime endAt, String side) {}
     record Eligibility(UUID planId, UUID learnerId, UUID tutorId, String status, OffsetDateTime closedAt) {}
 
@@ -308,7 +310,8 @@ class PlanController {
     }
 
     private PlanDetail detailOf(UUID id) {
-        return new PlanDetail(plans.get(id), plans.sessionsOf(id), plans.preferredSlots(id), SlotChangeController.pending(jdbc, id));
+        return new PlanDetail(plans.get(id), plans.sessionsOf(id), plans.preferredSlots(id), SlotChangeController.pending(jdbc, id),
+                plans.movesOf(id), SlotChangeController.accepted(jdbc, id));
     }
 
     static void checkSlotRules(List<WeeklySlot> slots) {

@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { MODE_LABEL } from "@/config/labels";
 import { fmtDate } from "@/lib/api";
-import { SESSION } from "@/lib/week";
+import { sameBlock, SESSION } from "@/lib/week";
 import type { PublicTutor } from "@/types/api";
 import { FeeEstimate, type Tuition } from "./fee";
 import { byDay, endOf, slotText, type Draft, type RequestFlow, type Step } from "./request-flow";
@@ -25,6 +25,8 @@ function Group({ title, step, onEdit, children }: { title: string; step?: Step; 
 
 export function StepReview({ tutor, names, tuition, draft, sending, flow }: { tutor: PublicTutor; names: Names; tuition: Tuition; draft: Draft; sending: boolean; flow: RequestFlow }) {
   const old = flow.renew?.plan;
+  const before = flow.renew?.slots ?? [];
+  const same = before.length === draft.picked.length && before.every((b) => draft.picked.some((p) => sameBlock(p, b)));
   return (
     <fieldset disabled={sending} className="grid min-w-0 gap-4">
       <Group title="Môn học" step={old ? undefined : 1} onEdit={flow.go}>
@@ -40,7 +42,9 @@ export function StepReview({ tutor, names, tuition, draft, sending, flow }: { tu
         <Row label="Mỗi buổi">{SESSION / 60} tiếng</Row>
       </Group>
       <Group title="Lịch học hằng tuần" step={3} onEdit={flow.go}>
-        <Row label="Các buổi">
+        {before.length > 0 && (same ? <Row label="So với kỳ trước">Giữ nguyên giờ học</Row>
+          : <Row label="Kỳ trước"><ul className="grid gap-1 font-normal text-muted-foreground tabular-nums">{byDay(before).map((b) => <li key={b.dayOfWeek}>{slotText(b)}</li>)}</ul></Row>)}
+        <Row label={before.length > 0 && !same ? "Kỳ mới" : "Các buổi"}>
           <ul className="grid gap-1 tabular-nums">{byDay(draft.picked).map((b) => <li key={b.dayOfWeek}>{slotText(b)}</li>)}</ul>
         </Row>
       </Group>
