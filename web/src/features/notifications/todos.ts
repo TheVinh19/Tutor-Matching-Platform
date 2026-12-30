@@ -56,7 +56,7 @@ export function linkOf(n: Notice, role: Role, now: number, live: Live | null): (
   const see = (href: string, label: string) => ({ href, label, act: false });
   const id = n.refId;
   if (n.refType === "INCOME") return role === "TUTOR" ? see("/tutor/income", "Xem thu nhập") : null;
-  if (n.refType === "PROFILE") return see(`${base}/profile`, "Xem hồ sơ");
+  if (n.refType === "PROFILE") return see(role === "TUTOR" ? "/tutor/profile?tab=nhan-tien" : "/learner/profile?tab=thanh-toan", "Xem tài khoản nhận tiền");
   if (!id) return null;
   switch (n.refType) {
     case "PLAN": {

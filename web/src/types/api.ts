@@ -149,7 +149,14 @@ export type PlanDetail = {
   plan: Plan; sessions: Session[]; preferredSlots: WeekCell[]; pendingSlotChange: SlotChange | null; moves: SessionMove[]; slotChanges: SlotChange[];
 };
 export type PlanContact = { learnerPhone: string | null; tutorPhone: string | null };
-export type Me = { accountId: string; username: string | null; email: string | null; phone: string | null; /** Learners only; empty until they enter it. */ fullName: string | null; role: string; status: string };
+export type Me = { accountId: string; username: string | null; email: string | null; phone: string | null; /** Learners only; empty until they enter it. */ fullName: string | null; role: string; status: string;
+  /** Learners only. An uploaded cover comes before the ready-made one. */ avatarId: string | null; coverId: string | null; coverPreset: CoverPreset | null };
+export type CoverPreset = "cover-1" | "cover-2" | "cover-3" | "cover-4";
+/** Everything is optional. studentName: only when the account holder rents for a child. */
+export type LearnerInfo = {
+  bio: string | null; area: string | null; learnerKind: "SELF" | "CHILD" | null; studentName: string | null; grade: number | null; goal: string | null;
+  interests: string[]; preferredMode: "ONLINE" | "OFFLINE" | null; coverPreset: CoverPreset | null;
+};
 
 export type Notice = { id: string; type: string; title: string; body: string; refType: string | null; refId: string | null; createdAt: string; readAt: string | null };
 

@@ -1,0 +1,35 @@
+"use client";
+import { useEffect, useSyncExternalStore } from "react";
+import { api, ApiError } from "@/lib/api";
+import type { Me } from "@/types/api";
+
+type State = { me: Me | null; error: ApiError | null };
+const NOTHING: State = { me: null, error: null };
+
+// One copy for the whole page: the menu, the greeting and the profile show the same name, also right after it changes.
+// Signing in or out loads a new page, so it never outlives the account.
+let state = NOTHING;
+let asked = false;
+const listeners = new Set<() => void>();
+
+export async function reloadMe() {
+  asked = true;
+  try {
+    state = { me: await api<Me>("/v1/identity/me"), error: null };
+  } catch (e) {
+    state = { ...state, error: e instanceof ApiError ? e : new ApiError(0, "UNKNOWN", "Có lỗi xảy ra") };
+  }
+  listeners.forEach((l) => l());
+}
+
+const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
+
+/** The signed-in account. Only where someone is signed in: for a guest the request would lead to the login page. */
+export function useMe(): State {
+  useEffect(() => { if (!asked) void reloadMe(); }, []);
+  return useSyncExternalStore(subscribe, () => state, () => NOTHING);
+}
+
+/** The id changes with the picture, so the browser never shows an old one. */
+export const avatarOf = (me: Me | null) => (me?.avatarId ? `/bff/v1/identity/me/photos/avatar?v=${me.avatarId}` : null);
+export const coverOf = (me: Me | null) => (me?.coverId ? `/bff/v1/identity/me/photos/cover?v=${me.coverId}` : null);

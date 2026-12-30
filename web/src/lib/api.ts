@@ -26,8 +26,8 @@ export async function api<T = unknown>(path: string, init?: { method?: string; b
 }
 
 /** Like api(), for a form with a file: the browser writes the Content-Type, with the boundary. */
-export async function upload<T = unknown>(path: string, form: FormData): Promise<T> {
-  return answer<T>(await fetch(`/bff${path}`, { method: "POST", body: form }));
+export async function upload<T = unknown>(path: string, form: FormData, method: "POST" | "PUT" = "POST"): Promise<T> {
+  return answer<T>(await fetch(`/bff${path}`, { method, body: form }));
 }
 
 async function answer<T>(response: Response): Promise<T> {
