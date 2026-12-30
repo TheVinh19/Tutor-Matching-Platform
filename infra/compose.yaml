@@ -194,6 +194,10 @@ services:
       DB_URL: jdbc:postgresql://postgres:5432/notification_db
       MAIL_HOST: ${MAIL_HOST:-mailpit}
       MAIL_PORT: ${MAIL_PORT:-1025}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_FROM: ${MAIL_USERNAME:-no-reply@giasu.local}
+      MAIL_TLS: ${MAIL_USERNAME:+true}
       DB_USERNAME: notification_app
       DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?Required}
       KAFKA_BOOTSTRAP_SERVERS: kafka:19092

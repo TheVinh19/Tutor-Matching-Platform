@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { ErrorBox, useAction } from "@/components/common";
+import { useResendWait } from "@/hooks/use-resend-wait";
 import { ApiError } from "@/lib/api";
 import { postAuth } from "./auth-client";
 
@@ -15,6 +16,7 @@ type GoogleIdentity = {
 type Facebook = {
   init(options: { appId: string; version: string; xfbml: boolean }): void;
   login(callback: (response: { authResponse?: { accessToken: string } }) => void, options: { scope: string }): void;
+  __buffer?: unknown;
 };
 
 type Provider = "google" | "facebook";
@@ -26,6 +28,8 @@ export function SocialLogin({ clientId, appId, onLogin }: { clientId?: string; a
   const [challenge, setChallenge] = useState<{ provider: Provider; token: string; role?: Role; step: "role" | "code" }>();
   const [code, setCode] = useState("");
   const [notice, setNotice] = useState("");
+  const [codeSentAt, setCodeSentAt] = useState(0);
+  const resendWait = useResendWait(codeSentAt);
   const { pending, error, run } = useAction();
 
   function signIn(provider: Provider, token: string, role?: Role, otp?: string) {
@@ -38,6 +42,7 @@ export function SocialLogin({ clientId, appId, onLogin }: { clientId?: string; a
         if (err instanceof ApiError && (err.code === "ROLE_REQUIRED" || err.code === "FACEBOOK_CODE_REQUIRED")) {
           setChallenge({ provider, token, role, step: err.code === "ROLE_REQUIRED" ? "role" : "code" });
           setCode("");
+          if (err.code === "FACEBOOK_CODE_REQUIRED") setCodeSentAt(Date.now());
           return;
         }
         if (!(err instanceof ApiError && err.code === "INVALID_CODE")) setChallenge(undefined);
@@ -56,8 +61,14 @@ export function SocialLogin({ clientId, appId, onLogin }: { clientId?: string; a
   }
 
   function initFacebook() {
-    const sdk = (window as Window & { FB?: Facebook }).FB;
-    if (!sdk || !appId) return;
+    const page = window as Window & { FB?: Facebook; fbAsyncInit?: () => void };
+    const sdk = page.FB;
+    if (!appId) return;
+    // sdk.js first sets a stub FB (with __buffer) whose login() opens nothing, then replaces it and calls fbAsyncInit.
+    if (!sdk?.login || sdk.__buffer) {
+      page.fbAsyncInit = initFacebook;
+      return;
+    }
     sdk.init({ appId, version: "v24.0", xfbml: false });
     setFacebook(sdk);
   }
@@ -106,7 +117,9 @@ export function SocialLogin({ clientId, appId, onLogin }: { clientId?: string; a
           <Input required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={code} onChange={(e) => setCode(e.target.value)} />
         </label>
         <Button type="submit" disabled={pending}>Xác nhận và đăng nhập</Button>
-        <Button type="button" variant="outline" disabled={pending} onClick={() => signIn(challenge.provider, challenge.token, challenge.role)}>Gửi lại mã (sau 60 giây)</Button>
+        <Button type="button" variant="outline" disabled={pending || resendWait > 0} onClick={() => signIn(challenge.provider, challenge.token, challenge.role)}>
+          {resendWait > 0 ? `Gửi lại mã sau ${resendWait}s` : "Gửi lại mã"}
+        </Button>
       </form>}
       {challenge && <Button variant="ghost" disabled={pending} onClick={() => {
         setChallenge(undefined);

@@ -23,7 +23,7 @@ class Mailer {
     record Email(String to, String subject, String body) {}
 
     Mailer(InternalClients clients, @Value("${NOTIFICATION_SERVICE_URL:http://localhost:8085}") String baseUrl) {
-        client = clients.create(baseUrl, Duration.ofSeconds(5));
+        client = clients.create(baseUrl, Duration.ofSeconds(20));
         executor.setCorePoolSize(2);
         executor.setQueueCapacity(32);
         executor.setThreadNamePrefix("account-email-");
