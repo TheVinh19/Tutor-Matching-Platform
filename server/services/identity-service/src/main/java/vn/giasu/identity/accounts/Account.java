@@ -70,6 +70,13 @@ public class Account {
     public void setFullName(String fullName) { this.fullName = fullName; }
     public String getPasswordHash() { return passwordHash; }
     public Role getRole() { return role; }
+    /** Signed up, but nobody has proven the email yet, so nobody has ever used this account. Staff accounts are not up for grabs. */
+    public boolean isUnclaimed() { return emailVerifiedAt == null && (role == Role.LEARNER || role == Role.TUTOR); }
+    /** The role is fixed from the moment the email is proven. */
+    public void chooseRole(Role chosen) {
+        if (!isUnclaimed()) throw new IllegalStateException("The role of an account in use never changes");
+        role = chosen;
+    }
     public Status getStatus() { return status; }
     public void setStatus(Status status) { this.status = status; }
     public Instant getCreatedAt() { return createdAt; }

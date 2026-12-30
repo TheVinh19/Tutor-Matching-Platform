@@ -49,8 +49,8 @@ class DemoAccountsPostgresTest {
         auth(mvc, "/facebook", "{\"credential\":\"new\",\"role\":\"TUTOR\"}")
                 .andExpect(jsonPath("$.code").value("FACEBOOK_CODE_REQUIRED"));
         setCode("fb@example.org", "FACEBOOK");
-        auth(mvc, "/facebook", "{\"credential\":\"new\",\"code\":\"000000\"}").andExpect(status().isBadRequest());
-        auth(mvc, "/facebook", "{\"credential\":\"new\",\"code\":\"123456\"}").andExpect(status().isOk());
+        auth(mvc, "/facebook", "{\"credential\":\"new\",\"role\":\"TUTOR\",\"code\":\"000000\"}").andExpect(status().isBadRequest());
+        auth(mvc, "/facebook", "{\"credential\":\"new\",\"role\":\"TUTOR\",\"code\":\"123456\"}").andExpect(status().isOk());
         auth(mvc, "/facebook", login).andExpect(jsonPath("$.role").value("TUTOR"));
     }
 
@@ -156,9 +156,86 @@ class DemoAccountsPostgresTest {
                 .andExpect(jsonPath("$.accountId").value("00000000-0000-0000-0000-000000000004"));
         auth(mvc, "/register", "{\"username\":\"reserved\",\"email\":\"reserved@example.org\",\"password\":\"old-pass-123\",\"role\":\"LEARNER\"}")
                 .andExpect(status().isCreated());
-        auth(mvc, "/google", "{\"credential\":\"reserved\"}").andExpect(status().isOk())
+        auth(mvc, "/google", "{\"credential\":\"reserved\",\"role\":\"LEARNER\"}").andExpect(status().isOk())
                 .andExpect(jsonPath("$.role").value("LEARNER"));
         auth(mvc, "/login", "{\"login\":\"reserved\",\"password\":\"old-pass-123\"}").andExpect(status().isUnauthorized());
+    }
+
+    /** Nobody has used an account whose email was never proven, so Google and Facebook ask for the role as they do for a new email. */
+    @Test
+    void theRoleOfAnUnprovenAccountIsTheOneConfirmedWithGoogleOrFacebook() throws Exception {
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context)
+                .addFilters(context.getBean("springSecurityFilterChain", jakarta.servlet.Filter.class)).build();
+        for (String who : java.util.List.of("g", "f", "both")) {
+            String email = who + "@left.example.org";
+            when(google.verifiedEmail(who)).thenReturn(email);
+            when(facebook.verify(who)).thenReturn(new vn.giasu.identity.authentication.FacebookCredentials.Profile("1:" + who, email));
+            // Without a role nothing is created, neither for a new email nor for one left unproven.
+            int before = accountCount();
+            for (String provider : java.util.List.of("/google", "/facebook")) {
+                auth(mvc, provider, social(who, null, null)).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ROLE_REQUIRED"));
+            }
+            org.assertj.core.api.Assertions.assertThat(accountCount()).isEqualTo(before);
+            auth(mvc, "/register", "{\"username\":\"left." + who + "\",\"email\":\"" + email + "\",\"password\":\"old-pass-123\",\"role\":\"TUTOR\"}")
+                    .andExpect(status().isCreated());
+            for (String provider : java.util.List.of("/google", "/facebook")) {
+                auth(mvc, provider, social(who, null, null)).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ROLE_REQUIRED"));
+            }
+            org.assertj.core.api.Assertions.assertThat(accountCount()).isEqualTo(before + 1);
+            org.assertj.core.api.Assertions.assertThat(roleOf(email)).isEqualTo("TUTOR");
+        }
+
+        auth(mvc, "/google", social("g", "LEARNER", null)).andExpect(status().isOk()).andExpect(jsonPath("$.role").value("LEARNER"));
+        // In use from here on: another role changes nothing.
+        auth(mvc, "/google", social("g", "TUTOR", null)).andExpect(status().isOk()).andExpect(jsonPath("$.role").value("LEARNER"));
+
+        auth(mvc, "/facebook", social("f", "TUTOR", null)).andExpect(jsonPath("$.code").value("FACEBOOK_CODE_REQUIRED"));
+        auth(mvc, "/facebook", social("f", "LEARNER", null)).andExpect(jsonPath("$.code").value("FACEBOOK_CODE_REQUIRED"));
+        setCode("f@left.example.org", "FACEBOOK");
+        auth(mvc, "/facebook", social("f", "LEARNER", "000000")).andExpect(jsonPath("$.code").value("INVALID_CODE"));
+        auth(mvc, "/facebook", social("f", null, "123456")).andExpect(jsonPath("$.code").value("ROLE_REQUIRED"));
+        org.assertj.core.api.Assertions.assertThat(roleOf("f@left.example.org")).isEqualTo("TUTOR");
+        auth(mvc, "/facebook", social("f", "LEARNER", "123456")).andExpect(status().isOk()).andExpect(jsonPath("$.role").value("LEARNER"));
+        auth(mvc, "/facebook", social("f", "TUTOR", null)).andExpect(status().isOk()).andExpect(jsonPath("$.role").value("LEARNER"));
+
+        // Google proves the email while Facebook waits for its code: that code is gone, and the role stays.
+        auth(mvc, "/facebook", social("both", "TUTOR", null)).andExpect(jsonPath("$.code").value("FACEBOOK_CODE_REQUIRED"));
+        setCode("both@left.example.org", "FACEBOOK");
+        auth(mvc, "/google", social("both", "LEARNER", null)).andExpect(status().isOk());
+        auth(mvc, "/facebook", social("both", "TUTOR", "123456")).andExpect(jsonPath("$.code").value("INVALID_CODE"));
+        org.assertj.core.api.Assertions.assertThat(roleOf("both@left.example.org")).isEqualTo("LEARNER");
+    }
+
+    /** Known limit: someone who proves the email with a code keeps the role recorded at sign-up. */
+    @Test
+    void provingTheEmailWithACodeKeepsTheRecordedRole() throws Exception {
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context)
+                .addFilters(context.getBean("springSecurityFilterChain", jakarta.servlet.Filter.class)).build();
+        for (String purpose : java.util.List.of("VERIFY", "RESET")) {
+            String name = "kept." + purpose.toLowerCase(java.util.Locale.ROOT);
+            String email = name + "@example.org";
+            auth(mvc, "/register", "{\"username\":\"" + name + "\",\"email\":\"" + email + "\",\"password\":\"old-pass-123\",\"role\":\"TUTOR\"}")
+                    .andExpect(status().isCreated());
+            if (purpose.equals("RESET")) auth(mvc, "/password/forgot", "{\"email\":\"" + email + "\"}").andExpect(status().isAccepted());
+            setCode(email, purpose);
+            String proof = "{\"email\":\"" + email + "\",\"code\":\"123456\",\"newPassword\":\"old-pass-123\"}";
+            auth(mvc, purpose.equals("RESET") ? "/password/reset" : "/verify-email", proof).andExpect(status().is2xxSuccessful());
+            auth(mvc, "/login", "{\"login\":\"" + name + "\",\"password\":\"old-pass-123\"}")
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.role").value("TUTOR"));
+        }
+    }
+
+    private static String social(String credential, String role, String code) {
+        return "{\"credential\":\"" + credential + "\"" + (role == null ? "" : ",\"role\":\"" + role + "\"")
+                + (code == null ? "" : ",\"code\":\"" + code + "\"") + "}";
+    }
+
+    private int accountCount() {
+        return jdbc.queryForObject("SELECT count(*) FROM accounts", Integer.class);
+    }
+
+    private String roleOf(String email) {
+        return jdbc.queryForObject("SELECT role FROM accounts WHERE email = ?", String.class, email);
     }
 
     private static org.springframework.test.web.servlet.ResultActions auth(MockMvc mvc, String path, String body) throws Exception {
