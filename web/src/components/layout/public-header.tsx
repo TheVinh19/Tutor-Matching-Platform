@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Menu, X } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
@@ -8,6 +8,7 @@ import { AccountMenu } from "@/components/layout/account-menu";
 import { LoginDialog } from "@/components/layout/login-dialog";
 import { activeHref } from "@/components/layout/active-href";
 import { Logo } from "@/components/layout/logo";
+import { authLink } from "@/features/identity/auth-flow";
 import { HOME_BY_ROLE, type Session } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
@@ -16,6 +17,9 @@ type Account = Pick<Session, "accountId" | "email" | "role"> | null;
 /** loginLink: plain /login link instead of the popup (on /login and /register the popup would sit on top of the same form). */
 export function PublicHeader({ account, demoPassword = null, facebookAppId, googleClientId, loginLink }: { account: Account; demoPassword?: string | null; facebookAppId?: string; googleClientId?: string; loginLink?: boolean }) {
   const pathname = usePathname();
+  const params = useSearchParams();
+  // Where to come back to: this page with its filters, or what a sign-in page was opened for. From the front page people go to their own area.
+  const next = loginLink ? params.get("next") : pathname === "/" ? null : params.size ? `${pathname}?${params}` : pathname;
   const [open, setOpen] = useState(false);
   // Signed-in users get redirected away from /register, so the link is only for guests.
   const links: [string, string][] = [["/", "Trang chủ"], ["/tutors", "Tìm gia sư"], ...(account ? [] : [["/register?role=TUTOR", "Trở thành gia sư"] as [string, string]])];
@@ -36,8 +40,8 @@ export function PublicHeader({ account, demoPassword = null, facebookAppId, goog
   ) : (
     <>
       {/* No close() here: closing the mobile panel would unmount the popup it opens. */}
-      {loginLink ? <Link href="/login" onClick={close} className={buttonVariants({ variant: "outline" })}>Đăng nhập</Link> : <LoginDialog demoPassword={demoPassword} facebookAppId={facebookAppId} googleClientId={googleClientId} />}
-      <Link href="/register" onClick={close} className={buttonVariants()}>Đăng ký</Link>
+      {loginLink ? <Link href={authLink("/login", { next })} onClick={close} className={buttonVariants({ variant: "outline" })}>Đăng nhập</Link> : <LoginDialog demoPassword={demoPassword} facebookAppId={facebookAppId} googleClientId={googleClientId} next={next} />}
+      <Link href={authLink("/register", { next })} onClick={close} className={buttonVariants()}>Đăng ký</Link>
     </>
   );
 

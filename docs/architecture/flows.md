@@ -11,6 +11,13 @@ flowchart TD
     A([Bắt đầu]) --> B[Đăng ký<br/>POST /auth/register]
     B --> V[Xác minh mã email và đăng nhập<br/>POST /auth/verify-email]
     A --> C[Đăng nhập<br/>POST /auth/login]
+    A --> S[Google hoặc Facebook, chưa gửi role<br/>POST /auth/google, /auth/facebook]
+    S -->|đã có tài khoản| D
+    S -->|ROLE_REQUIRED: email mới hoặc chưa từng xác minh| X[Người dùng xác nhận tạo tài khoản<br/>gửi lại kèm role]
+    X -->|Google| D
+    X -->|Facebook| Y[Nhập mã gửi tới email]
+    S -->|Facebook chưa liên kết| Y
+    Y --> D
     V --> D
     C --> D{Vai trò?}
     D -->|LEARNER| L([Tìm gia sư])

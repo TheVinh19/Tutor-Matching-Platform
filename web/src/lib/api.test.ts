@@ -30,3 +30,15 @@ test("an error says what the server said, and keeps its status when the text is 
   answers(broken(500));
   await assert.rejects(api("/v1/x"), (e: ApiError) => e.status === 500 && e.code === "HTTP_500");
 });
+
+test("an expired session comes back to the same page with its filters", async () => {
+  const location = { pathname: "/support/tickets", search: "?view=mine&id=7", href: "" };
+  Object.defineProperty(globalThis, "window", { configurable: true, value: { location } });
+  answers(Response.json({ code: "UNAUTHORIZED" }, { status: 401 }));
+  await assert.rejects(api("/v1/x"));
+  assert.equal(new URL(location.href, "http://x").searchParams.get("next"), "/support/tickets?view=mine&id=7");
+  Object.assign(location, { pathname: "/login", href: "" });
+  await assert.rejects(api("/v1/x"));
+  assert.equal(location.href, "");
+  Reflect.deleteProperty(globalThis, "window");
+});

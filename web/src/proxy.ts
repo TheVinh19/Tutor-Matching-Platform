@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { landing } from "@/features/identity/auth-flow";
 import { decodeSession, HOME_BY_ROLE, SESSION_COOKIE, type Role } from "@/lib/session";
 
 const AREA_ROLE: Record<string, Role> = { "/learner": "LEARNER", "/tutor": "TUTOR", "/admin": "ADMIN", "/support": "SUPPORT" };
@@ -9,7 +10,7 @@ export function proxy(request: NextRequest) {
   const session = decodeSession(request.cookies.get(SESSION_COOKIE)?.value);
 
   if (pathname === "/login" || pathname === "/register") {
-    return session ? NextResponse.redirect(new URL(HOME_BY_ROLE[session.role], request.url)) : NextResponse.next();
+    return session ? NextResponse.redirect(new URL(landing(session.role, request.nextUrl.searchParams.get("next")), request.url)) : NextResponse.next();
   }
   const area = Object.keys(AREA_ROLE).find((prefix) => pathname === prefix || pathname.startsWith(prefix + "/"));
   if (!area) return NextResponse.next();

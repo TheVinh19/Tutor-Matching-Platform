@@ -154,7 +154,7 @@ Mỗi service là chủ database riêng. Không giả định transaction chung 
 | Phạm vi | URL dự kiến | Nội dung chính |
 |---|---|---|
 | Công khai | `/`, `/tutors`, `/tutors/[tutorId]` | Giới thiệu, tìm kiếm và hồ sơ/video/nhận xét đã được phép công khai. |
-| Tài khoản | `/login`, `/register`, `/verify-email`, `/forgot-password`, `/reset-password` | Đăng ký và khôi phục mật khẩu qua mã email. Đăng nhập bằng username/email hoặc Google khi có cấu hình. |
+| Tài khoản | `/login`, `/register`, `/verify-email`, `/forgot-password`, `/reset-password` | Đăng ký và khôi phục mật khẩu qua mã email. Đăng nhập bằng username/email, hoặc Google và Facebook khi có cấu hình. `next` giữ trang đang xem qua mọi bước; vai trò tài khoản mới lấy từ `/register?role=TUTOR`, còn lại là người thuê. |
 | Người thuê | `/learner`, `/learner/profile` | Tổng quan và thông tin tài khoản đứng tên đơn. |
 | Người thuê | `/learner/connections`, `/learner/connections/[id]` | Yêu cầu kết nối và trao đổi với gia sư. |
 | Người thuê | `/learner/plans`, `/learner/plans/[id]` | Xem phiên bản kế hoạch, xác nhận và thanh toán. |

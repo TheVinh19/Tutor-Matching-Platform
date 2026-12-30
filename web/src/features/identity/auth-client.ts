@@ -13,7 +13,3 @@ export async function postAuth<T>(path: string, body: object): Promise<T> {
   }
   return data as T;
 }
-
-export function emailPage(path: "/verify-email" | "/reset-password", email: string) {
-  return `${path}?${new URLSearchParams({ email })}`;
-}
