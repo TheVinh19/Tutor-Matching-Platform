@@ -11,11 +11,10 @@ import { isoToday, norm, TimeGrid } from "@/components/time-grid";
 import { useCatalog } from "@/features/tutors/catalog";
 import { groupSubjects } from "@/features/tutors/subject-groups";
 import { initials } from "@/lib/utils";
-import { BookingCard } from "@/features/booking/request/booking-card";
-import type { Role } from "@/lib/session";
+import { BookingCard, type Account } from "@/features/booking/request/booking-card";
 import type { PublicTutor, Review, WeekWindow } from "@/types/api";
 
-export function TutorDetail({ id, role }: { id: string; role: Role | null }) {
+export function TutorDetail({ id, account }: { id: string; account: Account | null }) {
   const { data: tutor, error } = useLoad<PublicTutor>(`/v1/tutors/${id}`);
   const { data: free, error: freeError, reload: reloadFree } = useLoad<WeekWindow[]>(`/v1/bookings/availability/tutors/${id}/free?fromDate=${isoToday()}&weeks=4`);
   const { data: reviews } = useLoad<Review[]>(`/v1/tutors/${id}/reviews`);
@@ -49,7 +48,7 @@ export function TutorDetail({ id, role }: { id: string; role: Role | null }) {
         </Card>
       </div>
       <aside className="lg:sticky lg:top-20 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-start">
-        <BookingCard tutor={tutor} names={{ subject, level, area }} role={role} calendarId="lich-trong" />
+        <BookingCard tutor={tutor} names={{ subject, level, area }} account={account} calendarId="lich-trong" />
       </aside>
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-6">
         <Card>

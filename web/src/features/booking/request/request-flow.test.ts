@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ApiError } from "../../../lib/api.ts";
+import { bookingKey, forget, keepBooking } from "../../../lib/keep.ts";
 import type { Block } from "../../../lib/week.ts";
 import { check, conflictText, oldSlots, placeIn, problem, requestFlow, sessionsOn, type Renewal, type RequestFlow } from "./request-flow.ts";
 
@@ -16,13 +17,13 @@ const settle = () => new Promise((done) => setImmediate(done));
 
 type Call = { path: string; body?: unknown };
 /** free: the zones, or what answers each question about them. */
-function start({ tutor = TUTOR, renew, day = TODAY, free = () => WIDE, post = () => ({ plan: { id: "p1" } }) }: {
-  tutor?: Parameters<typeof requestFlow>[0]["tutor"]; renew?: Renewal; day?: string; free?: (path: string) => Block[] | Promise<Block[]>; post?: () => unknown;
+function start({ tutor = TUTOR, renew, draftKey, day = TODAY, free = () => WIDE, post = () => ({ plan: { id: "p1" } }) }: {
+  tutor?: Parameters<typeof requestFlow>[0]["tutor"]; renew?: Renewal; draftKey?: string; day?: string; free?: (path: string) => Block[] | Promise<Block[]>; post?: () => unknown;
 } = {}) {
   const calls: Call[] = [];
   let today = day;
   const flow = requestFlow({
-    tutor, renew, today: () => today,
+    tutor, renew, draftKey, today: () => today,
     call: async <T>(path: string, init?: { method: string; body: unknown }) => {
       calls.push({ path, body: init?.body });
       return await (init ? post() : free(path)) as T;
@@ -412,4 +413,60 @@ test("the list on small screens has the sessions the calendar can give", () => {
   assert.deepEqual(sessionsOn(zones, 1).map((b) => b.startTime), ["08:30", "09:00"]);
   assert.deepEqual(placeIn(zones, 1, 10 * 60 + 30), zone(1, "09:00", "11:00"));
   assert.equal(placeIn(zones, 2, 9 * 60), null);
+});
+
+const store = new Map<string, string>();
+const tab = {
+  get length() { return store.size; },
+  key: (i: number) => [...store.keys()][i] ?? null,
+  getItem: (k: string) => store.get(k) ?? null,
+  setItem: (k: string, v: string) => void store.set(k, v),
+  removeItem: (k: string) => void store.delete(k),
+};
+const useTab = (value: object) => Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value });
+
+test("a draft survives the page, for the same account, tutor and operation only, until it is sent", async () => {
+  useTab(tab);
+  const mine = bookingKey("me", "t1", "new");
+  await toReview(start({ draftKey: mine }).flow);
+  for (const other of [bookingKey("you", "t1", "new"), bookingKey("me", "t2", "new"), bookingKey("me", "t1", "renew-p1")]) {
+    assert.equal(start({ draftKey: other }).flow.state().reached, 1);
+  }
+
+  // Monday is taken by now: the calendar checks the picks before the review shows them.
+  const back = start({ draftKey: mine, free: () => [WIDE[1]] });
+  assert.deepEqual([back.flow.state().open, back.flow.state().step, back.flow.state().draft.subject?.levelCode], [false, 3, "THPT"]);
+  back.flow.open();
+  await settle();
+  assert.deepEqual(check(back.flow.state().draft.picked, back.flow.state().free).lost, [zone(1, "09:00", "11:00")]);
+
+  const late = start({ draftKey: mine, day: "2027-02-01" }).flow;
+  assert.equal(late.state().step, 2); // the start date has passed
+
+  const again = start({ draftKey: mine });
+  again.flow.open();
+  await settle();
+  again.flow.next();
+  await again.flow.submit();
+  assert.equal(again.flow.state().sent?.planId, "p1");
+  assert.equal(store.size, 0);
+});
+
+test("a stored draft that makes no sense, or a tab that stores nothing, starts empty", async () => {
+  useTab(tab);
+  for (const bad of ["{", "7", "{}", JSON.stringify({ draft: { perWeek: 99, weeks: 4, startDate: "x", picked: [] } }), JSON.stringify({ reached: 3, draft: { perWeek: 2, weeks: 4, startDate: TOMORROW, picked: [null] } })]) {
+    store.set("k", bad);
+    assert.deepEqual([start({ draftKey: "k" }).flow.state().step, start({ draftKey: "k" }).flow.state().draft.picked], [1, []], bad);
+  }
+  Object.defineProperty(globalThis, "sessionStorage", { configurable: true, get() { throw new Error("denied"); } });
+  await toReview(start({ draftKey: "k" }).flow);
+});
+
+test("signing out removes the drafts of this account", () => {
+  useTab(tab);
+  store.clear();
+  keepBooking(bookingKey("me", "t1", "new"), { a: 1 });
+  keepBooking(bookingKey("you", "t1", "new"), { a: 1 });
+  forget("me");
+  assert.deepEqual([...store.keys()], [bookingKey("you", "t1", "new")]);
 });

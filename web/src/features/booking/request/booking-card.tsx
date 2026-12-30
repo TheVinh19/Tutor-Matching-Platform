@@ -1,12 +1,16 @@
 "use client";
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { Clock, MapPin, Monitor, Wallet } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ROLE_WORD } from "@/components/layout/nav-config";
+import { useSignOut } from "@/components/layout/sign-out";
 import { MODE_LABEL } from "@/config/labels";
+import { authLink, bookingPath } from "@/features/identity/auth-flow";
 import { api } from "@/lib/api";
-import type { Role } from "@/lib/session";
+import { bookingKey } from "@/lib/keep";
+import type { Session } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { SESSION } from "@/lib/week";
 import type { PublicTutor } from "@/types/api";
@@ -15,8 +19,10 @@ import { PriceSummary, useTuition, type Tuition } from "./fee";
 import { modesOf, requestFlow } from "./request-flow";
 import type { Names } from "./step-subject";
 
+export type Account = Pick<Session, "accountId" | "role">;
+
 /** What a learner weighs before booking, and the button that opens the steps. calendarId: the free time further down the page. */
-export function BookingCard({ tutor, names, role, calendarId }: { tutor: PublicTutor; names: Names; role: Role | null; calendarId: string }) {
+export function BookingCard({ tutor, names, account, calendarId }: { tutor: PublicTutor; names: Names; account: Account | null; calendarId: string }) {
   const modes = modesOf(tutor);
   const tuition = useTuition(tutor.accountId);
   const facts = [
@@ -38,12 +44,9 @@ export function BookingCard({ tutor, names, role, calendarId }: { tutor: PublicT
           ))}
         </dl>
         <div className="grid gap-2">
-          {role === "LEARNER" ? <Book tutor={tutor} names={names} tuition={tuition} /> : (
-            <>
-              <p>Đăng nhập bằng tài khoản Học sinh để gửi yêu cầu học.</p>
-              {!role && <Link href={`/login?next=/tutors/${tutor.accountId}`} className={buttonVariants({ size: "lg" })}>Đăng nhập</Link>}
-            </>
-          )}
+          {!account ? <Link href={authLink("/login", { next: bookingPath(tutor.accountId) })} className={buttonVariants({ size: "lg" })}>Đặt lịch học</Link>
+            : account.role === "LEARNER" ? <Book tutor={tutor} names={names} tuition={tuition} accountId={account.accountId} />
+            : <NotLearner account={account} tutorId={tutor.accountId} />}
           <a href={`#${calendarId}`} className={cn(buttonVariants({ variant: "outline", size: "lg" }))}>Xem lịch trống</a>
         </div>
         <p className="text-xs text-muted-foreground">
@@ -54,11 +57,32 @@ export function BookingCard({ tutor, names, role, calendarId }: { tutor: PublicT
   );
 }
 
+/** The backend refuses a booking from any other role, so say it before the steps are filled in. */
+function NotLearner({ account: { accountId, role }, tutorId }: { account: Account; tutorId: string }) {
+  const button = useRef<HTMLButtonElement>(null);
+  const { signOut, pending, dialog } = useSignOut(accountId, { to: authLink("/login", { next: bookingPath(tutorId) }), focusAfter: () => button.current });
+  return (
+    <>
+      <p>Bạn đang dùng tài khoản {ROLE_WORD[role]}. Chỉ tài khoản học sinh đặt được lịch học.</p>
+      <Button ref={button} size="lg" disabled={pending} onClick={() => void signOut()}>Đổi sang tài khoản khác</Button>
+      {dialog}
+    </>
+  );
+}
+
 /** Mounted once per tutor and account (see the key on TutorDetail), and so is the draft. */
-function Book({ tutor, names, tuition }: { tutor: PublicTutor; names: Names; tuition: Tuition }) {
-  const [flow] = useState(() => requestFlow({ tutor, call: api }));
+function Book({ tutor, names, tuition, accountId }: { tutor: PublicTutor; names: Names; tuition: Tuition; accountId: string }) {
+  const [flow] = useState(() => requestFlow({ tutor, call: api, draftKey: bookingKey(accountId, tutor.accountId, "new") }));
   const opener = useRef<HTMLButtonElement>(null);
   const state = useSyncExternalStore(flow.subscribe, flow.state, flow.state);
+  // Back from signing in to book. The mark goes at once, so a reload or the back button does not open the dialog again.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("book") !== "1") return;
+    url.searchParams.delete("book");
+    window.history.replaceState(null, "", url);
+    flow.open();
+  }, [flow]);
   return (
     <>
       <Button ref={opener} size="lg" onClick={flow.open}>Đặt lịch học</Button>
