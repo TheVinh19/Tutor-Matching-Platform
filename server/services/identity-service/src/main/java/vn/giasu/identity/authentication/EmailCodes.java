@@ -16,7 +16,7 @@ import vn.giasu.identity.accounts.Account;
 /** Callers serialize mutations for each account by locking its row in the enclosing transaction. */
 @Component
 public class EmailCodes {
-    enum Purpose { VERIFY, RESET }
+    enum Purpose { VERIFY, RESET, FACEBOOK }
 
     static final class InvalidCode extends ApiException {
         InvalidCode() {
@@ -59,6 +59,7 @@ public class EmailCodes {
             return;
         }
         String subject = purpose == Purpose.VERIFY ? "Xác minh email Gia Sư" : "Đặt lại mật khẩu Gia Sư";
+        if (purpose == Purpose.FACEBOOK) subject = "Xác nhận liên kết Facebook với Lumi";
         mailer.sendAfterCommit(account.getEmail(), subject, "Mã của bạn là " + code + ". Mã có hiệu lực trong 10 phút.");
     }
 

@@ -21,6 +21,10 @@ public class Account {
     private String email;
     private Instant emailVerifiedAt;
     private String username;
+    private String facebookSubject;
+    public String getFacebookSubject() { return facebookSubject; }
+    public void linkFacebook(String subject) { facebookSubject = subject; }
+
     private String phone;
     private String fullName;
     private String passwordHash;

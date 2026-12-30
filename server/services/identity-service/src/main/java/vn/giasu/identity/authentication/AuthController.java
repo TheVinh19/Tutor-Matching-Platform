@@ -64,10 +64,14 @@ class AuthController {
     private final PasswordEncoder encoder;
     private final JwtIssuer issuer;
     private final EmailCodes codes;
+    record FacebookRequest(@NotBlank @Size(max = 8192) @Pattern(regexp = "[!-~]+") String credential,
+                           SignUpRole role, @Pattern(regexp = "[0-9]{6}") String code) {}
+    private final FacebookCredentials facebook;
     private final GoogleCredentials google;
     private final String dummyHash;
 
-    AuthController(AccountRepository accounts, PasswordEncoder encoder, JwtIssuer issuer, EmailCodes codes, GoogleCredentials google) {
+    AuthController(AccountRepository accounts, PasswordEncoder encoder, JwtIssuer issuer, EmailCodes codes, GoogleCredentials google, FacebookCredentials facebook) {
+        this.facebook = facebook;
         this.accounts = accounts;
         this.encoder = encoder;
         this.issuer = issuer;
@@ -149,6 +153,51 @@ class AuthController {
         account.setPasswordHash(encoder.encode(request.newPassword()));
         account.verifyEmail();
         codes.clear(account.getId());
+    }
+
+    private static final class FacebookCodeRequired extends ApiException {
+        FacebookCodeRequired() {
+            super(HttpStatus.CONFLICT, "FACEBOOK_CODE_REQUIRED", "Nhập mã đã gửi đến email Facebook để xác nhận liên kết.");
+        }
+    }
+
+    @PostMapping("/auth/facebook")
+    @Transactional(noRollbackFor = {FacebookCodeRequired.class, EmailCodes.InvalidCode.class})
+    LoginResponse facebookLogin(@Valid @RequestBody FacebookRequest request) {
+        var profile = facebook.verify(request.credential());
+        Account linked = accounts.findByFacebookSubject(profile.subject()).orElse(null);
+        if (linked != null) {
+            requireActive(linked);
+            return tokenFor(linked, TOKEN_TTL);
+        }
+        if (profile.email() == null || profile.email().isBlank() || profile.email().length() > 254) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "FACEBOOK_EMAIL_REQUIRED", "Hãy cấp quyền chia sẻ email Facebook hoặc đăng nhập bằng email.");
+        }
+        String email = normalizeEmail(profile.email());
+        Account account = accounts.lockByEmail(email).orElse(null);
+        if (account == null) {
+            if (request.role() == null) {
+                throw new ApiException(HttpStatus.CONFLICT, "ROLE_REQUIRED", "Vui lòng chọn vai trò");
+            }
+            accounts.insertIfAvailable(UUID.randomUUID(), null, email, randomPasswordHash(), request.role().name());
+            account = accounts.lockByEmail(email).orElseThrow();
+        }
+        requireActive(account);
+        if (account.getFacebookSubject() != null || account.getRole() == Account.Role.ADMIN || account.getRole() == Account.Role.SUPPORT) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "FACEBOOK_LINK_DENIED", "Không thể liên kết tài khoản này. Hãy đăng nhập bằng email.");
+        }
+        if (request.code() == null) {
+            codes.issue(account, Purpose.FACEBOOK);
+            throw new FacebookCodeRequired();
+        }
+        codes.consume(account.getId(), Purpose.FACEBOOK, request.code());
+        if (!account.hasVerifiedEmail()) {
+            account.setPasswordHash(randomPasswordHash());
+            account.verifyEmail();
+        }
+        codes.clear(account.getId());
+        account.linkFacebook(profile.subject());
+        return tokenFor(account, TOKEN_TTL);
     }
 
     @PostMapping("/auth/google")

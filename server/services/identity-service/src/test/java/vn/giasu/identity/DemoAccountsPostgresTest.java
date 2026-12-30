@@ -37,6 +37,22 @@ class DemoAccountsPostgresTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired PasswordEncoder encoder;
     @MockitoBean GoogleCredentials google;
+    @MockitoBean vn.giasu.identity.authentication.FacebookCredentials facebook;
+
+    @Test
+    void facebookRequiresInboxProofThenUsesAppScopedId() throws Exception {
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context)
+                .addFilters(context.getBean("springSecurityFilterChain", jakarta.servlet.Filter.class)).build();
+        when(facebook.verify("new")).thenReturn(new vn.giasu.identity.authentication.FacebookCredentials.Profile("1:2", "fb@example.org"));
+        String login = "{\"credential\":\"new\"}";
+        auth(mvc, "/facebook", login).andExpect(jsonPath("$.code").value("ROLE_REQUIRED"));
+        auth(mvc, "/facebook", "{\"credential\":\"new\",\"role\":\"TUTOR\"}")
+                .andExpect(jsonPath("$.code").value("FACEBOOK_CODE_REQUIRED"));
+        setCode("fb@example.org", "FACEBOOK");
+        auth(mvc, "/facebook", "{\"credential\":\"new\",\"code\":\"000000\"}").andExpect(status().isBadRequest());
+        auth(mvc, "/facebook", "{\"credential\":\"new\",\"code\":\"123456\"}").andExpect(status().isOk());
+        auth(mvc, "/facebook", login).andExpect(jsonPath("$.role").value("TUTOR"));
+    }
 
     @Test
     void allDemoAccountsLogInWithTheirRole() throws Exception {
