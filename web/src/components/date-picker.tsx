@@ -15,9 +15,10 @@ const MOVE = "grid size-10 place-items-center rounded-lg text-heading outline-no
 /**
  * A date as dd/MM/yyyy with a Vietnamese month to choose from, whatever the language of the browser (a native date field follows the browser).
  * Values are "YYYY-MM-DD"; today is the business day, so the demo clock counts. Days before min cannot be chosen.
+ * quiet: the label is only for screen readers.
  */
-export function DatePicker({ id, label, value, min, invalid, onChange }: {
-  id: string; label: string; value: string; min: string; invalid?: boolean; onChange: (iso: string) => void;
+export function DatePicker({ id, label, value, min, invalid, quiet, onChange }: {
+  id: string; label: string; value: string; min: string; invalid?: boolean; quiet?: boolean; onChange: (iso: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   /** The day that has the Tab stop; its month is the one shown. */
@@ -37,7 +38,7 @@ export function DatePicker({ id, label, value, min, invalid, onChange }: {
 
   return (
     <div>
-      <label id={`${id}-label`} htmlFor={id} className="mb-2 block text-sm font-semibold text-heading">{label}</label>
+      <label id={`${id}-label`} htmlFor={id} className={quiet ? "sr-only" : "mb-2 block text-sm font-semibold text-heading"}>{label}</label>
       <Popover.Root open={open} onOpenChange={(next) => { if (next) setDay(value < min ? min : value); setOpen(next); }}>
         <Popover.Trigger id={id} aria-labelledby={`${id}-label ${id}`} aria-invalid={invalid || undefined}
           className="flex h-11 w-full items-center justify-between gap-2 rounded-lg border border-input bg-white px-3 text-sm tabular-nums outline-none hover:bg-muted focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive">

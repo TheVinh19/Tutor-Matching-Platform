@@ -159,7 +159,7 @@ Mỗi service là chủ database riêng. Không giả định transaction chung 
 | Người thuê | `/learner/connections`, `/learner/connections/[id]` | Yêu cầu kết nối và trao đổi với gia sư. |
 | Người thuê | `/learner/plans`, `/learner/plans/[id]` | Xem phiên bản kế hoạch, xác nhận và thanh toán. |
 | Người thuê | `/learner/periods`, `/learner/periods/[id]` | Theo dõi nghĩa vụ, gia hạn, đóng kỳ và nhận xét đủ điều kiện. |
-| Người thuê | `/learner/schedule`, `/learner/sessions/[id]` | Lịch học, Meet/liên hệ, yêu cầu đổi lịch, xác nhận/phản đối và báo sự cố. |
+| Người thuê | `/learner/schedule`, `/learner/sessions/[id]` | Thời khóa biểu theo tuần, ngày hoặc danh sách; Meet/liên hệ, yêu cầu đổi lịch, xác nhận/phản đối và báo sự cố. |
 | Người thuê | `/learner/payments`, `/learner/payments/[id]` | Giao dịch, QR cố định số tiền và theo dõi hoàn. |
 | Người thuê | `/learner/cases`, `/learner/cases/[id]`, `/learner/notifications` | Vụ việc, bằng chứng, kháng nghị, quyết định và thông báo liên quan. |
 | Gia sư | `/tutor`, `/tutor/profile` | Tổng quan và khai/cập nhật hồ sơ. |
@@ -167,7 +167,7 @@ Mỗi service là chủ database riêng. Không giả định transaction chung 
 | Gia sư | `/tutor/availability` | Khai/sửa phần lịch còn trống. |
 | Gia sư | `/tutor/connections`, `/tutor/connections/[id]` | Kết nối và trao đổi. |
 | Gia sư | `/tutor/plans`, `/tutor/plans/[id]`, `/tutor/periods`, `/tutor/periods/[id]` | Lập/gửi kế hoạch, gia hạn và theo dõi nghĩa vụ. |
-| Gia sư | `/tutor/schedule`, `/tutor/sessions/[id]` | Lịch dạy, đổi lịch, Meet, giờ thực tế, báo cáo và cam kết bù. |
+| Gia sư | `/tutor/schedule`, `/tutor/sessions/[id]` | Thời khóa biểu theo tuần, ngày hoặc danh sách, kèm lịch rảnh chỉ xem; đổi lịch, Meet, giờ thực tế, báo cáo và cam kết bù. |
 | Gia sư | `/tutor/cases`, `/tutor/cases/[id]` | Báo sự cố, giải trình, bằng chứng và kháng nghị. |
 | Gia sư | `/tutor/earnings`, `/tutor/rank`, `/tutor/reviews`, `/tutor/notifications` | Hai loại khoản hưởng, đối soát, EXP/Hạng, phản hồi nhận xét và thông báo. |
 | Admin | `/admin`, `/admin/accounts` | Tổng quan và xử lý tài khoản theo quyền. |

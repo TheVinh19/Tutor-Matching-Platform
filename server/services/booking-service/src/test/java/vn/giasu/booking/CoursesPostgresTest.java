@@ -134,6 +134,20 @@ class CoursesPostgresTest {
     }
 
     @Test
+    void timetableAsksForHeldSessionsOnPurpose() throws Exception {
+        UUID held = plan("PROPOSED", null);
+        session(held, today.plusDays(1), "08:00", "HELD");
+        session(held, today.plusDays(2), "08:00", "RELEASED");
+        session(plan("CONFIRMED", null), today.plusDays(1), "18:00", "SCHEDULED");
+        String mine = "/api/v1/bookings/sessions/me";
+        for (var who : Map.of(tutor, "TUTOR", learner, "LEARNER").entrySet()) {
+            call(get(mine), who.getKey(), who.getValue(), null).andExpect(jsonPath("$[*].status", contains("SCHEDULED")));
+            call(get(mine + "?includeHeld=true"), who.getKey(), who.getValue(), null).andExpect(jsonPath("$[*].status", contains("HELD", "SCHEDULED")));
+        }
+        call(get(mine + "?includeHeld=true"), UUID.randomUUID(), "LEARNER", null).andExpect(jsonPath("$", hasSize(0)));
+    }
+
+    @Test
     void sessionsInShort() throws Exception {
         UUID running = plan("CONFIRMED", null);
         LocalDate monday = today.plusDays(8 - today.getDayOfWeek().getValue());

@@ -12,7 +12,7 @@ export const NAV: Record<Role, NavGroup[]> = {
     { title: "Học tập", items: [
       { href: "/learner", label: "Tổng quan", icon: LayoutDashboard },
       { href: "/learner/courses", label: "Khóa học của tôi", icon: BookOpen },
-      { href: "/learner/schedule", label: "Lịch học", icon: CalendarDays },
+      { href: "/learner/schedule", label: "Thời khóa biểu", icon: CalendarDays },
       { href: "/learner/requests", label: "Yêu cầu đã gửi", icon: Send },
       { href: "/learner/exams", label: "Bài kiểm tra", icon: ClipboardList },
       { href: "/learner/practice", label: "Tự luyện", icon: Dumbbell },
@@ -29,7 +29,7 @@ export const NAV: Record<Role, NavGroup[]> = {
       { href: "/tutor", label: "Tổng quan", icon: LayoutDashboard },
       { href: "/tutor/courses", label: "Lớp học của tôi", icon: BookOpen },
       { href: "/tutor/requests", label: "Yêu cầu học", icon: Inbox },
-      { href: "/tutor/schedule", label: "Lịch dạy", icon: CalendarDays },
+      { href: "/tutor/schedule", label: "Thời khóa biểu", icon: CalendarDays },
       { href: "/tutor/availability", label: "Lịch rảnh", icon: CalendarClock },
       { href: "/tutor/exams", label: "Khảo thí", icon: ClipboardList },
       { href: "/tutor/income", label: "Thu nhập", icon: Banknote },

@@ -1,5 +1,5 @@
-import { ScheduleView } from "@/features/booking/schedule-view";
+import { TimetableView } from "@/features/booking/timetable/timetable-view";
 
 export default function Page() {
-  return <ScheduleView role="TUTOR" />;
+  return <TimetableView role="TUTOR" />;
 }

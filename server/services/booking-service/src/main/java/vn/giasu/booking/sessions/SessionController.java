@@ -69,15 +69,17 @@ class SessionController {
 
     @GetMapping("/api/v1/bookings/sessions/me")
     @PreAuthorize("hasAnyRole('LEARNER', 'TUTOR')")
-    List<Session> mine(@AuthenticationPrincipal Jwt jwt,
+    List<Session> mine(@AuthenticationPrincipal Jwt jwt, @RequestParam(defaultValue = "false") boolean includeHeld,
                        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
                        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
         LocalDate start = from != null ? from : Schedule.today().minusDays(7);
         LocalDate end = to != null ? to : Schedule.today().plusDays(60);
         String column = "TUTOR".equals(jwt.getClaimAsString("role")) ? "tutor_id" : "learner_id";
-        return jdbc.sql(Plans.SESSION_SELECT + " WHERE " + column + " = :me AND status NOT IN ('HELD', 'RELEASED', 'CHANGE_HELD')"
+        return jdbc.sql(Plans.SESSION_SELECT + " WHERE " + column + " = :me AND status NOT IN ('RELEASED', 'CHANGE_HELD')"
+                        + " AND (:held OR status <> 'HELD')"
                         + " AND start_at >= :from AND start_at < :to ORDER BY start_at")
                 .param("me", Plans.caller(jwt))
+                .param("held", includeHeld)
                 .param("from", start.atStartOfDay(Schedule.ZONE).toOffsetDateTime())
                 .param("to", end.plusDays(1).atStartOfDay(Schedule.ZONE).toOffsetDateTime())
                 .query(Session.class).list();

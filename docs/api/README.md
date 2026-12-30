@@ -147,7 +147,7 @@ Duyệt hồ sơ `POST /api/v1/tutors/admin/profiles/{id}/approve` nhận thêm 
 | GET | `/api/v1/bookings/plans/{id}/learner-avatar` | TUTOR của kế hoạch | Ảnh đại diện học sinh (JPEG), cùng điều kiện trạng thái với `contact`; chưa có ảnh → `404 PHOTO_NOT_FOUND` |
 | POST | `/api/v1/bookings/plans/{id}/reject` | TUTOR | `{reason}`, chỉ REQUESTED |
 | POST | `/api/v1/bookings/plans/{id}/cancel` | LEARNER chủ đơn | REQUESTED/PROPOSED, giải phóng lịch giữ |
-| GET | `/api/v1/bookings/sessions/me?from=&to=` | LEARNER/TUTOR | mặc định −7 đến +60 ngày |
+| GET | `/api/v1/bookings/sessions/me?from=&to=&includeHeld=` | LEARNER/TUTOR | mặc định −7 đến +60 ngày, `to` tính cả ngày đó. `includeHeld=true` thêm buổi `HELD` đang giữ chỗ chờ thanh toán (thời khóa biểu dùng); mặc định không có |
 | GET | `/api/v1/bookings/sessions/me/moves` | LEARNER/TUTOR | mọi lần dời riêng từng buổi trong các kỳ của người gọi, cũ trước, `{sessionId,fromStart,movedAt}` như `moves` của một kế hoạch. Trang lịch gọi một lần cho mọi buổi. Không gồm đổi giờ hằng tuần |
 | GET | `/api/v1/bookings/sessions/{id}` | 2 bên hoặc ADMIN | |
 | PUT | `/api/v1/bookings/sessions/{id}/meet-link` | TUTOR | `{meetLink}` https, chỉ đổi buổi đó, báo Người thuê |
