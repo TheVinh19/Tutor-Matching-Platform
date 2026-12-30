@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { ErrorBox, useAction } from "@/components/common";
 import { useResendWait } from "@/hooks/use-resend-wait";
 import { ApiError } from "@/lib/api";
+import { RoleChoice, type RegistrationRole as Role } from "./register-form";
 import { postAuth } from "./auth-client";
 
 type GoogleIdentity = {
@@ -20,9 +21,9 @@ type Facebook = {
 };
 
 type Provider = "google" | "facebook";
-type Role = "TUTOR" | "LEARNER";
 
-export function SocialLogin({ clientId, appId, onLogin }: { clientId?: string; appId?: string; onLogin: (home: string) => void }) {
+
+export function SocialLogin({ clientId, appId, onLogin, role, onChange }: { role: Role; onChange?: (role: Role) => void; clientId?: string; appId?: string; onLogin: (home: string) => void }) {
   const container = useRef<HTMLDivElement>(null);
   const [facebook, setFacebook] = useState<Facebook>();
   const [challenge, setChallenge] = useState<{ provider: Provider; token: string; role?: Role; step: "role" | "code" }>();
@@ -104,11 +105,12 @@ export function SocialLogin({ clientId, appId, onLogin }: { clientId?: string; a
         </p>}
       </div>
       {pending && <p role="status">Đang xác thực…</p>}
-      {challenge?.step === "role" && <fieldset disabled={pending} className="grid grid-cols-2 gap-2">
-        <legend className="mb-2 font-medium">Chọn vai trò cho tài khoản mới</legend>
-        <Button variant="outline" onClick={() => signIn(challenge.provider, challenge.token, "LEARNER")}>Học sinh</Button>
-        <Button variant="outline" onClick={() => signIn(challenge.provider, challenge.token, "TUTOR")}>Gia sư</Button>
-      </fieldset>}
+      {challenge?.step === "role" && <>
+        {onChange && <RoleChoice role={role} onChange={onChange} pending={pending} />}
+        <Button className="h-auto min-h-10 whitespace-normal" disabled={pending} onClick={() => signIn(challenge.provider, challenge.token, role)}>
+          {role === "TUTOR" ? "Tạo tài khoản gia sư" : "Tạo tài khoản học sinh"} với {challenge.provider === "google" ? "Google" : "Facebook"}
+        </Button>
+      </>}
       {challenge?.step === "code" && <form className="grid gap-3" onSubmit={(e) => {
         e.preventDefault();
         signIn(challenge.provider, challenge.token, challenge.role, code);

@@ -18,7 +18,7 @@ export function PublicHeader({ account, demoPassword = null, facebookAppId, goog
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   // Signed-in users get redirected away from /register, so the link is only for guests.
-  const links: [string, string][] = [["/", "Trang chủ"], ["/tutors", "Tìm gia sư"], ...(account ? [] : [["/register", "Trở thành gia sư"] as [string, string]])];
+  const links: [string, string][] = [["/", "Trang chủ"], ["/tutors", "Tìm gia sư"], ...(account ? [] : [["/register?role=TUTOR", "Trở thành gia sư"] as [string, string]])];
   const active = activeHref(pathname, links.map(([href]) => href));
   const close = () => setOpen(false);
 

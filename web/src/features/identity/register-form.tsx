@@ -8,15 +8,37 @@ import { emailPage, postAuth } from "./auth-client";
 
 const ROLES = [
   { value: "LEARNER", label: "Học sinh", hint: "Tìm gia sư và đặt lịch học" },
-  { value: "TUTOR", label: "Gia sư", hint: "Khai hồ sơ, chờ duyệt rồi nhận học sinh" },
+  { value: "TUTOR", label: "Gia sư", hint: "Tạo hồ sơ để nhận lớp" },
 ] as const;
 
-export function RegisterForm() {
+export type RegistrationRole = typeof ROLES[number]["value"];
+type RoleProps = { role: RegistrationRole; onChange: (role: RegistrationRole) => void };
+
+export function RoleChoice({ role, onChange, pending }: RoleProps & { pending: boolean }) {
+  return (
+    <fieldset disabled={pending} className="grid gap-2">
+      <legend className="mb-1 text-sm font-medium">Loại tài khoản mới</legend>
+      <div className="grid grid-cols-2 gap-2">
+        {ROLES.map((r) => (
+          <label key={r.value} className="flex cursor-pointer items-start gap-2 rounded-lg border p-3 hover:border-primary has-checked:border-primary has-checked:bg-accent">
+            <input type="radio" name="role" value={r.value} checked={role === r.value}
+              onChange={() => onChange(r.value)} className="mt-0.5 size-4 shrink-0 accent-primary" />
+            <span className="grid gap-1 text-sm font-semibold">
+              {r.label}
+              <span className="text-xs font-normal text-muted-foreground">{r.hint}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+export function RegisterForm({ role, onChange }: RoleProps) {
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [role, setRole] = useState<"LEARNER" | "TUTOR">("LEARNER");
   const { pending, error, run } = useAction();
 
   const submit = () => run(async () => {
@@ -27,18 +49,7 @@ export function RegisterForm() {
 
   return (
     <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-      <fieldset className="grid gap-2">
-        <legend className="mb-1 text-sm font-medium">Bạn là</legend>
-        <div className="grid grid-cols-2 gap-2">
-          {ROLES.map((r) => (
-            <Button key={r.value} type="button" variant={role === r.value ? "default" : "outline"} aria-pressed={role === r.value}
-              className="h-auto flex-col items-start gap-0.5 py-2 text-left whitespace-normal" onClick={() => setRole(r.value)}>
-              <span className="font-semibold">{r.label}</span>
-              <span className="text-xs font-normal opacity-80">{r.hint}</span>
-            </Button>
-          ))}
-        </div>
-      </fieldset>
+      <RoleChoice role={role} onChange={onChange} pending={pending} />
       <div className="grid gap-1.5">
         <Label htmlFor="email">Email</Label>
         <Input id="email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
@@ -60,7 +71,7 @@ export function RegisterForm() {
         <Input id="confirm" type="password" autoComplete="new-password" required value={confirm} onChange={(e) => setConfirm(e.target.value)} />
       </div>
       <ErrorBox error={error} />
-      <Button type="submit" size="lg" disabled={pending}>{pending ? "Đang tạo…" : "Đăng ký"}</Button>
+      <Button type="submit" size="lg" disabled={pending}>{pending ? "Đang tạo…" : role === "TUTOR" ? "Tạo tài khoản gia sư" : "Tạo tài khoản học sinh"}</Button>
     </form>
   );
 }

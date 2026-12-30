@@ -3,7 +3,7 @@ import { Logo } from "@/components/layout/logo";
 
 const COLUMNS: [string, [string, string][]][] = [
   ["Khám phá", [["/", "Trang chủ"], ["/tutors", "Tìm gia sư"], ["/help", "Trợ giúp"]]],
-  ["Tài khoản", [["/login", "Đăng nhập"], ["/register", "Đăng ký"], ["/register", "Trở thành gia sư"]]],
+  ["Tài khoản", [["/login", "Đăng nhập"], ["/register", "Đăng ký"], ["/register?role=TUTOR", "Trở thành gia sư"]]],
 ];
 
 export function SiteFooter() {

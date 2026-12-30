@@ -11,28 +11,37 @@ import { ApiError } from "@/lib/api";
 import { Eye, EyeOff } from "lucide-react";
 import { emailPage, postAuth } from "./auth-client";
 import { SocialLogin } from "./social-login";
-import { RegisterForm } from "./register-form";
+import { RegisterForm, type RegistrationRole } from "./register-form";
 
-const DEMO_ACCOUNTS = [
-  { email: "admin@demo.giasu.vn", label: "Quản trị viên" },
-  { email: "support@demo.giasu.vn", label: "Nhân viên CSKH" },
-  { email: "tutor1@demo.giasu.vn", label: "Gia sư 1 · đã duyệt" },
-  { email: "tutor2@demo.giasu.vn", label: "Gia sư 2 · chờ duyệt" },
-  { email: "learner1@demo.giasu.vn", label: "Học sinh 1 · có lịch" },
-  { email: "learner2@demo.giasu.vn", label: "Học sinh 2 · trống" },
-];
+const DEMO_ACCOUNTS = {
+  "Học sinh": [
+    { email: "learner1@demo.giasu.vn", label: "Học sinh 1 · có lịch" },
+    { email: "learner2@demo.giasu.vn", label: "Học sinh 2 · trống" },
+  ],
+  "Gia sư": [
+    { email: "tutor1@demo.giasu.vn", label: "Gia sư 1 · đã duyệt" },
+    { email: "tutor2@demo.giasu.vn", label: "Gia sư 2 · chờ duyệt" },
+  ],
+  "Nội bộ": [
+    { email: "support@demo.giasu.vn", label: "Nhân viên CSKH" },
+    { email: "admin@demo.giasu.vn", label: "Quản trị viên" },
+  ],
+};
 
 /** Only same-site relative paths, so ?next= cannot redirect to another site. */
 function safeNext(next: string | null) {
   return next && next.startsWith("/") && !next.startsWith("//") ? next : null;
 }
 
-export function LoginForm({ demoPassword, facebookAppId, googleClientId, inDialog, register = false, next: nextOverride }: {
-  demoPassword: string | null; facebookAppId?: string; googleClientId?: string; inDialog?: boolean; register?: boolean; next?: string;
+export function LoginForm({ demoPassword, facebookAppId, googleClientId, inDialog, register, next: nextOverride }: {
+  demoPassword: string | null; facebookAppId?: string; googleClientId?: string; inDialog?: boolean; register?: RegistrationRole; next?: string;
 }) {
   const params = useSearchParams();
   const next = safeNext(nextOverride ?? params.get("next"));
-  const [creating, setCreating] = useState(register);
+  const [dialogRegister, setDialogRegister] = useState(false);
+  const creating = inDialog ? dialogRegister : !!register;
+  const [role, setRole] = useState<RegistrationRole>(register ?? "LEARNER");
+  const [demoGroup, setDemoGroup] = useState<keyof typeof DEMO_ACCOUNTS>("Học sinh");
   const Heading = inDialog ? "h2" : "h1";
   // Unique ids: the header popup and the /login page form can be on screen together.
   const id = useId();
@@ -63,21 +72,28 @@ export function LoginForm({ demoPassword, facebookAppId, googleClientId, inDialo
     <div className="grid gap-4">
       <Card className={inDialog ? "rounded-none py-0 ring-0" : undefined}>
         <CardHeader className={inDialog ? "px-0" : undefined}>
-          {inDialog && <div className="mb-4 flex border-b">
-            {[true, false].map((create) => (
-              <button key={String(create)} type="button" aria-pressed={creating === create}
-                onClick={() => setCreating(create)}
-                className="flex-1 rounded-t-lg border-b-2 border-transparent bg-muted py-3 font-medium text-muted-foreground hover:text-primary aria-pressed:border-primary aria-pressed:bg-card aria-pressed:text-primary">
-                {create ? "Đăng ký" : "Đăng nhập"}
-              </button>
-            ))}
-          </div>}
+          <div className="mb-3 flex border-b text-center text-sm font-semibold">
+            {[false, true].map((create) => {
+              const label = create ? "Đăng ký" : "Đăng nhập";
+              const selected = creating === create;
+              const style = selected
+                ? "flex-1 border-b-2 border-primary py-3 text-primary"
+                : "flex-1 border-b-2 border-transparent py-3 text-muted-foreground hover:text-primary";
+              return inDialog ? (
+                <button key={label} type="button" aria-pressed={selected} className={style}
+                  onClick={() => setDialogRegister(create)}>{label}</button>
+              ) : (
+                <Link key={label} href={create ? "/register" : "/login"} aria-current={selected ? "page" : undefined}
+                  className={style}>{label}</Link>
+              );
+            })}
+          </div>
           <CardTitle><Heading className="text-center text-xl font-bold text-heading">
             {creating ? "Tạo tài khoản Lumi" : "Đăng nhập vào Lumi"}
           </Heading></CardTitle>
         </CardHeader>
         <CardContent className={inDialog ? "px-0" : undefined}>
-          {creating ? <RegisterForm /> : (
+          {creating ? <RegisterForm role={role} onChange={setRole} /> : (
             <form className="grid gap-4" onSubmit={(ev) => { ev.preventDefault(); void login(email, password); }}>
               <div className="grid gap-1.5">
                 <Label htmlFor={`${id}-login`}>Tên đăng nhập hoặc email</Label>
@@ -103,23 +119,26 @@ export function LoginForm({ demoPassword, facebookAppId, googleClientId, inDialo
               {error && <Link href="/help" className="text-center text-sm font-medium text-primary hover:underline">Xem trợ giúp và cách liên hệ</Link>}
             </form>
           )}
-          <SocialLogin key={String(creating)} clientId={googleClientId} appId={facebookAppId} onLogin={finishLogin} />
-          {!inDialog && <p className="mt-4 text-center text-sm text-muted-foreground">
-            {creating ? "Đã có tài khoản? " : "Chưa có tài khoản? "}
-            <Link href={creating ? "/login" : "/register"} className="font-medium text-primary hover:underline">{creating ? "Đăng nhập" : "Đăng ký"}</Link>
-          </p>}
+          <SocialLogin role={role} onChange={creating ? undefined : setRole} key={String(creating)} clientId={googleClientId} appId={facebookAppId} onLogin={finishLogin} />
         </CardContent>
       </Card>
       {!creating && <details className="border-t pt-3">
         <summary className="cursor-pointer text-center text-sm font-medium text-primary">Tài khoản demo</summary>
-        <Card className="border-primary/30 bg-accent/40">
+        <Card className="mt-3 gap-3 bg-page">
           <CardHeader>
+            <div role="group" aria-label="Nhóm tài khoản demo" className="flex gap-1">
+              {Object.keys(DEMO_ACCOUNTS).map((group) => (
+                <Button key={group} type="button" size="sm" className="flex-1 px-1"
+                  variant={demoGroup === group ? "default" : "outline"} aria-pressed={demoGroup === group}
+                  onClick={() => setDemoGroup(group as keyof typeof DEMO_ACCOUNTS)}>{group}</Button>
+              ))}
+            </div>
             <CardDescription>
               {demoPassword ? "Bấm để đăng nhập nhanh." : "Bấm để điền email, rồi nhập mật khẩu demo (DEMO_PASSWORD)."}
             </CardDescription>
           </CardHeader>
           <CardContent className="grid gap-2">
-            {DEMO_ACCOUNTS.map((a) => (
+            {DEMO_ACCOUNTS[demoGroup].map((a) => (
               <Button key={a.email} variant="outline" className="h-auto flex-wrap justify-between bg-background py-2" disabled={pending}
                 onClick={() => (demoPassword ? void login(a.email, demoPassword) : setEmail(a.email))}>
                 <span className="font-medium">{a.label}</span>

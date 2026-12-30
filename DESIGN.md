@@ -46,8 +46,8 @@ Class Tailwind phải viết tĩnh. Cần đổi theo dữ liệu thì dùng map
 
 | Khu | Khung | Ghi chú |
 |---|---|---|
-| Công khai (`(public)`) | `PublicHeader` + `SiteFooter` | Nội dung `max-w-6xl px-4`. "Đăng nhập" mở popup (`LoginDialog`) một cột với hai tab Đăng ký / Đăng nhập, nút Google và Facebook phía dưới biểu mẫu email. Tài khoản demo nằm trong mục thu gọn. |
-| Đăng nhập, đăng ký (`(auth)`) | `PublicHeader loginLink` + 2 cột từ 1024px | `/login` giữ cho các lần chuyển hướng từ trang cần đăng nhập. |
+| Công khai (`(public)`) | `PublicHeader` + `SiteFooter` | Nội dung `max-w-6xl px-4`. "Đăng nhập" mở popup (`LoginDialog`) một cột với hai tab Đăng nhập / Đăng ký, nút Google và Facebook phía dưới biểu mẫu email. Tài khoản demo chia nhóm trong mục thu gọn, mặc định mở nhóm Học sinh. |
+| Đăng nhập, đăng ký (`(auth)`) | `PublicHeader loginLink` + 2 cột từ 1024px | `/login` và `/register` giữ cùng thứ tự tab với popup. Đăng ký mặc định chọn Học sinh. “Trở thành gia sư” mở `/register?role=TUTOR`. Nút tạo tài khoản ghi rõ vai trò đang chọn. |
 | Workspace (`(workspace)`) | `WorkspaceShell` | Sidebar 240px từ 1024px; dưới 1024px dùng nút "Mở menu". Menu khai báo trong `components/layout/nav-config.ts`. Nội dung `max-w-6xl`. |
 | Xử lý yêu cầu hỗ trợ (`/support/tickets`) | `WorkspaceShell`, dùng hết chiều ngang | Từ 1280px ba cột: danh sách 320px, hội thoại, thông tin 320px. Từ 1024px hai cột, thông tin mở bằng nút "Thông tin". Dưới 1024px từng màn một. Đang mở gì nằm trong URL (`?view=&id=`). |
 
