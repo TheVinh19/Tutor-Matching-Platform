@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { MyTicket, Notice, Plan, Session, SlotChange } from "@/types/api";
+import type { ExamView, MyTicket, Notice, Plan, Session, SlotChange } from "@/types/api";
 import { bucketOf, groupNotices, markRead, mergeNotices, readable, refreshNotices, withNames } from "./notices.ts";
 import { linkOf, liveTodos, type Live } from "./todos.ts";
 
@@ -73,6 +73,14 @@ test("the to-do list goes by how things stand, not by notices", () => {
   const unpaid = { ...live, changes: [change({ status: "AWAITING_PAYMENT" })] };
   assert.equal(liveTodos(unpaid, "LEARNER", NOW, () => "Toán").find((t) => t.key === "SLOT:c")?.href, "/learner/plans/on/slot-changes/c");
   assert.equal(liveTodos(unpaid, "TUTOR", NOW, () => "Toán").some((t) => t.key === "SLOT:c"), false);
+});
+
+test("exams to do and essays to grade are on the to-do list", () => {
+  const exam = (id: string, state: ExamView["state"], dueAt: string | null = null) => ({ exam: { id, title: id, dueAt }, attempt: null, state }) as ExamView;
+  const none = { plans: [], sessions: [], changes: [], tickets: [] };
+  const mine = [exam("later", "SCHEDULED"), exam("any", "OPEN"), exam("due", "OPEN", "2026-12-31T00:00:00Z"), exam("sent", "GRADING"), exam("missed", "MISSED")];
+  assert.deepEqual(liveTodos({ ...none, exams: mine }, "LEARNER", NOW, () => "").map((t) => t.href), ["/learner/exams/due", "/learner/exams/any"]);
+  assert.deepEqual(liveTodos({ ...none, exams: [exam("sent", "GRADING")] }, "TUTOR", NOW, () => "").map((t) => t.href), ["/tutor/exams/sent"]);
 });
 
 test("a notice asks to pay or answer only while that is still open", () => {

@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   Bell, CalendarClock, CalendarDays, CalendarX, CheckCheck, ChevronDown, ClipboardList, GraduationCap, LifeBuoy, ReceiptText, Repeat, Scale, UserRound, type LucideIcon,
@@ -8,16 +9,15 @@ import { Empty, ErrorBox, PageTitle, Skeleton, TabBar, useAction } from "@/compo
 import { Button, buttonVariants } from "@/components/ui/button";
 import type { Role } from "@/features/booking/plan/session-state";
 import { useCatalog } from "@/features/tutors/catalog";
-import { useLoad } from "@/hooks/use-load";
-import { useNow } from "@/hooks/use-now";
 import { api, fmtClock, fmtDateTime } from "@/lib/api";
 import { appNow } from "@/lib/app-time";
-import { fmtShift } from "@/lib/demo-time";
 import { cn } from "@/lib/utils";
-import type { MyTicket, Notice, Plan, Session, SlotChange } from "@/types/api";
+import type { Notice } from "@/types/api";
 import { bucketOf, BUCKETS, groupNotices, markRead, mergeNotices, readable, refreshNotices, withNames, type NoticeGroup } from "./notices";
-import { linkOf, liveTodos, type Live } from "./todos";
+import { TodoList } from "./todo-list";
+import { linkOf, type Live } from "./todos";
 import { useUnread } from "./unread";
+import { useLive } from "./use-live";
 
 const PAGE = 50; // of notification-service
 type Tab = "ALL" | "UNREAD" | "TODO";
@@ -83,7 +83,8 @@ function useNotices(unreadOnly: boolean) {
 
 export function NotificationsView({ base }: { base: "/learner" | "/tutor" }) {
   const role: Role = base === "/tutor" ? "TUTOR" : "LEARNER";
-  const [tab, setTab] = useState<Tab>("ALL");
+  const asked = useSearchParams().get("tab");
+  const [tab, setTab] = useState<Tab>(asked === "can-xu-ly" ? "TODO" : "ALL");
   const { unread, setUnread } = useUnread();
   // Counts up when the number of unread notices changed by itself, not by a mark made here: the page is behind then.
   const [news, setNews] = useState(0);
@@ -99,19 +100,10 @@ export function NotificationsView({ base }: { base: "/learner" | "/tutor" }) {
     if (count !== expected) setNews((was) => was + 1);
   };
   const { subject, level } = useCatalog();
-  const now = useNow();
-  // How things stand now. A notice only tells how they stood when it was sent.
-  const plans = useLoad<Plan[]>("/v1/bookings/plans/me");
-  const sessions = useLoad<Session[]>("/v1/bookings/sessions/me?from=2000-01-01&to=2100-01-01");
-  const changes = useLoad<SlotChange[]>("/v1/bookings/slot-changes/me");
-  const tickets = useLoad<MyTicket[]>("/v1/care/tickets/me");
+  const { live, now, todos, error: liveError, reload: reloadLive } = useLive(role);
   const name = (s: string, l: string) => `${subject(s)} ${level(l)}`;
-  const live: Live | null = plans.data && sessions.data && changes.data ? { plans: plans.data, sessions: sessions.data, changes: changes.data, tickets: tickets.data ?? [] } : null;
-  const todos = live && liveTodos(live, role, now, (p) => name(p.subjectCode, p.levelCode));
-  const reloadLive = () => { void plans.reload(); void sessions.reload(); void changes.reload(); void tickets.reload(); };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- only news asks again
   useEffect(() => { if (news) reloadLive(); }, [news]);
-  const liveError = plans.error ?? sessions.error ?? changes.error ?? tickets.error;
 
   return (
     <>
@@ -123,20 +115,7 @@ export function NotificationsView({ base }: { base: "/learner" | "/tutor" }) {
           {liveError && <ErrorBox error={liveError} onRetry={reloadLive} />}
           {!todos && !liveError && <Loading />}
           {todos && !todos.length && !liveError && <Empty>Bạn không có việc nào cần xử lý.</Empty>}
-          {!!todos?.length && (
-            <ul className="divide-y overflow-hidden rounded-xl border bg-card">
-              {todos.map((t) => (
-                <li key={t.key} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-                  <div className="grid min-w-0 flex-1 basis-64 gap-0.5 text-sm">
-                    <p className="font-medium">{t.text}</p>
-                    {t.deadline && <p className="text-muted-foreground">Hạn {fmtDateTime(t.deadline)}{Date.parse(t.deadline) > now && ` (còn ${fmtShift((Date.parse(t.deadline) - now) / 1000)})`}. {t.after}</p>}
-                    {!t.deadline && t.after && <p className="text-muted-foreground">{t.after}</p>}
-                  </div>
-                  <Link href={t.href} className={buttonVariants({ size: "sm" })}>{t.label}</Link>
-                </li>
-              ))}
-            </ul>
-          )}
+          {!!todos?.length && <TodoList todos={todos} now={now} />}
         </div>
       )}
     </>

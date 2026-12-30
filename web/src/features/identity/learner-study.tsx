@@ -2,10 +2,11 @@
 import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Empty, ErrorBox, Skeleton, StatusBadge } from "@/components/common";
-import { MODE_LABEL, PLAN_STATUS, STARTED_PLAN, CLOSED_PLAN } from "@/config/labels";
+import { MODE_LABEL, planLabel, STARTED_PLAN, CLOSED_PLAN } from "@/config/labels";
 import { ExamStateBadge } from "@/features/assessment/learner-exams";
 import { useCatalog } from "@/features/tutors/catalog";
 import { useLoad } from "@/hooks/use-load";
+import { useNow } from "@/hooks/use-now";
 import { fmtDate } from "@/lib/api";
 import type { ExamView, Plan } from "@/types/api";
 
@@ -16,6 +17,7 @@ export function LearnerStudy() {
   const plans = useLoad<Plan[]>("/v1/bookings/plans/me");
   const exams = useLoad<ExamView[]>("/v1/assessments/exams/me");
   const { subjectLevel } = useCatalog();
+  const now = useNow();
   const running = plans.data?.filter((p) => STARTED_PLAN.includes(p.status) && !CLOSED_PLAN.includes(p.status));
   const done = exams.data?.filter((v) => v.state === "SUBMITTED")
     .sort((a, b) => (b.attempt?.submittedAt ?? "").localeCompare(a.attempt?.submittedAt ?? "")).slice(0, 5);
@@ -33,7 +35,7 @@ export function LearnerStudy() {
                 <span className="font-medium">{subjectLevel(p)} · {MODE_LABEL[p.mode]}</span>
                 <span className="text-muted-foreground">{fmtDate(p.startDate)} – {fmtDate(p.endDate)}</span>
               </span>
-              <StatusBadge value={PLAN_STATUS[p.status]} />
+              <StatusBadge value={planLabel(p, "LEARNER", now)} />
             </Link>
           ))}
         </CardContent>
