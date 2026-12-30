@@ -132,21 +132,24 @@ export function conflictText(details: unknown): string {
 
 type Position = Pick<RequestState, "step" | "reached" | "draft">;
 /** What an expired session interrupted, or null when nothing usable is stored. Whether the times are still free is checked when the dialog opens. */
-function restored(stored: unknown, fresh: Position, tutor: PublicTutor, earliest: string, renew: boolean): Position | null {
+function restored(stored: unknown, fresh: Position, tutor: PublicTutor, earliest: string, renew: boolean): Position & Pick<RequestState, "error"> | null {
   const { draft: old, reached } = (stored ?? {}) as Partial<Position>;
   if (!old || !PER_WEEK.includes(old.perWeek) || !WEEKS.includes(old.weeks) || typeof old.startDate !== "string" || !Array.isArray(old.picked)) return null;
   const clock = /^\d\d:\d\d$/;
   if (!old.picked.every((b) => DAY_LABEL[b?.dayOfWeek] && clock.test(b.startTime) && clock.test(b.endTime))) return null;
   const subject = tutor.subjects.find((s) => s.subjectCode === old.subject?.subjectCode && s.levelCode === old.subject?.levelCode) ?? null;
+  const mode = modesOf(tutor).find((m) => m === old.mode) ?? null;
+  // A choice the tutor has dropped is asked again, never swapped for the one that is left.
+  const dropped = renew ? [] : [old.subject && !subject && "môn và cấp học", old.mode && !mode && "hình thức học"].filter(Boolean);
   const draft: Draft = {
     perWeek: old.perWeek, weeks: old.weeks, startDate: old.startDate, picked: old.picked,
     ...(renew ? { subject: fresh.draft.subject, mode: fresh.draft.mode }
-      : { subject: subject ?? fresh.draft.subject, mode: modesOf(tutor).find((m) => m === old.mode) ?? fresh.draft.mode }),
+      : { subject: old.subject ? subject : fresh.draft.subject, mode: old.mode ? mode : fresh.draft.mode }),
   };
   // Not straight to the review: it shows the picks as they are, so the calendar has to check them first.
   const upTo = Math.min(3, Math.max(fresh.step, Number(reached) || 1)) as Step;
   const step = ([1, 2] as const).find((n) => n >= fresh.step && n < upTo && problem(n, { draft, free: { kind: "none" } }, earliest)) ?? upTo;
-  return { step, reached: step, draft };
+  return { step, reached: step, draft, error: dropped.length ? `Gia sư không còn nhận ${dropped.join(", ")} bạn đã chọn. Hãy chọn lại.` : null };
 }
 
 /**

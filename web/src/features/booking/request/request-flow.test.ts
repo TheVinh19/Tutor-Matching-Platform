@@ -452,6 +452,23 @@ test("a draft survives the page, for the same account, tutor and operation only,
   assert.equal(store.size, 0);
 });
 
+test("a subject or mode the tutor has dropped is asked again, not swapped for the one left", async () => {
+  useTab(tab);
+  await toReview(start({ draftKey: "k" }).flow); // TOAN THPT, ONLINE
+  const back = (tutor: Partial<typeof TUTOR>) => start({ draftKey: "k", tutor: { ...TUTOR, ...tutor } }).flow.state();
+
+  const subject = back({ subjects: [TUTOR.subjects[0]] });
+  assert.deepEqual([subject.step, subject.reached, subject.draft.subject, subject.draft.mode], [1, 1, null, "ONLINE"]);
+  assert.match(subject.error ?? "", /môn và cấp học bạn đã chọn/);
+
+  const mode = start({ draftKey: "k", tutor: { ...TUTOR, teachingMode: "OFFLINE" } }).flow.state();
+  assert.deepEqual([mode.step, mode.draft.subject?.levelCode, mode.draft.mode], [1, "THPT", null]);
+  assert.match(mode.error ?? "", /hình thức học bạn đã chọn/);
+
+  assert.equal(back({}).error, null);
+  store.clear();
+});
+
 test("a stored draft that makes no sense, or a tab that stores nothing, starts empty", async () => {
   useTab(tab);
   for (const bad of ["{", "7", "{}", JSON.stringify({ draft: { perWeek: 99, weeks: 4, startDate: "x", picked: [] } }), JSON.stringify({ reached: 3, draft: { perWeek: 2, weeks: 4, startDate: TOMORROW, picked: [null] } })]) {

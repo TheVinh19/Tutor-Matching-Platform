@@ -46,7 +46,7 @@ Class Tailwind phải viết tĩnh. Cần đổi theo dữ liệu thì dùng map
 
 | Khu | Khung | Ghi chú |
 |---|---|---|
-| Công khai (`(public)`) | `PublicHeader` + `SiteFooter` | Nội dung `max-w-6xl px-4`. "Đăng nhập" mở popup (`LoginDialog`) một cột, dùng cùng khối `LoginForm` với `/login` và `/register`. Tài khoản demo chia nhóm trong mục thu gọn, mặc định mở nhóm Học sinh. |
+| Công khai (`(public)`) | `PublicHeader` + `SiteFooter` | Nội dung `max-w-6xl px-4`. Link đăng nhập, đăng ký ở header và footer giữ trang đang xem (`useHere`). "Đăng nhập" mở popup (`LoginDialog`) một cột, dùng cùng khối `LoginForm` với `/login` và `/register`. Tài khoản demo chia nhóm trong mục thu gọn, mặc định mở nhóm Học sinh. |
 | Đăng nhập, đăng ký (`(auth)`) | `PublicHeader loginLink` + 2 cột từ 1024px | Mỗi lúc chỉ hiện một bước: biểu mẫu, đang xác thực, xác nhận tạo tài khoản, nhập mã Facebook, hoặc báo tài khoản có vai trò khác. Biểu mẫu mật khẩu đứng trên, Google và Facebook ở dưới. Không có ô chọn vai trò: `/register` là học sinh, `/register?role=TUTOR` là gia sư, tiêu đề và nút ghi rõ vai trò. Link giữa các trang tạo bằng `authLink` để giữ `next`; trang đến sau khi đăng nhập do `landing` quyết định (`features/identity/auth-flow.ts`). |
 | Workspace (`(workspace)`) | `WorkspaceShell` | Sidebar 240px từ 1024px; dưới 1024px dùng nút "Mở menu". Menu khai báo trong `components/layout/nav-config.ts`. Nội dung `max-w-6xl`. |
 | Xử lý yêu cầu hỗ trợ (`/support/tickets`) | `WorkspaceShell`, dùng hết chiều ngang | Từ 1280px ba cột: danh sách 320px, hội thoại, thông tin 320px. Từ 1024px hai cột, thông tin mở bằng nút "Thông tin". Dưới 1024px từng màn một. Đang mở gì nằm trong URL (`?view=&id=`). |
@@ -59,7 +59,7 @@ Breakpoint: dưới 768px một cột, `px-4`; từ 768px `px-6`; từ 1024px hi
 |---|---|---|
 | `PageTitle` | `components/common.tsx` | Tiêu đề trang workspace, hành động chính bên phải. |
 | `ProfileHeader` | `components/profile-header.tsx` | Đầu trang hồ sơ của chính người dùng: chữ cái đầu, tên là `h1`, mô tả, badge. Dùng thay `PageTitle`. |
-| `AccountMenu` | `components/layout/account-menu.tsx` | Menu tài khoản ở góc phải. Đăng xuất xóa phần chưa gửi được lên máy chủ của tài khoản đó khỏi trình duyệt (`lib/keep.ts`), nên hỏi lại khi còn phần như vậy. Chỉ xóa và rời trang khi máy chủ xác nhận đã đăng xuất (`lib/logout.ts`); chưa được thì ở lại trang và báo lỗi. Phần hỏi lại nằm trong `useSignOut` (`components/layout/sign-out.tsx`), dùng chung với nút "Đổi sang tài khoản khác" ở `BookingCard`. |
+| `AccountMenu` | `components/layout/account-menu.tsx` | Menu tài khoản ở góc phải. Đăng xuất xóa phần chưa gửi được lên máy chủ của tài khoản đó khỏi trình duyệt (`lib/keep.ts`), nên hỏi lại khi còn phần như vậy. Ngoại lệ: bản nháp đặt lịch bị xóa mà không hỏi, vì nó chỉ được giữ trong tab đang mở và chọn lại mất khoảng một phút. Chỉ xóa và rời trang khi máy chủ xác nhận đã đăng xuất (`lib/logout.ts`); chưa được thì ở lại trang và báo lỗi. Phần hỏi lại nằm trong `useSignOut` (`components/layout/sign-out.tsx`), dùng chung với nút "Đổi sang tài khoản khác" ở `BookingCard`. |
 | `StatCard` | `components/common.tsx` | Thẻ số liệu pastel; có `href` thì cả thẻ là link. |
 | `TabBar` | `components/common.tsx` | Hàng tab trong một trang; tab đang chọn là nút đặc. Nơi dùng tự dựng phần nội dung. |
 | `Modal` | `components/modal.tsx` | Hộp thoại có tiêu đề, nội dung cuộn bên trong, `wide` cho danh sách dài. Nội dung chỉ được dựng khi mở. Đóng thì trả focus về nút đã mở, hoặc về phần tử `focusAfter` chỉ ra. |

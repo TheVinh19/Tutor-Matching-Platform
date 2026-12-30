@@ -9,6 +9,7 @@ import { LoginDialog } from "@/components/layout/login-dialog";
 import { activeHref } from "@/components/layout/active-href";
 import { Logo } from "@/components/layout/logo";
 import { authLink } from "@/features/identity/auth-flow";
+import { useHere } from "@/hooks/use-here";
 import { HOME_BY_ROLE, type Session } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
@@ -18,11 +19,12 @@ type Account = Pick<Session, "accountId" | "email" | "role"> | null;
 export function PublicHeader({ account, demoPassword = null, facebookAppId, googleClientId, loginLink }: { account: Account; demoPassword?: string | null; facebookAppId?: string; googleClientId?: string; loginLink?: boolean }) {
   const pathname = usePathname();
   const params = useSearchParams();
-  // Where to come back to: this page with its filters, or what a sign-in page was opened for. From the front page people go to their own area.
-  const next = loginLink ? params.get("next") : pathname === "/" ? null : params.size ? `${pathname}?${params}` : pathname;
+  const here = useHere();
+  // Where to come back to: this page, or what a sign-in page was opened for.
+  const next = loginLink ? params.get("next") : here;
   const [open, setOpen] = useState(false);
   // Signed-in users get redirected away from /register, so the link is only for guests.
-  const links: [string, string][] = [["/", "Trang chủ"], ["/tutors", "Tìm gia sư"], ...(account ? [] : [["/register?role=TUTOR", "Trở thành gia sư"] as [string, string]])];
+  const links: [string, string][] = [["/", "Trang chủ"], ["/tutors", "Tìm gia sư"], ...(account ? [] : [[authLink("/register", { next, role: "TUTOR" }), "Trở thành gia sư"] as [string, string]])];
   const active = activeHref(pathname, links.map(([href]) => href));
   const close = () => setOpen(false);
 

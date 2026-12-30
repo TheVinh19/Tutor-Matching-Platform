@@ -27,12 +27,15 @@ export function useSocial(register: NewRole | undefined, leave: (role: Role, isN
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const gone = useRef(false);
+  /** The form is on screen and nothing was sent: only then does an answer from Google or Facebook count. */
+  const idle = useRef(true);
   useEffect(() => {
     gone.current = false;
     return () => { gone.current = true; };
   }, []);
 
   function show(next: SocialStep, problem: Error | null = null) {
+    idle.current = next.at === "form";
     setStep(next);
     setError(problem);
     setBusy(false);
@@ -48,7 +51,12 @@ export function useSocial(register: NewRole | undefined, leave: (role: Role, isN
       // The popup was closed meanwhile, but the person is signed in now: let the page show it.
       if (gone.current) return window.location.reload();
       const wanted = attempt.role ?? register;
-      if (wanted && role !== wanted) return show({ at: "other-role", account: await known(), wanted, role });
+      if (wanted && role !== wanted) {
+        // Signed in already, so say it at once; Facebook may take seconds to tell the email.
+        show({ at: "other-role", account: { ...attempt, person: attempt.person ?? {} }, wanted, role });
+        const account = await known();
+        return setStep((now) => (now.at === "other-role" && now.account.token === attempt.token ? { ...now, account } : now));
+      }
       leave(role, attempt.role === role);
     } catch (e) {
       const { code: reason, status } = e instanceof ApiError ? e : { code: "", status: 0 };
@@ -64,6 +72,9 @@ export function useSocial(register: NewRole | undefined, leave: (role: Role, isN
   return {
     step, busy, error,
     start(account: SocialAccount) {
+      // Facebook's own window can answer after this popup was closed, or after another account was chosen.
+      if (gone.current || !idle.current) return;
+      idle.current = false;
       setStep({ at: "waiting", account });
       void send(account);
     },

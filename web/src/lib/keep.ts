@@ -33,7 +33,7 @@ export function forget(accountId: string) {
 
 /**
  * A booking being filled in, so an expired session does not lose it. Kept for this tab only and not counted as unsaved: it costs a minute to
- * choose again. operation: "new", or "renew-" and the id of the period.
+ * choose again (DESIGN.md, AccountMenu). operation: "new", or "renew-" and the id of the period.
  */
 const BOOKING = "booking-draft";
 export const bookingKey = (accountId: string, tutorId: string, operation: string) => `${BOOKING}:${accountId}:${tutorId}:${operation}`;
