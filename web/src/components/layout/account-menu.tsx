@@ -1,5 +1,5 @@
 "use client";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { Menu } from "@base-ui/react/menu";
 import { ChevronDown, LayoutDashboard, LogOut } from "lucide-react";
@@ -7,12 +7,15 @@ import { ROLE_LABEL } from "@/components/layout/nav-config";
 import { Avatar } from "@/components/avatar";
 import { useSignOut } from "@/components/layout/sign-out";
 import { avatarOf, useMe } from "@/features/identity/use-me";
+import { setPageAccount } from "@/lib/api";
 import { HOME_BY_ROLE, type Session } from "@/lib/session";
 
 const item = "flex cursor-default items-center gap-2 rounded-lg px-3 py-2 text-sm text-heading outline-none data-highlighted:bg-muted";
 
-export function AccountMenu({ accountId, email, role }: Pick<Session, "accountId" | "email" | "role">) {
+export function AccountMenu({ accountId, email: login, role }: Pick<Session, "accountId" | "email" | "role">) {
+  useEffect(() => setPageAccount(accountId), [accountId]); // before useMe, whose first request already says it
   const { me } = useMe();
+  const email = me?.email ?? login; // the session carries the login name, which is the username when there is one
   const name = me?.fullName ?? email;
   const trigger = useRef<HTMLButtonElement>(null);
   const { signOut, dialog } = useSignOut(accountId, { focusAfter: () => trigger.current });

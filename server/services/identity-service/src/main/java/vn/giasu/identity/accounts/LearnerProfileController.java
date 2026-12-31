@@ -47,11 +47,11 @@ class LearnerProfileController {
     record ProfileRequest(@Size(max = 500) String bio, @Size(max = 100) String area, LearnerKind learnerKind, @Size(max = 100) String studentName,
                           @Min(1) @Max(12) Integer grade, @Size(max = 500) String goal,
                           @Size(max = 10) List<@NotNull @Pattern(regexp = "[A-Z0-9_]{1,30}") String> interests, Mode preferredMode,
-                          @Pattern(regexp = "cover-[1-4]") String coverPreset) {
-        /** The name of a student is that of a child: a learner who studies is the account holder. */
+                          @Pattern(regexp = "cover-[1-4]") String coverPreset, @Size(max = 200) String hobbies, @Size(max = 120) String school) {
+        /** The name of a student is that of a child: a learner who studies is the account holder. The headline is not saved from here. */
         Profile clean() {
-            return new Profile(text(bio), text(area), learnerKind, learnerKind == LearnerKind.CHILD ? text(studentName) : null, grade, text(goal),
-                    interests == null ? List.of() : interests.stream().distinct().toList(), preferredMode, coverPreset);
+            return new Profile(null, text(bio), text(area), learnerKind, learnerKind == LearnerKind.CHILD ? text(studentName) : null, grade, text(goal),
+                    interests == null ? List.of() : interests.stream().distinct().toList(), preferredMode, coverPreset, text(hobbies), text(school));
         }
 
         private static String text(String value) { return value == null || value.isBlank() ? null : value.strip(); }

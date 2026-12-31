@@ -38,28 +38,60 @@ public class Revisions {
                 .filter(r -> "PENDING".equals(r.status()) || "REJECTED".equals(r.status()));
     }
 
-    /** Replaces the one waiting, under a new id: an admin who is reading the old one cannot approve what they have not seen. */
+    /** Which edit was the last and what became of it; changes whenever one is sent, replaced, withdrawn or decided. */
+    public String version(UUID accountId) {
+        return jdbc.sql("SELECT id || '-' || status FROM profile_revisions WHERE account_id = ? ORDER BY id DESC LIMIT 1").param(accountId)
+                .query(String.class).optional().orElse("0");
+    }
+
+    /** What the tutor changes starts from what they saw. If that is no longer so, a refused picture or the other tab's text would be sent unseen. */
+    private void requireSeen(UUID accountId, String seen) {
+        if (seen != null && !seen.equals(version(accountId))) {
+            throw new ApiException(HttpStatus.CONFLICT, "REVISION_CHANGED", "Bản sửa vừa được thay, thu hồi hoặc xử lý ở nơi khác. Hãy xem lại nội dung mới nhất");
+        }
+    }
+
+    /**
+     * Replaces the one waiting, under a new id: an admin who is reading the old one cannot approve what they have not seen.
+     * seen: the version the tutor started from; null is not checked.
+     */
     @Transactional
-    void send(UUID accountId, Content c) {
+    void send(UUID accountId, Content c, String seen) {
         if (store.lock(accountId) != Status.APPROVED) {
             throw new ApiException(HttpStatus.CONFLICT, "PROFILE_NOT_APPROVED", "Hồ sơ chưa được duyệt: sửa trực tiếp trong hồ sơ giảng dạy");
         }
+        requireSeen(accountId, seen);
         photos.requireOwn(accountId, c.avatarId(), c.coverId());
         if (c.equals(store.find(accountId).orElseThrow().content())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "NO_CHANGES", "Nội dung giống bản đang công khai");
         }
         close(accountId);
         jdbc.sql("""
-                INSERT INTO profile_revisions (account_id, full_name, bio, experience, education, teaching_method, avatar_id, cover_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)""")
-                .params(accountId, c.fullName(), c.bio(), c.experience(), c.education(), c.teachingMethod(), c.avatarId(), c.coverId()).update();
+                INSERT INTO profile_revisions (account_id, full_name, bio, experience, education, teaching_method, avatar_id, cover_id, headline, teaching_since)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
+                .params(accountId, c.fullName(), c.bio(), c.experience(), c.education(), c.teachingMethod(), c.avatarId(), c.coverId(),
+                        c.headline(), c.teachingSince()).update();
         photos.deleteUnused(accountId);
     }
 
     @Transactional
-    void withdraw(UUID accountId) {
+    void withdraw(UUID accountId, String seen) {
         store.lock(accountId);
+        requireSeen(accountId, seen);
         if (close(accountId) == 0) throw new ApiException(HttpStatus.CONFLICT, "INVALID_STATUS", "Không có bản sửa nào đang chờ duyệt");
+        photos.deleteUnused(accountId);
+    }
+
+    /** Also out of an edit that shows the same picture, or approving that edit would bring it back. */
+    @Transactional
+    void removePhoto(UUID accountId, Photos.Kind kind) {
+        if (store.lock(accountId) == Status.PENDING) {
+            throw new ApiException(HttpStatus.CONFLICT, "PROFILE_LOCKED", "Hồ sơ đang chờ duyệt, không sửa được");
+        }
+        String column = kind == Photos.Kind.AVATAR ? "avatar_id" : "cover_id";
+        jdbc.sql("UPDATE profile_revisions r SET " + column + " = NULL FROM tutor_profiles p WHERE p.account_id = ? AND r.account_id = p.account_id AND r." + column
+                + " = p." + column).param(accountId).update();
+        jdbc.sql("UPDATE tutor_profiles SET " + column + " = NULL, updated_at = app_now() WHERE account_id = ?").param(accountId).update();
         photos.deleteUnused(accountId);
     }
 

@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup hồ sơ cá nhân Lumi</title>
+<!-- Chỉ để duyệt thiết kế. Không thuộc ứng dụng, không gọi API. Mọi người và số liệu là ví dụ. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--primary:#C2410C;--primary-dark:#9A3409;--accent:#FFF1E6;--heading:#24292D;--muted-fg:#595D69;--border:#E8ECF1;--input:#8C939E;--page:#F5F7F9;--navy:#1D3B53;--p1:#FEF5E4;--p2:#ECEEF1;--p3:#F1EEFB;--p4:#E7F5F6;--success:#047857;--success-soft:#E7F8F3;--warning:#92400E;--warning-soft:#FEF5E4;--info:#066AC9;--info-soft:#E6F0FA;--danger:#C42032}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--heading);font:14px/1.6 "Be Vietnam Pro",system-ui,"Segoe UI",sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+h1,h2,h3,p,dl,dd,ul{margin:0;padding:0}
+ul{list-style:none}
+a{color:var(--primary);font-weight:500;text-decoration:none}
+a:hover{text-decoration:underline}
+svg.i{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+:focus-visible{outline:3px solid rgb(194 65 12/.5);outline-offset:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* Thanh điều khiển của mockup */
+.demo{background:#24292D;color:#fff;display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;padding:10px 20px;font-size:13px}
+.demo strong{font-weight:600}
+.demo fieldset{border:0;margin:0;padding:0;display:flex;align-items:center;gap:4px}
+.demo legend{float:left;margin-right:6px;color:#C5CAD3}
+.demo button{border:0;border-radius:6px;background:transparent;color:#fff;padding:5px 10px}
+.demo button:hover{background:#3b4248}
+.demo button[aria-pressed=true]{background:#fff;color:var(--heading);font-weight:600}
+
+/* Khung workspace. Dùng container query để chế độ Điện thoại đổi bố cục thật. */
+.stage{container-type:inline-size;margin:0 auto;background:var(--page);min-height:calc(100vh - 50px)}
+.phone .stage{width:375px;margin:20px auto;border-radius:24px;overflow:hidden;box-shadow:0 0 0 8px #24292D;min-height:760px}
+.top{height:64px;background:#fff;border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 24px;gap:12px}
+.logo{font-size:22px;font-weight:800;color:var(--primary);letter-spacing:-.03em;margin-right:auto}
+.me{display:flex;align-items:center;gap:8px;font-weight:500}
+.shell{display:grid;grid-template-columns:240px minmax(0,1fr);align-items:start}
+.side{padding:20px 12px;background:#fff;border-right:1px solid var(--border);min-height:calc(100vh - 114px);align-self:stretch}
+.side h3{font-size:12px;font-weight:600;color:var(--muted-fg);margin:16px 12px 4px}
+.side li{padding:8px 12px;border-radius:8px;font-weight:500}
+.side li.on{background:var(--accent);color:var(--primary)}
+main{padding:24px;max-width:1152px;width:100%;margin:0 auto;display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+
+/* Khối hồ sơ */
+.card{background:#fff;border-radius:12px;box-shadow:0 0 0 1px var(--border)}
+.hero{overflow:hidden}
+.cover{aspect-ratio:4/1;width:100%;background-size:cover;background-position:center;position:relative}
+.cover .btn{position:absolute;right:20px;top:20px}
+.body{padding:0 32px 28px}
+.lead{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
+.pic{position:relative;margin-top:-76px;width:152px;height:152px;flex:none}
+.av{display:flex;align-items:center;justify-content:center;border-radius:50%;overflow:hidden;font-weight:700;color:var(--navy);width:36px;height:36px;font-size:14px;flex:none}
+.av img,.av svg.face{width:100%;height:100%;object-fit:cover;display:block}
+.av svg.i{width:50%;height:50%}
+.pic .av{width:152px;height:152px;font-size:54px;border:5px solid #fff}
+.cam{position:absolute;right:6px;bottom:6px;width:38px;height:38px;border-radius:50%;border:3px solid #fff;background:var(--primary);color:#fff;display:grid;place-items:center;padding:0}
+.cam:hover{background:var(--primary-dark)}
+.acts{display:flex;flex-wrap:wrap;gap:8px;padding-top:20px;justify-content:flex-end}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:38px;padding:0 16px;border-radius:8px;border:1px solid transparent;font-weight:600;background:var(--primary);color:#fff;white-space:nowrap}
+.btn:hover{background:var(--primary-dark);text-decoration:none}
+.btn.line{background:#fff;color:var(--heading);border-color:#CDD3DB}
+.btn.line:hover{background:var(--page)}
+.btn.ghost{background:transparent;color:var(--heading)}
+.btn.ghost:hover{background:var(--page)}
+.btn:disabled{opacity:.55;cursor:default}
+.name{font-size:30px;line-height:1.25;font-weight:800;letter-spacing:-.02em;margin-top:14px;display:flex;align-items:center;gap:8px;overflow-wrap:anywhere}
+.name svg{width:24px;height:24px;color:var(--info)}
+.headline{font-size:16px;color:#3f444d;margin-top:4px;max-width:65ch;overflow-wrap:anywhere}
+.ask{border:0;background:none;color:var(--primary);font-weight:500;padding:4px 0;text-align:left;display:inline-flex;align-items:center;gap:6px;min-height:36px}
+.ask:hover{text-decoration:underline}
+.tags{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.tag{background:var(--page);border-radius:999px;padding:4px 12px;font-size:13px;font-weight:500}
+.tag.role{background:var(--accent);color:var(--primary)}
+.tag.ok{background:var(--success-soft);color:var(--success)}
+.tag.wait{background:var(--warning-soft);color:var(--warning)}
+.student{display:flex;gap:8px;align-items:center;margin-top:14px;color:#3f444d}
+.student svg{color:var(--primary)}
+.nums{display:flex;flex-wrap:wrap;gap:4px 24px;margin-top:14px;color:var(--muted-fg)}
+.nums b{color:var(--heading);font-size:16px;font-variant-numeric:tabular-nums}
+.facts{display:grid;grid-template-columns:repeat(4,minmax(0,auto));justify-content:space-between;gap:20px 28px;border-top:1px solid var(--border);margin-top:24px;padding-top:24px}
+.fact{display:flex;gap:12px;align-items:center;min-width:0}
+.fact>span{width:40px;height:40px;border-radius:50%;background:var(--accent);color:var(--primary);display:grid;place-items:center;flex:none}
+.fact dt{font-size:12px;color:var(--muted-fg)}
+.fact dd{font-weight:600;overflow-wrap:anywhere}
+.none{color:var(--muted-fg);font-weight:400!important}
+
+/* Tab và các phần */
+.tabs{display:flex;gap:4px;overflow-x:auto;border-bottom:1px solid var(--border)}
+.tabs button{border:0;background:none;padding:0 14px;height:44px;font-weight:500;color:var(--muted-fg);border-bottom:2px solid transparent;white-space:nowrap;flex:none}
+.tabs button:hover{color:var(--heading)}
+.tabs button[aria-selected=true]{color:var(--primary);border-color:var(--primary);font-weight:600}
+.tabs button:focus-visible{outline-offset:-3px}
+.sec{display:grid;grid-template-columns:200px minmax(0,1fr) 40px;gap:8px 28px;padding:26px 32px}
+.sec+.sec{border-top:1px solid var(--border)}
+.sec h2{font-size:16px;font-weight:700;line-height:1.5}
+.sec h2 small{display:block;font-size:12px;font-weight:500;color:var(--warning)}
+.sec .c{display:grid;gap:16px;min-width:0;align-content:start}
+.sec p{max-width:70ch;white-space:pre-line;overflow-wrap:anywhere}
+.edit{width:38px;height:38px;border-radius:50%;border:0;background:transparent;color:var(--muted-fg);display:grid;place-items:center;padding:0}
+.edit:hover{background:var(--accent);color:var(--primary)}
+.kv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 28px}
+.kv dt{font-size:12px;color:var(--muted-fg)}
+.kv dd{font-weight:500;overflow-wrap:anywhere}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips li{background:var(--page);border-radius:8px;padding:6px 12px;font-weight:500}
+.rows li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0}
+.rows li+li{border-top:1px solid var(--border)}
+.rows li:first-child{padding-top:0}
+.rows small{display:block;color:var(--muted-fg);font-size:13px}
+.with{display:flex;gap:10px;align-items:flex-start}
+.with svg{margin-top:2px}
+.g{color:var(--success)}.o{color:var(--primary)}
+.quote{border-left:2px solid var(--primary);padding-left:14px}
+.quote small{color:var(--muted-fg)}
+.bar{height:8px;border-radius:9px;background:var(--p2);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--primary)}
+.privacy{display:flex;gap:10px;padding:16px 32px;border-top:1px solid var(--border);color:var(--muted-fg);font-size:13px}
+.note{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;border-radius:12px;padding:12px 16px;background:var(--info-soft)}
+.note.warn{background:var(--warning-soft);color:var(--warning)}
+.note div{display:flex;gap:10px}
+.muted{color:var(--muted-fg)}
+
+/* Hộp thoại */
+dialog{border:0;border-radius:16px;padding:0;width:min(560px,calc(100vw - 32px));max-height:90vh;color:inherit;box-shadow:0 12px 40px rgb(29 59 83/.25)}
+dialog::backdrop{background:rgb(29 59 83/.6)}
+.phone dialog{width:343px}
+.dlg{display:flex;flex-direction:column;max-height:90vh}
+.dlg header{display:flex;justify-content:space-between;align-items:center;padding:20px 24px 12px}
+.dlg header h2{font-size:20px;font-weight:600}
+.dlg .in{overflow-y:auto;padding:4px 24px 20px;display:grid;gap:16px}
+.dlg footer{display:flex;justify-content:flex-end;gap:8px;padding:14px 24px;border-top:1px solid var(--border)}
+.dlg footer.split{justify-content:space-between}
+.f{display:grid;gap:6px}
+.f label,.lab{font-weight:500}
+.f label span,.lab span{font-weight:400;color:var(--muted-fg)}
+.f input:not([type=checkbox]),.f select,.f textarea{border:1px solid var(--input);border-radius:8px;padding:8px 12px;width:100%;background:#fff;min-height:40px}
+.f textarea{min-height:96px;resize:vertical}
+.f small{color:var(--muted-fg);font-size:12px;display:flex;justify-content:space-between;gap:12px}
+.f .err{color:var(--danger);font-size:13px}
+.f [aria-invalid=true]{border-color:var(--danger)!important}
+.pick{display:flex;flex-wrap:wrap;gap:8px}
+.pick label{display:flex;gap:8px;align-items:center;border:1px solid var(--input);border-radius:8px;padding:6px 12px;font-weight:400}
+.pick label:has(:checked){border-color:var(--primary);background:var(--accent);color:var(--primary)}
+.pick input,.zoom input{accent-color:var(--primary)}
+.grp{display:grid;gap:16px}
+.grp+.grp{border-top:1px solid var(--border);padding-top:18px}
+.grp h3{font-size:14px;font-weight:700}
+.grp h3 span{display:block;font-weight:400;font-size:12px;color:var(--muted-fg)}
+.leave{background:var(--warning-soft);color:var(--warning);border-radius:8px;padding:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.crop{position:relative;overflow:hidden;background:#24292D;border-radius:12px;touch-action:none;cursor:grab;width:100%}
+.crop.round{width:260px;max-width:100%;margin:auto;border-radius:50%}
+.crop img{position:absolute;max-width:none;user-select:none}
+.crop .safe{position:absolute;inset:0 17%;border:1px dashed #fff;border-width:0 1px;pointer-events:none}
+.zoom{display:grid;grid-template-columns:auto 1fr;gap:12px;align-items:center;font-weight:500}
+.zoom input{height:36px;width:100%}
+.covers{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.covers button{aspect-ratio:4/1;border-radius:8px;border:1px solid var(--border);background-size:cover;padding:0}
+.covers button[aria-pressed=true]{outline:2px solid var(--primary);outline-offset:2px}
+.toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:var(--heading);color:#fff;border-radius:10px;padding:12px 18px;display:flex;gap:10px;align-items:center;box-shadow:0 12px 40px rgb(29 59 83/.25);max-width:calc(100vw - 32px)}
+.toast:empty{display:none}
+
+@container (max-width:1023px){.shell{grid-template-columns:minmax(0,1fr)}.side{display:none}.facts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container (max-width:767px){
+ .top{padding:0 16px}.me span:last-child{display:none}
+ main{padding:16px}
+ .cover{aspect-ratio:auto;height:120px}
+ .cover .btn{right:12px;top:12px;width:38px;padding:0}.cover .btn b{display:none}
+ .body{padding:0 16px 20px}
+ .pic{margin-top:-52px;width:104px;height:104px}.pic .av{width:104px;height:104px;font-size:36px;border-width:4px}
+ .cam{right:-4px;bottom:-2px}
+ .acts{padding-top:12px}.acts .btn{padding:0 12px}
+ .acts .long{display:none}
+ .name{font-size:24px;margin-top:10px}.headline{font-size:15px}
+ .facts{grid-template-columns:minmax(0,1fr);gap:14px;margin-top:20px;padding-top:20px}
+ .sec{grid-template-columns:minmax(0,1fr) 38px;padding:20px 16px}
+ .sec h2{align-self:center}.sec .c{grid-column:1/-1;grid-row:2}
+ .kv{grid-template-columns:minmax(0,1fr)}
+ .privacy{padding:16px}
+}
+@media (prefers-reduced-motion:no-preference){.btn,.edit,.cam{transition:background .15s,color .15s}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-Camera" viewBox="0 0 24 24"><path d="M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z"></path><circle cx="12" cy="13" r="3"></circle></symbol>
+<symbol id="i-Pencil" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path><path d="m15 5 4 4"></path></symbol>
+<symbol id="i-Mail" viewBox="0 0 24 24"><path d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7"></path><rect x="2" y="4" width="20" height="16" rx="2"></rect></symbol>
+<symbol id="i-Phone" viewBox="0 0 24 24"><path d="M13.832 16.568a1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 6.392 6.384"></path></symbol>
+<symbol id="i-CalendarDays" viewBox="0 0 24 24"><path d="M8 2v3"></path><path d="M16 2v3"></path><rect x="3" y="3" width="18" height="18" rx="2"></rect><path d="M3 9h18"></path><path d="M8 13h.01"></path><path d="M12 13h.01"></path><path d="M16 13h.01"></path><path d="M8 17h.01"></path><path d="M12 17h.01"></path><path d="M16 17h.01"></path></symbol>
+<symbol id="i-MapPin" viewBox="0 0 24 24"><path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"></path><circle cx="12" cy="10" r="3"></circle></symbol>
+<symbol id="i-BadgeCheck" viewBox="0 0 24 24"><path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"></path><path d="m16 9-5.5 5.5L8 12"></path></symbol>
+<symbol id="i-X" viewBox="0 0 24 24"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></symbol>
+<symbol id="i-Image" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"></rect><circle cx="9" cy="9" r="2"></circle><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"></path></symbol>
+<symbol id="i-ExternalLink" viewBox="0 0 24 24"><path d="M15 3h6v6"></path><path d="M10 14 21 3"></path><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path></symbol>
+<symbol id="i-BookOpen" viewBox="0 0 24 24"><path d="M12 5v16"></path><path d="M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z"></path></symbol>
+<symbol id="i-GraduationCap" viewBox="0 0 24 24"><path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z"></path><path d="M22 10v6"></path><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"></path></symbol>
+<symbol id="i-Lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></symbol>
+<symbol id="i-Clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6l4 2"></path></symbol>
+<symbol id="i-CirclePlay" viewBox="0 0 24 24"><path d="M9 9.003a1 1 0 0 1 1.517-.859l4.997 2.997a1 1 0 0 1 0 1.718l-4.997 2.997A1 1 0 0 1 9 14.996z"></path><circle cx="12" cy="12" r="10"></circle></symbol>
+<symbol id="i-Award" viewBox="0 0 24 24"><path d="m15.477 12.89 1.515 8.526a.5.5 0 0 1-.81.47l-3.58-2.687a1 1 0 0 0-1.197 0l-3.586 2.686a.5.5 0 0 1-.81-.469l1.514-8.526"></path><circle cx="12" cy="8" r="6"></circle></symbol>
+<symbol id="i-MessageSquareText" viewBox="0 0 24 24"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"></path><path d="M7 11h10"></path><path d="M7 15h6"></path><path d="M7 7h8"></path></symbol>
+<symbol id="i-Users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><path d="M16 3.128a4 4 0 0 1 0 7.744"></path><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><circle cx="9" cy="7" r="4"></circle></symbol>
+<symbol id="i-Info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><path d="M12 16v-4"></path><path d="M12 8h.01"></path></symbol>
+<symbol id="i-Plus" viewBox="0 0 24 24"><path d="M5 12h14"></path><path d="M12 5v14"></path></symbol>
+<symbol id="i-Heart" viewBox="0 0 24 24"><path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5"></path></symbol>
+<symbol id="i-Target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><circle cx="12" cy="12" r="6"></circle><circle cx="12" cy="12" r="2"></circle></symbol>
+<symbol id="i-Briefcase" viewBox="0 0 24 24"><path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"></path><rect width="20" height="14" x="2" y="6" rx="2"></rect></symbol>
+<symbol id="i-ChevronRight" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"></path></symbol>
+<symbol id="i-Trash2" viewBox="0 0 24 24"><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"></path><path d="M3 6h18"></path><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></symbol>
+<symbol id="i-Upload" viewBox="0 0 24 24"><path d="M12 3v12"></path><path d="m17 8-5-5-5 5"></path><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path></symbol>
+<symbol id="i-TriangleAlert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path></symbol>
+<symbol id="i-Check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"></path></symbol>
+<symbol id="i-Bell" viewBox="0 0 24 24"><path d="M10.268 21a2 2 0 0 0 3.464 0"></path><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"></path></symbol>
+<symbol id="i-School" viewBox="0 0 24 24"><path d="M14 21v-3a2 2 0 0 0-4 0v3"></path><path d="M18 4.933V21"></path><path d="m4 6 7.106-3.79a2 2 0 0 1 1.788 0L20 6"></path><path d="m6 11-3.52 2.147a1 1 0 0 0-.48.854V19a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5a1 1 0 0 0-.48-.853L18 11"></path><path d="M6 4.933V21"></path><circle cx="12" cy="9" r="2"></circle></symbol>
+<symbol id="i-UserRound" viewBox="0 0 24 24"><circle cx="12" cy="8" r="5"></circle><path d="M20 21a8 8 0 0 0-16 0"></path></symbol></svg>
+<div class="demo" id="demo"></div>
+<div class="stage" id="stage"></div>
+<dialog id="dlg" aria-labelledby="dlg-title"></dialog>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const icon = (n) => `<svg class="i" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+const viDate = (iso) => iso ? iso.split("-").reverse().join("/") : "";
+
+// ---- Ảnh bìa mẫu: nền màu Lumi với nét vẽ kiểu vở học ----
+const cover = ([from, to, line, spot]) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 400" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="${from}"/><stop offset="1" stop-color="${to}"/></linearGradient><pattern id="d" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40" fill="none" stroke="${line}" stroke-opacity=".13"/></pattern></defs><path fill="url(#g)" d="M0 0h1600v400H0z"/><path fill="url(#d)" d="M0 0h1600v400H0z"/><g fill="none" stroke="${line}" stroke-width="3" stroke-opacity=".5" stroke-linecap="round" stroke-linejoin="round"><path d="M520 330C600-40 700-40 780 330M480 260h350M650 350V40"/><path d="M930 270a130 130 0 0 1 260 0zM1060 270v-40M984 214l20 18M1136 214l-20 18"/><path d="M1310 170c40-26 80-26 110 0c30-26 70-26 110 0v150c-40-26-80-26-110 0c-30-26-70-26-110 0zM1420 170v150M1334 206c20-9 40-9 62 0M1334 242c20-9 40-9 62 0M1444 206c20-9 40-9 62 0"/><path d="M250 90l150 170H250z M250 235h25v25"/></g><g fill="${spot}"><circle cx="650" cy="52" r="9"/><circle cx="1060" cy="270" r="9"/><circle cx="250" cy="90" r="9"/></g></svg>`)}")`;
+const COVERS = { "cover-1": ["Cam", cover(["#FFD9BF", "#FEF0DC", "#C2410C", "#C2410C"])], "cover-2": ["Xanh ngọc", cover(["#CDEBEE", "#E6F0FA", "#0E7490", "#F7C32E"])], "cover-3": ["Tím", cover(["#E0D9F8", "#F1EEFB", "#6D4BC4", "#F7C32E"])], "cover-4": ["Xanh đậm", cover(["#1D3B53", "#2C6187", "#FFFFFF", "#F7C32E"])] };
+
+// ---- Dữ liệu ví dụ ----
+const face = (skin, hair, shirt, bg, long) => `<svg class="face" viewBox="0 0 100 100" aria-hidden="true"><path fill="${bg}" d="M0 0h100v100H0z"/>${long ? `<path fill="${hair}" d="M27 74V42c0-32 46-32 46 0v32z"/>` : ""}<path fill="${shirt}" d="M14 100c0-22 16-30 36-30s36 8 36 30z"/><path fill="${skin}" d="M42 56h16v14c0 7-16 7-16 0z"/><ellipse cx="50" cy="45" rx="17" ry="20" fill="${skin}"/><path fill="${hair}" d="M31 44c-3-28 41-30 38 0c-4-6-6-12-8-14c-8 6-18 7-24 5c-3 3-4 6-6 9z"/></svg>`;
+const DATA = () => ({
+  learner: {
+    full: { fullName: "Nguyễn Văn An", headline: "Đang ôn thi đại học khối A01", email: "an.nguyen@example.com", phone: "0900000001", birthDate: "2009-03-14", area: "Cầu Giấy, Hà Nội", cover: "cover-1", face: face("#F2C7A5", "#2B2320", "#C2410C", "#FEF5E4"),
+      learnerKind: "SELF", grade: "12", school: "THPT Cầu Giấy", bio: "Mình thích hiểu cách làm hơn là học thuộc công thức. Mình học tốt nhất vào buổi tối và hay hỏi lại khi chưa rõ.", hobbies: "Bóng rổ, cờ vua, đọc truyện khoa học",
+      interests: ["Toán", "Vật lí", "Tiếng Anh"], goal: "Đạt 26 điểm khối A01, cần chắc phần hàm số và dao động.", preferredMode: "Online" },
+    fresh: { email: "hocsinhmoi@example.com", cover: "cover-1", interests: [] } },
+  parent: {
+    full: { fullName: "Nguyễn Thị Hoa", headline: "Tìm gia sư Toán kiên nhẫn cho con lớp 8", email: "hoa.nguyen@example.com", phone: "0900000002", birthDate: "1984-09-02", area: "Cầu Giấy, Hà Nội", cover: "cover-3",
+      learnerKind: "CHILD", studentName: "Minh Anh", grade: "8", school: "THCS Dịch Vọng", bio: "Tôi theo sát việc học của con và thường trao đổi với gia sư sau mỗi tuần.", hobbies: "",
+      interests: ["Toán"], goal: "Lấy lại gốc phân số trước kỳ thi giữa kỳ.", preferredMode: "Trực tiếp" },
+    fresh: { email: "phuhuynhmoi@example.com", cover: "cover-1", interests: [] } },
+  tutor: {
+    full: { fullName: "Nguyễn Văn Khoa", headline: "Gia sư Toán THPT, chuyên luyện thi đại học", email: "khoa.nguyen@example.com", phone: "0900000003", birthDate: "1998-06-21", area: "Cầu Giấy; Ba Đình", cover: "cover-4", face: face("#EDBE9B", "#1E1A18", "#1D3B53", "#E7F5F6"), approved: true,
+      since: "2023", bio: "Tôi dạy theo cách để học sinh tự nói lại lời giải. Mỗi buổi có phần chữa lỗi sai của tuần trước, sau đó mới sang kiến thức mới.", education: "Cử nhân Sư phạm Toán, tốt nghiệp năm 2020.", experience: "Dạy kèm học sinh lớp 10 đến 12, tập trung vào hàm số, hình không gian và xác suất.", teachingMethod: "Kiểm tra đầu vào, lập danh sách lỗ hổng, học theo từng chủ đề và làm đề có giới hạn thời gian ở tháng cuối.", languages: ["Tiếng Việt", "Tiếng Anh"], mode: "Linh hoạt" },
+    fresh: { email: "giasumoi@example.com", cover: "cover-4", languages: [] } } });
+let people = DATA();
+
+// ---- Trạng thái mockup, đọc được từ #role=tutor&data=full&frame=phone&tab=...&open=... ----
+const S = { role: "learner", data: "full", frame: "desktop", tab: "", ...Object.fromEntries(new URLSearchParams(location.hash.slice(1))) };
+const P = () => people[S.role][S.data];
+const isTutor = () => S.role === "tutor";
+const YEAR = 2026;
+
+const initials = (n) => n ? n.trim().split(/\s+/).at(-1)[0].toUpperCase() : "";
+const PASTEL = ["#FFE3CF", "#FDE9BF", "#E0D9F8", "#CDEBEE"];
+const avatar = (p) => {
+  const bg = PASTEL[[...(p.fullName ?? "")].reduce((s, c) => s + c.charCodeAt(0), 0) % 4];
+  return `<span class="av" aria-hidden="true" style="background:${bg}">${p.photo ? `<img src="${p.photo}" alt="">` : p.face ? p.face : esc(initials(p.fullName)) || icon("UserRound")}</span>`;
+};
+
+// ---- Đầu hồ sơ ----
+const tag = (t, c = "") => t ? `<li class="tag ${c}">${esc(t)}</li>` : "";
+function hero(p) {
+  const tutor = isTutor(), child = p.learnerKind === "CHILD";
+  const tags = tutor
+    ? tag("Gia sư", "role") + (p.approved ? tag("Hồ sơ đã duyệt", "ok") : tag("Chưa gửi duyệt", "wait")) + tag(p.since && `${YEAR - p.since} năm kinh nghiệm`)
+    : tag(child ? "Phụ huynh" : p.learnerKind ? "Học sinh" : "Tài khoản học sinh", "role") + (child ? "" : tag(p.grade && `Lớp ${p.grade}`) + tag(p.school));
+  const fact = (ic, label, value) => `<div class="fact"><span>${icon(ic)}</span><div><dt>${label}</dt><dd class="${value ? "" : "none"}">${esc(value || "Chưa cập nhật")}</dd></div></div>`;
+  return `<section class="card hero">
+    <div class="cover" style='background-image:${p.coverPhoto ? `url("${p.coverPhoto}")` : COVERS[p.cover][1]}'><button class="btn line" data-photo="cover" aria-label="Đổi ảnh bìa">${icon("Image")}<b>Đổi ảnh bìa</b></button></div>
+    <div class="body">
+      <div class="lead">
+        <div class="pic">${avatar(p)}<button class="cam" data-photo="avatar" aria-label="Đổi ảnh đại diện">${icon("Camera")}</button></div>
+        <div class="acts">${tutor && p.approved ? `<button class="btn line" aria-label="Xem hồ sơ công khai" data-toast="Mở trang công khai /tutors/{id}">${icon("ExternalLink")}<span class="long">Xem hồ sơ công khai</span></button>` : ""}
+          <button class="btn" data-edit="basics">${icon("Pencil")}<span>Sửa<span class="long"> thông tin</span></span></button></div>
+      </div>
+      <h1 class="name">${p.fullName ? esc(p.fullName) : `<button class="ask" data-edit="basics" style="font-size:22px">Thêm họ tên của bạn</button>`}${tutor && p.approved ? `<span title="Hồ sơ đã được Lumi duyệt" style="display:flex">${icon("BadgeCheck")}<span class="sr">Hồ sơ đã được Lumi duyệt</span></span>` : ""}</h1>
+      ${p.headline ? `<p class="headline">${esc(p.headline)}</p>` : `<button class="ask" data-edit="basics">${icon("Plus")} Thêm tiêu đề hồ sơ</button>`}
+      <ul class="tags">${tags}</ul>
+      ${child ? `<p class="student">${icon("GraduationCap")}<span>Người học: <b>${esc(p.studentName || "Con của bạn")}</b>${p.grade ? ` · Lớp ${esc(p.grade)}` : ""}${p.school ? ` · ${esc(p.school)}` : ""}</span></p>` : ""}
+      ${tutor && p.approved ? `<p class="nums"><span><b>32</b> nhận xét</span><span><b>128</b> buổi đã dạy</span><span><b>16</b> học sinh</span></p>` : ""}
+      <dl class="facts">${fact("Mail", "Email", p.email)}${fact("Phone", "Điện thoại", p.phone)}${fact("CalendarDays", "Ngày sinh", viDate(p.birthDate))}${fact("MapPin", tutor ? "Khu vực dạy" : "Khu vực", p.area)}</dl>
+    </div></section>`;
+}
+
+// ---- Các phần bên dưới ----
+const sec = (title, body, edit, pending) => `<section class="sec"><h2>${title}${pending ? "<small>Có nội dung mới chờ duyệt</small>" : ""}</h2><div class="c">${body}</div>${edit ? `<button class="edit" data-edit="${edit}" aria-label="Sửa ${title.toLowerCase()}">${icon("Pencil")}</button>` : ""}</section>`;
+const ask = (text, edit) => `<button class="ask" data-edit="${edit}">${icon("Plus")} ${text}</button>`;
+const kv = (rows) => { const has = rows.filter(([, v]) => v); return has.length ? `<dl class="kv">${has.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>` : ""; };
+const chips = (l) => `<ul class="chips">${l.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
+const privacy = (t) => `<div class="privacy">${icon("Lock")}<span>${t}</span></div>`;
+
+const account = (p) => sec("Đăng nhập", `<ul class="rows">
+  <li><span>${esc(p.email)}<small>Email đăng nhập, chưa đổi được</small></span><span class="tag ok">Đã xác minh</span></li>
+  <li><span>Mật khẩu<small>Lumi gửi mã về email để đặt mật khẩu mới</small></span><button class="btn line" data-toast="Mở luồng đổi mật khẩu bằng mã email">Đổi mật khẩu</button></li>
+  <li><span>Facebook<small>Đăng nhập nhanh bằng Facebook</small></span><span class="tag">Chưa liên kết</span></li>
+  <li><span>Google<small>Dùng được khi email Google trùng email đăng nhập ở trên</small></span></li></ul>`)
+  + sec("Quyền riêng tư", `<div class="with">${icon("Info")}<span>Bạn đang cho phép Lumi dùng AI để hỗ trợ học tập. <a href="#" data-toast="Dùng lại thẻ đồng ý AI hiện có">Xem và thay đổi</a></span></div>`);
+const money = (title, text) => sec(title, `<ul class="rows"><li><span>PayPal Sandbox<small>k•••@example.com</small></span><button class="btn line" data-toast="Dùng lại khối tài khoản PayPal hiện có">Thay đổi</button></li></ul><p class="muted">${text}</p>`);
+
+const TABS = {
+  learner: [
+    ["gioi-thieu", "Giới thiệu", (p) => sec("Về bạn", (p.bio ? `<p>${esc(p.bio)}</p>` : ask("Viết vài dòng về bạn", "about")) + kv([["Sở thích", p.hobbies]]), "about")
+      + sec("Người học", p.learnerKind ? kv([["Ai là người học", p.learnerKind === "CHILD" ? "Con của tôi" : "Tôi"], ["Tên gọi", p.learnerKind === "CHILD" && p.studentName], ["Lớp", p.grade && `Lớp ${p.grade} · ${p.grade < 6 ? "Tiểu học" : p.grade < 10 ? "THCS" : "THPT"}`], ["Trường", p.school]]) : ask("Cho biết ai sẽ học và học lớp mấy", "student"), "student")
+      + privacy("Hồ sơ này không công khai. Khi bạn gửi yêu cầu học, gia sư đó thấy họ tên, người học, lớp, mục tiêu và khu vực. Ảnh đại diện và số điện thoại chỉ hiện sau khi kế hoạch được chốt. Ngày sinh, trường, tiêu đề, sở thích và ảnh bìa chỉ mình bạn thấy.")],
+    ["hoc-tap", "Học tập", (p) => sec("Nhu cầu học", p.interests.length || p.goal ? (p.interests.length ? chips(p.interests) : "") + kv([["Mục tiêu", p.goal], ["Hình thức mong muốn", p.preferredMode]]) + `<div><button class="btn line" data-toast="Mở trang tìm gia sư với bộ lọc điền sẵn">Tìm gia sư phù hợp</button></div>` : ask("Chọn môn và mục tiêu để Lumi gợi ý gia sư", "needs"), "needs")
+      + (S.data === "full" ? sec("Đang học", `<ul class="rows"><li><span style="flex:1"><b>${S.role === "parent" ? "Toán THCS" : "Toán THPT"}</b><small>Gia sư Nguyễn Văn Khoa · 9 trên 16 buổi đã học</small><span class="bar" style="display:block;margin-top:8px"><i style="width:56%"></i></span></span></li></ul><a href="#" data-toast="Mở Khóa học của tôi">Xem Khóa học của tôi</a>`)
+        + sec("Kết quả gần đây", `<ul class="rows"><li><span>Kiểm tra giữa kỳ<small>Nộp 20/12/2026</small></span><b>8,2</b></li><li><span>Kiểm tra chủ đề<small>Nộp 06/12/2026</small></span><b>7,5</b></li></ul>`) : "")],
+    ["tai-khoan", "Tài khoản & bảo mật", account],
+    ["thanh-toan", "Thanh toán", () => money("Nhận tiền hoàn", "Tiền hoàn được gửi về tài khoản này. Thanh toán trên Lumi chỉ là mô phỏng.")],
+  ],
+  tutor: [
+    ["gioi-thieu", "Giới thiệu", (p) => sec("Về bạn", p.bio ? `<p>${esc(p.bio)}</p>` : ask("Viết vài dòng giới thiệu", "bio"), "bio", p.pending?.bio)
+      + (p.education || p.experience ? sec("Học vấn", `<p>${esc(p.education)}</p>`, "education", p.pending?.education) + sec("Kinh nghiệm", `<p>${esc(p.experience)}</p>` + kv([["Bắt đầu dạy từ", p.since]]), "experience", p.pending?.experience || p.pending?.since)
+        + sec("Phương pháp", `<p>${esc(p.teachingMethod)}</p>`, "teachingMethod", p.pending?.teachingMethod) + sec("Ngôn ngữ dạy", chips(p.languages), "languages") : sec("Quá trình", ask("Thêm học vấn và kinh nghiệm", "education"), "education"))
+      + privacy("Học sinh thấy phần giới thiệu, học vấn, kinh nghiệm, phương pháp và ngôn ngữ dạy trên trang công khai. Email và ngày sinh chỉ mình bạn thấy. Số điện thoại chỉ hiện với học sinh đã chốt kế hoạch.")],
+    ["giang-day", "Chuyên môn", (p) => p.approved ? sec("Môn và cấp học", chips(["Toán · THPT", "Toán · THCS"]) + `<a href="#" data-toast="Mở Hồ sơ giảng dạy, bước Môn dạy">Thêm môn ở Hồ sơ giảng dạy</a>`)
+      + sec("Cách dạy", kv([["Hình thức", p.mode], ["Khu vực dạy trực tiếp", p.area]]), "settings")
+      + sec("Học phí", `<p>Theo Hạng 2 do Lumi quy định, gia sư không tự đặt giá. <a href="#" data-toast="Hiện giá từ API học phí theo Hạng">Xem mức hiện tại</a></p>`)
+      + sec("Bằng cấp và video", `<ul class="rows"><li><span class="with"><span class="g">${icon("BadgeCheck")}</span><span>Bằng cử nhân Sư phạm Toán<small>Lumi đã đối chiếu</small></span></span></li><li><span class="with"><span class="o">${icon("CirclePlay")}</span><span>Khảo sát hàm số bậc ba<small>Video dạy minh họa, đã duyệt</small></span></span></li></ul><a href="#" data-toast="Mở Hồ sơ giảng dạy, bước Minh chứng">Gửi thêm minh chứng hoặc video</a>`)
+      : sec("Bắt đầu dạy", `<p>Khai môn dạy, gửi minh chứng và video để Lumi duyệt. Học sinh tìm thấy bạn sau bước này.</p><div><button class="btn" data-toast="Mở Hồ sơ giảng dạy">Mở Hồ sơ giảng dạy</button></div>`)],
+    ["thanh-tich", "Thành tích", (p) => p.approved ? sec("Hạng và EXP", kv([["Hạng hiện tại", "Hạng 2 · Kinh nghiệm"], ["EXP", "1.840"]]) + `<a href="#" data-toast="Mở EXP & Hạng">Xem EXP và điều kiện lên Hạng</a>`)
+      + sec("Trên Lumi", kv([["Buổi đã dạy", "128"], ["Học sinh đã dạy", "16"], ["Tỷ lệ hoàn thành", "98%"]]))
+      + sec("Nhận xét gần đây", `<div class="quote"><p>Thầy giảng chậm phần khó và luôn hỏi lại xem em hiểu chưa.</p><small>18/12/2026</small></div><div class="quote"><p>Con chủ động làm bài hơn sau một tháng học.</p><small>02/12/2026</small></div><a href="#" data-toast="Mở Nhận xét">Xem cả 32 nhận xét</a>`)
+      : sec("Thành tích", `<p class="muted">Số buổi dạy, Hạng và nhận xét sẽ hiện ở đây sau lớp đầu tiên.</p>`)],
+    ["tai-khoan", "Tài khoản", account],
+    ["nhan-tien", "Nhận tiền", () => money("Tài khoản nhận tiền", "Thu nhập được chuyển về tài khoản này. Thanh toán trên Lumi chỉ là mô phỏng.")],
+  ] };
+TABS.parent = TABS.learner;
+
+const NAV = { learner: ["Tổng quan", "Khóa học của tôi", "Thời khóa biểu", "Yêu cầu đã gửi", "Bài kiểm tra", "Tìm gia sư"], tutor: ["Tổng quan", "Lớp học của tôi", "Yêu cầu học", "Thời khóa biểu", "Lịch rảnh", "Hồ sơ giảng dạy", "EXP & Hạng", "Nhận xét"] };
+
+function render() {
+  const p = P(), tabs = TABS[S.role], tab = tabs.find((t) => t[0] === S.tab) ?? tabs[0];
+  document.body.className = S.frame;
+  const group = (key, label, opts) => `<fieldset><legend>${label}</legend>${opts.map(([v, t]) => `<button data-set="${key}" data-v="${v}" aria-pressed="${S[key] === v}">${t}</button>`).join("")}</fieldset>`;
+  $("#demo").innerHTML = `<strong>Mockup duyệt thiết kế, dữ liệu ví dụ</strong>${group("role", "Vai trò", [["learner", "Học sinh"], ["parent", "Phụ huynh"], ["tutor", "Gia sư"]])}${group("data", "Hồ sơ", [["full", "Đã điền"], ["fresh", "Mới tạo"]])}${group("frame", "Khung", [["desktop", "Máy tính"], ["phone", "Điện thoại"]])}<button data-reset>Đặt lại</button>`;
+  const pending = p.pending && Object.keys(p.pending).length;
+  $("#stage").innerHTML = `<div class="top"><span class="logo">Lumi</span>${icon("Bell")}<span class="me">${avatar(p)}<span>${esc(p.fullName || p.email)}</span></span></div>
+    <div class="shell"><nav class="side" aria-label="Menu ví dụ"><ul>${NAV[isTutor() ? "tutor" : "learner"].map((n) => `<li>${n}</li>`).join("")}</ul><h3>Tài khoản</h3><ul><li class="on">Hồ sơ cá nhân</li><li>Thông báo</li><li>Hỗ trợ</li></ul></nav>
+    <main>${hero(p)}
+      ${pending ? `<div class="note"><div>${icon("Clock")}<span>Bản sửa đang chờ duyệt: ${Object.keys(p.pending).map((k) => LABEL[k]).join(", ")}. Học sinh vẫn thấy bản hiện tại.</span></div><button class="btn line" data-withdraw>Thu hồi</button></div>` : ""}
+      ${isTutor() && !p.approved ? `<div class="note warn"><div>${icon("TriangleAlert")}<span>Hồ sơ chưa gửi duyệt nên học sinh chưa thấy bạn.</span></div><button class="btn line" data-toast="Mở Hồ sơ giảng dạy">Khai tiếp và gửi duyệt</button></div>` : ""}
+      <div class="tabs" role="tablist" aria-label="Hồ sơ cá nhân">${tabs.map((t) => `<button role="tab" id="t-${t[0]}" aria-controls="panel" aria-selected="${t === tab}" tabindex="${t === tab ? 0 : -1}" data-tab="${t[0]}">${t[1]}</button>`).join("")}</div>
+      <div class="card" role="tabpanel" id="panel" aria-labelledby="t-${tab[0]}">${tab[2](p)}</div>
+    </main></div>`;
+}
+
+// ---- Hộp thoại sửa ----
+const LABEL = { fullName: "họ tên", headline: "tiêu đề", bio: "giới thiệu", education: "học vấn", experience: "kinh nghiệm", since: "năm bắt đầu dạy", teachingMethod: "phương pháp", photo: "ảnh đại diện", coverPhoto: "ảnh bìa" };
+const NO_CONTACT = "Không ghi số điện thoại, email hay số nhà.";
+const F = {
+  fullName: { label: "Họ và tên", max: 100, need: true }, headline: { label: "Tiêu đề hồ sơ", max: 120, hint: "Một dòng nói về bạn. " + NO_CONTACT },
+  phone: { label: "Số điện thoại", type: "tel", hint: "Chỉ hiện với người đã chốt kế hoạch học với bạn.", bad: (v) => v && !/^0\d{9}$/.test(v) && "Số điện thoại gồm 10 chữ số, bắt đầu bằng 0." },
+  birthDate: { label: "Ngày sinh", type: "date", hint: "Chỉ bạn thấy.", bad: (v) => v && (v > "2026-12-31" || v < "1900-01-01") && "Ngày sinh không hợp lệ." },
+  area: { label: "Khu vực", max: 100, hint: "Quận hoặc huyện và tỉnh, không ghi số nhà." }, bio: { label: "Giới thiệu", max: 500, area: true }, hobbies: { label: "Sở thích", max: 200 },
+  learnerKind: { label: "Ai là người học", options: [["", "Chưa chọn"], ["SELF", "Tôi"], ["CHILD", "Con tôi"]] }, studentName: { label: "Tên gọi của con", max: 100, only: (v) => v.learnerKind === "CHILD" },
+  grade: { label: "Lớp", options: [["", "Chưa chọn"], ...Array.from({ length: 12 }, (_, i) => [String(i + 1), `Lớp ${i + 1}`])] }, school: { label: "Trường", max: 120, hint: "Chỉ bạn thấy, không gửi cho gia sư." },
+  interests: { label: "Môn quan tâm", many: ["Toán", "Ngữ văn", "Tiếng Anh", "Vật lí", "Hóa học", "Sinh học"] }, goal: { label: "Mục tiêu học", max: 500, area: true, hint: "Gia sư đọc được khi bạn gửi yêu cầu. " + NO_CONTACT },
+  preferredMode: { label: "Hình thức mong muốn", options: [["", "Online hoặc trực tiếp"], ["Online", "Online"], ["Trực tiếp", "Trực tiếp"]] },
+  education: { label: "Học vấn", max: 1000, area: true }, experience: { label: "Kinh nghiệm", max: 2000, area: true }, teachingMethod: { label: "Phương pháp giảng dạy", max: 2000, area: true },
+  since: { label: "Bắt đầu dạy từ năm", type: "number", hint: "Dùng để hiện số năm kinh nghiệm.", bad: (v) => v && (v < 1970 || v > YEAR) && `Nhập năm từ 1970 đến ${YEAR}.` },
+  languages: { label: "Ngôn ngữ dạy", many: ["Tiếng Việt", "Tiếng Anh", "Tiếng Trung", "Tiếng Nhật", "Tiếng Hàn", "Tiếng Pháp", "Tiếng Đức"] }, mode: { label: "Hình thức", options: [["Online", "Online"], ["Trực tiếp", "Trực tiếp"], ["Linh hoạt", "Linh hoạt"]] } };
+const FORMS = {
+  basics: () => isTutor() ? ["Sửa thông tin", [["Hiện công khai", P().approved ? "Admin duyệt xong mới đổi trên trang công khai." : "Lưu vào bản nháp hồ sơ.", ["fullName", "headline"]], ["Thông tin riêng", "Có hiệu lực ngay khi lưu. Email và khu vực dạy sửa ở tab khác.", ["phone", "birthDate"]]]]
+    : ["Sửa thông tin", [["", "", ["fullName", "headline", "phone", "birthDate", "area"]]]],
+  about: () => ["Về bạn", [["", "", ["bio", "hobbies"]]]], student: () => ["Người học", [["", "", ["learnerKind", "studentName", "grade", "school"]]]], needs: () => ["Nhu cầu học", [["", "", ["interests", "goal", "preferredMode"]]]],
+  bio: () => ["Giới thiệu", [["", "", ["bio"]]]], education: () => ["Học vấn", [["", "", ["education"]]]], experience: () => ["Kinh nghiệm", [["", "", ["experience", "since"]]]], teachingMethod: () => ["Phương pháp giảng dạy", [["", "", ["teachingMethod"]]]],
+  languages: () => ["Ngôn ngữ dạy", [["", "", ["languages"]]]], settings: () => ["Cách dạy", [["", "", ["mode"]]]] };
+const REVIEWED = ["fullName", "headline", "bio", "education", "experience", "since", "teachingMethod", "photo", "coverPhoto"];
+const waits = (k) => isTutor() && P().approved && REVIEWED.includes(k);
+
+const dlg = $("#dlg");
+let dirty = () => false, forced = false;
+function show(title, inner, footer, split) {
+  forced = false;
+  dlg.innerHTML = `<form class="dlg" novalidate><header><h2 id="dlg-title">${title}</h2><button type="button" class="edit" data-close aria-label="Đóng">${icon("X")}</button></header><div class="in"><div id="leave"></div>${inner}</div><footer class="${split ? "split" : ""}">${footer}</footer></form>`;
+  if (!dlg.open) dlg.showModal();
+}
+function askClose() {
+  if (forced || !dirty()) return dlg.close();
+  $("#leave").innerHTML = `<div class="leave" role="alert"><span>Bạn có thay đổi chưa lưu.</span><span><button type="button" class="btn" data-stay>Sửa tiếp</button> <button type="button" class="btn line" data-drop>Bỏ thay đổi</button></span></div>`;
+  $("[data-stay]").focus();
+}
+dlg.addEventListener("cancel", (e) => { e.preventDefault(); askClose(); });
+
+function openEdit(id) {
+  dlg.onclick = dlg.onchange = null;
+  const [title, groups] = FORMS[id]();
+  const keys = groups.flatMap((g) => g[2]), p = P();
+  const start = Object.fromEntries(keys.map((k) => [k, p.pending?.[k] ?? p[k] ?? (F[k].many ? [] : "")]));
+  const field = (k) => {
+    const f = F[k], v = start[k], max = k === "bio" && isTutor() ? 2000 : f.max, attr = `id="f-${k}" name="${k}" aria-describedby="h-${k}"`;
+    if (f.many) return `<fieldset class="f" style="border:0;margin:0;padding:0"><legend class="lab" style="margin-bottom:8px">${f.label}</legend><div class="pick">${f.many.map((o) => `<label><input type="checkbox" name="${k}" value="${o}" ${v.includes(o) ? "checked" : ""}>${o}</label>`).join("")}</div></fieldset>`;
+    const input = f.options ? `<select ${attr}>${f.options.map(([o, t]) => `<option value="${o}" ${o === v ? "selected" : ""}>${t}</option>`).join("")}</select>` : f.area ? `<textarea ${attr} maxlength="${max}">${esc(v)}</textarea>` : `<input ${attr} type="${f.type ?? "text"}" value="${esc(v)}" ${max ? `maxlength="${max}"` : ""}>`;
+    return `<div class="f" data-f="${k}"><label for="f-${k}">${f.label}${f.need ? "" : " <span>(tùy chọn)</span>"}</label>${input}<small id="h-${k}"><span>${f.hint ?? ""}</span>${max ? `<span data-count="${k}"></span>` : ""}</small><div class="err" role="alert"></div></div>`;
+  };
+  const review = keys.every(waits) ? `<div class="note"><div>${icon("Info")}<span>Phần này hiện công khai. Học sinh vẫn thấy bản hiện tại cho tới khi admin duyệt bản mới.</span></div></div>` : "";
+  show(title, review + groups.map(([h, sub, ks]) => `<div class="grp">${h ? `<h3>${h}<span>${sub}</span></h3>` : ""}${ks.map(field).join("")}</div>`).join(""), `<button type="button" class="btn ghost" data-close>Hủy</button><button class="btn" id="save">${keys.every(waits) ? "Gửi duyệt" : "Lưu thay đổi"}</button>`);
+  const form = $("form", dlg);
+  const read = () => Object.fromEntries(keys.map((k) => [k, F[k].many ? [...form.querySelectorAll(`[name="${k}"]:checked`)].map((c) => c.value) : form.elements[k].value.trim()]));
+  const sync = () => { const v = read(); for (const k of keys) { const box = $(`[data-f="${k}"]`, form); if (box && F[k].only) box.hidden = !F[k].only(v), box.style.display = box.hidden ? "none" : ""; const c = $(`[data-count="${k}"]`, form); if (c) c.textContent = `${form.elements[k].value.length}/${form.elements[k].maxLength}`; } };
+  dirty = () => JSON.stringify(read()) !== JSON.stringify(start);
+  form.addEventListener("input", sync); sync();
+  form.querySelector(".f input, .f select, .f textarea")?.focus();
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const v = read(); let first;
+    for (const k of keys) { const box = $(`[data-f="${k}"]`, form); if (!box) continue; const msg = F[k].need && !v[k] ? "Hãy nhập họ và tên." : F[k].bad?.(v[k]); $(".err", box).textContent = msg || ""; form.elements[k].setAttribute("aria-invalid", !!msg); if (msg) first ??= form.elements[k]; }
+    if (first) return first.focus();
+    const changed = keys.filter((k) => JSON.stringify(v[k]) !== JSON.stringify(start[k]));
+    apply(Object.fromEntries(changed.map((k) => [k, v[k]])));
+  });
+}
+function apply(patch) {
+  const b = $("#save"); if (b) { b.disabled = true; b.textContent = "Đang lưu…"; }
+  setTimeout(() => {
+    const p = P(), sent = Object.keys(patch).filter(waits), now = Object.keys(patch).filter((k) => !waits(k));
+    for (const k of now) p[k] = patch[k];
+    if (sent.length) p.pending = { ...p.pending, ...Object.fromEntries(sent.map((k) => [k, patch[k]])) };
+    forced = true; dlg.close(); render();
+    toast(sent.length && now.length ? "Đã lưu thông tin riêng. Phần công khai đang chờ duyệt." : sent.length ? "Đã gửi duyệt. Học sinh vẫn thấy bản hiện tại." : Object.keys(patch).length ? "Đã lưu thay đổi." : "Không có gì thay đổi.");
+  }, 600);
+}
+
+// ---- Hộp thoại ảnh: chọn, kéo, phóng to, xem trước, lưu ----
+function openPhoto(kind) {
+  const p = P(), round = kind === "avatar", key = round ? "photo" : "coverPhoto", [w, h] = round ? [512, 512] : [1600, 400];
+  const own = p[key] || (round && p.face);
+  let img = null, zoom = 1, x = .5, y = .5;
+  dirty = () => !!img;
+  const pick = `<input type="file" id="file" accept="image/jpeg,image/png,image/webp" class="sr" tabindex="-1" aria-label="Chọn tệp ảnh">`;
+  const home = () => show(round ? "Ảnh đại diện" : "Ảnh bìa", `${pick}
+    ${round ? `<div style="display:grid;justify-items:center" class="pvw">${avatar(p).replace('class="av"', 'class="av" id="big"')}</div>` : `<p class="lab">Mẫu có sẵn của Lumi <span>(có hiệu lực ngay)</span></p><div class="covers">${Object.entries(COVERS).map(([id, [n, bg]]) => `<button type="button" data-preset="${id}" aria-label="Mẫu ${n}" aria-pressed="${!p.coverPhoto && p.cover === id}" style='background-image:${bg}'></button>`).join("")}</div>`}
+    <p class="muted">JPG hoặc PNG. Bạn cắt ảnh ở bước sau.${waits(key) ? " Ảnh mới hiện công khai sau khi admin duyệt." : ""}</p>`,
+    `${own ? `<button type="button" class="btn ghost" data-remove>${icon("Trash2")}${round ? "Xóa ảnh" : "Dùng lại ảnh mặc định"}</button>` : "<span></span>"}<span><button type="button" class="btn line" data-sample>Ảnh ví dụ</button> <button type="button" class="btn" data-file>${icon("Upload")}Tải ảnh lên</button></span>`, true);
+  const crop = (src) => { const i = new Image(); i.onload = () => { if (!dlg.open) return; img = i; zoom = 1; x = y = .5;
+    show(round ? "Căn chỉnh ảnh đại diện" : "Căn chỉnh ảnh bìa", `${pick}<div class="crop ${round ? "round" : ""}" style="aspect-ratio:${w}/${h}" tabindex="0" role="group" aria-label="Khung cắt ảnh, kéo hoặc dùng phím mũi tên để di chuyển"><img alt="Xem trước ảnh" src="${src}">${round ? "" : `<i class="safe"></i>`}</div>
+      ${round ? "" : `<p class="muted">Phần giữa hai vạch luôn hiện trên điện thoại.</p>`}<label class="zoom">Phóng to<input type="range" min="1" max="3" step="0.01" value="1" id="zoom"></label>`,
+      `<button type="button" class="btn ghost" data-file>Chọn ảnh khác</button><button class="btn" id="save">${waits(key) ? "Gửi duyệt" : "Lưu ảnh"}</button>`, true);
+    const box = $(".crop"), el = $("img", box);
+    const cut = () => { const r = Math.min(i.width / w, i.height / h) / zoom, cw = w * r, ch = h * r; return { x: (i.width - cw) * x, y: (i.height - ch) * y, cw, ch }; };
+    const draw = () => { const c = cut(), k = box.clientWidth / c.cw; el.style.width = i.width * k + "px"; el.style.left = -c.x * k + "px"; el.style.top = -c.y * k + "px"; };
+    const move = (dx, dy) => { const c = cut(), k = c.cw / box.clientWidth, fx = i.width - c.cw, fy = i.height - c.ch, lim = (n) => Math.min(1, Math.max(0, n)); if (fx > 0) x = lim(x - dx * k / fx); if (fy > 0) y = lim(y - dy * k / fy); draw(); };
+    let last = null;
+    box.onpointerdown = (e) => { e.preventDefault(); box.focus(); last = e; box.setPointerCapture(e.pointerId); };
+    box.onpointermove = (e) => { if (last) { move(e.clientX - last.clientX, e.clientY - last.clientY); last = e; } };
+    box.onpointerup = box.onpointercancel = () => { last = null; };
+    box.onkeydown = (e) => { const d = { ArrowLeft: [10, 0], ArrowRight: [-10, 0], ArrowUp: [0, 10], ArrowDown: [0, -10] }[e.key]; if (d) { e.preventDefault(); move(...d); } };
+    $("#zoom").oninput = (e) => { zoom = +e.target.value; draw(); };
+    $("form", dlg).onsubmit = (e) => { e.preventDefault(); const cv = Object.assign(document.createElement("canvas"), { width: w, height: h }), g = cv.getContext("2d"), c = cut(); g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); g.drawImage(i, c.x, c.y, c.cw, c.ch, 0, 0, w, h); apply({ [key]: cv.toDataURL("image/jpeg", .9) }); };
+    draw(); }; i.onerror = () => toast("Không đọc được ảnh này. Hãy chọn ảnh JPG hoặc PNG."); i.src = src; };
+  home();
+  if (round) Object.assign($("#big").style, { width: "160px", height: "160px", fontSize: "56px" });
+  dlg.onchange = (e) => { if (e.target.id === "file" && e.target.files[0]) { const r = new FileReader(); r.onload = () => crop(r.result); r.readAsDataURL(e.target.files[0]); } };
+  dlg.onclick = (e) => { const b = e.target.closest("button"); if (!b) return;
+    if ("file" in b.dataset) $("#file").click();
+    if ("sample" in b.dataset) { const c = Object.assign(document.createElement("canvas"), { width: 1600, height: 1000 }), g = c.getContext("2d"), l = g.createLinearGradient(0, 0, 0, 1000); l.addColorStop(0, "#F7C32E"); l.addColorStop(.55, "#F2A27C"); l.addColorStop(1, "#1D3B53"); g.fillStyle = l; g.fillRect(0, 0, 1600, 1000); g.fillStyle = "#FFF1E6"; g.beginPath(); g.arc(800, 480, 120, 0, 7); g.fill(); g.fillStyle = "#1D3B53"; g.beginPath(); g.moveTo(0, 800); g.lineTo(420, 480); g.lineTo(760, 760); g.lineTo(1120, 420); g.lineTo(1600, 780); g.lineTo(1600, 1000); g.lineTo(0, 1000); g.fill(); crop(c.toDataURL("image/jpeg")); }
+    if (b.dataset.preset) { p.cover = b.dataset.preset; delete p.coverPhoto; forced = true; dlg.close(); render(); toast("Đã đổi ảnh bìa."); }
+    if ("remove" in b.dataset) { delete p[key]; if (p.pending) delete p.pending[key]; if (round) delete p.face; else p.cover = isTutor() ? "cover-4" : "cover-1"; forced = true; dlg.close(); render(); toast(round ? "Đã xóa ảnh đại diện." : "Đã dùng lại ảnh bìa mặc định."); } };
+}
+dlg.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; if ("close" in b.dataset) askClose(); if ("stay" in b.dataset) $("#leave").innerHTML = ""; if ("drop" in b.dataset) dlg.close(); });
+
+let timer;
+function toast(t) { $("#toast").innerHTML = icon("Check") + esc(t); clearTimeout(timer); timer = setTimeout(() => { $("#toast").innerHTML = ""; }, 3500); }
+
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("button, a"); if (!b || dlg.contains(b)) return;
+  const d = b.dataset;
+  if (b.tagName === "A") e.preventDefault();
+  if (d.set) { S[d.set] = d.v; if (d.set === "role") S.tab = ""; render(); $(`[data-set="${d.set}"][data-v="${d.v}"]`).focus(); }
+  if ("reset" in d) { people = DATA(); render(); }
+  if (d.tab) { S.tab = d.tab; render(); $(`#t-${d.tab}`).focus(); }
+  if (d.edit) openEdit(d.edit);
+  if (d.photo) openPhoto(d.photo);
+  if (d.toast) toast(d.toast);
+  if ("withdraw" in d) { delete P().pending; render(); toast("Đã thu hồi bản sửa."); }
+});
+document.addEventListener("keydown", (e) => {
+  if (!e.target.matches?.("[role=tab]") || !["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+  const all = [...document.querySelectorAll("[role=tab]")], n = all[(all.indexOf(e.target) + (e.key === "ArrowRight" ? 1 : -1) + all.length) % all.length];
+  n.click();
+});
+render();
+if (S.open === "sample") { openPhoto("cover"); $("[data-sample]").click(); } else if (S.open) ["avatar", "cover"].includes(S.open) ? openPhoto(S.open) : openEdit(S.open);
+</script>
+</body>
+</html>

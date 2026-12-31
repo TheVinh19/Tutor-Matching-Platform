@@ -14,6 +14,9 @@ import vn.giasu.common.web.ApiException;
 
 @Component
 public class GoogleCredentials {
+    /** picture: address of the one shown at Google, null when there is none. */
+    public record Person(String email, String picture) {}
+
     private final String clientId;
     private final JwtDecoder decoder;
 
@@ -27,7 +30,7 @@ public class GoogleCredentials {
         this.decoder = decoder;
     }
 
-    public String verifiedEmail(String credential) {
+    public Person verify(String credential) {
         if (clientId.isEmpty()) {
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "GOOGLE_DISABLED", "Đăng nhập Google chưa được cấu hình");
         }
@@ -47,7 +50,9 @@ public class GoogleCredentials {
                 || email == null || email.isBlank() || email.length() > 254) {
             throw invalidCredential();
         }
-        return email.strip().toLowerCase(Locale.ROOT);
+        String picture = jwt.getClaimAsString("picture");
+        // Google names a 96 px version, too small for the top of a profile.
+        return new Person(email.strip().toLowerCase(Locale.ROOT), picture == null ? null : picture.replaceFirst("=s\\d+-c$", "=s512-c"));
     }
 
     private static ApiException invalidCredential() {

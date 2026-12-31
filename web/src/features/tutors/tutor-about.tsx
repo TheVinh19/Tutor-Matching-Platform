@@ -1,88 +1,72 @@
 "use client";
-import Link from "next/link";
-import { BadgeCheck, CirclePlay } from "lucide-react";
 import { ErrorBox, Skeleton } from "@/components/common";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { EVIDENCE_LABEL } from "@/config/labels";
-import { useCatalog } from "@/features/tutors/catalog";
+import { AddPrompt, Chips, Facts, MoreLink, PrivacyNote, ProfilePanel, ProfileSection, Prose } from "@/components/profile-section";
+import { fmtRate, LANGUAGE_LABEL, RANK_LABEL } from "@/config/labels";
+import { waitingParts } from "@/features/tutors/profile-parts";
+import type { TutorPart } from "@/features/tutors/tutor-edit";
 import { useLoad } from "@/hooks/use-load";
-import type { FullReview, MyTutorProfile, ProfileExtras, RankDetail } from "@/types/api";
+import { fmtDate } from "@/lib/api";
+import type { FullReview, MyTutorProfile, ProfileContent, RankDetail } from "@/types/api";
 
-/** What the profile says about the tutor now, as learners read it. editable: false while the first review locks it. */
-export function TutorAbout({ profile: p, editable }: { profile: MyTutorProfile; editable: boolean }) {
-  const extras = useLoad<ProfileExtras>("/v1/tutors/me/extras");
-  const { subject } = useCatalog();
-  const checked = extras.data?.evidence.filter((e) => e.status === "APPROVED") ?? [];
-  const videos = extras.data?.videos.filter((v) => v.status === "APPROVED") ?? [];
+/** What the profile says about the tutor, as learners read it now. No pencils while the first review locks it. */
+export function TutorAbout({ profile: p, edit }: { profile: MyTutorProfile; edit: (part: TutorPart) => void }) {
+  const { keys } = waitingParts(p);
+  const locked = p.status === "PENDING";
+  const part = (id: TutorPart, title: string, ask: string, content: React.ReactNode, ...waits: (keyof ProfileContent)[]) => (
+    <ProfileSection title={title} waiting={waits.some((k) => keys.includes(k))} onEdit={locked ? undefined : () => edit(id)}>
+      {content || (locked ? <p className="text-muted-foreground">Chưa nhập</p> : <AddPrompt onClick={() => edit(id)}>{ask}</AddPrompt>)}
+    </ProfileSection>
+  );
   return (
-    <div className="grid gap-4">
-      {p.status === "APPROVED" && <Numbers rank={p.rank} />}
-      <Card>
-        <CardHeader><CardTitle>Giới thiệu</CardTitle></CardHeader>
-        <CardContent>
-          <dl className="grid gap-4 md:grid-cols-2">
-            <Fact label="Về bạn" value={p.bio} ask="Viết vài dòng giới thiệu" editable={editable} wide />
-            <Fact label="Học vấn" value={p.education} ask="Bạn học trường nào, ngành gì?" editable={editable} />
-            <Fact label="Kinh nghiệm" value={p.experience} ask="Bạn đã dạy những ai, bao lâu?" editable={editable} />
-            <Fact label="Phương pháp giảng dạy" value={p.teachingMethod} ask="Một buổi học của bạn diễn ra thế nào?" editable={editable} wide />
-          </dl>
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader><CardTitle>Đã được Lumi duyệt</CardTitle></CardHeader>
-        <CardContent className="grid gap-3 text-sm">
-          <ErrorBox error={extras.error} onRetry={() => void extras.reload()} />
-          {!extras.data && !extras.error && <Skeleton className="h-16" />}
-          {extras.data && checked.length + videos.length === 0 && <p className="text-muted-foreground">Chưa có bằng cấp, kinh nghiệm hay video nào được duyệt.</p>}
-          <ul className="grid gap-2">
-            {checked.map((e) => (
-              <li key={e.id} className="flex gap-2">
-                <BadgeCheck className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
-                <span className="min-w-0 wrap-anywhere"><span className="font-medium">{EVIDENCE_LABEL[e.kind]}:</span> {e.title} · {e.subjectCodes.map(subject).join(", ")}</span>
-              </li>
-            ))}
-            {videos.map((v) => (
-              <li key={v.id} className="flex gap-2">
-                <CirclePlay className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
-                <a href={v.url} target="_blank" rel="noreferrer" className="max-md:tap min-w-0 wrap-anywhere text-primary hover:underline">{v.title ?? "Video dạy minh họa"}</a>
-              </li>
-            ))}
-          </ul>
-          <Link href="/tutor/teaching-profile" className="max-md:tap w-fit font-medium text-primary hover:underline">Gửi thêm ở Hồ sơ giảng dạy</Link>
-        </CardContent>
-      </Card>
-    </div>
+    <ProfilePanel>
+      {part("bio", "Về bạn", "Viết vài dòng giới thiệu", p.bio && <Prose>{p.bio}</Prose>, "bio")}
+      {part("education", "Học vấn", "Bạn học trường nào, ngành gì?", p.education && <Prose>{p.education}</Prose>, "education")}
+      {part("experience", "Kinh nghiệm", "Bạn đã dạy những ai, bao lâu?", (p.experience || p.teachingSince) && (
+        <>
+          {p.experience && <Prose>{p.experience}</Prose>}
+          <Facts rows={[["Bắt đầu dạy từ năm", p.teachingSince]]} />
+        </>
+      ), "experience", "teachingSince")}
+      {part("teachingMethod", "Phương pháp giảng dạy", "Một buổi học của bạn diễn ra thế nào?", p.teachingMethod && <Prose>{p.teachingMethod}</Prose>, "teachingMethod")}
+      {part("languages", "Ngôn ngữ dạy", "Chọn ngôn ngữ bạn dùng để giảng bài", p.languages.length > 0 && <Chips items={p.languages.map((l) => LANGUAGE_LABEL[l])} />)}
+      <PrivacyNote>
+        Học sinh thấy phần giới thiệu, học vấn, kinh nghiệm, phương pháp và ngôn ngữ dạy trên trang công khai. Email và ngày sinh chỉ mình bạn thấy. Số điện thoại hiện với học sinh đã chốt kế hoạch; CSKH và quản trị viên xem được khi cần hỗ trợ.
+      </PrivacyNote>
+    </ProfilePanel>
   );
 }
 
-/** Each number has its own request: one that fails leaves the others. */
-function Numbers({ rank }: { rank: number }) {
-  const exp = useLoad<RankDetail>("/v1/tutors/me/exp");
-  const reviews = useLoad<FullReview[]>("/v1/tutors/me/reviews");
-  const stats = exp.data?.view.stats;
-  const cell = (label: string, value: React.ReactNode, href: string) => (
-    <div className="grid gap-0.5 rounded-xl bg-white p-4 ring-1 ring-foreground/10">
-      <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
-      <dd className="text-xl font-bold tabular-nums"><Link href={href} className="text-heading hover:text-primary">{value ?? "—"}</Link></dd>
-    </div>
-  );
+/** Rank and results on Lumi. Each part has its own request: one that fails leaves the other. */
+export function TutorResults({ profile: p }: { profile: MyTutorProfile }) {
+  const approved = p.status === "APPROVED";
+  const exp = useLoad<RankDetail>(approved ? "/v1/tutors/me/exp" : null);
+  const reviews = useLoad<FullReview[]>(approved ? "/v1/tutors/me/reviews" : null);
+  if (!approved) return <ProfilePanel><ProfileSection title="Thành tích"><p className="text-muted-foreground">Số buổi dạy, Hạng và nhận xét hiện ở đây sau khi hồ sơ được duyệt.</p></ProfileSection></ProfilePanel>;
+  const view = exp.data?.view;
+  // Newest first already; a hidden one is not public.
+  const latest = reviews.data?.filter((r) => !r.hidden).slice(0, 2);
   return (
-    <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
-      {cell("Buổi đã dạy", stats?.taughtSessions, "/tutor/rank")}
-      {cell("Học viên", stats?.distinctLearners, "/tutor/rank")}
-      {cell("Nhận xét", reviews.data?.filter((r) => !r.hidden).length, "/tutor/reviews")}
-      {cell("Hạng", rank, "/tutor/rank")}
-    </dl>
-  );
-}
-
-function Fact({ label, value, ask, editable, wide }: { label: string; value: string; ask: string; editable: boolean; wide?: boolean }) {
-  return (
-    <div className={wide ? "grid content-start gap-1 md:col-span-2" : "grid content-start gap-1"}>
-      <dt className="text-xs font-semibold text-muted-foreground">{label}</dt>
-      <dd className="wrap-anywhere whitespace-pre-line">
-        {value || (editable ? <Link href="/tutor/profile/edit" className="max-md:tap text-primary hover:underline">{ask}</Link> : <span className="text-muted-foreground">Chưa nhập</span>)}
-      </dd>
-    </div>
+    <ProfilePanel>
+      <ProfileSection title="Hạng và EXP">
+        <ErrorBox error={exp.error} onRetry={() => void exp.reload()} />
+        <Facts rows={[["Hạng hiện tại", RANK_LABEL[p.rank]], ["EXP", view && view.exp.toLocaleString("vi-VN")]]} />
+        <MoreLink href="/tutor/rank">Xem EXP và điều kiện lên Hạng</MoreLink>
+      </ProfileSection>
+      <ProfileSection title="Trên Lumi">
+        <Facts rows={[["Buổi đã dạy", String(p.stats.taughtSessions)], ["Học sinh đã dạy", String(p.stats.distinctLearners)], ["Tỷ lệ hoàn thành", view && fmtRate(view.completionRate)]]} />
+      </ProfileSection>
+      <ProfileSection title="Nhận xét gần đây">
+        <ErrorBox error={reviews.error} onRetry={() => void reviews.reload()} />
+        {!latest && !reviews.error && <Skeleton className="h-16" />}
+        {latest?.length === 0 && <p className="text-muted-foreground">Chưa có nhận xét.</p>}
+        {latest?.map((r) => (
+          <blockquote key={r.id} className="border-l-2 border-primary pl-3.5">
+            <p className="max-w-[70ch] wrap-anywhere whitespace-pre-line">{r.content}</p>
+            <footer className="mt-1 text-xs text-muted-foreground">{fmtDate(r.createdAt)}</footer>
+          </blockquote>
+        ))}
+        {!!latest?.length && <MoreLink href="/tutor/reviews">Xem tất cả nhận xét</MoreLink>}
+      </ProfileSection>
+    </ProfilePanel>
   );
 }

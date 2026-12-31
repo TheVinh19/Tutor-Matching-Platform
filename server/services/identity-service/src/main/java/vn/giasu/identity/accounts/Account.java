@@ -7,6 +7,7 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.UUID;
 
 @Entity
@@ -27,6 +28,7 @@ public class Account {
 
     private String phone;
     private String fullName;
+    private LocalDate birthDate;
     private String passwordHash;
     @Enumerated(EnumType.STRING)
     private Role role;
@@ -68,6 +70,9 @@ public class Account {
     public void setPhone(String phone) { this.phone = phone; }
     public String getFullName() { return fullName; }
     public void setFullName(String fullName) { this.fullName = fullName; }
+    /** Of the account holder, and for their eyes only. */
+    public LocalDate getBirthDate() { return birthDate; }
+    public void setBirthDate(LocalDate birthDate) { this.birthDate = birthDate; }
     public String getPasswordHash() { return passwordHash; }
     public Role getRole() { return role; }
     /** Signed up, but nobody has proven the email yet, so nobody has ever used this account. Staff accounts are not up for grabs. */

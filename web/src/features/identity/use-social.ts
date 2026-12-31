@@ -8,7 +8,7 @@ import type { NewRole, Person } from "./auth-flow";
 import type { SocialAccount } from "./social-login";
 
 /** role: only once the person has pressed "Tạo tài khoản", because the backend creates an account when it gets one. */
-type Attempt = SocialAccount & { person?: Person; role?: NewRole };
+type Attempt = SocialAccount & { person?: Person; role?: NewRole; /** Take the picture over as the avatar of a new learner. */ usePicture?: boolean };
 type Known = Attempt & { person: Person };
 export type SocialStep =
   | { at: "form" }
@@ -47,7 +47,7 @@ export function useSocial(register: NewRole | undefined, leave: (role: Role, isN
     setBusy(true);
     setError(null);
     try {
-      const { role } = await postAuth<{ role: Role }>(`/auth/${attempt.provider}`, { credential: attempt.token, role: attempt.role, code });
+      const { role } = await postAuth<{ role: Role }>(`/auth/${attempt.provider}`, { credential: attempt.token, role: attempt.role, code, usePicture: attempt.usePicture });
       // The popup was closed meanwhile, but the person is signed in now: let the page show it.
       if (gone.current) return window.location.reload();
       const wanted = attempt.role ?? register;
@@ -78,7 +78,7 @@ export function useSocial(register: NewRole | undefined, leave: (role: Role, isN
       setStep({ at: "waiting", account });
       void send(account);
     },
-    create: () => { if (step.at === "confirm") void send({ ...step.account, role: step.role }); },
+    create: (usePicture: boolean) => { if (step.at === "confirm") void send({ ...step.account, role: step.role, usePicture }); },
     /** Another role in place: Google or Facebook need not be asked again. */
     choose: (role: NewRole) => { if (step.at === "confirm") show({ ...step, role }); },
     enterCode: (code: string) => { if (step.at === "code") void send(step.account, code); },

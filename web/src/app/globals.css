@@ -53,6 +53,10 @@
     --color-pastel-2: var(--pastel-2);
     --color-pastel-3: var(--pastel-3);
     --color-pastel-4: var(--pastel-4);
+    --color-avatar-1: var(--avatar-1);
+    --color-avatar-2: var(--avatar-2);
+    --color-avatar-3: var(--avatar-3);
+    --color-avatar-4: var(--avatar-4);
     --color-success: var(--success);
     --color-success-soft: var(--success-soft);
     --color-warning: var(--warning);
@@ -110,6 +114,11 @@
     --pastel-2: #ECEEF1;
     --pastel-3: #F1EEFB;
     --pastel-4: #E7F5F6;
+    /* Behind the initial of someone without a picture; navy text on them. */
+    --avatar-1: #FFE3CF;
+    --avatar-2: #FDE9BF;
+    --avatar-3: #E0D9F8;
+    --avatar-4: #CDEBEE;
     /* Status text colors are darkened past the mockup so 12px badge text reaches 4.5:1. */
     --success: #047857;
     --success-soft: #E7F8F3;

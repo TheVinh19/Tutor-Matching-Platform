@@ -15,12 +15,17 @@ function parsed(text: string): unknown {
   try { return JSON.parse(text); } catch { return null; }
 }
 
+let pageAccount: string | null = null;
+/** Whose page this is. Another tab may sign in as someone else: /bff then refuses what this page still sends, instead of saving it for them. */
+export const setPageAccount = (accountId: string) => { pageAccount = accountId; };
+const whose = (): Record<string, string> => (pageAccount ? { "X-Page-Account": pageAccount } : {});
+
 /** Calls the gateway through the /bff proxy. path starts with /v1/... */
 export async function api<T = unknown>(path: string, init?: { method?: string; body?: unknown; signal?: AbortSignal }): Promise<T> {
   return answer<T>(await fetch(`/bff${path}`, {
     method: init?.method ?? "GET",
     signal: init?.signal,
-    headers: init?.body !== undefined ? { "Content-Type": "application/json" } : undefined,
+    headers: { ...whose(), ...(init?.body !== undefined && { "Content-Type": "application/json" }) },
     body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
   }));
 }
@@ -30,7 +35,7 @@ export async function api<T = unknown>(path: string, init?: { method?: string; b
 export const mediaSrc = (url?: string | null) => (url ? `/bff${url}` : null);
 
 export async function upload<T = unknown>(path: string, form: FormData, method: "POST" | "PUT" = "POST"): Promise<T> {
-  return answer<T>(await fetch(`/bff${path}`, { method, body: form }));
+  return answer<T>(await fetch(`/bff${path}`, { method, body: form, headers: whose() }));
 }
 
 async function answer<T>(response: Response): Promise<T> {
@@ -45,10 +50,14 @@ async function answer<T>(response: Response): Promise<T> {
     if (response.status === 401 && typeof window !== "undefined" && !window.location.pathname.startsWith("/login")) {
       window.location.href = `/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`;
     }
+    if (data?.code === "ACCOUNT_CHANGED" && typeof window !== "undefined") window.location.reload();
     throw new ApiError(response.status, data?.code ?? `HTTP_${response.status}`, data?.message ?? "Có lỗi xảy ra", data?.details);
   }
   return data as T;
 }
+
+/** e, with what was saved before it said first. */
+export const partlySaved = (said: string, e: unknown) => (e instanceof ApiError ? new ApiError(e.status, e.code, said + e.message, e.details) : new Error(`${said}mất kết nối tới Lumi.`));
 
 const dateTime = new Intl.DateTimeFormat("vi-VN", {
   timeZone: "Asia/Ho_Chi_Minh", weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit",

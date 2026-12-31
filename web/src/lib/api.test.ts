@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, mock, test } from "node:test";
-import { api, ApiError } from "./api.ts";
+import { api, ApiError, setPageAccount, upload } from "./api.ts";
 
 afterEach(() => mock.reset());
 const answers = (response: Response) => mock.method(globalThis, "fetch", async () => response);
@@ -41,4 +41,13 @@ test("an expired session comes back to the same page with its filters", async ()
   await assert.rejects(api("/v1/x"));
   assert.equal(location.href, "");
   Reflect.deleteProperty(globalThis, "window");
+});
+
+test("every request says whose page it comes from", async () => {
+  const fetched = mock.method(globalThis, "fetch", async () => Response.json({}));
+  setPageAccount("a-1");
+  await api("/v1/x", { method: "PUT", body: { b: 1 } });
+  await upload("/v1/y", new FormData());
+  const headers = fetched.mock.calls.map((c) => (c.arguments as unknown as [string, RequestInit])[1].headers);
+  assert.deepEqual(headers, [{ "X-Page-Account": "a-1", "Content-Type": "application/json" }, { "X-Page-Account": "a-1" }]);
 });

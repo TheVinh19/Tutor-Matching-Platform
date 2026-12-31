@@ -16,7 +16,7 @@ import { useCatalog } from "@/features/tutors/catalog";
 import { EvidenceSection, SubjectResults, VideoSection } from "@/features/tutors/profile-extras";
 import { firstStep, isLocked, STEPS, stepNotes, type StepId, type StepNote } from "@/features/tutors/profile-steps";
 import { groupSubjects, subjectKey as key } from "@/features/tutors/subject-groups";
-import { AreaPicker, LanguagePicker, ModeSelect } from "@/features/tutors/teaching-fields";
+import { AreaPicker, LanguagePicker, ModeSelect, SinceInput } from "@/features/tutors/teaching-fields";
 import { cn } from "@/lib/utils";
 import type { Mode, MyTutorProfile, ProfileExtras, SubjectLevel, TutorProfile } from "@/types/api";
 
@@ -28,11 +28,12 @@ const toForm = (p: TutorProfile | null) => ({
   teachingMode: p?.teachingMode ?? ("ONLINE" as Mode), subjects: p?.subjects ?? [], areaCodes: p?.areaCodes ?? [], languages: p?.languages ?? [],
   // Chosen on the personal page; sent along, because saving replaces the whole profile.
   avatarId: p?.avatarId ?? null, coverId: p?.coverId ?? null, coverPreset: p?.coverPreset ?? null,
+  headline: p?.headline ?? "", teachingSince: p?.teachingSince ?? null,
 });
 type Form = ReturnType<typeof toForm>;
 const subjectSet = (subjects: SubjectLevel[]) => subjects.map(key).sort().join();
 /** Same string = nothing to save. The server trims texts and reorders the lists. */
-const snapshot = (f: Form) => JSON.stringify([f.fullName.trim(), f.bio.trim(), f.experience.trim(), f.education.trim(), f.teachingMethod.trim(), f.teachingMode, subjectSet(f.subjects),
+const snapshot = (f: Form) => JSON.stringify([f.fullName.trim(), f.bio.trim(), f.experience.trim(), f.education.trim(), f.teachingMethod.trim(), f.headline.trim(), f.teachingSince, f.teachingMode, subjectSet(f.subjects),
   [...f.areaCodes].sort(), [...f.languages].sort()]);
 
 /** /tutor/teaching-profile: what a tutor declares to be allowed to teach, and how the review of it goes. */
@@ -175,9 +176,11 @@ function ProfileSections({ profile, extras, reload }: { profile: TutorProfile | 
             <CardContent>
               <dl className="grid gap-2">
                 <Row label="Họ tên">{form.fullName}</Row>
+                <Row label="Tiêu đề">{form.headline || "Chưa nhập"}</Row>
                 <Row label="Giới thiệu">{form.bio || "Chưa nhập"}</Row>
                 <Row label="Học vấn">{form.education || "Chưa nhập"}</Row>
                 <Row label="Kinh nghiệm">{form.experience || "Chưa nhập"}</Row>
+                <Row label="Bắt đầu dạy từ năm">{form.teachingSince ?? "Chưa nhập"}</Row>
                 <Row label="Phương pháp">{form.teachingMethod || "Chưa nhập"}</Row>
                 <Row label="Hình thức dạy">{MODE_LABEL[form.teachingMode]}</Row>
                 {form.teachingMode !== "ONLINE" && <Row label="Địa bàn">{form.areaCodes.map(names.area).join("; ") || "Chưa chọn"}</Row>}
@@ -194,6 +197,9 @@ function ProfileSections({ profile, extras, reload }: { profile: TutorProfile | 
                   <Input required maxLength={100} autoComplete="name" aria-invalid={nameMissing && !form.fullName.trim()} value={form.fullName} onChange={(e) => set({ fullName: e.target.value })} />
                 </Field>
                 {nameMissing && !form.fullName.trim() && <p role="alert" className="-mt-2 text-sm text-destructive">Nhập họ tên để lưu hồ sơ.</p>}
+                <Field label="Tiêu đề hồ sơ" optional hint="Một dòng hiện ngay dưới tên bạn. Đừng ghi số điện thoại hay email.">
+                  <Input maxLength={120} placeholder="Gia sư Toán THPT, chuyên luyện thi đại học" value={form.headline} onChange={(e) => set({ headline: e.target.value })} />
+                </Field>
                 <Field label="Giới thiệu" optional hint="Học sinh đọc phần này đầu tiên: bạn dạy thế nào, hợp với ai.">
                   <Textarea maxLength={2000} value={form.bio} onChange={(e) => set({ bio: e.target.value })} />
                 </Field>
@@ -202,6 +208,9 @@ function ProfileSections({ profile, extras, reload }: { profile: TutorProfile | 
                 </Field>
                 <Field label="Kinh nghiệm" optional hint="Tự khai. Giấy tờ chứng minh gửi ở mục Minh chứng và video.">
                   <Textarea maxLength={2000} value={form.experience} onChange={(e) => set({ experience: e.target.value })} />
+                </Field>
+                <Field label="Bắt đầu dạy từ năm" optional hint="Hiện thành số năm kinh nghiệm.">
+                  <SinceInput value={form.teachingSince} onChange={(teachingSince) => set({ teachingSince })} />
                 </Field>
                 <Field label="Phương pháp giảng dạy" optional hint="Một buổi học của bạn diễn ra thế nào.">
                   <Textarea maxLength={2000} value={form.teachingMethod} onChange={(e) => set({ teachingMethod: e.target.value })} />

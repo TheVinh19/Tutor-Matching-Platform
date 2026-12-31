@@ -61,7 +61,7 @@ class LearnerProfilePostgresTest {
                 .addFilters(context.getBean("springSecurityFilterChain", jakarta.servlet.Filter.class)).build();
         jdbc.update("DELETE FROM learner_profiles");
         jdbc.update("DELETE FROM account_photos");
-        jdbc.update("UPDATE accounts SET full_name = NULL");
+        jdbc.update("UPDATE accounts SET full_name = NULL, birth_date = NULL");
     }
 
     ResultActions as(UUID id, String role, MockHttpServletRequestBuilder request) throws Exception {
@@ -137,6 +137,57 @@ class LearnerProfilePostgresTest {
         learner(get(API + "/me/photos/avatar")).andExpect(status().isNotFound());
     }
 
+    static MockHttpServletRequestBuilder basics(String json) { return put(API + "/me/basics").contentType(MediaType.APPLICATION_JSON).content(json); }
+
+    @Test
+    void theTopOfTheProfileIsSavedAsOneAndStaysPrivate() throws Exception {
+        learner(basics("""
+                {"fullName":" Nguyễn Văn An ","headline":" Ôn thi khối A01 ","phone":"0911111111","birthDate":"2009-03-14","area":"Cầu Giấy, Hà Nội"}"""))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.fullName").value("Nguyễn Văn An")).andExpect(jsonPath("$.birthDate").value("2009-03-14"))
+                .andExpect(jsonPath("$.emailVerified").isBoolean()).andExpect(jsonPath("$.facebookLinked").value(false));
+        learner(save("{\"learnerKind\":\"SELF\",\"grade\":12,\"school\":\" THPT Cầu Giấy \",\"hobbies\":\"Cờ vua\",\"area\":\"Cầu Giấy, Hà Nội\"}"))
+                .andExpect(jsonPath("$.headline").value("Ôn thi khối A01")).andExpect(jsonPath("$.school").value("THPT Cầu Giấy")).andExpect(jsonPath("$.hobbies").value("Cờ vua"));
+
+        for (String path : new String[] {"/learner-snapshot", "/contact", "/support-view"}) {
+            String seen = service("/" + LEARNER + path).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+            assertThat(seen).doesNotContain("2009", "THPT", "Cờ vua", "A01");
+        }
+
+        // Nothing is saved when one field is wrong, and a name or phone cannot be emptied.
+        for (String bad : new String[] {"{\"fullName\":\"B\",\"phone\":\"123\"}", "{\"fullName\":\"B\",\"phone\":\"0922222222\",\"birthDate\":\"2999-01-01\"}",
+                "{\"fullName\":\"B\",\"phone\":\"0922222222\",\"birthDate\":\"1899-12-31\"}", "{\"fullName\":\" \",\"phone\":\"0922222222\"}", "{\"fullName\":\"B\"}"}) {
+            learner(basics(bad)).andExpect(status().isBadRequest()).andExpect(jsonPath("$.details[0].field").exists());
+        }
+        learner(get(API + "/me")).andExpect(jsonPath("$.fullName").value("Nguyễn Văn An")).andExpect(jsonPath("$.phone").value("0911111111"));
+    }
+
+    /** The profile row is written first; the account then fails in the database itself. */
+    @Test
+    void theTopIsSavedAsAWholeOrNotAtAll() throws Exception {
+        learner(basics("{\"fullName\":\"An\",\"headline\":\"Cũ\",\"phone\":\"0911111111\",\"area\":\"Hà Nội\"}")).andExpect(status().isOk());
+        jdbc.execute("ALTER TABLE accounts ADD CONSTRAINT refuse_for_test CHECK (phone <> '0999999999') NOT VALID");
+        try {
+            learner(basics("{\"fullName\":\"Bình\",\"headline\":\"Mới\",\"phone\":\"0999999999\",\"area\":\"Huế\"}")).andExpect(status().is5xxServerError());
+        } finally {
+            jdbc.execute("ALTER TABLE accounts DROP CONSTRAINT refuse_for_test");
+        }
+        learner(get(API + "/me/learner-profile")).andExpect(jsonPath("$.headline").value("Cũ")).andExpect(jsonPath("$.area").value("Hà Nội"));
+        learner(get(API + "/me")).andExpect(jsonPath("$.fullName").value("An")).andExpect(jsonPath("$.phone").value("0911111111"));
+    }
+
+    @Test
+    void aTutorSavesOnlyWhatIsNotReviewed() throws Exception {
+        as(TUTOR, "TUTOR", basics("{\"phone\":\"0933333333\",\"birthDate\":\"1998-06-21\"}")).andExpect(status().isOk()).andExpect(jsonPath("$.birthDate").value("1998-06-21"));
+        for (String reviewed : new String[] {"fullName", "headline", "area"}) {
+            for (String value : new String[] {"x", "", "   "}) {
+                as(TUTOR, "TUTOR", basics("{\"phone\":\"0944444444\",\"" + reviewed + "\":\"" + value + "\"}")).andExpect(status().isBadRequest())
+                        .andExpect(jsonPath("$.details[0].field").value(reviewed));
+            }
+        }
+        as(TUTOR, "TUTOR", get(API + "/me")).andExpect(jsonPath("$.phone").value("0933333333")).andExpect(jsonPath("$.fullName").doesNotExist());
+        as(UUID.fromString("00000000-0000-0000-0000-000000000001"), "ADMIN", basics("{}")).andExpect(status().isForbidden());
+    }
+
     /** The upgrade of a database in use: the accounts stay as they are and the new API reads them at once. */
     @Test
     void upgradeFromV7KeepsAccounts() {
@@ -146,7 +197,7 @@ class LearnerProfilePostgresTest {
         jdbc.update("INSERT INTO upgrade.accounts (id, email, password_hash, role, facebook_subject, full_name) VALUES (?, 'old@example.org', 'hash', 'LEARNER', '1:2', 'Hoa')", id);
         var before = jdbc.queryForMap("SELECT * FROM upgrade.accounts WHERE id = ?", id);
         settings.target("latest").load().migrate();
-        assertThat(jdbc.queryForMap("SELECT * FROM upgrade.accounts WHERE id = ?", id)).isEqualTo(before);
+        assertThat(jdbc.queryForMap("SELECT * FROM upgrade.accounts WHERE id = ?", id)).containsAllEntriesOf(before);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM upgrade.learner_profiles", Long.class)).isZero();
     }
 }

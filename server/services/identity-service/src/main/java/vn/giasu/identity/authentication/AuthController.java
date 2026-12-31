@@ -8,7 +8,9 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -28,6 +30,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import vn.giasu.common.security.JwtIssuer;
+import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
 import vn.giasu.identity.accounts.Account;
 import vn.giasu.identity.accounts.AccountRepository;
@@ -42,7 +45,11 @@ class AuthController {
     record LoginRequest(@NotBlank @Size(max = 254) String login, @NotBlank @Size(max = 128) String password, Boolean remember) {}
     record LoginResponse(String accessToken, String tokenType, long expiresIn, Account.Role role, UUID accountId) {}
     record MeResponse(UUID accountId, String username, String email, String phone, String fullName, Account.Role role, Account.Status status,
-                      UUID avatarId, UUID coverId, String coverPreset) {}
+                      UUID avatarId, UUID coverId, String coverPreset, LocalDate birthDate, boolean emailVerified, boolean facebookLinked) {}
+    /** The top of the personal profile, as a whole: a field left out becomes empty. fullName, headline and area: learners only. */
+    record BasicsRequest(@Size(max = 100) String fullName, @Size(max = 120) String headline,
+                         @Pattern(regexp = "0[0-9]{9}", message = "Số điện thoại gồm 10 chữ số, bắt đầu bằng 0") String phone,
+                         LocalDate birthDate, @Size(max = 100) String area) {}
     record PhoneRequest(@NotBlank @Pattern(regexp = "0[0-9]{9}", message = "Số điện thoại gồm 10 chữ số, bắt đầu bằng 0") String phone) {}
     record FullNameRequest(@NotBlank @Size(max = 100) String fullName) {}
     /** For booking-service only: contact shown to the other party of a confirmed plan. */
@@ -60,7 +67,8 @@ class AuthController {
     record VerifyRequest(@NotBlank @Email @Size(max = 254) String email, @NotBlank @Pattern(regexp = "[0-9]{6}") String code) {}
     record ResetRequest(@NotBlank @Email @Size(max = 254) String email, @NotBlank @Pattern(regexp = "[0-9]{6}") String code,
                         @NotBlank @Size(min = 8, max = 128) String newPassword) {}
-    record GoogleRequest(@NotBlank @Size(max = 8192) String credential, SignUpRole role) {}
+    /** usePicture: a new learner wants the picture they have there as their avatar. */
+    record GoogleRequest(@NotBlank @Size(max = 8192) String credential, SignUpRole role, Boolean usePicture) {}
 
     private final AccountRepository accounts;
     private final LearnerProfiles profiles;
@@ -68,12 +76,14 @@ class AuthController {
     private final JwtIssuer issuer;
     private final EmailCodes codes;
     record FacebookRequest(@NotBlank @Size(max = 8192) @Pattern(regexp = "[!-~]+") String credential,
-                           SignUpRole role, @Pattern(regexp = "[0-9]{6}") String code) {}
+                           SignUpRole role, @Pattern(regexp = "[0-9]{6}") String code, Boolean usePicture) {}
     private final FacebookCredentials facebook;
     private final GoogleCredentials google;
+    private final ProviderPictures pictures;
     private final String dummyHash;
 
-    AuthController(AccountRepository accounts, LearnerProfiles profiles, PasswordEncoder encoder, JwtIssuer issuer, EmailCodes codes, GoogleCredentials google, FacebookCredentials facebook) {
+    AuthController(AccountRepository accounts, LearnerProfiles profiles, PasswordEncoder encoder, JwtIssuer issuer, EmailCodes codes, GoogleCredentials google, FacebookCredentials facebook,
+                   ProviderPictures pictures) {
         this.facebook = facebook;
         this.accounts = accounts;
         this.profiles = profiles;
@@ -81,6 +91,7 @@ class AuthController {
         this.issuer = issuer;
         this.codes = codes;
         this.google = google;
+        this.pictures = pictures;
         this.dummyHash = encoder.encode(UUID.randomUUID().toString());
     }
 
@@ -187,7 +198,7 @@ class AuthController {
             throw new FacebookCodeRequired();
         }
         codes.consume(account.getId(), Purpose.FACEBOOK, request.code());
-        proveEmail(account, request.role());
+        if (!account.hasVerifiedEmail()) claim(account, request.role(), request.usePicture(), profile.picture());
         codes.clear(account.getId());
         account.linkFacebook(profile.subject());
         return tokenFor(account, TOKEN_TTL);
@@ -196,10 +207,10 @@ class AuthController {
     @PostMapping("/auth/google")
     @Transactional
     LoginResponse googleLogin(@Valid @RequestBody GoogleRequest request) {
-        String email = google.verifiedEmail(request.credential());
-        Account account = lockOrCreate(email, request.role());
+        var person = google.verify(request.credential());
+        Account account = lockOrCreate(person.email(), request.role());
         if (!account.hasVerifiedEmail()) {
-            proveEmail(account, request.role());
+            claim(account, request.role(), request.usePicture(), person.picture());
             codes.clear(account.getId());
         }
         return tokenFor(account, TOKEN_TTL);
@@ -222,11 +233,12 @@ class AuthController {
     }
 
     /** Only now is the inbox theirs: the role they confirmed counts, and a password someone else may have set does not. */
-    private void proveEmail(Account account, SignUpRole role) {
-        if (account.hasVerifiedEmail()) return;
+    private void claim(Account account, SignUpRole role, Boolean usePicture, String picture) {
         if (account.isUnclaimed()) account.chooseRole(Account.Role.valueOf(role.name()));
         account.setPasswordHash(randomPasswordHash());
         account.verifyEmail();
+        // A tutor's picture is part of what an admin approves, so it is never taken over.
+        if (Boolean.TRUE.equals(usePicture) && account.getRole() == Account.Role.LEARNER) pictures.copyAfterCommit(account.getId(), picture);
     }
 
     private static void requireRole(SignUpRole role) {
@@ -238,7 +250,36 @@ class AuthController {
         Account account = current(jwt);
         var look = profiles.look(account.getId());
         return new MeResponse(account.getId(), account.getUsername(), account.getEmail(), account.getPhone(), account.getFullName(), account.getRole(), account.getStatus(),
-                look.avatarId(), look.coverId(), look.coverPreset());
+                look.avatarId(), look.coverId(), look.coverPreset(), account.getBirthDate(), account.hasVerifiedEmail(), account.getFacebookSubject() != null);
+    }
+
+    /** One transaction, so the dialog never saves half of what it shows. A name or phone that was given can be changed but not taken away. */
+    @PutMapping("/me/basics")
+    @PreAuthorize("hasAnyRole('LEARNER', 'TUTOR')")
+    @Transactional
+    MeResponse setBasics(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody BasicsRequest request) {
+        Account account = current(jwt);
+        String fullName = text(request.fullName()), headline = text(request.headline()), area = text(request.area());
+        if (request.phone() == null && account.getPhone() != null) throw invalid("phone", "Hãy nhập số điện thoại");
+        if (request.birthDate() != null && (request.birthDate().getYear() < 1900 || request.birthDate().isAfter(AppTime.today()))) {
+            throw invalid("birthDate", "Ngày sinh không hợp lệ");
+        }
+        if (account.getRole() == Account.Role.LEARNER) {
+            if (fullName == null && account.getFullName() != null) throw invalid("fullName", "Hãy nhập họ và tên");
+            account.setFullName(fullName);
+            profiles.saveTop(account.getId(), headline, area);
+        } else if (request.fullName() != null || request.headline() != null || request.area() != null) { // as sent: blank is refused too
+            throw invalid(request.fullName() != null ? "fullName" : request.headline() != null ? "headline" : "area", "Phần này của gia sư nằm trong hồ sơ được duyệt");
+        }
+        account.setPhone(request.phone());
+        account.setBirthDate(request.birthDate());
+        return me(jwt);
+    }
+
+    private static String text(String value) { return value == null || value.isBlank() ? null : value.strip(); }
+
+    private static ApiException invalid(String field, String message) {
+        return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", message, List.of(Map.of("field", field, "message", message)));
     }
 
     @PutMapping("/me/phone")

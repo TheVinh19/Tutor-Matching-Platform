@@ -2,6 +2,7 @@ package vn.giasu.tutor.profiles;
 
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -46,8 +47,9 @@ class TutorProfileController {
                           @NotNull @Size(max = 30) List<@Valid @NotNull SubjectLevelRequest> subjects,
                           @NotNull @Size(max = 20) List<@NotBlank @Size(max = 32) String> areaCodes,
                           @Size(max = 1000) String education, @Size(max = 2000) String teachingMethod, UUID avatarId, UUID coverId,
-                          @Size(max = 10) List<@NotNull Language> languages, @Pattern(regexp = COVER) String coverPreset) {
-        Content content() { return Content.of(fullName, bio, experience, education, teachingMethod, avatarId, coverId); }
+                          @Size(max = 10) List<@NotNull Language> languages, @Pattern(regexp = COVER) String coverPreset,
+                          @Size(max = 120) String headline, @Min(value = 1970, message = "Nhập năm từ 1970") Integer teachingSince) {
+        Content content() { return Content.of(fullName, bio, experience, education, teachingMethod, avatarId, coverId, headline, teachingSince); }
         Settings settings() { return new Settings(teachingMode, areaCodes, languages == null ? List.of() : languages, coverPreset); }
     }
     record SettingsRequest(@NotNull Mode teachingMode, @NotNull @Size(max = 20) List<@NotBlank @Size(max = 32) String> areaCodes,
@@ -56,8 +58,12 @@ class TutorProfileController {
     }
     private static final String COVER = "cover-[1-4]";
 
-    /** publicVisible: learners can open the page. revision: see {@link Revisions#open}. */
-    record MyProfile(@JsonUnwrapped Profile profile, boolean publicVisible, Revision revision) {}
+    /** publicVisible: learners can open the page. revision: see {@link Revisions#open}. contentVersion: see {@link Revisions#version}. */
+    record MyProfile(@JsonUnwrapped Profile profile, boolean publicVisible, Revision revision, String contentVersion, MyStats stats) {}
+    /** reviewCount: those learners can read. */
+    record MyStats(int taughtSessions, int distinctLearners, int reviewCount) {}
+    /** What the account menu shows of a tutor; empty while there is no profile. */
+    record MyCard(String fullName, UUID avatarId) {}
 
     /**
      * What anyone may see: approved profiles with an approved video, no review notes. P12 public numbers: taught sessions, rank
@@ -66,7 +72,7 @@ class TutorProfileController {
     record PublicProfile(UUID accountId, String fullName, String bio, String experience, Mode teachingMode, int rank,
                          List<SubjectLevel> subjects, List<String> areaCodes, int taughtSessions, Double completionRate, int tutorFaultFailed,
                          List<PublicVideo> videos, List<Credential> credentials, boolean newcomer, String education, String teachingMethod,
-                         List<Language> languages, String avatarUrl, String coverUrl, String coverPreset) {}
+                         List<Language> languages, String avatarUrl, String coverUrl, String coverPreset, String headline, Integer teachingSince) {}
     record PublicVideo(String url, String title, String subjectCode, String levelCode) {}
     /** Evidence an admin checked, per approved subject. The document link itself is never public. */
     record Credential(String kind, String title, List<String> subjectCodes) {}
@@ -103,8 +109,17 @@ class TutorProfileController {
     MyProfile myProfile(@AuthenticationPrincipal Jwt jwt) { return mine(id(jwt)); }
 
     private MyProfile mine(UUID accountId) {
+        String version = revisions.version(accountId); // read first: a change right after makes it too old, which is noticed, never too new
         Profile profile = store.find(accountId).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "PROFILE_NOT_FOUND", "Chưa có hồ sơ"));
-        return new MyProfile(profile, store.isPublic(accountId), revisions.open(accountId).orElse(null));
+        ExpLedger.Stats s = ledger.stats(accountId);
+        int reviews = jdbc.sql("SELECT count(*) FROM reviews WHERE tutor_id = ? AND NOT hidden").param(accountId).query(Integer.class).single();
+        return new MyProfile(profile, store.isPublic(accountId), revisions.open(accountId).orElse(null), version, new MyStats(s.taughtSessions(), s.distinctLearners(), reviews));
+    }
+
+    @GetMapping("/api/v1/tutors/me/card")
+    @PreAuthorize("hasRole('TUTOR')")
+    MyCard myCard(@AuthenticationPrincipal Jwt jwt) {
+        return store.find(id(jwt)).map(p -> new MyCard(p.fullName(), p.content().avatarId())).orElse(new MyCard(null, null));
     }
 
     /** Before approval only. Afterwards: a revision for what an admin approves, teaching-settings for the rest. */
@@ -185,7 +200,8 @@ class TutorProfileController {
         Content c = p.content();
         return new PublicProfile(p.accountId(), c.fullName(), c.bio(), c.experience(), p.teachingMode(), p.rank(), p.subjects(), p.areaCodes(),
                 s.taughtSessions(), RankRules.completionRate(s.taughtSessions(), s.tutorFaultFailed()), s.tutorFaultFailed(), videos, credentials, newcomer,
-                c.education(), c.teachingMethod(), p.languages(), ProfileStore.photoUrl(c.avatarId()), ProfileStore.photoUrl(c.coverId()), p.coverPreset());
+                c.education(), c.teachingMethod(), p.languages(), ProfileStore.photoUrl(c.avatarId()), ProfileStore.photoUrl(c.coverId()), p.coverPreset(),
+                c.headline(), c.teachingSince());
     }
 
     /** One row per mode the tutor teaches. The rank comes from the profile, never from the caller; a missing price is an error, not 0. */

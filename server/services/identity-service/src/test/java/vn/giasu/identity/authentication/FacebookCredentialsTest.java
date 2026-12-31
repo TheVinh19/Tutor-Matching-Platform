@@ -36,10 +36,18 @@ class FacebookCredentialsTest {
     @Test
     void usesAppScopedSubject() {
         var server = graph("10");
-        server.expect(requestTo("/me?fields=id,email")).andRespond(withSuccess("""
-            {"id":"42","email":"test@example.org"}
+        server.expect(requestTo("/me?fields=id,email,picture.width(512).height(512)")).andRespond(withSuccess("""
+            {"id":"42","email":"test@example.org","picture":{"data":{"url":"https://a.fbcdn.net/x.jpg","is_silhouette":false,"width":512}}}
             """, MediaType.APPLICATION_JSON));
-        assertThat(credentials.verify("sample")).isEqualTo(new FacebookCredentials.Profile("10:42", "test@example.org"));
+        assertThat(credentials.verify("sample")).isEqualTo(new FacebookCredentials.Profile("10:42", "test@example.org", "https://a.fbcdn.net/x.jpg"));
         server.verify();
+    }
+
+    @Test
+    void theGreySilhouetteIsNoPicture() {
+        graph("10").expect(requestTo("/me?fields=id,email,picture.width(512).height(512)")).andRespond(withSuccess("""
+            {"id":"42","email":"test@example.org","picture":{"data":{"url":"https://a.fbcdn.net/x.jpg","is_silhouette":true}}}
+            """, MediaType.APPLICATION_JSON));
+        assertThat(credentials.verify("sample").picture()).isNull();
     }
 }

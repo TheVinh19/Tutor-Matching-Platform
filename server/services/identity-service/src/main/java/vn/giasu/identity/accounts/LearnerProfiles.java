@@ -18,9 +18,9 @@ public class LearnerProfiles {
     public enum PhotoKind { AVATAR, COVER }
 
     /** coverPreset: one of the covers the web draws itself, used while there is no uploaded one. */
-    public record Profile(String bio, String area, LearnerKind learnerKind, String studentName, Integer grade, String goal,
-                          List<String> interests, Mode preferredMode, String coverPreset) {
-        static final Profile EMPTY = new Profile(null, null, null, null, null, null, List.of(), null, null);
+    public record Profile(String headline, String bio, String area, LearnerKind learnerKind, String studentName, Integer grade, String goal,
+                          List<String> interests, Mode preferredMode, String coverPreset, String hobbies, String school) {
+        static final Profile EMPTY = new Profile(null, null, null, null, null, null, null, List.of(), null, null, null, null);
     }
     public record Look(UUID avatarId, UUID coverId, String coverPreset) {}
     /** What the tutor will see; booking-service keeps a copy with the request. */
@@ -32,22 +32,34 @@ public class LearnerProfiles {
 
     public Profile get(UUID account) {
         return jdbc.sql("SELECT * FROM learner_profiles WHERE account_id = ?").param(account)
-                .query((rs, n) -> new Profile(rs.getString("bio"), rs.getString("area"), kind(rs), rs.getString("student_name"), rs.getObject("grade", Integer.class),
+                .query((rs, n) -> new Profile(rs.getString("headline"), rs.getString("bio"), rs.getString("area"), kind(rs), rs.getString("student_name"), rs.getObject("grade", Integer.class),
                         rs.getString("goal"), List.of((String[]) rs.getArray("interests").getArray()),
-                        rs.getString("preferred_mode") == null ? null : Mode.valueOf(rs.getString("preferred_mode")), rs.getString("cover_preset")))
+                        rs.getString("preferred_mode") == null ? null : Mode.valueOf(rs.getString("preferred_mode")), rs.getString("cover_preset"),
+                        rs.getString("hobbies"), rs.getString("school")))
                 .optional().orElse(Profile.EMPTY);
     }
 
+    /** The top of the profile, saved together with the account in one transaction. */
+    public void saveTop(UUID account, String headline, String area) {
+        jdbc.sql("""
+                INSERT INTO learner_profiles (account_id, headline, area) VALUES (?, ?, ?)
+                ON CONFLICT (account_id) DO UPDATE SET headline = excluded.headline, area = excluded.area, updated_at = now()""")
+                .params(account, headline, area).update();
+    }
+
+    /** Everything but the headline, which belongs to saveTop. */
     public void save(UUID account, Profile p) {
         jdbc.sql("""
-                INSERT INTO learner_profiles (account_id, bio, area, learner_kind, student_name, grade, goal, interests, preferred_mode, cover_preset)
-                VALUES (:account, :bio, :area, :kind, :student, :grade, :goal, :interests, :mode, :cover)
+                INSERT INTO learner_profiles (account_id, bio, area, learner_kind, student_name, grade, goal, interests, preferred_mode, cover_preset, hobbies, school)
+                VALUES (:account, :bio, :area, :kind, :student, :grade, :goal, :interests, :mode, :cover, :hobbies, :school)
                 ON CONFLICT (account_id) DO UPDATE SET bio = excluded.bio, area = excluded.area, learner_kind = excluded.learner_kind,
                     student_name = excluded.student_name, grade = excluded.grade, goal = excluded.goal, interests = excluded.interests,
-                    preferred_mode = excluded.preferred_mode, cover_preset = excluded.cover_preset, updated_at = now()""")
+                    preferred_mode = excluded.preferred_mode, cover_preset = excluded.cover_preset, hobbies = excluded.hobbies, school = excluded.school,
+                    updated_at = now()""")
                 .param("account", account).param("bio", p.bio()).param("area", p.area()).param("kind", p.learnerKind() == null ? null : p.learnerKind().name())
                 .param("student", p.studentName()).param("grade", p.grade()).param("goal", p.goal()).param("interests", p.interests().toArray(String[]::new))
-                .param("mode", p.preferredMode() == null ? null : p.preferredMode().name()).param("cover", p.coverPreset()).update();
+                .param("mode", p.preferredMode() == null ? null : p.preferredMode().name()).param("cover", p.coverPreset())
+                .param("hobbies", p.hobbies()).param("school", p.school()).update();
     }
 
     public Look look(UUID account) {
@@ -83,6 +95,12 @@ public class LearnerProfiles {
                 INSERT INTO account_photos (id, account_id, kind, data) VALUES (?, ?, ?, ?)
                 ON CONFLICT (account_id, kind) DO UPDATE SET id = excluded.id, data = excluded.data, created_at = now()""")
                 .params(UUID.randomUUID(), account, kind.name(), jpeg).update();
+    }
+
+    /** Only while there is none: the learner may have chosen one meanwhile. */
+    public void addAvatar(UUID account, byte[] jpeg) {
+        jdbc.sql("INSERT INTO account_photos (id, account_id, kind, data) VALUES (?, ?, 'AVATAR', ?) ON CONFLICT (account_id, kind) DO NOTHING")
+                .params(UUID.randomUUID(), account, jpeg).update();
     }
 
     public void removePhoto(UUID account, PhotoKind kind) {

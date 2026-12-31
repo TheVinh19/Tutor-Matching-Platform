@@ -12,6 +12,7 @@ export type Language = "VI" | "EN" | "ZH" | "JA" | "KO" | "FR" | "DE";
 /** The part an admin approves as a whole. */
 export type ProfileContent = {
   fullName: string; bio: string; experience: string; education: string; teachingMethod: string; avatarId: string | null; coverId: string | null;
+  headline: string; /** A year, as the tutor says. */ teachingSince: number | null;
 };
 /** The part an approved tutor may change at once. */
 export type TeachingSettings = { teachingMode: Mode; areaCodes: string[]; languages: Language[]; coverPreset: CoverPreset | null };
@@ -20,12 +21,12 @@ export type TutorProfile = ProfileContent & TeachingSettings & {
   subjects: SubjectLevel[];
 };
 export type ProfileRevision = { id: number; status: "PENDING" | "REJECTED"; rejectReason: string | null; createdAt: string; reviewedAt: string | null; content: ProfileContent };
-/** publicVisible: learners can open the page. revision: an edit that waits, or the last one if the admin sent it back. */
-export type MyTutorProfile = TutorProfile & { publicVisible: boolean; revision: ProfileRevision | null };
-export type PublicTutor = Pick<TutorProfile, "accountId" | "fullName" | "bio" | "experience" | "teachingMode" | "rank" | "subjects" | "areaCodes"> & {
+/** publicVisible: learners can open the page. revision: an edit that waits, or the last one if the admin sent it back. contentVersion: goes back with an edit, so the server notices one started from old content. */
+export type MyTutorProfile = TutorProfile & { publicVisible: boolean; revision: ProfileRevision | null; contentVersion: string; stats: { taughtSessions: number; distinctLearners: number; reviewCount: number } };
+export type PublicTutor = Pick<TutorProfile, "accountId" | "fullName" | "bio" | "experience" | "teachingMode" | "rank" | "subjects" | "areaCodes" | "headline"> & {
   avatarUrl: string | null;
   /** Only on the profile endpoint, like everything below. */
-  coverUrl?: string | null; coverPreset?: CoverPreset | null; education?: string; teachingMethod?: string; languages?: Language[];
+  coverUrl?: string | null; coverPreset?: CoverPreset | null; education?: string; teachingMethod?: string; languages?: Language[]; teachingSince?: number | null;
   /** Only on the profile endpoint, not in search results. completionRate null = no data yet. */
   taughtSessions?: number; completionRate?: number | null; tutorFaultFailed?: number;
   /** Approved videos (subject null on old ones) and checked evidence; newcomer = within 30 days of the first approval. */
@@ -175,12 +176,14 @@ export type Period = { planId: string; renewedFrom: string | null; status: PlanS
 export type PlanPage = PlanDetail & { partner: Partner | null; periods: Period[] };
 export type PlanContact = { learnerPhone: string | null; tutorPhone: string | null };
 export type Me = { accountId: string; username: string | null; email: string | null; phone: string | null; /** Learners only; empty until they enter it. */ fullName: string | null; role: string; status: string;
-  /** Learners only. An uploaded cover comes before the ready-made one. */ avatarId: string | null; coverId: string | null; coverPreset: CoverPreset | null };
+  /** Learners only. An uploaded cover comes before the ready-made one. */ avatarId: string | null; coverId: string | null; coverPreset: CoverPreset | null;
+  /** Only the account holder ever gets it. */ birthDate: string | null; emailVerified: boolean; facebookLinked: boolean };
 export type CoverPreset = "cover-1" | "cover-2" | "cover-3" | "cover-4";
 /** Everything is optional. studentName: only when the account holder rents for a child. */
 export type LearnerInfo = {
   bio: string | null; area: string | null; learnerKind: "SELF" | "CHILD" | null; studentName: string | null; grade: number | null; goal: string | null;
   interests: string[]; preferredMode: "ONLINE" | "OFFLINE" | null; coverPreset: CoverPreset | null;
+  /** headline is changed through /me/basics only. */ headline: string | null; hobbies: string | null; school: string | null;
 };
 
 export type Notice = { id: string; type: string; title: string; body: string; refType: string | null; refId: string | null; createdAt: string; readAt: string | null };

@@ -52,7 +52,7 @@ export function TutorCard({ tutor: t, match, subjectLevel, area }: {
               <MapPin className="mt-0.5 size-4 shrink-0" aria-hidden /><span className="line-clamp-2">{t.areaCodes.map(area).join("; ")}</span>
             </p>
           )}
-          <p className="mt-2 line-clamp-2 text-sm text-muted-foreground">{t.bio || "Chưa có giới thiệu."}</p>
+          <p className="mt-2 line-clamp-2 text-sm text-muted-foreground">{t.headline || t.bio || "Chưa có giới thiệu."}</p>
         </>
       )}
       <span aria-hidden className="mt-auto pt-4 text-sm font-semibold text-primary group-hover:underline">Xem hồ sơ →</span>
