@@ -56,7 +56,7 @@ Lệnh chạy và kiểm tra nằm trong [README dự án](../../README.md). Có
 
 ## Tích hợp và vận hành dự kiến
 
-Mailpit nhận email local. Meet là liên kết do gia sư nhập/cập nhật; Leaflet bổ sung khi triển khai giao diện địa bàn. Mô hình AI (Google Gemini, OpenAI hoặc Claude, admin chọn; mặc định Mock) chỉ gọi từ ai-service ở backend, API key chỉ ở biến môi trường của ai-service, không gửi dữ liệu liên hệ, thanh toán hay bằng chứng. Bằng chứng riêng và video chưa duyệt đi qua API có kiểm tra quyền; không đặt vào `web/public`.
+Mailpit nhận email local. Meet là liên kết do gia sư nhập/cập nhật; bản đồ chọn địa điểm dùng MapLibre GL với bản đồ nền OpenFreeMap, không cần khóa; bản đồ không tải được thì vẫn dùng được vị trí hiện tại. Mô hình AI (Google Gemini, OpenAI hoặc Claude, admin chọn; mặc định Mock) chỉ gọi từ ai-service ở backend, API key chỉ ở biến môi trường của ai-service, không gửi dữ liệu liên hệ, thanh toán hay bằng chứng. Bằng chứng riêng và video chưa duyệt đi qua API có kiểm tra quyền; không đặt vào `web/public`.
 
 Prometheus/Grafana, HTTPS/Certbot, backup/restore và deploy VPS mới có vị trí dành sẵn trong infra/docs. CI chạy Maven verify, web build/typecheck/test, rồi đẩy image lên GHCR khi push vào `develop`; chưa tự deploy.
 

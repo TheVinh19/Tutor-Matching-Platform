@@ -70,21 +70,21 @@ JWT do `identity-service` phát (`JwtIssuer`); gateway chuyển tiếp nguyên v
 ```mermaid
 flowchart TB
     subgraph account_db
-        accounts
+        accounts --- saved_addresses
     end
     subgraph tutor_db
         tutor_profiles --- tutor_subjects
-        tutor_profiles --- tutor_areas
         tutor_profiles --- approval_history
         tutor_profiles --- reviews
         subjects --- tutor_subjects
         levels --- tutor_subjects
-        areas --- tutor_areas
     end
     subgraph learning_db
         availability_slots
         plans --- plan_preferred_slots
         plans --- sessions
+        plans --- study_places
+        plans --- place_changes
         sessions --- session_offer_windows
     end
     subgraph notification_db

@@ -21,6 +21,21 @@ erDiagram
         timestamptz created_at
     }
 
+    saved_addresses {
+        uuid id PK
+        uuid account_id FK
+        varchar(50) name
+        varchar(200) line
+        varchar(300) detail
+        varchar(100) ward
+        varchar(100) province
+        double lat
+        double lng
+        boolean is_default "mỗi tài khoản một"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
     %% ===== tutor_db (tutor-service) =====
     subjects {
         varchar(32) code PK
@@ -33,7 +48,7 @@ erDiagram
         smallint sort_order
     }
     areas {
-        varchar(32) code PK
+        varchar(32) code PK "không còn dùng từ V13"
         varchar(100) province
         varchar(100) name
     }
@@ -43,6 +58,13 @@ erDiagram
         text bio
         text experience
         varchar(16) teaching_mode "ONLINE | OFFLINE | FLEX"
+        double origin_lat "riêng tư"
+        double origin_lng "riêng tư"
+        varchar(100) origin_ward
+        varchar(100) origin_province
+        integer travel_radius_km "2-20"
+        double match_lat "làm tròn 0,002 độ, sinh tự động"
+        double match_lng "làm tròn 0,002 độ, sinh tự động"
         smallint rank
         varchar(16) status "DRAFT | PENDING | APPROVED | REJECTED"
         text reject_reason
@@ -57,7 +79,7 @@ erDiagram
         varchar(32) level_code PK, FK
     }
     tutor_areas {
-        uuid account_id PK, FK
+        uuid account_id PK, FK "không còn dùng từ V13"
         varchar(32) area_code PK, FK
     }
     approval_history {
@@ -107,11 +129,42 @@ erDiagram
         smallint weeks "1-26"
         timestamptz hold_expires_at
         varchar(500) meet_link
+        uuid place_id FK "nơi học từ nay về sau"
         timestamptz created_at
         timestamptz proposed_at
         timestamptz confirmed_at
         timestamptz closed_at
         timestamptz updated_at
+    }
+    study_places {
+        uuid id PK
+        uuid plan_id FK
+        varchar(200) line
+        varchar(300) detail
+        varchar(100) ward
+        varchar(100) province
+        double lat
+        double lng
+        int straight_km "lúc gửi"
+        boolean within_range "lúc gửi"
+        timestamptz created_at
+    }
+    place_changes {
+        uuid id PK
+        uuid plan_id FK
+        uuid requested_by
+        uuid to_place_id FK
+        date effective_from
+        varchar(16) status "PENDING | ACCEPTED | DECLINED | EXPIRED | CANCELLED"
+        text decline_reason
+        timestamptz expires_at
+        timestamptz created_at
+        timestamptz decided_at
+    }
+    place_change_items {
+        uuid change_id PK, FK
+        uuid session_id PK, FK
+        uuid old_place_id FK
     }
     plan_preferred_slots {
         uuid plan_id PK, FK
@@ -128,6 +181,7 @@ erDiagram
         timestamptz block_until "end_at + 60 phút"
         varchar(32) status "HELD | SCHEDULED | CANCEL_REPORTED | ..."
         varchar(500) meet_link
+        uuid place_id FK "chỉ buổi trực tiếp"
         text cancel_reason
         uuid cancelled_by
         timestamptz cancelled_at
@@ -887,6 +941,11 @@ erDiagram
     tutor_profiles ||--o{ tutor_areas : "khu vực"
     areas ||--o{ tutor_areas : ""
     tutor_profiles ||--o{ approval_history : "lịch sử duyệt"
+    accounts ||--o{ saved_addresses : "địa chỉ học"
+    plans ||--o{ study_places : "nơi học"
+    plans ||--o{ place_changes : "đổi nơi học"
+    place_changes ||--o{ place_change_items : ""
+    study_places ||--o{ sessions : ""
     plans ||--o{ plan_preferred_slots : "ô lịch mong muốn"
     plans ||--o{ sessions : "sinh buổi"
     sessions ||--o{ session_offer_windows : "khung đổi lịch"

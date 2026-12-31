@@ -236,9 +236,9 @@ Mỗi bước là một commit chạy được, kèm test và tài liệu của 
 - [x] **2. Phạm vi của gia sư.** Migration, API `travel-range`, màn hình hồ sơ, seed demo. *Xong khi: gia sư đã duyệt sửa được phạm vi; API công khai không có tọa độ.*
 - [x] **3. Tìm kiếm và gợi ý.** `SearchController`, `Recommender`, `SecurityConfig` (cho phép POST), lọc lịch theo hình thức, `api.ts`, `useLoad`, form, thẻ, sắp xếp gần nhất; bỏ địa bàn ở mọi nơi. *Xong khi: đúng bảng hành vi ở phần 5; phân trang và tổng số khớp.*
 - [x] **4. Sổ địa chỉ.** Migration, API và mục trong hồ sơ người học. *Xong khi: người khác không đọc hoặc sửa được; đăng xuất xóa vị trí đang nhớ.*
-- [ ] **5. Đặt học, gia hạn và đổi sang trực tiếp.** Migration, kiểm tra khi gửi và khi nhận, bản chụp, phân quyền xem, dữ liệu cũ theo trạng thái. *Xong khi: không còn đường nào tạo buổi trực tiếp mới mà thiếu địa điểm; gia sư không thấy số nhà trước khi chốt.*
-- [ ] **6. Đổi địa điểm và vụ việc `PLACE`.** `place_changes`, hết hạn trong `HoldJobs`, thêm mốc vào `HoldSchedule.nextDue` cho đồng hồ demo, giao diện hai bên và admin. *Xong khi: chỉ buổi chưa học bị đổi; báo sai địa chỉ không gây phạt.*
-- [ ] **7. Kiểm tra cuối.** `domain-map.md`, `flows.md`, `erd.md`; danh sách câu cần sửa trong DOCX; thử toàn luồng trên điện thoại và máy tính.
+- [x] **5. Đặt học, gia hạn và đổi sang trực tiếp.** Migration, kiểm tra khi gửi và khi nhận, bản chụp, phân quyền xem, dữ liệu cũ theo trạng thái. *Xong khi: không còn đường nào tạo buổi trực tiếp mới mà thiếu địa điểm; gia sư không thấy số nhà trước khi chốt.*
+- [x] **6. Đổi địa điểm và vụ việc `PLACE`.** `place_changes`, hết hạn trong `HoldJobs`, thêm mốc vào `HoldSchedule.nextDue` cho đồng hồ demo, giao diện hai bên và admin. *Xong khi: chỉ buổi chưa học bị đổi; báo sai địa chỉ không gây phạt.*
+- [x] **7. Kiểm tra cuối.** `domain-map.md`, `flows.md`, `erd.md`; danh sách câu cần sửa trong DOCX; thử toàn luồng trên điện thoại và máy tính.
 
 Bước 4 độc lập với 2 và 3. Bước 5 cần bước 1 và 2.
 

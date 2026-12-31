@@ -40,6 +40,7 @@ Tên service mới không kéo theo đổi tên database, DB username hoặc bi�
 
 Module trong khung: `registration`, `verification`, `authentication`, `accounts`, `restrictions`. Phiên thuộc `authentication`; vai trò thuộc `accounts`.
 
+- Sở hữu sổ địa chỉ học của Người thuê (`saved_addresses`). Kỳ học giữ bản chép riêng nên sửa hay xóa địa chỉ ở đây không đổi kỳ nào.
 - Sở hữu danh tính, email, thông tin đăng nhập, vai trò, phiên và trạng thái truy cập tài khoản.
 - Một email chỉ một vai trò theo P01. Giao diện `/learner` đại diện tài khoản Người thuê; người học không phải vai trò riêng.
 - Vai trò `SUPPORT` (nhân viên CSKH) do admin cấp, không đăng ký công khai (P18). Admin khóa và mở lại tài khoản này; `StaffAccounts` trong `common-core` để mọi service từ chối token cũ của tài khoản đã khóa.
@@ -50,11 +51,12 @@ Module trong khung: `registration`, `verification`, `authentication`, `accounts`
 
 Module trong khung: `profiles`, `catalog`, `approval`, `media`, `search`, `reviews`, `experience`, `ranks`.
 
-- Sở hữu hồ sơ gia sư, môn/cấp học/địa bàn, trạng thái duyệt, video minh họa, điều kiện và lịch sử Hạng.
+- Sở hữu hồ sơ gia sư, môn/cấp học, trạng thái duyệt, video minh họa, điều kiện và lịch sử Hạng.
+- Sở hữu phạm vi dạy trực tiếp: điểm xuất phát và bán kính. Chỉ service này đo khoảng cách, từ một ô lưới khoảng 220 m; tọa độ của gia sư không ra khỏi service. Booking hỏi qua API internal.
 - Sở hữu danh mục dùng cho hồ sơ/tìm kiếm và quan hệ môn/cấp học đã được duyệt của từng gia sư.
 - Sở hữu sổ EXP có thưởng, phạt, đảo điểm và mã nguồn sự kiện để chống lặp; theo dõi số lượt gia hạn và distinct tài khoản Người thuê.
 - Sở hữu nhận xét gắn kỳ học, phản hồi của gia sư, bản gốc và lịch sử ẩn/khôi phục. Điều kiện được nhận xét đến từ booking.
-- Tìm kiếm theo môn, cấp học, Hạng, hình thức, địa bàn và lịch; không có lọc giá. Người thuê tự chọn cách sắp xếp: phổ biến, mới nhất, kinh nghiệm, Hạng.
+- Tìm kiếm theo môn, cấp học, Hạng, hình thức, khoảng cách tới nơi học và lịch; không có lọc giá. Người thuê tự chọn cách sắp xếp: phổ biến, mới nhất, kinh nghiệm, Hạng, gần nhất. Vị trí gửi bằng POST để không nằm trong URL và log.
 - Gợi ý tối đa 5 gia sư phù hợp nhất khi đã chọn môn và cấp học, kèm lý do. tutor-service chấm điểm; hỏi booking về buổi rảnh và payment về giá theo Hạng. Ngân sách chỉ ảnh hưởng điểm.
 - Có thể đọc dữ liệu lịch từ booking hoặc bản chiếu phục vụ tìm kiếm. Chỉ booking được quyết định lịch còn đặt được tại thời điểm chốt.
 - Không sở hữu bảng giá hay sổ tiền. Hạng hiện hành là dữ liệu đầu vào để payment xác định giá theo Hạng × hình thức.
@@ -65,6 +67,7 @@ Module trong khung: `connections`, `conversations`, `availability`, `plans`, `ho
 
 - Sở hữu kết nối và trao đổi liên quan, lịch nhận dạy, kế hoạch có phiên bản, xác nhận của hai bên, lịch/buổi được sinh và các ngoại lệ.
 - Sở hữu tất cả quyết định giữ/chốt/giải phóng lịch, kể cả giữ mới trong đổi lịch. Các thao tác này dùng chung database và transaction của booking.
+- Sở hữu địa điểm học đã thỏa thuận (`study_places`, chỉ thêm, không sửa) và đề nghị đổi địa điểm. Trước khi thanh toán gia sư chỉ thấy phường và khoảng cách; sự kiện, thông báo và danh sách không có địa chỉ.
 - Sở hữu trạng thái kỳ/buổi, giờ dự kiến/thực tế, báo cáo, lịch sử sửa, nghiệm thu/phản đối, cam kết bù và ngày kết thúc ban đầu/hiện hành.
 - Sở hữu sự cố, yêu cầu thay gia sư, vụ việc, hồ sơ bằng chứng, kháng nghị, quyết định nghiệp vụ và phần nghĩa vụ còn mở.
 - Nhận giá từ payment, lưu snapshot giá và số tiền gốc cùng phiên bản kế hoạch. Nhận kết quả thanh toán để chốt kế hoạch/đổi lịch/gia hạn.

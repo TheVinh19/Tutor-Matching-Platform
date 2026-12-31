@@ -22,7 +22,7 @@ flowchart TD
     C --> D{Vai trò?}
     D -->|LEARNER| L([Tìm gia sư])
     D -->|ADMIN| AD([Trang quản trị])
-    D -->|TUTOR| E[Khai hồ sơ: môn/cấp, khu vực, hình thức<br/>PUT /api/v1/tutors/me/profile]
+    D -->|TUTOR| E[Khai hồ sơ: môn/cấp, phạm vi dạy, hình thức<br/>PUT /api/v1/tutors/me/profile]
     E --> F[Gửi duyệt<br/>POST /me/profile/submit<br/>DRAFT sang PENDING]
     F --> G{Admin duyệt}
     G -->|approve| H[APPROVED<br/>hiện trong tìm kiếm]
@@ -36,12 +36,14 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    S([Học sinh]) --> A[Tìm gia sư<br/>GET /api/v1/tutors/search<br/>môn, cấp, Hạng, hình thức, khu vực, lịch]
+    S([Học sinh]) --> A[Tìm gia sư<br/>POST /api/v1/tutors/search<br/>môn, cấp, Hạng, hình thức, nơi học, lịch]
     A --> B[Xem hồ sơ, nhận xét]
-    B --> B1[Xem học phí dự kiến<br/>GET /api/v1/tutors/id/tuition] --> C[Gửi yêu cầu học<br/>POST /api/v1/bookings/plans<br/>số buổi/tuần, số tuần, ngày bắt đầu, ô lịch mong muốn]
+    B --> B1[Xem học phí dự kiến<br/>GET /api/v1/tutors/id/tuition] --> C[Gửi yêu cầu học<br/>POST /api/v1/bookings/plans<br/>số buổi/tuần, số tuần, ngày bắt đầu, ô lịch mong muốn,<br/>địa điểm nếu học trực tiếp]
     C --> V1{Gia sư dạy môn/cấp<br/>và hình thức này?}
     V1 -->|không| X1[Lỗi SUBJECT_NOT_OFFERED<br/>hoặc MODE_NOT_OFFERED]
-    V1 -->|có| V2{Ca trong lịch nhận dạy, mọi buổi của kỳ<br/>không trùng lịch gia sư, cách ≥ 60 phút,<br/>và không trùng lịch học sinh?}
+    V1 -->|có| V0{Học trực tiếp: nơi học<br/>trong phạm vi gia sư nhận?}
+    V0 -->|không| X0[Lỗi OUT_OF_TRAVEL_RANGE,<br/>không tạo yêu cầu] --> C
+    V0 -->|có, hoặc học online| V2{Ca trong lịch nhận dạy, mọi buổi của kỳ<br/>không trùng lịch gia sư, cách ≥ 60 phút,<br/>và không trùng lịch học sinh?}
     V2 -->|không| X3[Lỗi OUTSIDE_AVAILABILITY /<br/>SCHEDULE_CONFLICT, không tạo yêu cầu] --> C
     V2 -->|có, chưa giữ lịch| R[Plan REQUESTED<br/>báo gia sư]
     R --> T{Gia sư xử lý}
@@ -57,6 +59,12 @@ flowchart TD
     Q -->|quá 24h, HoldJobs| EX[EXPIRED<br/>sessions RELEASED]
     OK --> Z([Vào lịch học])
 ```
+
+### Đổi địa điểm học
+
+Người học đề nghị nơi mới từ một ngày; gia sư trả lời trong 24 giờ hoặc trước buổi đầu tiên bị ảnh hưởng, tùy mốc nào tới trước. Mỗi kỳ chỉ có một đề nghị đang mở, tính chung với đổi giờ hằng tuần. Đồng ý thì các buổi trực tiếp chưa dạy, gồm buổi đang chờ xếp bù, chuyển sang nơi mới; từ chối hoặc quá hạn thì giữ nơi cũ. Học phí không đổi.
+
+Gia sư tới nơi mà không tìm được địa chỉ (đã bắt đầu buổi và chờ 15 phút) hoặc thấy không an toàn thì báo qua `POST /sessions/id/place-problem`: buổi chuyển DISPUTED, mở vụ việc `PLACE`, tiền được giữ và chưa ai bị phạt tới khi admin kết luận.
 
 ## 3. Buổi học: dạy, nghiệm thu, phản đối
 
