@@ -26,7 +26,7 @@ import vn.giasu.booking.plans.Plans.Session;
 public class HoldJobs {
     record At(UUID id, UUID planId, OffsetDateTime at) {}
     record Parties(UUID planId, UUID learnerId, UUID tutorId) {}
-    record Due(UUID id, UUID planId, UUID tutorId, UUID learnerId, OffsetDateTime startAt) {}
+    record Due(UUID id, UUID tutorId, UUID learnerId, OffsetDateTime startAt, String mode, String ward) {}
 
     private static final String NO_CASE = " AND NOT EXISTS (SELECT 1 FROM cases c WHERE c.session_id = s.id AND c.status <> 'DECIDED')";
 
@@ -174,10 +174,13 @@ public class HoldJobs {
     private int remind(String column, String after, String upTo, String label) {
         List<Due> due = jdbc.sql("UPDATE sessions SET " + column + " = app_now() WHERE status = 'SCHEDULED' AND " + column + " IS NULL"
                         + " AND start_at > app_now() + interval '" + after + "' AND start_at <= app_now() + interval '" + upTo + "'"
-                        + " RETURNING id, plan_id, tutor_id, learner_id, start_at")
+                        + " RETURNING id, tutor_id, learner_id, start_at, coalesce(mode, (SELECT p.mode FROM plans p WHERE p.id = plan_id)) AS mode, (SELECT ward FROM study_places p WHERE p.id = sessions.place_id) AS ward")
                 .query(Due.class).list();
         for (Due d : due) {
-            String body = "Buổi học bắt đầu lúc " + Schedule.text(d.startAt()) + ".";
+            // Only the ward: the whole address is on the lesson's page, which checks who is reading.
+            String body = "Buổi học bắt đầu lúc " + Schedule.text(d.startAt())
+                    + ("ONLINE".equals(d.mode()) ? ", học trực tuyến. Mở buổi học để vào lớp."
+                    : ", học trực tiếp" + (d.ward() == null ? "" : " tại " + d.ward()) + ". Mở buổi học để xem địa chỉ.");
             notifier.send(d.learnerId(), "SESSION_REMINDER", "Còn " + label + " phút tới buổi học", body, "SESSION", d.id());
             notifier.send(d.tutorId(), "SESSION_REMINDER", "Còn " + label + " phút tới buổi học", body, "SESSION", d.id());
         }

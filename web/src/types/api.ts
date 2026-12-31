@@ -210,6 +210,12 @@ export type LearnerInfo = {
 export type SavedAddress = { id: string; name: string; place: Place; isDefault: boolean };
 
 export type Notice = { id: string; type: string; title: string; body: string; refType: string | null; refId: string | null; createdAt: string; readAt: string | null };
+export type DeliveryStatus = "PENDING" | "FAILED" | "SENT";
+export type Delivery = {
+  noticeId: string; recipientId: string; type: string; title: string; status: DeliveryStatus; attempts: number; nextTryAt: string | null; sentAt: string | null; error: string | null; createdAt: string;
+};
+/** Emails of notices. retrying: of the pending ones, those that failed at least once. */
+export type Deliveries = { pending: number; retrying: number; failed: number; items: Delivery[] };
 
 // ---- Assessment (P16) ----
 export type ExamKind = "PLACEMENT" | "PERIODIC" | "MIDTERM" | "FINAL" | "CUSTOM";

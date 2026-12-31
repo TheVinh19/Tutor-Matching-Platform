@@ -8,8 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
-import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -428,20 +426,6 @@ class MakeupPostgresTest {
         clearInvocations(notifier);
         jumpStraightTo(deadline(second, "pick_deadline").minus(Duration.ofHours(1))); // one jump over all of them: one message
         told(learner, "MAKEUP_REMINDER", second, 1);
-
-        // The notification service was down: the reminder is due again and goes out on the next run.
-        UUID third = ids.get(2);
-        startsIn(third, "2 days");
-        learner("/cancel", third, "{\"reason\":\"Ốm\"}").andExpect(status().isOk());
-        clearInvocations(notifier);
-        doAnswer(a -> { a.getArgument(6, Runnable.class).run(); return null; }).when(notifier).send(any(), any(), any(), any(), any(), any(), any());
-        jumpStraightTo(deadline(third, "pick_deadline").minus(Duration.ofHours(1)));
-        told(learner, "MAKEUP_REMINDER", third, 1);
-        doNothing().when(notifier).send(any(), any(), any(), any(), any(), any(), any());
-        jobs.runDue();
-        told(learner, "MAKEUP_REMINDER", third, 2);
-        jobs.runDue();
-        told(learner, "MAKEUP_REMINDER", third, 2);
     }
 
     // ---- absence

@@ -132,6 +132,7 @@ Chip chọn được: chưa chọn nền `muted`, đã chọn nền `accent` ch�
 - Mặc định hiện bản tóm tắt; danh sách đầy đủ gập lại sau một nút ghi rõ số lượng. Trường hợp đặc biệt và việc cần xử lý không bị giấu khi gập.
 - Tiền gộp theo đơn giá (`features/payments/breakdown.ts`). Tổng luôn lấy từ API; các dòng gộp cộng không khớp tổng thì hiện từng buổi.
 - Thông báo gộp theo đúng một đối tượng (buổi, yêu cầu hỗ trợ, vụ việc, bài kiểm tra, vòng đời kế hoạch), xem `features/notifications/notices.ts`. Thông báo tiền không gộp. Chưa đọc có chấm, chữ đậm và nền `accent` nhạt. Nút hành động trên thông báo dựa trên trạng thái hiện tại, không dựa trên nội dung thông báo; việc không còn hiệu lực chỉ còn link xem.
+- Thông báo nhắc lịch có thêm nút "Vào lớp học" khi phòng đang mở và link "Liên hệ hỗ trợ" kèm buổi học. Địa chỉ học chỉ hiện ở trang buổi học.
 - Số chưa đọc ở chuông và trang Thông báo dùng chung `UnreadProvider`: hỏi lại mỗi 30 giây khi tab đang hiện, dừng khi tab ẩn. Số đổi mà không do thao tác trên trang thì danh sách tự ghép thông báo mới, giữ vị trí cuộn, nhóm đang mở và bộ lọc; có từ một trang tin mới trở lên hoặc tải lỗi thì hiện nút "Tải thông báo mới" thay vì tự thay danh sách.
 - Nhãn và nút phụ thuộc giờ dùng `useNow`: cập nhật đúng mỗi nửa phút của giờ nghiệp vụ, khi đồng hồ demo đổi và khi quay lại tab.
 

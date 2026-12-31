@@ -54,6 +54,7 @@ class AuthController {
     record FullNameRequest(@NotBlank @Size(max = 100) String fullName) {}
     /** For booking-service only: contact shown to the other party of a confirmed plan. */
     record ContactResponse(UUID accountId, String phone) {}
+    record EmailContact(String email, Account.Role role) {}
 
     record SupportView(UUID accountId, String fullName, Account.Role role, Account.Status status, String email, boolean emailVerified, Instant createdAt) {}
 
@@ -315,6 +316,14 @@ class AuthController {
         Account account = accounts.findById(id)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ACCOUNT_NOT_FOUND", "Không tìm thấy tài khoản"));
         return new ContactResponse(account.getId(), account.getPhone());
+    }
+
+    /** For notification-service only, when it sends an email: the address is never stored there or put in an event. */
+    @GetMapping("/internal/accounts/{id}/email")
+    EmailContact email(@PathVariable UUID id) {
+        Account account = accounts.findById(id)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ACCOUNT_NOT_FOUND", "Không tìm thấy tài khoản"));
+        return new EmailContact(account.getEmail(), account.getRole());
     }
 
     private Account current(Jwt jwt) {

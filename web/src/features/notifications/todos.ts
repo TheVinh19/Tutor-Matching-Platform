@@ -1,4 +1,4 @@
-import { UNSETTLED, todoOf, type Role } from "../booking/plan/session-state.ts";
+import { UNSETTLED, actionsOf, todoOf, type Role } from "../booking/plan/session-state.ts";
 import type { ExamView, MyTicket, Notice, PlaceChange, Plan, Session, SessionStatus, SlotChange } from "@/types/api";
 
 /** How things stand now, whatever an old notice says. */
@@ -62,6 +62,13 @@ export function liveTodos(live: Live, role: Role, now: number, name: (p: Plan) =
   }
   const at = (t: LiveTodo) => (t.deadline ? Date.parse(t.deadline) : Infinity);
   return todos.sort((a, b) => (at(a) === at(b) ? 0 : at(a) - at(b)));
+}
+
+/** What a reminder offers next to the lesson's page: the classroom while it is open to this person, and help about this lesson. */
+export function reminderLinks(n: Notice, role: Role, now: number, live: Live | null): { room: string | null; support: string } | null {
+  const s = n.type === "SESSION_REMINDER" ? live?.sessions.find((x) => x.id === n.refId) : undefined;
+  if (!s || s.status !== "SCHEDULED" && s.status !== "IN_PROGRESS") return null;
+  return { room: actionsOf(s, role, now).main.includes("join") ? s.meetLink : null, support: `${baseOf(role)}/support?plan=${s.planId}&session=${s.id}` };
 }
 
 /** Where a notice leads. It asks for an action only while that action is still open; live is null until it is known. */

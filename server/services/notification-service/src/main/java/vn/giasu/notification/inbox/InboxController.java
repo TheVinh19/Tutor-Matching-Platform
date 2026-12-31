@@ -25,8 +25,6 @@ import vn.giasu.common.web.ApiException;
 
 @RestController
 class InboxController {
-    record NoticeRequest(@NotNull UUID recipientId, @NotBlank @Size(max = 64) String type, @NotBlank @Size(max = 200) String title,
-                         @Size(max = 2000) String body, @Size(max = 32) String refType, UUID refId) {}
     record Notice(UUID id, String type, String title, String body, String refType, UUID refId, OffsetDateTime createdAt, OffsetDateTime readAt) {}
 
     record ReadRequest(@Size(min = 1, max = 200) List<@NotNull UUID> ids, UUID upTo) {}
@@ -36,15 +34,6 @@ class InboxController {
     private final JdbcClient jdbc;
 
     InboxController(JdbcClient jdbc) { this.jdbc = jdbc; }
-
-    /** Called by business services (role SERVICE, path blocked at the gateway). */
-    @PostMapping("/api/v1/notifications/internal")
-    @ResponseStatus(HttpStatus.CREATED)
-    void create(@Valid @RequestBody NoticeRequest r) {
-        jdbc.sql("INSERT INTO notifications (id, recipient_id, type, title, body, ref_type, ref_id) VALUES (?, ?, ?, ?, ?, ?, ?)")
-                .params(UUID.randomUUID(), r.recipientId(), r.type(), r.title(), r.body() == null ? "" : r.body(), r.refType(), r.refId())
-                .update();
-    }
 
     /** Newest first, 50 at a time. before: the last notice the caller has; the page goes on after it. */
     @GetMapping("/api/v1/notifications/me")

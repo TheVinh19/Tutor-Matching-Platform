@@ -502,7 +502,12 @@ Có `learnerId` (gia sư gửi bài làm của học sinh) và provider thật �
 | GET | `/api/v1/notifications/me/unread-count` | đã đăng nhập | |
 | PATCH | `/api/v1/notifications/{id}/read` | người nhận | |
 | POST | `/api/v1/notifications/me/read` | người nhận | đúng một trong hai: `{ids:[1..200 id]}` hoặc `{upTo:id}` (thông báo đó và mọi cái cũ hơn, nên cái mới đến sau vẫn chưa đọc). Trả số thông báo còn chưa đọc. Sai thân → `400 INVALID_READ_SCOPE` |
-| POST | `/api/v1/notifications/internal` | SERVICE | booking, assessment, care gửi sau khi commit; chưa có outbox (có thể mất nếu notification-service tắt) |
+| GET | `/api/v1/notifications/admin/deliveries?status=PENDING\|FAILED\|SENT&page=` | ADMIN | email của thông báo, mới trước, 50 mỗi trang: `{pending,retrying,failed,items[{noticeId,recipientId,type,title,status,attempts,nextTryAt,sentAt,error,createdAt}]}`. `retrying`: trong số đang chờ, đã lỗi ít nhất một lần. Không trả nội dung thông báo |
+| POST | `/api/v1/notifications/admin/deliveries/{noticeId}/retry` | ADMIN | thử gửi lại ngay. Đã gửi được → `409 ALREADY_SENT` |
+
+Các service không gọi REST để tạo thông báo. Booking, payment và care ghi yêu cầu vào `outbox` trong cùng transaction với thay đổi (`Outbox.notice`), topic Kafka `notification.requests`, khóa là người nhận: `{eventId,type,payload:{noticeId,recipientId,title,body,refType?,refId?}}`, `type` là loại thông báo. Transaction hủy thì không có thông báo; notification-service tắt thì yêu cầu nằm chờ. `noticeId` là khóa duy nhất của một yêu cầu, gửi lặp vẫn chỉ có một thông báo.
+
+Mỗi thông báo có một dòng `deliveries` cho kênh `WEB` (xong ngay khi ghi) và, với loại có hạn, liên quan lịch hoặc tiền (`EmailText`), một dòng `EMAIL`. Email lỗi được thử lại sau 30 giây, 1, 2, 4… tối đa 30 phút, tổng 12 lần rồi chuyển `FAILED`. Mã lỗi: `NO_ACCOUNT`, `NO_EMAIL`, `ACCOUNT_UNAVAILABLE`, `SMTP_LOGIN`, `SMTP_REFUSED`, `TOO_LATE` (nhắc lịch khi buổi đã bắt đầu). Địa chỉ email lấy từ `GET /api/v1/identity/internal/accounts/{id}/email` (SERVICE, trả `{email,role}`) lúc gửi, không lưu và không ghi log. Email không chứa lý do người dùng gõ, địa chỉ hoặc số điện thoại, chỉ dẫn vào trang có kiểm tra quyền. Tài khoản `@demo.giasu.vn` luôn gửi vào Mailpit (`DEMO_MAIL_HOST`), kể cả khi `MAIL_HOST` là máy chủ thật.
 
 Springdoc OpenAPI và Postman collection bổ sung ở Task 5. Xem [domain map](../architecture/domain-map.md) và [hợp đồng mock dự kiến](../mock-contract.md).
 

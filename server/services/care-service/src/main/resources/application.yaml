@@ -36,10 +36,6 @@ management:
 demo:
   clock:
     base: /api/v1/care
-# Listens to booking.events and sends none, so there is no outbox to relay.
-events:
-  relay:
-    enabled: false
 care:
   files:
     max-total-bytes: ${CARE_FILES_MAX_TOTAL_BYTES:2147483648}

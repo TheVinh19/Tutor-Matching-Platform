@@ -308,15 +308,12 @@ public class Incidents {
         for (Reminder r : due) {
             Incident i = jdbc.sql(SELECT + " WHERE id = ?").param(r.incidentId()).query(Incident.class).single();
             Session s = plans.session(i.sessionId(), false);
-            // Not delivered: due again, so the next run tries once more.
-            Runnable again = () -> jdbc.sql("UPDATE incident_reminders SET sent_at = NULL WHERE incident_id = ? AND kind = ? AND due_at <= app_now()")
-                    .params(r.incidentId(), r.kind()).update();
             if ("PENALTY".equals(r.kind())) {
                 notifier.send(i.learnerId(), "PENALTY_REMINDER", "Sắp hết hạn đóng phạt", "Buổi " + Schedule.text(i.slotStart()) + ": đóng "
-                        + vnd(penaltyOf(s), "tiền phạt") + " trước " + Schedule.text(i.penaltyDeadline()) + ", quá hạn sẽ mất buổi.", "SESSION", i.sessionId(), again);
+                        + vnd(penaltyOf(s), "tiền phạt") + " trước " + Schedule.text(i.penaltyDeadline()) + ", quá hạn sẽ mất buổi.", "SESSION", i.sessionId());
             } else {
                 notifier.send(i.learnerId(), "MAKEUP_REMINDER", "Chưa chọn lịch học bù", "Buổi " + Schedule.text(i.slotStart()) + ": chọn lịch trước "
-                        + Schedule.text(i.pickDeadline()) + ", quá hạn sẽ mất buổi.", "SESSION", i.sessionId(), again);
+                        + Schedule.text(i.pickDeadline()) + ", quá hạn sẽ mất buổi.", "SESSION", i.sessionId());
             }
         }
         return due.size();

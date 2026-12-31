@@ -150,7 +150,7 @@ class LearnerProfilePostgresTest {
         learner(save("{\"learnerKind\":\"SELF\",\"grade\":12,\"school\":\" THPT Cầu Giấy \",\"hobbies\":\"Cờ vua\",\"area\":\"Cầu Giấy, Hà Nội\"}"))
                 .andExpect(jsonPath("$.headline").value("Ôn thi khối A01")).andExpect(jsonPath("$.school").value("THPT Cầu Giấy")).andExpect(jsonPath("$.hobbies").value("Cờ vua"));
 
-        for (String path : new String[] {"/learner-snapshot", "/contact", "/support-view"}) {
+        for (String path : new String[] {"/learner-snapshot", "/contact", "/email", "/support-view"}) {
             String seen = service("/" + LEARNER + path).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
             assertThat(seen).doesNotContain("2009", "THPT", "Cờ vua", "A01");
         }

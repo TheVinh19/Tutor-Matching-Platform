@@ -57,7 +57,8 @@ flowchart LR
 flowchart LR
     B[booking-service] -->|TutorClient<br/>GET /internal/profiles/id<br/>trạng thái, Hạng, môn/cấp<br/>GET /internal/cards tên| T[tutor-service]
     B -->|IdentityClient<br/>bản chụp hồ sơ học sinh, ảnh, số điện thoại| I[identity-service]
-    B -->|Notifier: tạo thông báo| F[notification-service]
+    B -->|Notifier: outbox, Kafka notification.requests| F[notification-service]
+    F -->|địa chỉ email lúc gửi| I
     T -->|BookingClient<br/>GET /internal/availability/tutors<br/>GET /internal/plans/id/review-eligibility| B
     B -.->|giá, kết quả thanh toán| P[payment-service]
     T -.->|Hạng hiện hành| P
@@ -88,7 +89,7 @@ flowchart TB
         sessions --- session_offer_windows
     end
     subgraph notification_db
-        notifications
+        notifications --- deliveries
     end
 ```
 

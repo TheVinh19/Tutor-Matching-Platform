@@ -43,11 +43,11 @@ Trạng thái: **Đạt**, **Không đạt**, **Chưa chạy**, **Chờ người
 | # | Mục | Trạng thái | Bằng chứng |
 |---|---|---|---|
 | 03.01 | Rà soát thông báo đặt học, chốt lịch, đổi hoặc hủy buổi, gia hạn, nghiệm thu, tranh chấp và kết quả thanh toán. | Chưa chạy |  |
-| 03.02 | Ghi sự kiện cần gửi qua Outbox trong cùng transaction với thay đổi nghiệp vụ. Kiểm tra trường hợp notification-service ngừng hoạt động. | Chưa chạy |  |
-| 03.03 | Gửi lại khi thất bại, chống xử lý trùng bằng ProcessedEvents và kiểm tra khi dịch vụ hoạt động trở lại. | Chưa chạy |  |
-| 03.04 | Lưu trạng thái theo người nhận và kênh gửi, thời điểm thành công, số lần thử và nguyên nhân lỗi. Theo dõi các thông báo còn tồn. | Chưa chạy |  |
-| 03.05 | Kiểm tra cả hai bên nhận nhắc lịch trước 60 và 30 phút, kể cả sau khi dời lịch. | Chưa chạy |  |
-| 03.06 | Bổ sung giờ học, địa chỉ hoặc nút vào phòng online và liên hệ hỗ trợ. Chỉ hiển thị thông tin riêng cho đúng người nhận. | Chưa chạy |  |
+| 03.02 | Ghi sự kiện cần gửi qua Outbox trong cùng transaction với thay đổi nghiệp vụ. Kiểm tra trường hợp notification-service ngừng hoạt động. | Chưa chạy | Test tự động đạt: `AtomicityPostgresTest` (transaction hủy thì không có thông báo). Còn thiếu: tắt rồi bật notification-service trên stack thử, kịch bản `notices.spec.ts` đã viết nhưng chưa chạy |
+| 03.03 | Gửi lại khi thất bại, chống xử lý trùng bằng ProcessedEvents và kiểm tra khi dịch vụ hoạt động trở lại. | Chưa chạy | Test tự động đạt: `DeliveryPostgresTest` (gửi trùng, SMTP lỗi rồi thành công, worker chết). Còn thiếu: `notices.spec.ts` chưa chạy |
+| 03.04 | Lưu trạng thái theo người nhận và kênh gửi, thời điểm thành công, số lần thử và nguyên nhân lỗi. Theo dõi các thông báo còn tồn. | Chưa chạy | Test tự động đạt: `DeliveryPostgresTest`. Trang `/admin/notifications` chưa mở thử trên trình duyệt |
+| 03.05 | Kiểm tra cả hai bên nhận nhắc lịch trước 60 và 30 phút, kể cả sau khi dời lịch. | Đạt | `BookingApiPostgresTest.aMovedLessonIsRemindedAgainAtItsNewTime`, `remindersAreSentOnce` |
+| 03.06 | Bổ sung giờ học, địa chỉ hoặc nút vào phòng online và liên hệ hỗ trợ. Chỉ hiển thị thông tin riêng cho đúng người nhận. | Chưa chạy | Test tự động đạt: nội dung nhắc lịch chỉ có phường, `notices.test.ts` cho nút vào lớp. Chưa mở thử trên trình duyệt |
 
 ### 04. Thời hạn nghiệm thu và khiếu nại — Rất cao
 

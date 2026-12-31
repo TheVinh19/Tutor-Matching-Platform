@@ -145,7 +145,7 @@ Web (Next.js + Tailwind + shadcn/ui, theme cam kiểu Eduport, sidebar theo vai 
 
 ## Đăng nhập demo (mock)
 
-Người dùng mới đăng ký bằng username, email và mật khẩu rồi nhập mã từ Mailpit. Trang quên mật khẩu cũng gửi mã qua email. Để gửi mã về hộp thư thật, đặt `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` trong `.env` rồi chạy lại `notification-service`; Gmail dùng `smtp.gmail.com`, `587` và Mật khẩu ứng dụng. Để bật đăng nhập Google, đặt `GOOGLE_CLIENT_ID` trong `.env` và khai báo origin của web (ví dụ `http://localhost:8088`) trong Authorized JavaScript origins của OAuth Web client. Khi đặt `DEMO_PASSWORD`, các tài khoản demo dùng chung mật khẩu đó và đăng nhập trực tiếp.
+Người dùng mới đăng ký bằng username, email và mật khẩu rồi nhập mã từ Mailpit. Trang quên mật khẩu cũng gửi mã qua email. Email mã và email thông báo về lịch, tiền dùng chung máy chủ thư; tài khoản `@demo.giasu.vn` luôn vào Mailpit. Để gửi về hộp thư thật, đặt `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` trong `.env` rồi chạy lại `notification-service`; Gmail dùng `smtp.gmail.com`, `587` và Mật khẩu ứng dụng. Để bật đăng nhập Google, đặt `GOOGLE_CLIENT_ID` trong `.env` và khai báo origin của web (ví dụ `http://localhost:8088`) trong Authorized JavaScript origins của OAuth Web client. Khi đặt `DEMO_PASSWORD`, các tài khoản demo dùng chung mật khẩu đó và đăng nhập trực tiếp.
 
 **Đăng nhập mạng xã hội** trên popup, `/login` và `/register`
 

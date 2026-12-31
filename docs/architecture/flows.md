@@ -1,6 +1,6 @@
 # Luồng hoạt động
 
-Theo code hiện tại của `booking-service`, `payment-service`, `tutor-service`, `identity-service`. Mỗi bước gửi thông báo đi qua `notification-service` (`POST /api/v1/notifications/internal`).
+Theo code hiện tại của `booking-service`, `payment-service`, `tutor-service`, `identity-service`. Mỗi bước gửi thông báo được lưu vào outbox cùng thay đổi, rồi `notification-service` nhận qua Kafka (`notification.requests`), ghi hộp thông báo và gửi email nếu loại đó cần.
 
 Bản ảnh PNG/SVG: thư mục [docs/diagrams/](../diagrams/).
 

@@ -706,6 +706,25 @@ class BookingApiPostgresTest {
         verify(notifier, org.mockito.Mockito.times(2)).send(eq(tutor), eq("SESSION_REMINDER"), anyString(), anyString(), eq("SESSION"), eq(s.get(0)));
     }
 
+    @Test
+    void aMovedLessonIsRemindedAgainAtItsNewTime() throws Exception {
+        UUID tutor = UUID.randomUUID();
+        UUID learner = UUID.randomUUID();
+        UUID s = confirmedSessions(learner, tutor).get(0);
+        jdbc.sql("UPDATE sessions SET reminded_60_at = now(), reminded_30_at = now() WHERE id = ?").param(s).update();
+        openTuesdayAfternoon(tutor);
+        call(post("/api/v1/bookings/sessions/" + s + "/cancel"), tutor, "TUTOR", "{\"reason\":\"Bận họp\"}").andExpect(status().isOk());
+        call(post("/api/v1/bookings/sessions/" + s + "/reschedule"), learner, "LEARNER", "{\"startAt\":\"" + monday.plusDays(1) + "T15:00:00+07:00\"}").andExpect(status().isOk());
+        for (String left : List.of("45 minutes", "20 minutes")) {
+            startsIn(s, left);
+            jobs.remindSessions();
+        }
+        for (UUID party : List.of(learner, tutor)) {
+            verify(notifier).send(eq(party), eq("SESSION_REMINDER"), eq("Còn 60 phút tới buổi học"), org.mockito.ArgumentMatchers.endsWith(", học trực tuyến. Mở buổi học để vào lớp."), eq("SESSION"), eq(s));
+            verify(notifier).send(eq(party), eq("SESSION_REMINDER"), eq("Còn 30 phút tới buổi học"), anyString(), eq("SESSION"), eq(s));
+        }
+    }
+
     void openTuesdayAfternoon(UUID tutor) throws Exception {
         call(post("/api/v1/bookings/availability"), tutor, "TUTOR", """
                 {"dayOfWeek":2,"startTime":"14:00","endTime":"18:00","mode":"FLEX","effectiveFrom":"%s"}""".formatted(Schedule.today()))
@@ -889,6 +908,10 @@ class BookingApiPostgresTest {
         call(get(url), tutor, "TUTOR", null).andExpect(jsonPath("$.places[0].address.detail").value("cổng xanh"));
         call(get(url), admin, "ADMIN", null).andExpect(status().isOk()).andExpect(jsonPath("$.places[0].address").value(org.hamcrest.Matchers.nullValue()));
         assertFalse(jdbc.sql("SELECT coalesce(string_agg(cast(body AS text), ' '), '') FROM outbox WHERE event_key = ?").param(plan.toString()).query(String.class).single().contains("Láng"));
+        UUID first = jdbc.sql("SELECT id FROM sessions WHERE plan_id = ? ORDER BY start_at LIMIT 1").param(plan).query(UUID.class).single();
+        startsIn(first, "45 minutes");
+        jobs.remindSessions();
+        verify(notifier).send(eq(tutor), eq("SESSION_REMINDER"), anyString(), org.mockito.ArgumentMatchers.endsWith(", học trực tiếp tại Phường Láng. Mở buổi học để xem địa chỉ."), eq("SESSION"), eq(first));
 
         jdbc.sql("UPDATE plans SET status = 'HOAN_TAT_NGHIA_VU' WHERE id = ?").param(plan).update();
         call(get(url), tutor, "TUTOR", null).andExpect(jsonPath("$.places[0].address").value(org.hamcrest.Matchers.nullValue()));

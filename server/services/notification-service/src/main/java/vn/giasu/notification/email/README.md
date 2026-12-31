@@ -1,5 +1,5 @@
 # email
 
-Vị trí dự kiến cho phần email. Chưa có code nghiệp vụ hoặc cấu hình tích hợp hoạt động. Các trách nhiệm chi tiết nằm trong bản đồ nghiệp vụ của dự án.
+`Mail` gửi một thư và chọn máy chủ: `@demo.giasu.vn` vào Mailpit, còn lại theo `MAIL_*`. `EmailController` nhận thư mã xác minh của identity-service.
 
 Xem [bản đồ toàn dự án](../../../../../../../../../../docs/architecture/domain-map.md).

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ExamView, MyTicket, Notice, Plan, Session, SlotChange } from "@/types/api";
 import { bucketOf, groupNotices, markRead, mergeNotices, readable, refreshNotices, withNames } from "./notices.ts";
-import { linkOf, liveTodos, type Live } from "./todos.ts";
+import { linkOf, liveTodos, reminderLinks, type Live } from "./todos.ts";
 
 const notice = (id: string, type: string, refType: string | null, refId: string | null, createdAt = "2026-12-30T03:00:00Z"): Notice => ({ id, type, title: type, body: "", refType, refId, createdAt, readAt: null });
 const NOW = Date.parse("2026-12-30T10:00:00+07:00");
@@ -106,6 +106,16 @@ test("a notice asks to pay or answer only while that is still open", () => {
   assert.equal(go("SUBJECT_REJECTED", "TEACHING_PROFILE", null, "TUTOR"), "Xem hồ sơ giảng dạy /tutor/teaching-profile");
   assert.equal(go("SUBJECT_REJECTED", "TEACHING_PROFILE", null), null);
   assert.equal(go("LEARNER_STRIKE", null, null), null);
+});
+
+test("a reminder opens the classroom only while the lesson is still to come and the door is open", () => {
+  const next = { ...over, id: "next", status: "SCHEDULED", mode: "ONLINE", meetLink: "https://meet.example/x", startAt: "2026-12-30T03:10:00Z", endAt: "2026-12-30T05:00:00Z", disputeReason: null, absentNote: null } as Session;
+  const of = (s: Session, type = "SESSION_REMINDER", now = NOW) => reminderLinks(notice("n", type, "SESSION", "next"), "LEARNER", now, { ...live, sessions: [s] });
+  assert.deepEqual(of(next), { room: "https://meet.example/x", support: "/learner/support?plan=on&session=next" });
+  assert.equal(of(next, "SESSION_REMINDER", NOW - 20 * 60_000)?.room, null); // 30 minutes before: not open yet
+  assert.equal(of({ ...next, mode: "OFFLINE", meetLink: null })?.room, null);
+  assert.equal(of({ ...next, status: "CANCELLED" }), null);
+  assert.equal(of(next, "SESSION_COMPLETED"), null);
 });
 
 test("marking reads only what was there when it was asked for", () => {

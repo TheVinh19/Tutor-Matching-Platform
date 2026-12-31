@@ -201,6 +201,9 @@ services:
       MAIL_PASSWORD: ${MAIL_PASSWORD:-}
       MAIL_FROM: ${MAIL_USERNAME:-no-reply@giasu.local}
       MAIL_TLS: ${MAIL_USERNAME:+true}
+      # Demo accounts have made-up addresses: their mail stays here whatever MAIL_HOST is.
+      DEMO_MAIL_HOST: mailpit
+      WEB_URL: ${WEB_URL:-http://localhost:3000}
       DB_USERNAME: notification_app
       DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?Required}
       KAFKA_BOOTSTRAP_SERVERS: kafka:19092

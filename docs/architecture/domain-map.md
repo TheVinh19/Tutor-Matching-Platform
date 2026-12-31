@@ -87,9 +87,10 @@ Package: `charges` (hóa đơn, giao dịch thu, webhook), `fees`, `partner`, `l
 
 ### Notification service
 
-Module trong khung: `inbox`, `email`, `templates`, `delivery`, `consumers`.
+Module trong khung: `inbox`, `email`, `delivery`, `consumers`.
 
 - Sở hữu hộp thông báo web, nội dung gửi, địa chỉ nhận, các lần gửi và kết quả gửi.
+- Lưu từng lần gửi theo thông báo và kênh (`deliveries`), tự thử lại email lỗi, cho admin xem và gửi lại. Không lưu địa chỉ email, hỏi identity lúc gửi.
 - Cung cấp dấu vết thông báo để booking áp dụng các hạn nghiệm thu/bằng chứng; hợp đồng thời điểm bắt đầu timer phải được định nghĩa rõ trước khi thêm nghiệp vụ.
 - Không quyết định tự nghiệm thu, lỗi gia sư, điều kiện nhận tiền hay đóng vụ việc.
 

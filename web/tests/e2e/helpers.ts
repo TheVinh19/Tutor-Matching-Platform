@@ -35,9 +35,9 @@ export async function loginAs(login: string): Promise<User> {
 }
 export const demo = (name: string) => loginAs(`${name}@demo.giasu.vn`);
 
-/** The newest mail to this address. */
-export const mailTo = (address: string) => until(`mail to ${address}`, async () => {
-  const { messages } = await (await fetch(`${MAIL}/api/v1/search?query=${encodeURIComponent(`to:${address}`)}`)).json();
+/** The newest mail to this address, or the newest with this subject. */
+export const mailTo = (address: string, subject?: string) => until(`mail to ${address}`, async () => {
+  const { messages } = await (await fetch(`${MAIL}/api/v1/search?query=${encodeURIComponent(`to:${address}${subject ? ` subject:"${subject}"` : ""}`)}`)).json();
   return messages[0] && await (await fetch(`${MAIL}/api/v1/message/${messages[0].ID}`)).json() as { Subject: string; Text: string };
 });
 

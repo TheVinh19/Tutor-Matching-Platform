@@ -1,4 +1,4 @@
-import type { ChargeKind, ChargeStatus, EvidenceKind, FundKind, FundStatus, LedgerState, OrderStatus, PayoutLineResult, PayoutStatus, PracticeMode, PracticeSession, ReceiptStatus, ReconcileKind, ReconcileSource, ReconcileStatus, RecoveryView, Refund, RefundReason, WaitingReceipt,
+import type { ChargeKind, ChargeStatus, DeliveryStatus, EvidenceKind, FundKind, FundStatus, LedgerState, OrderStatus, PayoutLineResult, PayoutStatus, PracticeMode, PracticeSession, ReceiptStatus, ReconcileKind, ReconcileSource, ReconcileStatus, RecoveryView, Refund, RefundReason, WaitingReceipt,
   AiCallStatus, AiFeature, AiMinorsRule, AiPrompt, AiProvider, AiTaskKind, AnswerPolicy, CaseInfo, CaseOutcome, Channel, DraftVersion, ExamKind, ExamState, ExpEntry, LearningReport, Language, Mode, PlanStatus, ProfileStatus, QuestionStatus, RankFlag, ReportSection, ReviewStatus, SessionStatus, Strike,
   StrikeProposal, FaqStatus, LookupSection, TicketCategory, TicketPriority, TicketStatus, Topic, Trend,
 } from "@/types/api";
@@ -87,6 +87,12 @@ export const SESSION_STATUS: Record<SessionStatus, [string, Tone]> = {
   MAKEUP_PENDING: ["Chờ xếp bù", "warning"], LOCKED: ["Tạm khóa", "destructive"], FORFEITED: ["Đã mất buổi", "outline"],
 };
 /** Where a session's money is. The learner must be able to tell "đã trả" from "gia sư đã nhận". */
+export const DELIVERY_STATUS: Record<DeliveryStatus, [string, Tone]> = { PENDING: ["Đang chờ", "warning"], FAILED: ["Gửi lỗi", "destructive"], SENT: ["Đã gửi", "success"] };
+export const DELIVERY_ERROR: Record<string, string> = {
+  NO_ACCOUNT: "Không còn tài khoản này", NO_EMAIL: "Tài khoản không có email", ACCOUNT_UNAVAILABLE: "Chưa lấy được địa chỉ email",
+  SMTP_LOGIN: "Máy chủ thư từ chối đăng nhập", SMTP_REFUSED: "Máy chủ thư không nhận", TOO_LATE: "Buổi học đã bắt đầu, không nhắc nữa",
+};
+
 export const FUND_STATUS: Record<FundStatus, [string, Tone]> = {
   HELD: ["Lumi đang giữ", "info"], LOCKED: ["Tạm khóa", "destructive"], ELIGIBLE: ["Chờ trả gia sư", "warning"], PAYING: ["Đang trả gia sư", "warning"],
   PAID_OUT: ["Đã trả gia sư", "success"], REFUNDING: ["Đang hoàn", "warning"], REFUNDED: ["Đã hoàn", "success"], REVIEW: ["Chưa hoàn được", "destructive"],

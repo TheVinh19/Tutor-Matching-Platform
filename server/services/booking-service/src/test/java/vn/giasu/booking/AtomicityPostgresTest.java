@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.doThrow;
 
 import java.time.OffsetDateTime;
@@ -24,7 +24,7 @@ import org.springframework.kafka.listener.AcknowledgingConsumerAwareMessageListe
 import org.springframework.kafka.listener.MessageListenerContainer;
 import org.springframework.scheduling.config.ScheduledTask;
 import org.springframework.scheduling.config.ScheduledTaskHolder;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -43,7 +43,8 @@ class AtomicityPostgresTest {
     @Autowired KafkaListenerEndpointRegistry listeners;
     @Autowired ScheduledTaskHolder schedule;
     @Autowired DemoJob demoJob;
-    @MockitoBean Notifier notifier;
+    /** Real, so a notice is really saved in the transaction; made to fail where a test says so. */
+    @MockitoSpyBean Notifier notifier;
 
     final UUID plan = UUID.randomUUID();
     final UUID session = UUID.randomUUID();
@@ -92,7 +93,7 @@ class AtomicityPostgresTest {
         assertEquals(0L, count("SELECT count(*) FROM processed_events WHERE event_id = ?", event));
         assertEquals(0L, count("SELECT count(*) FROM outbox WHERE event_key = ?", plan.toString()));
 
-        doNothing().when(notifier).send(any(), any(), any(), any(), any(), any());
+        doCallRealMethod().when(notifier).send(any(), any(), any(), any(), any(), any());
         deliver(body);
         deliver(body);
         assertEquals("CONFIRMED", planStatus());
@@ -112,13 +113,22 @@ class AtomicityPostgresTest {
 
     void assertRolledBackThenCancelled(Runnable path) {
         cancelReportRunsOut();
+        UUID tutor = jdbc.sql("SELECT tutor_id FROM sessions WHERE id = ?").param(session).query(UUID.class).single();
+        // The learner's notice is saved by then: it goes back with the rest.
         doThrow(new IllegalStateException("database connection lost")).when(notifier)
-                .send(any(), eq("SESSION_CANCELLED"), any(), any(), any(), any());
+                .send(eq(tutor), eq("SESSION_CANCELLED"), any(), any(), any(), any());
         assertThrows(IllegalStateException.class, path::run);
+        assertEquals(0L, notices());
         assertEquals("CANCEL_REPORTED", sessionStatus()); // still due, the next run does all of it
-        doNothing().when(notifier).send(any(), any(), any(), any(), any(), any());
+        doCallRealMethod().when(notifier).send(any(), any(), any(), any(), any(), any());
         path.run();
         assertEquals("CANCELLED", sessionStatus());
+        assertEquals(2L, notices());
+    }
+
+    long notices() {
+        return count("SELECT count(*) FROM outbox WHERE topic = 'notification.requests' AND body::jsonb ->> 'type' = 'SESSION_CANCELLED' AND body::jsonb -> 'payload' ->> 'refId' = ?",
+                session.toString());
     }
 
     @Test
