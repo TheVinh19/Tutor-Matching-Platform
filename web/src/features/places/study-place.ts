@@ -38,8 +38,8 @@ export function setStudyPlace(place: Place | null) {
   listeners.forEach((l) => l());
 }
 
-/** This account is signed in here now. What a guest chose becomes theirs, what someone else chose is dropped. */
-export function claimStudyPlace(accountId: string) {
+/** This account is signed in here now, or nobody (null), also when they signed out in another tab. What a guest chose becomes theirs, what someone else chose is dropped. */
+export function claimStudyPlace(accountId: string | null) {
   owner = accountId;
   const kept = current();
   if (kept && kept.owner !== accountId) setStudyPlace(kept.owner === null ? kept.place : null);

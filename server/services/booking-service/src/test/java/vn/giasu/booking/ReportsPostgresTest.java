@@ -301,7 +301,7 @@ class ReportsPostgresTest {
         assertEquals(List.of("REFUNDED"), strings("SELECT status FROM minute_promises WHERE id = ?", promise));
 
         call(post("/api/v1/bookings/cases/" + c + "/appeal"), tutor, "TUTOR", "{\"reason\":\"Đã bù đủ\"}").andExpect(status().isOk());
-        decide(c, "LEARNER_WRONG", "").andExpect(jsonPath("$.session.status").value("CONFIRMED"));
+        decide(c, "LEARNER_WRONG", "").andExpect(jsonPath("$.session.status").value("CONFIRMED")).andExpect(jsonPath("$.session.refundMinutes").value(org.hamcrest.Matchers.nullValue()));
         assertEquals("ACCEPTED", strings("SELECT outcome FROM money_outcomes WHERE subject_id = ? ORDER BY version DESC", s).getFirst());
         assertEquals("HOAN_TAT_NGHIA_VU", planStatus());
         assertEquals(List.of(), strings("SELECT kind FROM learner_strikes WHERE learner_id = ?", learner)); // the tutor's own report said it was short
@@ -317,9 +317,10 @@ class ReportsPostgresTest {
         teachNext(150);
         try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
             var a = pool.submit(() -> done(promise, 30).andReturn().getResponse().getStatus());
-            var b = pool.submit(() -> decide(c, "TUTOR_SHORT", ",\"missingMinutes\":100").andReturn().getResponse().getStatus());
+            var b = pool.submit(() -> decide(c, "TUTOR_SHORT", ",\"missingMinutes\":30").andReturn().getResponse().getStatus());
             assertEquals(List.of(200, 409), java.util.stream.Stream.of(a.get(), b.get()).sorted().toList());
         }
+        if (state().equals("DISPUTED")) decide(c, "TUTOR_SHORT", ",\"missingMinutes\":1").andExpect(code(409, "MINUTES_MADE_UP")); // all of it was made up
         assertEquals(1L, jdbc.sql("SELECT count(*) FROM minute_promises p JOIN sessions f ON f.id = p.from_session WHERE p.id = ? AND (p.status = 'DONE') <> (f.status = 'PARTIAL_REFUND')")
                 .param(promise).query(Long.class).single());
     }

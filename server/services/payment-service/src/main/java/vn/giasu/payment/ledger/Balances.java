@@ -20,10 +20,10 @@ public final class Balances {
             SELECT sum(amount) FROM session_funds s WHERE status = 'REVIEW' OR returned_at IS NOT NULL AND 'FAILED' =
                 (SELECT f.status FROM refunds f WHERE f.receipt_id = s.receipt_id AND f.session_id = s.session_id AND NOT f.partial ORDER BY created_at DESC, sent_at DESC LIMIT 1)""";
     private static final String STUCK_PARTS = "SELECT sum(amount) FROM (" + Refunds.STUCK_PARTS + ") p";
-    private static final String SETTLED = "SELECT sum(amount) FROM recoveries WHERE status = 'SETTLED'";
+    private static final String SETTLED = "SELECT sum(recovered) FROM recoveries WHERE direction = 'TO_TUTOR'";
     /** The amount of each state as the records have it: the sum of the first list minus the sum of the second. */
     private static final Map<String, List<List<String>>> RECORDS = Map.ofEntries(
-            Map.entry("EXTERNAL", List.of(List.of(), List.of("SELECT sum(amount) FROM receipts", "SELECT sum(recovered) FROM recoveries"))),
+            Map.entry("EXTERNAL", List.of(List.of(), List.of("SELECT sum(amount) FROM receipts", "SELECT sum(recovered) FROM recoveries WHERE direction = 'FROM_TUTOR'"))),
             Map.entry("HELD", List.of(List.of(funds("HELD")), List.of())),
             Map.entry("LOCKED", List.of(List.of(funds("LOCKED")), List.of())),
             Map.entry("ELIGIBLE", List.of(List.of(funds("ELIGIBLE")), List.of())),

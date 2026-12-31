@@ -116,7 +116,7 @@ class SettlementPostgresTest {
     BookingClient.Outcome outcome(UUID subject, int version, String outcome, OffsetDateTime at, OffsetDateTime deadline) {
         boolean own = subject.equals(penalty);
         return new BookingClient.Outcome(subject, version, own ? "PENALTY" : "SESSION", own ? session : subject, plan, learner, tutor, outcome, at,
-                LocalDate.of(2026, 11, 20), deadline, null, null);
+                LocalDate.of(2026, 11, 20), deadline, null, null, null);
     }
 
     boolean says(UUID subject, int version, String outcome, OffsetDateTime at) { return settlement.apply(outcome(subject, version, outcome, at, null)); }
@@ -320,7 +320,7 @@ class SettlementPostgresTest {
         paidPlan();
         due(now.plusDays(7));
         UUID second = UUID.randomUUID();
-        settlement.apply(new BookingClient.Outcome(second, 1, "PENALTY", other, plan, learner, tutor, "DUE", now, LocalDate.of(2026, 11, 20), now.plusDays(7), null, null));
+        settlement.apply(new BookingClient.Outcome(second, 1, "PENALTY", other, plan, learner, tutor, "DUE", now, LocalDate.of(2026, 11, 20), now.plusDays(7), null, null, null));
         UUID a = start("/api/v1/payments/penalties/" + penalty + "/charges");
         UUID b = start("/api/v1/payments/penalties/" + second + "/charges");
         paid(a, 100000, OffsetDateTime.now(ZoneOffset.UTC));
@@ -364,9 +364,11 @@ class SettlementPostgresTest {
         receipts.onBookingEvent(processed.parse("{\"eventId\":\"" + UUID.randomUUID() + "\",\"type\":\"" + type + "\",\"payload\":" + payload + "}"));
     }
 
-    boolean shortBy(UUID subject, int version, int minutes, OffsetDateTime at) {
+    boolean shortBy(UUID subject, int version, int minutes, OffsetDateTime at) { return shortBy(subject, version, minutes, at, null); }
+
+    boolean shortBy(UUID subject, int version, int minutes, OffsetDateTime at, Long price) {
         return settlement.apply(new BookingClient.Outcome(subject, version, "SESSION", subject, plan, learner, tutor, "PARTIAL", at, LocalDate.of(2026, 11, 20),
-                null, null, minutes));
+                null, null, minutes, price));
     }
 
     long back(UUID s) { return count("SELECT coalesce(sum(amount), 0) FROM refunds WHERE session_id = ? AND status <> 'FAILED'", s); }
@@ -379,7 +381,7 @@ class SettlementPostgresTest {
                 SELECT 'ELIGIBLE', 'PAID_OUT', (amount * (100 - fee_percent) + 50) / 100, receipt_id, session_id, 'TEST' FROM session_funds WHERE session_id = :s
                 UNION ALL SELECT 'ELIGIBLE', 'FEE', amount - (amount * (100 - fee_percent) + 50) / 100, receipt_id, session_id, 'TEST' FROM session_funds WHERE session_id = :s""")
                 .param("s", s).update();
-        UUID batch = jdbc.sql("INSERT INTO payout_batches (month, cutoff, pay_at) VALUES (date_trunc('month', app_now())::date, app_now(), app_now()) RETURNING id")
+        UUID batch = jdbc.sql("INSERT INTO payout_batches (month, cutoff, pay_at) SELECT date_trunc('month', app_now())::date + count(*) * interval '1 month', app_now(), app_now() FROM payout_batches RETURNING id")
                 .query(UUID.class).single();
         jdbc.sql("""
                 INSERT INTO payouts (id, batch_id, tutor_id, amount, status, bank_code, account_no, holder)
@@ -414,6 +416,94 @@ class SettlementPostgresTest {
         assertEquals(85000, owed("TO_TUTOR"));
         refunds.answered(refundOf(session), "REJECTED"); // that part waits for an admin, the rest is still the tutor's
         assertEquals("ELIGIBLE", fund(session, "status"));
+    }
+
+    /** Appeals back and forth: every time the tutor is owed what the last decision leaves them, less what they got, and nothing adds up. */
+    @Test
+    void everyDecisionCountsWhatTheTutorIsOwedAnew() throws Exception {
+        paidPlan();
+        shortBy(session, 1, 30, now);
+        says(session, 2, "LOCKED", now.plusSeconds(1));
+        says(session, 3, "REFUND", now.plusSeconds(2));
+        assertEquals(200000, back(session));
+        assertEquals(0, owed("TO_TUTOR"));
+        says(session, 4, "LOCKED", now.plusSeconds(3));
+        says(session, 5, "ACCEPTED", now.plusSeconds(4));
+        assertEquals(170000, owed("TO_TUTOR")); // 85% of all of it, the 30 minutes too
+        says(session, 6, "LOCKED", now.plusSeconds(5));
+        shortBy(session, 7, 60, now.plusSeconds(6));
+        assertEquals(85000, owed("TO_TUTOR"));
+        says(session, 8, "LOCKED", now.plusSeconds(7));
+        says(session, 9, "REFUND", now.plusSeconds(8));
+        assertEquals(0, owed("TO_TUTOR"));
+        says(session, 10, "LOCKED", now.plusSeconds(9));
+        shortBy(session, 11, 60, now.plusSeconds(10));
+        String url = "/api/v1/payments/admin/recoveries/" + jdbc.sql("SELECT id FROM recoveries WHERE session_id = ?").param(session).query(UUID.class).single() + "/entries";
+        call(post(url).contentType(MediaType.APPLICATION_JSON).content("{\"kind\":\"SETTLED\",\"note\":\"Đã chuyển\"}"), UUID.randomUUID(), "ADMIN").andExpect(status().isOk());
+        assertEquals(0, owed("TO_TUTOR"));
+        // Paid 85.000đ by hand; the tutor wins after all, so the other half is due.
+        says(session, 12, "LOCKED", now.plusSeconds(11));
+        says(session, 13, "ACCEPTED", now.plusSeconds(12));
+        assertEquals(85000, owed("TO_TUTOR"));
+        assertEquals(200000, back(session));
+        Books.check(jdbc);
+    }
+
+    /** After the payout: winning stops what is asked from the tutor, losing again asks for it again. */
+    @Test
+    void losingAgainAfterAWonAppealAsksTheTutorAgain() throws Exception {
+        paidPlan();
+        says(session, 1, "ACCEPTED", now.minusDays(5));
+        paidOut(session);
+        says(session, 2, "LOCKED", now.minusDays(1));
+        shortBy(session, 3, 30, now);
+        says(session, 4, "LOCKED", now.plusSeconds(1));
+        says(session, 5, "ACCEPTED", now.plusSeconds(2));
+        assertEquals(1, count("SELECT count(*) FROM recoveries WHERE appeal_won AND session_id = ?", session));
+        assertEquals(0, owed("TO_TUTOR"));
+        says(session, 6, "LOCKED", now.plusSeconds(3));
+        shortBy(session, 7, 30, now.plusSeconds(4));
+        assertEquals(0, count("SELECT count(*) FROM recoveries WHERE appeal_won AND session_id = ?", session));
+        assertEquals(42500, owed("FROM_TUTOR"));
+        assertEquals(0, owed("TO_TUTOR"));
+        assertEquals(50000, back(session));
+        Books.check(jdbc);
+    }
+
+    /** Two parts of one session: the refused one waits for an admin although the later one went through. */
+    @Test
+    void aRefusedPartIsNotHiddenByALaterOne() throws Exception {
+        paidPlan();
+        shortBy(session, 1, 30, now);
+        UUID first = refundOf(session);
+        says(session, 2, "LOCKED", now.plusSeconds(1));
+        shortBy(session, 3, 60, now.plusSeconds(2));
+        UUID second = jdbc.sql("SELECT id FROM refunds WHERE session_id = ? AND id <> ?").params(session, first).query(UUID.class).single();
+        refunds.answered(first, "REJECTED");
+        refunds.answered(second, "OK");
+        Books.check(jdbc);
+        UUID admin = UUID.randomUUID();
+        String waiting = "$[?(@.sessionId == '" + session + "')].amount";
+        call(get("/api/v1/payments/admin/receipts/waiting"), admin, "ADMIN").andExpect(jsonPath(waiting).value(50000));
+        call(get("/api/v1/payments/plans/" + plan + "/charge"), learner, "LEARNER").andExpect(jsonPath("$.refunds.length()").value(2));
+        UUID receipt = jdbc.sql("SELECT receipt_id FROM session_funds WHERE session_id = ?").param(session).query(UUID.class).single();
+        call(post("/api/v1/payments/admin/receipts/" + receipt + "/refund").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"sessionId\":\"" + session + "\",\"note\":\"Gọi lại ngân hàng\"}"), admin, "ADMIN").andExpect(status().isOk());
+        call(get("/api/v1/payments/admin/receipts/waiting"), admin, "ADMIN").andExpect(jsonPath(waiting).isEmpty());
+        call(get("/api/v1/payments/plans/" + plan + "/charge"), learner, "LEARNER").andExpect(jsonPath("$.refunds.length()").value(2));
+        assertEquals(100000, back(session));
+        Books.check(jdbc);
+    }
+
+    /** The decision arrives before the event that made the session cheaper: 40.000đ less, and 30 minutes of 160.000đ. */
+    @Test
+    void missingMinutesCountFromThePriceOfTheDecision() throws Exception {
+        paidPlan();
+        shortBy(session, 1, 30, now, 160000L);
+        assertEquals(40000, back(session));
+        bookingSays("PriceDropped", "{\"planId\":\"" + plan + "\",\"changeId\":\"" + UUID.randomUUID() + "\",\"items\":[{\"sessionId\":\"" + session + "\",\"amount\":40000}]}");
+        assertEquals(80000, back(session));
+        assertEquals("120000", fund(session, "amount"));
     }
 
     /** Two payments for one session: rounded once over both, the newest gives first and is used up. */

@@ -216,7 +216,7 @@ class DeliveryPostgresTest {
         ACCOUNTS.put(staff.toString(), "{\"email\":null,\"role\":\"ADMIN\"}");
         UUID noAddress = ask(staff, "PLAN_CONFIRMED", "Đã chốt lịch học", "");
         UUID late = ask(person, "SESSION_REMINDER", "Còn 30 phút tới buổi học", "");
-        jdbc.sql("UPDATE notifications SET created_at = now() - interval '2 hours' WHERE id = ?").param(late).update();
+        jdbc.sql("UPDATE notifications SET created_at = now() - interval '31 minutes' WHERE id = ?").param(late).update();
         job.runDue();
         assertEquals("none", email(quiet));
         assertEquals("FAILED|1|NO_ACCOUNT", email(nowhere));
@@ -271,6 +271,23 @@ class DeliveryPostgresTest {
         UUID nowhere = ask(UUID.randomUUID(), "SESSION_COMPLETED", "Xác nhận buổi học", "Bạn có 24 giờ.");
         job.runDue();
         assertEquals(List.of("NoticeFailed"), results(nowhere));
+    }
+
+    @Test
+    void aRetryByHandLeavesAnEmailThatIsBeingSentAlone() throws Exception {
+        doThrow(new MailSendException("x")).when(mail).send(any(), any(), any());
+        UUID notice = ask(person, "SESSION_COMPLETED", "Xác nhận buổi học", "Bạn có 24 giờ.");
+        job.runDue();
+        reset(mail);
+        doAnswer(a -> {
+            call(post(ADMIN + "/" + notice + "/retry"), "ADMIN").andExpect(status().isOk());
+            assertEquals(0L, jdbc.sql("SELECT count(*) FROM deliveries WHERE notice_id = ? AND channel = 'EMAIL' AND next_try_at <= now()").param(notice).query(Long.class).single());
+            return null;
+        }).when(mail).send(any(), any(), any());
+        call(post(ADMIN + "/" + notice + "/retry"), "ADMIN").andExpect(status().isOk()); // waiting for its next try: now
+        job.runDue();
+        assertEquals("SENT|2|", email(notice));
+        verify(mail, times(1)).send(any(), any(), any());
     }
 
     @Test

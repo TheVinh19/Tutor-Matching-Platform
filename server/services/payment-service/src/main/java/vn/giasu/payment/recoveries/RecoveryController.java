@@ -92,7 +92,7 @@ class RecoveryController {
         jdbc.sql("INSERT INTO recovery_entries (recovery_id, kind, amount, note, admin_id) VALUES (?, ?, ?, ?, ?)")
                 .params(id, e.kind().name(), amount, e.note().strip(), admin).update();
         jdbc.sql("UPDATE recoveries SET recovered = recovered + ?, status = ?, updated_at = app_now() WHERE id = ?")
-                .params(e.kind() == Kind.RECOVERED ? amount : 0, amount < rest ? "DUE" : e.kind().name(), id).update();
+                .params(e.kind() == Kind.HARD_TO_RECOVER ? 0 : amount, amount < rest ? "DUE" : e.kind().name(), id).update();
         return list();
     }
 }

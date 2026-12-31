@@ -164,7 +164,7 @@ class PayoutPostgresTest {
 
     void says(int session, int version, String outcome, String at, String taught) {
         settlement.apply(new BookingClient.Outcome(sessions.get(session), version, "SESSION", sessions.get(session), plan, learner, tutor, outcome, vn(at),
-                LocalDate.parse(taught), null, null, null));
+                LocalDate.parse(taught), null, null, null, null));
     }
 
     void allAccepted() { IntStream.range(0, 4).forEach(i -> says(i, 1, "ACCEPTED", "2030-02-25T10:00:00", "2030-02-24")); }
@@ -287,7 +287,7 @@ class PayoutPostgresTest {
         // On payday booking answers, and knows of a case whose event never arrived.
         org.mockito.Mockito.reset(booking);
         when(booking.outcomes(any())).thenReturn(List.of(), List.of(new BookingClient.Outcome(sessions.get(0), 2, "SESSION", sessions.get(0), plan, learner,
-                tutor, "LOCKED", vn("2030-03-09T20:00:00"), LocalDate.parse("2030-02-24"), null, UUID.randomUUID(), null)), List.of());
+                tutor, "LOCKED", vn("2030-03-09T20:00:00"), LocalDate.parse("2030-02-24"), null, UUID.randomUUID(), null, null)), List.of());
         runAt("2030-03-10T00:00:00");
         assertEquals("LOCKED", fund(0));
         assertEquals(510000, count("SELECT amount FROM payouts"));
@@ -552,7 +552,7 @@ class PayoutPostgresTest {
         at("2030-03-02T08:00:00");
         says(0, 1, "LOCKED", "2030-02-28T10:00:00", "2030-02-28");
         settlement.apply(new BookingClient.Outcome(penalty, 1, "PENALTY", sessions.get(0), plan, learner, tutor, "DUE", vn("2030-02-28T10:00:00"),
-                LocalDate.parse("2030-02-28"), vn("2030-03-07T10:00:00"), null, null));
+                LocalDate.parse("2030-02-28"), vn("2030-03-07T10:00:00"), null, null, null));
         UUID charge = UUID.fromString(JsonPath.read(call(post("/api/v1/payments/penalties/" + penalty + "/charges"), learner, "LEARNER")
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.id"));
         receipts.onPartnerReport(new PartnerClient.PaymentReport(charge, "PAY" + UUID.randomUUID(), "PAID", 100000L, AppTime.now()), "{}");

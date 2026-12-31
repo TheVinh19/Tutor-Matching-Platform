@@ -133,7 +133,7 @@ Xác nhận bù và kết luận hoàn khóa cùng một buổi, nên một phú
 | LEARNER_ABSENT, FORFEITED | Không ảnh hưởng | Theo các buổi khác | Không +10 | Không tính lỗi | Trả gia sư 85% |
 | Còn vụ việc hoặc buổi cần xác minh | Chưa đóng | Chưa mở | Chưa xét buổi đó | Chặn lên Hạng | Khóa |
 
-Kháng nghị đổi kết luận thì buổi, kỳ, EXP và tiền được tính lại theo kết luận mới, chỉ chuyển phần chênh.
+Kháng nghị đổi kết luận thì buổi, kỳ, EXP và tiền được tính lại theo kết luận mới, chỉ chuyển phần chênh. Tiền đã hoàn cho học viên không lấy lại: phần gia sư được hưởng mà còn thiếu là khoản `TO_TUTOR`, admin trả tay, và được tính lại từ đầu ở mỗi kết luận.
 
 Nhận xét ở bảng trên chỉ mở khi kỳ không có buổi nào hoàn toàn bộ (FAILED_TUTOR, hoặc hủy không do học viên). Quy tắc này tính cho các kỳ đóng từ bản V18 của booking.
 

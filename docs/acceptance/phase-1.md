@@ -42,11 +42,11 @@ Trạng thái: **Đạt**, **Không đạt**, **Chưa chạy**, **Chờ người
 
 | # | Mục | Trạng thái | Bằng chứng |
 |---|---|---|---|
-| 03.01 | Rà soát thông báo đặt học, chốt lịch, đổi hoặc hủy buổi, gia hạn, nghiệm thu, tranh chấp và kết quả thanh toán. | Đạt | Danh sách loại thông báo và loại được gửi email ở `EmailText`; `NoticeTextTest` kiểm mọi thông báo của booking không lộ dữ liệu riêng |
+| 03.01 | Rà soát thông báo đặt học, chốt lịch, đổi hoặc hủy buổi, gia hạn, nghiệm thu, tranh chấp và kết quả thanh toán. | Đạt | Danh sách loại thông báo và loại được gửi email ở `EmailText`; `NoticeTextTest` quét mọi thông báo các test booking gửi, tìm số điện thoại, địa chỉ nhà và giờ thô; `DeliveryPostgresTest.anEmailRepeatsNothingAPersonTyped` |
 | 03.02 | Ghi sự kiện cần gửi qua Outbox trong cùng transaction với thay đổi nghiệp vụ. Kiểm tra trường hợp notification-service ngừng hoạt động. | Đạt | `AtomicityPostgresTest`; `notices.spec.ts` tắt rồi bật notification-service, không mất thông báo |
 | 03.03 | Gửi lại khi thất bại, chống xử lý trùng bằng ProcessedEvents và kiểm tra khi dịch vụ hoạt động trở lại. | Đạt | `DeliveryPostgresTest`; `notices.spec.ts` tắt rồi bật máy chủ thư, gửi lại được |
 | 03.04 | Lưu trạng thái theo người nhận và kênh gửi, thời điểm thành công, số lần thử và nguyên nhân lỗi. Theo dõi các thông báo còn tồn. | Đạt | `DeliveryPostgresTest`; `notices.spec.ts` mở `/admin/notifications`, thấy lỗi và bấm gửi lại |
-| 03.05 | Kiểm tra cả hai bên nhận nhắc lịch trước 60 và 30 phút, kể cả sau khi dời lịch. | Đạt | `BookingApiPostgresTest.aMovedLessonIsRemindedAgainAtItsNewTime`, `remindersAreSentOnce` |
+| 03.05 | Kiểm tra cả hai bên nhận nhắc lịch trước 60 và 30 phút, kể cả sau khi dời lịch. | Đạt | `BookingApiPostgresTest.remindersAreSentOnce` (mốc 61, 60, 31, 30 phút), `aMovedLessonIsRemindedAgainAtItsNewTime`; `DeliveryPostgresTest` bỏ email nhắc đã trễ quá 30 phút |
 | 03.06 | Bổ sung giờ học, địa chỉ hoặc nút vào phòng online và liên hệ hỗ trợ. Chỉ hiển thị thông tin riêng cho đúng người nhận. | Chưa chạy | Test tự động đạt: nội dung nhắc lịch chỉ có phường, `notices.test.ts` cho nút vào lớp. Chưa mở thử trên trình duyệt |
 
 ### 04. Thời hạn nghiệm thu và khiếu nại — Rất cao
@@ -56,7 +56,7 @@ Trạng thái: **Đạt**, **Không đạt**, **Chưa chạy**, **Chờ người
 | 04.01 | Đối chiếu thiết kế rút gọn trước đây với P04, P11 và P14 để chốt lại điều kiện bắt đầu tính hạn. | Đạt | Đối chiếu trong `docs/superpowers/plans/2027-01-01-phase-1-completion.md` mục 04 và 9 |
 | 04.02 | Chỉ bắt đầu hạn nghiệm thu 24 giờ khi đã ghi thông báo web và SMTP chấp nhận email. Lưu thời điểm đủ điều kiện, không yêu cầu người nhận đã đọc. | Đạt | `DeadlinesPostgresTest` `theDayStartsWhenTheNoticeArrives`; `deadlines.spec.ts` |
 | 04.03 | Áp dụng điều kiện gửi hợp lệ cho hạn nộp bằng chứng 72 giờ của gia sư. Gửi lại khi lỗi và không tính hạn trong lúc chờ. | Đạt | `DeadlinesPostgresTest` `theTutorHasThreeDaysFromTheDeliveryToAnswerACase`; `CaseFilesPostgresTest` `aFileOfTheTutorIsEvidenceAndHasTheSameDeadline` |
-| 04.04 | Rà soát hạn phản đối 24 giờ khi gia sư báo người học vắng. Không tự xác nhận vắng nếu chưa thông báo thành công hoặc thiếu nhật ký. | Đạt | `DeadlinesPostgresTest` `absenceNeedsTheContactLogAndTheDeliveredNotice`, `anAbsenceWithEverythingIsConfirmedAtTheDeadline` |
+| 04.04 | Rà soát hạn phản đối 24 giờ khi gia sư báo người học vắng. Không tự xác nhận vắng nếu chưa thông báo thành công hoặc thiếu nhật ký. | Đạt | `DeadlinesPostgresTest.absenceNeedsTheContactLogAndTheDeliveredNotice`, `anOldAbsenceWithoutALogIsNotConfirmedAlone`, `anAbsenceWithEverythingIsConfirmedAtTheDeadline` |
 | 04.05 | Chặn tự nghiệm thu khi thiếu báo cáo, thời gian bất thường chưa được giải thích hoặc còn vụ việc liên quan. | Đạt | `ReportsPostgresTest` `withoutAReportNothingIsAcceptedAlone…`; `DeadlinesPostgresTest` `aSessionTheTutorNeverStartedIsNotAcceptedAlone` |
 | 04.06 | Khi email trả lỗi sau tự nghiệm thu, đánh dấu cần xác minh lại, giữ khoản liên quan chưa chi và ghi rủi ro với khoản đã chi. Giữ lịch sử giao dịch. | Đạt | `DeadlinesPostgresTest.anEmailReturnedAfterTheSystemAcceptedLocksTheMoney`; `PayoutPostgresTest.paidMoneyUnderReviewAgainIsListedAndStays`; `deadlines.spec.ts` |
 | 04.07 | Yêu cầu admin xem xét lỗi gửi trước khi xử bất lợi cho gia sư vì không phản hồi. | Đạt | `BookingApiPostgresTest.supportTakesInCasesAndProposesButOnlyAdminDecides`: chưa báo được cho gia sư thì `409 NOTICE_NOT_DELIVERED`, admin xác nhận đã xem mới kết luận được và có dòng nhật ký |
@@ -72,7 +72,7 @@ Trạng thái: **Đạt**, **Không đạt**, **Chưa chạy**, **Chờ người
 | 05.04 | Xử lý thời gian mâu thuẫn trước khi tự nghiệm thu. Không tự phạt hoặc hoàn tiền chỉ vì buổi học ngắn hơn 120 phút. | Đạt | `ReportsPostgresTest` `timesThatContradict…`, `aBrokenPromiseIsOnlyJudgedWhenTheLearnerAsks` |
 | 05.05 | Lưu cam kết bù số phút còn thiếu, liên kết buổi gốc với buổi bù và ghi nhận xác nhận của hai bên. | Đạt | `ReportsPostgresTest` `minutesMadeUpInALaterLessonCostAndEarnNothingExtra`; `reports.spec.ts` |
 | 05.06 | Kiểm tra trường hợp buổi đầu học 90 phút, buổi sau học 150 phút và xác nhận bù 30 phút. Không tạo học phí, ca riêng hoặc EXP riêng cho phần bù. | Đạt | `ReportsPostgresTest` `minutesMadeUpInALaterLessonCostAndEarnNothingExtra`; `reports.spec.ts` |
-| 05.07 | Nếu buổi sau chỉ học 120 phút, giữ cam kết chưa hoàn thành và cho phép yêu cầu kiểm tra. Không vừa hoàn tiền vừa tính đã bù. | Đạt | `ReportsPostgresTest` `aBrokenPromiseIsOnlyJudgedWhenTheLearnerAsks`, `makingUpAndRefundingExcludeEachOther`; `SettlementPostgresTest.missingMinutes…` |
+| 05.07 | Nếu buổi sau chỉ học 120 phút, giữ cam kết chưa hoàn thành và cho phép yêu cầu kiểm tra. Không vừa hoàn tiền vừa tính đã bù. | Đạt | `ReportsPostgresTest.aBrokenPromiseIsOnlyJudgedWhenTheLearnerAsks`, `makingUpAndRefundingExcludeEachOther` (cùng 30 phút, hai thao tác song song); `SettlementPostgresTest.missingMinutesGiveBackOnlyTheirPart` |
 
 ### 06. Khiếu nại, bằng chứng và gia sư mất liên lạc — Cao
 

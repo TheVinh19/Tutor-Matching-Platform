@@ -39,8 +39,13 @@ test("the 24 hours to accept a lesson count from the delivered notice", async ({
     await expect(page.getByText(/bắt đầu khi thông báo được gửi tới bạn/).first()).toBeVisible();
   } finally { container("start", "mailpit"); }
   await until("the mail server", async () => (await fetch(`${process.env.E2E_MAIL ?? "http://localhost:18025"}/readyz`).catch(() => null))?.ok);
-  const waiting = (await call(admin, "GET", "/notifications/admin/deliveries?status=PENDING")).items.concat((await call(admin, "GET", "/notifications/admin/deliveries?status=FAILED")).items);
-  for (const d of waiting.filter((d: any) => d.recipientId === learner.id)) await call(admin, "POST", `/notifications/admin/deliveries/${d.noticeId}/retry`);
+  // Again until it goes: Java remembers for 10 seconds that it did not find the mail server.
+  await until("every email to the learner to go out", async () => {
+    const waiting = (await call(admin, "GET", "/notifications/admin/deliveries?status=PENDING")).items.concat((await call(admin, "GET", "/notifications/admin/deliveries?status=FAILED")).items)
+      .filter((d: any) => d.recipientId === learner.id);
+    for (const d of waiting) await call(admin, "POST", `/notifications/admin/deliveries/${d.noticeId}/retry`).catch(() => {}); // sent meanwhile
+    return waiting.length === 0;
+  });
   await mailTo(learner.login, "Xác nhận buổi học");
   await until("the deadline of the second lesson", async () => (await lesson(1)).confirmDeadline);
 

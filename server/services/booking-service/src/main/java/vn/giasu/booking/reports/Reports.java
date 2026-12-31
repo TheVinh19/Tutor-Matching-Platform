@@ -108,8 +108,11 @@ public class Reports {
         return reports.isEmpty() ? 0 : Math.max(0, FULL - reports.getFirst().minutes() - madeUp("from_session", session));
     }
 
-    /** What a decided case may still give back for: everything that was not confirmed as made up. */
-    public int refundable(UUID session) { return FULL - madeUp("from_session", session); }
+    /**
+     * What a decided case may still give back for. Until the learner confirms minutes as made up, an admin may find the report wrong; after
+     * that both sides agreed on it, and only what it still misses is left.
+     */
+    public int refundable(UUID session) { return madeUp("from_session", session) == 0 ? FULL : missing(session); }
 
     private int madeUp(String side, UUID session) {
         return jdbc.sql("SELECT coalesce(sum(done_minutes), 0)::int FROM minute_promises WHERE " + side + " = ?").param(session).query(Integer.class).single();

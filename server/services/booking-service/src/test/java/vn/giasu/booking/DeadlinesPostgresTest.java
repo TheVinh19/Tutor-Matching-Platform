@@ -264,6 +264,17 @@ class DeadlinesPostgresTest {
         close("ACCEPT").andExpect(jsonPath("$.status").value("LOCKED"));
     }
 
+    /** Reported before the log was asked for (V15 marks it UNKNOWN): nobody knows whether the learner was called, so an admin looks. */
+    @Test
+    void anOldAbsenceWithoutALogIsNotConfirmedAlone() throws Exception {
+        reportAbsent(false);
+        jdbc.sql("UPDATE session_incidents SET contact_channel = 'UNKNOWN' WHERE session_id = ?").param(s).update();
+        notice("NoticeDelivered", s, now());
+        advance(Duration.ofHours(25));
+        assertEquals("LEARNER_ABSENT_PENDING", state());
+        assertEquals(List.of("NO_CONTACT_LOG"), checks());
+    }
+
     @Test
     void anAbsenceWithEverythingIsConfirmedAtTheDeadline() throws Exception {
         reportAbsent(true);
@@ -295,6 +306,8 @@ class DeadlinesPostgresTest {
         assertNull(at(sql, c));
         call(get("/api/v1/bookings/cases/" + c), admin, "ADMIN", null).andExpect(jsonPath("$.tutorNotice").value("RETURNED"))
                 .andExpect(jsonPath("$.events[-1:].action").value("NOTICE_RETURNED"));
+        for (UUID party : List.of(learner, tutor)) // what the mail server said about the tutor's address is for staff
+            call(get("/api/v1/bookings/cases/" + c), party, party.equals(tutor) ? "TUTOR" : "LEARNER", null).andExpect(jsonPath("$.events[*].action").value("OPENED"));
         call(post("/api/v1/bookings/admin/cases/" + c + "/decide"), admin, "ADMIN", "{\"outcome\":\"TUTOR_FAULT\",\"reason\":\"x\"}")
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("NOTICE_NOT_DELIVERED"));
         // Evidence from the tutor settles the question whatever the email did.

@@ -17,6 +17,8 @@ import org.junit.jupiter.api.Test;
 class NoticeTextTest {
     /** An ISO date, which a raw timestamp also starts with, or a time with seconds. */
     private static final Pattern RAW = Pattern.compile("\\d{4}-\\d{2}-\\d{2}|\\d{2}:\\d{2}:\\d{2}");
+    /** A phone number, or a street address or its details as the tests of this module write them. */
+    private static final Pattern PRIVATE = Pattern.compile("(?<!\\d)0\\d{9}(?!\\d)|Láng Hạ|cổng xanh|Tràng Thi");
     private static final String SESSION = "Buổi \\d{2}:\\d{2} \\d{2}/\\d{2}/\\d{4}";
     /** The bodies with typed text, as ".*"; the rest has to match. Every other type is booking's own text from start to end. */
     private static final Map<String, String> TYPED = Map.ofEntries(
@@ -38,13 +40,23 @@ class NoticeTextTest {
 
     static boolean readable(String type, String title, String body) {
         String typed = TYPED.get(type);
-        return !RAW.matcher(title).find() && (typed == null ? !RAW.matcher(body).find() : Pattern.compile(typed, Pattern.DOTALL).matcher(body).matches());
+        return !RAW.matcher(title).find() && !PRIVATE.matcher(title).find() && (typed != null || !PRIVATE.matcher(body).find()) && (typed == null ? !RAW.matcher(body).find() : Pattern.compile(typed, Pattern.DOTALL).matcher(body).matches());
     }
 
     /** What a notification should show, worked out without Schedule.text(). */
     static String shown(OffsetDateTime t) { return "%1$tH:%1$tM %1$td/%1$tm/%1$tY".formatted(t.atZoneSameInstant(ZoneId.of("Asia/Ho_Chi_Minh"))); }
 
     static String shown(LocalDate d) { return "%1$td/%1$tm/%1$tY".formatted(d); }
+
+    /** The email leaves out the bodies in TYPED (EmailText.INSTEAD of notification-service); every other one must be fit to send as it is. */
+    @Test
+    void privateDetailsAreFound() {
+        for (String text : List.of("Gọi 0912345678.", "Học tại 12 ngõ 5 Láng Hạ.")) {
+            assertFalse(readable("PLAN_PROPOSED", "Gia sư đã gửi kế hoạch học", text), text);
+            assertFalse(readable("CASE_DECIDED", text, "x"), text);
+        }
+        assertTrue(readable("SESSION_REMINDER", "Còn 60 phút tới buổi học", "Buổi học bắt đầu lúc 13:40 29/12/2026, học trực tiếp tại Phường Láng."));
+    }
 
     @Test
     void rawTimesFromBookingAreFoundAndTypedOnesAreNot() {

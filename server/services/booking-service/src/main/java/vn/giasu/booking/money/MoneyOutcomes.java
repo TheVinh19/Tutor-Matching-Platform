@@ -31,12 +31,12 @@ public class MoneyOutcomes {
 
     /** One version of one subject: the session itself, or the incident whose penalty this is. */
     public record Outcome(UUID subjectId, int version, String subject, UUID sessionId, UUID planId, UUID learnerId, UUID tutorId, String outcome,
-                          OffsetDateTime at, LocalDate serviceDate, OffsetDateTime deadline, UUID caseId, Integer minutes) {}
-    record State(String status, OffsetDateTime startAt, UUID learnerId, UUID cancelledBy, UUID openCase, boolean openCheck, Integer refundMinutes) {}
+                          OffsetDateTime at, LocalDate serviceDate, OffsetDateTime deadline, UUID caseId, Integer minutes, Long price) {}
+    record State(String status, OffsetDateTime startAt, UUID learnerId, UUID cancelledBy, UUID openCase, boolean openCheck, Integer refundMinutes, Long price) {}
     record Missing(UUID id, OffsetDateTime at) {}
 
     static final String SELECT = """
-            SELECT o.subject_id, o.version, o.subject, o.session_id, s.plan_id, s.learner_id, s.tutor_id, o.outcome, o.at, o.service_date, o.deadline, o.case_id, o.minutes
+            SELECT o.subject_id, o.version, o.subject, o.session_id, s.plan_id, s.learner_id, s.tutor_id, o.outcome, o.at, o.service_date, o.deadline, o.case_id, o.minutes, o.price
             FROM money_outcomes o JOIN sessions s ON s.id = o.session_id""";
 
     private final JdbcClient jdbc;
@@ -50,20 +50,21 @@ public class MoneyOutcomes {
     /** Publishes what the session means now, if that changed. at: when it happened, not when a job found out. */
     public void session(UUID id, OffsetDateTime at) {
         State s = jdbc.sql("""
-                SELECT status, start_at, learner_id, cancelled_by, refund_minutes,
+                SELECT status, start_at, learner_id, cancelled_by, refund_minutes, price,
                        (SELECT c.id FROM cases c WHERE c.session_id = sessions.id AND c.status <> 'DECIDED') AS open_case,
                        EXISTS (SELECT 1 FROM session_checks k WHERE k.session_id = sessions.id AND k.closed_at IS NULL) AS open_check FROM sessions WHERE id = ?""")
                 .param(id).query(State.class).single();
         Session now = of(s);
         Optional<Outcome> last = last(id);
         if (last.isEmpty() ? now == Session.REOPENED : last.get().outcome().equals(now.name())) return;
-        add(id, last, "SESSION", id, now.name(), at, date(s.startAt()), null, s.openCase(), now == Session.PARTIAL ? s.refundMinutes() : null);
+        add(id, last, "SESSION", id, now.name(), at, date(s.startAt()), null, s.openCase(), now == Session.PARTIAL ? s.refundMinutes() : null,
+                now == Session.PARTIAL ? s.price() : null);
     }
 
     public void penalty(UUID incidentId, UUID sessionId, Penalty outcome, OffsetDateTime at, OffsetDateTime deadline) {
         Optional<Outcome> last = last(incidentId);
         if (last.isPresent() && last.get().outcome().equals(outcome.name()) && outcome != Penalty.DUE) return;
-        add(incidentId, last, "PENALTY", sessionId, outcome.name(), at, date(at), deadline, null, null);
+        add(incidentId, last, "PENALTY", sessionId, outcome.name(), at, date(at), deadline, null, null, null);
     }
 
     /** The learner already got this session's money back once: it cannot be taught again without a new payment. */
@@ -87,11 +88,11 @@ public class MoneyOutcomes {
     }
 
     private void add(UUID subject, Optional<Outcome> last, String kind, UUID session, String outcome, OffsetDateTime at, LocalDate serviceDate,
-                     OffsetDateTime deadline, UUID caseId, Integer minutes) {
+                     OffsetDateTime deadline, UUID caseId, Integer minutes, Long price) {
         jdbc.sql("""
-                INSERT INTO money_outcomes (subject_id, version, subject, session_id, outcome, at, service_date, deadline, case_id, minutes)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
-                .params(subject, last.map(Outcome::version).orElse(0) + 1, kind, session, outcome, at, serviceDate, deadline, caseId, minutes).update();
+                INSERT INTO money_outcomes (subject_id, version, subject, session_id, outcome, at, service_date, deadline, case_id, minutes, price)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
+                .params(subject, last.map(Outcome::version).orElse(0) + 1, kind, session, outcome, at, serviceDate, deadline, caseId, minutes, price).update();
         Outcome o = last(subject).orElseThrow();
         Map<String, Object> event = new LinkedHashMap<>();
         event.put("subjectId", o.subjectId());
@@ -107,6 +108,7 @@ public class MoneyOutcomes {
         event.put("deadline", o.deadline() == null ? null : o.deadline().toInstant().toString());
         event.put("caseId", o.caseId());
         event.put("minutes", o.minutes());
+        event.put("price", o.price());
         outbox.add(TOPIC, o.planId().toString(), "SESSION".equals(kind) ? "SessionOutcome" : "PenaltyOutcome", event);
     }
 

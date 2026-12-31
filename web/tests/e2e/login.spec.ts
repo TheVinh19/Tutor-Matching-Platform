@@ -9,7 +9,10 @@ for (const [name, home] of [["learner1", "/learner"], ["tutor1", "/tutor"], ["su
     await page.goto(home === "/admin" ? "/learner" : "/admin");
     await expect(page).not.toHaveURL(home === "/admin" ? /\/learner/ : /\/admin/);
     await page.context().clearCookies();
-    await page.goto(home);
-    await expect(page).toHaveURL(/login/);
+    // The page above may still be on its way somewhere, which cancels the first try.
+    await expect(async () => {
+      await page.goto(home);
+      await expect(page).toHaveURL(/login/);
+    }).toPass();
   });
 }

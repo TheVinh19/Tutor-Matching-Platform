@@ -95,7 +95,7 @@ public class HoldJobs {
         int confirmed = 0;
         for (At d : due("status = 'LEARNER_ABSENT_PENDING' AND absent_deadline <= app_now()" + NO_CHECK, "absent_deadline")) {
             Session s = plans.session(d.id(), false);
-            if (incidents.open(d.id()).orElseThrow().contactChannel() == null) {
+            if (incidents.open(d.id()).orElseThrow().contactedAt() == null) {
                 checks.open(s, Reason.NO_CONTACT_LOG, d.at());
                 continue;
             }

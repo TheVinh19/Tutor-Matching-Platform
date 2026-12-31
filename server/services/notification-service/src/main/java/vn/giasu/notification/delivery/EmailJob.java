@@ -22,7 +22,7 @@ import vn.giasu.notification.email.Mail;
 
 /**
  * Sends the emails that wait. A row is claimed by moving its next try LEASE ahead, so two workers never take the same one, and one a
- * crashed worker left behind comes back by itself. The mail server may have taken an email just before a crash: that one goes out twice.
+ * crashed worker left behind comes back by itself. No error while it is out: that is how a retry by hand leaves it alone. The mail server may have taken an email just before a crash: that one goes out twice.
  */
 @Component
 class EmailJob implements DemoJob, DemoBacklog {
@@ -77,13 +77,13 @@ class EmailJob implements DemoJob, DemoBacklog {
     private Waiting claim() {
         return jdbc.sql("""
                 WITH taken AS (
-                    UPDATE deliveries SET attempts = attempts + 1, next_try_at = real_now() + %s
+                    UPDATE deliveries SET attempts = attempts + 1, error = NULL, next_try_at = real_now() + %s
                     WHERE channel = 'EMAIL' AND notice_id = (
                         SELECT notice_id FROM deliveries WHERE channel = 'EMAIL' AND status = 'PENDING' AND next_try_at <= real_now()
                         ORDER BY next_try_at LIMIT 1 FOR UPDATE SKIP LOCKED)
                     RETURNING notice_id, recipient_id, attempts)
                 SELECT t.*, n.type, n.title, n.body, n.ref_type, n.ref_id,
-                    n.type = 'SESSION_REMINDER' AND n.created_at < app_now() - interval '1 hour' AS too_late
+                    n.type = 'SESSION_REMINDER' AND n.created_at < app_now() - interval '30 minutes' AS too_late
                 FROM taken t JOIN notifications n ON n.id = t.notice_id""".formatted(LEASE)).query(Waiting.class).optional().orElse(null);
     }
 

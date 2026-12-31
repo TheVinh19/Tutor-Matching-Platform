@@ -25,6 +25,15 @@ test("a guest's place is theirs after signing in, nobody else gets it", () => {
   claimStudyPlace("b");
   assert.equal(kept(), null);
 });
+test("signed out in another tab: a guest here does not get the account's place", () => {
+  claimStudyPlace("a");
+  setStudyPlace(home);
+  claimStudyPlace(null);
+  assert.equal(kept(), null);
+  setStudyPlace(home);
+  claimStudyPlace(null);
+  assert.deepEqual(kept(), { owner: null, place: home });
+});
 test("signing out removes it", () => {
   setStudyPlace(home);
   forget("b");

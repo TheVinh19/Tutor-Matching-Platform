@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Menu, X } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { AccountMenu } from "@/components/layout/account-menu";
@@ -9,6 +9,7 @@ import { LoginDialog } from "@/components/layout/login-dialog";
 import { activeHref } from "@/components/layout/active-href";
 import { Logo } from "@/components/layout/logo";
 import { authLink } from "@/features/identity/auth-flow";
+import { claimStudyPlace } from "@/features/places/study-place";
 import { useHere } from "@/hooks/use-here";
 import { HOME_BY_ROLE, type Session } from "@/lib/session";
 import { cn } from "@/lib/utils";
@@ -23,6 +24,8 @@ export function PublicHeader({ account, demoPassword = null, facebookAppId, goog
   // Where to come back to: this page, or what a sign-in page was opened for.
   const next = loginLink ? params.get("next") : here;
   const [open, setOpen] = useState(false);
+  const guest = !account;
+  useEffect(() => { if (guest) claimStudyPlace(null); }, [guest]); // AccountMenu does it for an account
   // Signed-in users get redirected away from /register, so the link is only for guests.
   const links: [string, string][] = [["/", "Trang chủ"], ["/tutors", "Tìm gia sư"], ...(account ? [] : [[authLink("/register", { next, role: "TUTOR" }), "Trở thành gia sư"] as [string, string]])];
   const active = activeHref(pathname, links.map(([href]) => href));

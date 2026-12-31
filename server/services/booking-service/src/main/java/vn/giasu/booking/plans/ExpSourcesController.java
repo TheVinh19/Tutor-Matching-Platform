@@ -31,7 +31,7 @@ class ExpSourcesController {
     record Stats(long taughtSessions, long tutorFaultFailed, long distinctLearners, long renewals, long openIssues, long recentLearners) {}
     /** A paid period, for finding signs of cheating. */
     record PaidPlan(UUID id, UUID learnerId, boolean renewal, OffsetDateTime confirmedAt) {}
-    /** frozen: the keys of every fact of the periods under review, whether it qualifies now or not. testPlans: their reviews are not public. */
+    /** frozen: the keys of every fact of the periods under review, whether it qualifies now or not; a test period never counts, so it is not in there. testPlans: their reviews are not public. */
     record Sources(List<Event> events, Stats stats, List<String> frozen, List<PaidPlan> plans, List<UUID> testPlans) {}
 
     /** The periods that count, of one tutor. A renewal counts only when both of its ends do. */
@@ -64,13 +64,13 @@ class ExpSourcesController {
                        (SELECT count(DISTINCT learner_id) FROM taught WHERE status = 'CONFIRMED' AND start_at >= app_now() - interval '90 days') AS recent_learners""",
                 tutorId, r).query(Stats.class).single();
         List<String> frozen = jdbc.sql("""
-                SELECT 'session:' || s.id FROM sessions s WHERE s.tutor_id = :t AND s.plan_id = ANY (cast(:reviewing AS uuid[]))
-                UNION ALL SELECT 'period:' || id FROM plans WHERE tutor_id = :t AND id = ANY (cast(:reviewing AS uuid[]))
-                UNION ALL SELECT 'renewal:' || id FROM plans WHERE tutor_id = :t AND renewed_from IS NOT NULL
-                          AND (id = ANY (cast(:reviewing AS uuid[])) OR renewed_from = ANY (cast(:reviewing AS uuid[])))""")
+                WITH real AS (SELECT id, renewed_from, id = ANY (cast(:reviewing AS uuid[])) AS held FROM plans WHERE tutor_id = :t AND NOT is_test)
+                SELECT 'session:' || s.id FROM sessions s JOIN real p ON p.id = s.plan_id WHERE p.held
+                UNION ALL SELECT 'period:' || id FROM real WHERE held
+                UNION ALL SELECT 'renewal:' || n.id FROM real n JOIN real o ON o.id = n.renewed_from WHERE n.held OR o.held""")
                 .param("t", tutorId).param("reviewing", array(r.reviewing())).query(String.class).list();
         List<PaidPlan> plans = jdbc.sql("""
-                SELECT id, learner_id, renewed_from IS NOT NULL AS renewal, confirmed_at FROM plans
+                SELECT id, learner_id, EXISTS (SELECT 1 FROM plans o WHERE o.id = plans.renewed_from AND NOT o.is_test) AS renewal, confirmed_at FROM plans
                 WHERE tutor_id = :t AND NOT is_test AND status IN (:agreed) ORDER BY confirmed_at, id""")
                 .param("t", tutorId).param("agreed", Plans.AGREED).query(PaidPlan.class).list();
         List<UUID> tests = jdbc.sql("SELECT id FROM plans WHERE tutor_id = ? AND is_test").param(tutorId).query(UUID.class).list();

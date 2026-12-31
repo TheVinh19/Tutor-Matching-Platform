@@ -73,10 +73,12 @@ class CaseController {
                     c.evidenceDeadline(), c.outcome(), c.decisionReason(), c.decidedAt(), c.createdAt(), c.updatedAt());
         }
     }
+    /** The rest is between staff: a proposal, and what a mail server said about someone's address. */
+    private static final Set<String> FOR_PARTIES = Set.of("OPENED", "DECIDED", "APPEALED", "TICKET");
     record PartyDetail(PartyCase caseInfo, Plans.Session session, List<Evidence> evidence, List<Event> events, String suggestedOutcome) {
         static PartyDetail of(Detail d) {
             return new PartyDetail(PartyCase.of(d.caseInfo()), d.session(), d.evidence(),
-                    d.events().stream().filter(e -> !"PROPOSED".equals(e.action())).toList(), d.suggestedOutcome());
+                    d.events().stream().filter(e -> FOR_PARTIES.contains(e.action())).toList(), d.suggestedOutcome());
         }
     }
     enum Party { LEARNER, TUTOR }
@@ -327,6 +329,8 @@ class CaseController {
                 }
             }
         }
+        // Those of an earlier decision, now overturned; the case keeps the history.
+        jdbc.sql("UPDATE sessions SET refund_minutes = NULL WHERE id = ? AND status <> 'PARTIAL_REFUND' AND refund_minutes IS NOT NULL").param(s.id()).update();
         money.session(s.id(), now);
         plans.closeIfDone(c.planId());
         cases.changed(id, "CaseDecided");

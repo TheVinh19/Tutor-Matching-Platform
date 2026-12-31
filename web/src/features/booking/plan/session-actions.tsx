@@ -244,7 +244,7 @@ export function SessionInfo({ session: s, role, now, moves, changes }: { session
   if (s.startedAt) rows.push(["Bắt đầu lúc", <>{fmtClock(s.startedAt)}{s.lateMinutes && <span className="font-medium text-destructive"> · muộn {s.lateMinutes} phút</span>}</>]);
   if (s.completedAt) rows.push(["Kết thúc lúc", fmtClock(s.completedAt)]);
   if (s.reportedMinutes !== null) rows.push(["Thực học", `${s.reportedMinutes} phút theo báo cáo của gia sư`]);
-  if (s.refundMinutes !== null) rows.push(["Hoàn một phần", `${s.refundMinutes} phút thiếu được hoàn theo giá buổi`]);
+  if (s.status === "PARTIAL_REFUND") rows.push(["Hoàn một phần", `${s.refundMinutes} phút thiếu được hoàn theo giá buổi`]);
   if (s.earlyEndBy) rows.push(["Kết thúc sớm", `${PARTY_LABEL[s.earlyEndBy]} muốn nghỉ: ${s.earlyEndNote}`]);
   if (s.absentNote) rows.push(["Báo vắng", s.absentNote]);
   if (s.status === "LEARNER_ABSENT_PENDING" && s.absentDeadline) {

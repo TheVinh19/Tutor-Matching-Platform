@@ -704,6 +704,9 @@ class MakeupPostgresTest {
         ResultActions test = expSources(List.of(), List.of()).andExpect(jsonPath("$.events").isEmpty()).andExpect(jsonPath("$.testPlans[0]").value(old.toString()))
                 .andExpect(jsonPath("$.plans.length()").value(1));
         for (String s : zero) test.andExpect(jsonPath("$.stats." + s).value(0));
+        test.andExpect(jsonPath("$.plans[0].renewal").value(false)); // nothing real was renewed
+        expSources(List.of(), List.of(old, next)).andExpect(jsonPath("$.frozen.length()").value(5)) // the lessons of the next one and that period
+                .andExpect(jsonPath("$.frozen[?(@ == 'period:" + old + "')]").isEmpty()); // a test is no longer held back
         call(get("/api/v1/bookings/internal/plans/" + old + "/review-eligibility"), admin, "SERVICE", null).andExpect(jsonPath("$.reviewsOpen").value(false));
         assertEquals("ACCEPTED", money(ids.get(0)).getLast()); // its money goes on
 

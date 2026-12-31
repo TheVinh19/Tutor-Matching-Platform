@@ -61,13 +61,13 @@ class DeliveryAdminController {
                         .params(status.name(), page * PAGE).query(Delivery.class).list());
     }
 
-    /** One more try now, for an email given up or waiting for its next try. One already sent stays as it is. */
+    /** One more try now, for an email given up or waiting for its next try. One already sent stays as it is, and so does one being sent. */
     @PostMapping("/{noticeId}/retry")
     Delivery retry(@PathVariable UUID noticeId) {
-        int again = jdbc.sql("UPDATE deliveries SET status = 'PENDING', next_try_at = real_now() WHERE notice_id = ? AND channel = 'EMAIL' AND status <> 'SENT'")
+        int again = jdbc.sql("UPDATE deliveries SET status = 'PENDING', next_try_at = real_now() WHERE notice_id = ? AND channel = 'EMAIL' AND (status = 'FAILED' OR status = 'PENDING' AND error IS NOT NULL)")
                 .param(noticeId).update();
         Delivery d = get(noticeId);
-        if (again == 0) throw new ApiException(HttpStatus.CONFLICT, "ALREADY_SENT", "Email này đã gửi được rồi");
+        if (again == 0 && "SENT".equals(d.status())) throw new ApiException(HttpStatus.CONFLICT, "ALREADY_SENT", "Email này đã gửi được rồi");
         return d;
     }
 

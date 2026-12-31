@@ -701,11 +701,15 @@ class BookingApiPostgresTest {
         UUID tutor = UUID.randomUUID();
         UUID learner = UUID.randomUUID();
         List<UUID> s = confirmedSessions(learner, tutor);
-        startsIn(s.get(0), "45 minutes");
+        startsIn(s.get(0), "61 minutes");
         jobs.remindSessions();
+        verify(notifier, org.mockito.Mockito.never()).send(any(), eq("SESSION_REMINDER"), anyString(), anyString(), any(), any());
+        startsIn(s.get(0), "60 minutes");
+        jobs.remindSessions();
+        startsIn(s.get(0), "31 minutes");
         jobs.remindSessions();
         verify(notifier, org.mockito.Mockito.times(1)).send(eq(learner), eq("SESSION_REMINDER"), anyString(), anyString(), eq("SESSION"), eq(s.get(0)));
-        startsIn(s.get(0), "20 minutes");
+        startsIn(s.get(0), "30 minutes");
         jobs.remindSessions();
         verify(notifier, org.mockito.Mockito.times(2)).send(eq(tutor), eq("SESSION_REMINDER"), anyString(), anyString(), eq("SESSION"), eq(s.get(0)));
     }
