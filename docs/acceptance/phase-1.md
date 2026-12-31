@@ -102,9 +102,9 @@ Trạng thái: **Đạt**, **Không đạt**, **Chưa chạy**, **Chờ người
 | # | Mục | Trạng thái | Bằng chứng |
 |---|---|---|---|
 | 08.01 | Thống kê số câu đã duyệt theo môn, cấp học, chủ đề và độ khó. Đối chiếu với dữ liệu mẫu hiện có. | Đạt | `infra/demo/check-questions.mjs --topics` thống kê theo môn, cấp, chủ đề, độ khó, trạng thái |
-| 08.02 | Bổ sung các môn và cấp học còn thiếu, hướng tới 60–100 câu mỗi nhóm môn và cấp học. | Chưa chạy |  |
-| 08.03 | Kiểm tra phân bố độ khó, câu trùng, đáp án đúng và chất lượng lời giải. | Chưa chạy |  |
-| 08.04 | Sinh nhiều đề liên tiếp để đo mức trùng câu, kiểm tra xáo đáp án và cách xử lý khi thiếu câu phù hợp. | Chưa chạy |  |
+| 08.02 | Bổ sung các môn và cấp học còn thiếu, hướng tới 60–100 câu mỗi nhóm môn và cấp học. | Đạt | Đủ 27 nhóm môn và cấp học, mỗi nhóm từ 60 câu, tổng 1.641 câu (`infra/demo/check-questions.mjs`). Chỉ Toán THCS đã duyệt; 26 nhóm còn lại ở trạng thái `PENDING`, chưa vào đề cho tới khi admin duyệt |
+| 08.03 | Kiểm tra phân bố độ khó, câu trùng, đáp án đúng và chất lượng lời giải. | Chờ người dùng | `infra/demo/check-questions.mjs`: phân bố độ khó, câu trùng, phương án trùng, lời giải trống đều không lỗi; câu tính toán được kiểm lại bằng phép tính riêng. Chất lượng nội dung và lời giải cần người duyệt đọc |
+| 08.04 | Sinh nhiều đề liên tiếp để đo mức trùng câu, kiểm tra xáo đáp án và cách xử lý khi thiếu câu phù hợp. | Đạt | `DemoSeedPostgresTest`: 20 đề 20 câu từ nhóm 64 câu, hai đề trùng trung bình 31%, cao nhất 10/20 câu; phương án được xáo; thiếu câu thì báo `NOT_ENOUGH_QUESTIONS` kèm số câu còn lại và không thêm câu nào |
 
 ### 09. Nghiệm thu toàn bộ luồng đặt học — Rất cao
 

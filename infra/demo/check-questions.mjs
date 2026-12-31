@@ -35,7 +35,7 @@ for (const file of files) {
     counts.topics.get(topic)[difficulty - 1]++;
     const options = [ok, w1, w2, w3];
     if (options.some((o) => !o)) bad("thiếu phương án");
-    if (new Set(subject === "SINH" ? options : options.map(plain)).size < 4) // AA and aa are two genotypes
+    if (new Set(["SINH", "VAN"].includes(subject) ? options : options.map(plain)).size < 4) // AA and aa, or a name with and without capitals
       bad("hai phương án trùng nhau");
     if (!explanation || explanation.length < 15) bad("thiếu lời giải");
     if (/(đáp án|phương án|chọn) [ABCD](?!\p{L})/iu.test(explanation)) bad("lời giải nhắc chữ cái, mà đề thi xáo phương án");
