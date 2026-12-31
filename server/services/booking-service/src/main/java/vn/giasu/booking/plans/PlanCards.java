@@ -31,7 +31,9 @@ class PlanCards {
     /** The other person. name is null when unknown: an old plan, or the service that knows it does not answer. learner: for the tutor only. */
     record Partner(UUID id, String name, String avatarUrl, Learner learner) {}
     record NextSession(UUID id, OffsetDateTime startAt, OffsetDateTime endAt, String status, String mode) {}
-    record PlanCard(@JsonUnwrapped Plan plan, UUID courseId, Partner partner, Map<String, Long> sessionCounts, List<Cell> weekly, NextSession nextSession) {}
+    /** place: the ward and the distance only. */
+    record PlanCard(@JsonUnwrapped Plan plan, UUID courseId, Partner partner, Map<String, Long> sessionCounts, List<Cell> weekly, NextSession nextSession,
+                    StudyPlaces.PlaceView place) {}
     /** One period of a course; a renewal that came to nothing is one too. */
     record Period(UUID planId, UUID renewedFrom, String status, LocalDate startDate, LocalDate endDate, OffsetDateTime holdExpiresAt, String rejectReason,
                   Map<String, Long> sessionCounts) {}
@@ -48,8 +50,10 @@ class PlanCards {
     private final Plans plans;
     private final TutorClient tutors;
     private final IdentityClient identity;
+    private final StudyPlaces places;
 
-    PlanCards(JdbcClient jdbc, Plans plans, TutorClient tutors, IdentityClient identity) {
+    PlanCards(JdbcClient jdbc, Plans plans, TutorClient tutors, IdentityClient identity, StudyPlaces places) {
+        this.places = places;
         this.jdbc = jdbc;
         this.plans = plans;
         this.tutors = tutors;
@@ -71,12 +75,13 @@ class PlanCards {
         Map<UUID, List<Wish>> wishes = jdbc.sql("SELECT w.plan_id, w.day_of_week, w.start_time FROM plan_preferred_slots w JOIN plans p ON p.id = w.plan_id" + mine)
                 .param(person).query(Wish.class).list().stream().collect(Collectors.groupingBy(Wish::planId));
         Map<UUID, Partner> partners = partners(shown, tutor, false);
+        Map<UUID, StudyPlaces.PlaceView> areas = places.areas(shown.stream().map(Plan::id).toList());
         OffsetDateTime now = AppTime.now();
         return shown.stream().map(p -> {
             List<Lesson> own = lessons.getOrDefault(p.id(), List.of());
             return new PlanCard(p, courseOf(p, byId), partners.get(p.id()),
                     own.stream().collect(Collectors.groupingBy(Lesson::status, TreeMap::new, Collectors.counting())),
-                    weekly(own, wishes.getOrDefault(p.id(), List.of())), next(own, now));
+                    weekly(own, wishes.getOrDefault(p.id(), List.of())), next(own, now), areas.get(p.id()));
         }).toList();
     }
 

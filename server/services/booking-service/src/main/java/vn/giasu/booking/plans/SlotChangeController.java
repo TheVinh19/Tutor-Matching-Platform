@@ -37,6 +37,7 @@ import vn.giasu.booking.plans.Plans.Session;
 import vn.giasu.booking.plans.SlotChanges.Item;
 import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
+import vn.giasu.common.web.Place;
 
 /**
  * DOI05: move one weekly slot of a confirmed period (e.g. Tue 18:00 -> Thu 19:00) for every remaining session from a date on, also to
@@ -45,14 +46,14 @@ import vn.giasu.common.web.ApiException;
  */
 @RestController
 class SlotChangeController {
-    /** toMode: empty keeps the mode. expectedAmount: the price difference of all sessions the page showed, empty when none. */
+    /** toMode: empty keeps the mode. expectedAmount: the price difference of all sessions the page showed, empty when none. place: from the learner, to study in person in a period that has no place yet. */
     record ChangeRequest(@NotNull @Min(1) @Max(7) Integer fromDay, @NotNull LocalTime fromTime,
                          @NotNull @Min(1) @Max(7) Integer toDay, @NotNull LocalTime toTime, @NotNull LocalDate effectiveFrom,
-                         PlanController.PlanMode toMode, Long expectedAmount) {}
+                         PlanController.PlanMode toMode, Long expectedAmount, @Valid Place place) {}
     record ReasonRequest(@NotBlank @Size(max = 1000) String reason) {}
     record SlotChange(UUID id, UUID planId, UUID requestedBy, int fromDay, LocalTime fromTime, int toDay, LocalTime toTime,
                       String toMode, long amount, LocalDate effectiveFrom, String status, String declineReason, OffsetDateTime expiresAt, OffsetDateTime createdAt,
-                      OffsetDateTime decidedAt) {}
+                      OffsetDateTime decidedAt, UUID toPlaceId) {}
 
     private final JdbcClient jdbc;
     private final Plans plans;
@@ -61,8 +62,11 @@ class SlotChangeController {
     private final PaymentClient payments;
     private final TutorClient tutors;
     private final HoldJobs holds;
+    private final StudyPlaces places;
 
-    SlotChangeController(JdbcClient jdbc, Plans plans, Notifier notifier, SlotChanges changes, PaymentClient payments, TutorClient tutors, HoldJobs holds) {
+    SlotChangeController(JdbcClient jdbc, Plans plans, Notifier notifier, SlotChanges changes, PaymentClient payments, TutorClient tutors, HoldJobs holds,
+                         StudyPlaces places) {
+        this.places = places;
         this.changes = changes;
         this.payments = payments;
         this.tutors = tutors;
@@ -99,6 +103,7 @@ class SlotChangeController {
     @Transactional
     SlotChange request(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody ChangeRequest r) {
         holds.expireSlotChanges(); // one that has run out must not block this request
+        holds.expirePlaceChanges();
         Plan plan = plans.getForUpdate(id);
         UUID me = Plans.caller(jwt);
         Plans.require(me.equals(plan.learnerId()) || me.equals(plan.tutorId()), "NOT_PLAN_PARTY", "Không phải người tham gia kế hoạch này");
@@ -106,6 +111,7 @@ class SlotChangeController {
         if (pending(jdbc, id) != null) {
             throw new ApiException(HttpStatus.CONFLICT, "SLOT_CHANGE_PENDING", "Đang có một đề nghị đổi giờ chờ trả lời");
         }
+        PlaceChangeController.requireNoChange(jdbc, id);
         if (!r.effectiveFrom().isAfter(Schedule.today())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DATE_RANGE", "Ngày áp dụng phải từ ngày mai");
         }
@@ -114,6 +120,7 @@ class SlotChangeController {
         if (toMode == null && r.fromDay().equals(r.toDay()) && r.fromTime().equals(r.toTime())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "SAME_SLOT", "Ca mới trùng ca cũ");
         }
+        if ("OFFLINE".equals(toMode)) requirePlace(plan, me, r.place());
         PlanController.WeeklySlot target = new PlanController.WeeklySlot(r.toDay(), r.toTime());
         PlanController.checkSlotRules(List.of(target));
         List<Item> moves = moves(affected, r.toDay(), r.toTime());
@@ -137,10 +144,11 @@ class SlotChangeController {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DATE_RANGE", "Buổi bị ảnh hưởng quá gần, hãy chọn ngày áp dụng muộn hơn");
         }
         UUID changeId = UUID.randomUUID();
+        UUID toPlace = !"OFFLINE".equals(toMode) ? null : plan.placeId() != null ? plan.placeId() : places.add(plan, r.place());
         jdbc.sql("""
-                INSERT INTO slot_changes (id, plan_id, requested_by, from_day, from_time, to_day, to_time, to_mode, amount, effective_from, status, expires_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)""")
-                .params(changeId, id, me, r.fromDay(), r.fromTime(), r.toDay(), r.toTime(), toMode, amount, r.effectiveFrom(), expires).update();
+                INSERT INTO slot_changes (id, plan_id, requested_by, from_day, from_time, to_day, to_time, to_mode, amount, effective_from, status, expires_at, to_place_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?)""")
+                .params(changeId, id, me, r.fromDay(), r.fromTime(), r.toDay(), r.toTime(), toMode, amount, r.effectiveFrom(), expires, toPlace).update();
         for (Item i : items) {
             jdbc.sql("INSERT INTO slot_change_items (change_id, session_id, old_start, new_start, amount) VALUES (?, ?, ?, ?, ?)")
                     .params(changeId, i.sessionId(), i.oldStart(), i.newStart(), i.amount()).update();
@@ -164,6 +172,9 @@ class SlotChangeController {
         requireOtherParty(plan, c, Plans.caller(jwt));
         requireOpen(c, "PENDING");
         Plans.requireStatus("CONFIRMED".equals(plan.status()), "Kỳ học không còn đang học");
+        if ("OFFLINE".equals(c.toMode()) && c.toPlaceId() == null) { // asked before places were kept
+            throw new ApiException(HttpStatus.CONFLICT, "PLACE_REQUIRED", "Đề nghị này chưa có địa điểm học, hãy từ chối và gửi đề nghị mới");
+        }
         List<Item> items = c.toMode() != null ? changes.items(id)
                 : moves(affected(plan.id(), c.fromDay(), c.fromTime(), c.effectiveFrom()), c.toDay(), c.toTime());
         if (!changes.intact(items)) {
@@ -206,6 +217,17 @@ class SlotChangeController {
         if (unpaid) notifier.send(other(plan, me), "SLOT_CHANGE_CANCELLED", "Đã hủy đổi lịch học", "Lịch cũ giữ nguyên.", "PLAN", plan.id());
         jdbc.sql("UPDATE slot_changes SET status = 'CANCELLED', decided_at = app_now() WHERE id = ?").param(id).update();
         return changes.get(id);
+    }
+
+    /** A period has one place at a time: the one it has, or the one the learner now names. Moving it is a change of place, not of time. */
+    private static void requirePlace(Plan plan, UUID me, Place place) {
+        if (plan.placeId() == null && !me.equals(plan.learnerId())) {
+            throw new ApiException(HttpStatus.CONFLICT, "PLACE_REQUIRED", "Kỳ học chưa có địa điểm. Hãy nhờ học sinh gửi đề nghị kèm địa điểm học");
+        }
+        if (plan.placeId() == null && place == null) throw StudyPlaces.required("Chọn địa điểm học trực tiếp");
+        if (plan.placeId() != null && place != null) {
+            throw new ApiException(HttpStatus.CONFLICT, "PLACE_ALREADY_SET", "Kỳ học đã có địa điểm. Muốn học nơi khác, hãy gửi đề nghị đổi địa điểm");
+        }
     }
 
     /** Scheduled sessions of the old weekly slot from the date on, in start order. */

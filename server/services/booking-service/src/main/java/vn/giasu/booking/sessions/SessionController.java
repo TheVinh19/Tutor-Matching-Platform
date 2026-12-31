@@ -2,6 +2,7 @@ package vn.giasu.booking.sessions;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.time.Duration;
@@ -49,6 +50,8 @@ class SessionController {
     /** The session's last cancellation or absence, and what calling it off now would mean for the learner. */
     record Obligation(Incidents.Incident incident, Long penaltyAmount, Incidents.CancelPreview cancel) {}
     record CompleteRequest(Party earlyEndBy, @Size(max = 1000) String earlyEndNote) {}
+    enum PlaceProblem { NOT_FOUND, UNSAFE }
+    record PlaceProblemRequest(@NotNull PlaceProblem problem, @NotBlank @Size(max = 1000) String note) {}
     record MeetLinkRequest(@NotBlank @Size(max = 500) @Pattern(regexp = "https://\\S+", message = "phải là link https") String meetLink) {}
 
     private final JdbcClient jdbc;
@@ -190,6 +193,30 @@ class SessionController {
         incidents.absenceReported(s, r.reason().strip());
         notifier.send(s.learnerId(), "SESSION_LEARNER_ABSENT", "Gia sư báo bạn vắng buổi học",
                 "Buổi " + Schedule.text(s.startAt()) + ": " + r.reason().strip() + ". Bạn có 24 giờ để phản đối.", "SESSION", id);
+        return plans.session(id, false);
+    }
+
+    /**
+     * AT01: the tutor cannot find the address (after starting and waiting 15 minutes, like an absence) or it is not safe there (at once). An
+     * admin judges it; the money stays where it is and nobody is penalised before that.
+     */
+    @PostMapping("/api/v1/bookings/sessions/{id}/place-problem")
+    @PreAuthorize("hasRole('TUTOR')")
+    @Transactional
+    Session placeProblem(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody PlaceProblemRequest r) {
+        Session s = tutorSession(jwt, id);
+        Plans.requireStatus("OFFLINE".equals(s.mode()), "Chỉ báo được cho buổi học trực tiếp");
+        boolean started = "IN_PROGRESS".equals(s.status());
+        if (r.problem() == PlaceProblem.NOT_FOUND) {
+            Plans.requireStatus(started, "Cần bấm bắt đầu buổi học trước");
+            requireWaited(s.startedAt().isAfter(s.startAt()) ? s.startedAt() : s.startAt());
+        } else {
+            Plans.requireStatus(started || "SCHEDULED".equals(s.status()) && AppTime.now().isBefore(s.endAt()), "Chỉ báo được buổi chưa kết thúc");
+        }
+        incidents.requireNoCase(id);
+        jdbc.sql("UPDATE sessions SET status = 'DISPUTED', updated_at = app_now() WHERE id = ?").param(id).update();
+        cases.open(s, "PLACE", (r.problem() == PlaceProblem.NOT_FOUND ? "Không tìm được địa chỉ: " : "Nơi học không an toàn: ") + r.note().strip(), s.tutorId());
+        plans.closeIfDone(s.planId());
         return plans.session(id, false);
     }
 

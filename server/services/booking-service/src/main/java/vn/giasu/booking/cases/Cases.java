@@ -9,6 +9,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import vn.giasu.booking.Notifier;
+import vn.giasu.booking.Schedule;
 import vn.giasu.booking.makeup.Incidents;
 import vn.giasu.booking.money.MoneyOutcomes;
 import vn.giasu.booking.plans.Plans.Session;
@@ -60,6 +61,12 @@ public class Cases {
                 .params(id, s.id(), s.planId(), s.learnerId(), s.tutorId(), kind, reason, now.plus(EVIDENCE_WINDOW), by, s.status(), incident).update();
         event(id, "OPENED", by, reason);
         stop(s.id(), now);
+        if ("PLACE".equals(kind)) {
+            notifier.send(s.tutorId(), "CASE_OPENED", "Đã nhận báo cáo về địa điểm học", "Hãy nộp bằng chứng trong 72 giờ. Chưa ai bị phạt khi chưa có kết luận.", "CASE", id);
+            notifier.send(s.learnerId(), "CASE_OPENED", "Gia sư báo có vấn đề về địa điểm học",
+                    "Buổi " + Schedule.text(s.startAt()) + ". Bạn có thể giải thích và nộp bằng chứng trong vụ việc.", "CASE", id);
+            return id;
+        }
         notifier.send(s.tutorId(), "CASE_OPENED", "MAKEUP".equals(kind) ? "Admin xem lại buổi chưa xếp được lịch bù" : "Có khiếu nại về buổi học",
                 "Bạn có 72 giờ để nộp bằng chứng giải trình.", "CASE", id);
         if ("MAKEUP".equals(kind)) {

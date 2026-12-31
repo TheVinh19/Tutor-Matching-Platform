@@ -22,7 +22,7 @@ public class Plans {
                        String status, String paymentStatus, String rejectReason, LocalDate startDate, LocalDate endDate,
                        OffsetDateTime holdExpiresAt, String meetLink, OffsetDateTime createdAt, OffsetDateTime proposedAt,
                        OffsetDateTime confirmedAt, OffsetDateTime closedAt, Integer sessionsPerWeek, Integer weeks,
-                       UUID renewedFrom, OffsetDateTime renewalQualifiedAt) {}
+                       UUID renewedFrom, OffsetDateTime renewalQualifiedAt, UUID placeId) {}
 
     /** One weekly grid cell (weekday + start of a 120-minute session). */
     public record Cell(int dayOfWeek, LocalTime startTime) {}
@@ -32,7 +32,7 @@ public class Plans {
                           OffsetDateTime completedAt, OffsetDateTime confirmDeadline, OffsetDateTime confirmedAt,
                           boolean autoConfirmed, String disputeReason, LocalDate offerFrom, LocalDate offerTo,
                           OffsetDateTime startedAt, Integer lateMinutes, String earlyEndBy, String earlyEndNote,
-                          String absentNote, OffsetDateTime absentDeadline, OffsetDateTime cancelDeadline, Long price, String mode) {}
+                          String absentNote, OffsetDateTime absentDeadline, OffsetDateTime cancelDeadline, Long price, String mode, UUID placeId) {}
 
     /** One session that was moved to a new time on its own: where it was before. A weekly slot change is not in here. */
     public record Move(UUID sessionId, OffsetDateTime fromStart, OffsetDateTime movedAt) {}
@@ -40,11 +40,11 @@ public class Plans {
     public static final String PLAN_SELECT = """
             SELECT id, learner_id, tutor_id, subject_code, level_code, mode, note, status, payment_status, reject_reason,
                    start_date, end_date, hold_expires_at, meet_link, created_at, proposed_at, confirmed_at, closed_at,
-                   sessions_per_week, weeks, renewed_from, renewal_qualified_at FROM plans""";
+                   sessions_per_week, weeks, renewed_from, renewal_qualified_at, place_id FROM plans""";
     public static final String SESSION_SELECT = """
             SELECT id, plan_id, tutor_id, learner_id, start_at, end_at, status, meet_link, cancel_reason, cancelled_by, cancelled_at,
                    completed_at, confirm_deadline, confirmed_at, auto_confirmed, dispute_reason, offer_from, offer_to,
-                   started_at, late_minutes, early_end_by, early_end_note, absent_note, absent_deadline, cancel_deadline, price,
+                   started_at, late_minutes, early_end_by, early_end_note, absent_note, absent_deadline, cancel_deadline, price, place_id,
                    coalesce(mode, (SELECT p.mode FROM plans p WHERE p.id = plan_id)) AS mode FROM sessions""";
 
     private final JdbcClient jdbc;

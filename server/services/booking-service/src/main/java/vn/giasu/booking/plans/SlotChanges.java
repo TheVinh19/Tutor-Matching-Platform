@@ -34,7 +34,7 @@ class SlotChanges {
 
     static final String SELECT = """
             SELECT id, plan_id, requested_by, from_day, from_time, to_day, to_time, to_mode, amount, effective_from, status, decline_reason,
-                   expires_at, created_at, decided_at FROM slot_changes""";
+                   expires_at, created_at, decided_at, to_place_id FROM slot_changes""";
 
     private final JdbcClient jdbc;
     private final Plans plans;
@@ -93,13 +93,15 @@ class SlotChanges {
                         reminded_30_at = CASE WHEN start_at = :start THEN reminded_30_at END, start_at = :start, end_at = :end, block_until = :block,
                         mode = coalesce(:mode, mode), price = price + :amount,
                         meet_link = CASE :mode WHEN 'OFFLINE' THEN NULL WHEN 'ONLINE' THEN coalesce(meet_link, :link) ELSE meet_link END,
+                        place_id = CASE :mode WHEN 'OFFLINE' THEN coalesce(:place, place_id) WHEN 'ONLINE' THEN NULL ELSE place_id END,
                         updated_at = app_now() WHERE id = :id""")
                     .param("start", i.newStart()).param("end", end).param("block", end.plus(Schedule.GAP)).param("mode", c.toMode(), java.sql.Types.VARCHAR)
-                    .param("amount", i.amount()).param("link", plan.meetLink(), java.sql.Types.VARCHAR).param("id", i.sessionId()).update());
+                    .param("amount", i.amount()).param("link", plan.meetLink(), java.sql.Types.VARCHAR).param("id", i.sessionId())
+                    .param("place", c.toPlaceId(), java.sql.Types.OTHER).update());
         }
         release(c.id()); // after the moves: the times are never free in between
         LocalDate last = items.get(items.size() - 1).newStart().atZoneSameInstant(Schedule.ZONE).toLocalDate();
-        jdbc.sql("UPDATE plans SET end_date = greatest(end_date, ?), updated_at = app_now() WHERE id = ?").params(last, plan.id()).update();
+        jdbc.sql("UPDATE plans SET end_date = greatest(end_date, ?), place_id = coalesce(place_id, ?), updated_at = app_now() WHERE id = ?").params(last, c.toPlaceId(), plan.id()).update();
         jdbc.sql("UPDATE slot_changes SET status = 'ACCEPTED', decided_at = app_now() WHERE id = ?").param(c.id()).update();
         List<Refund> refunds = items.stream().filter(i -> i.amount() < 0).map(i -> new Refund(i.sessionId(), -i.amount())).toList();
         if (!refunds.isEmpty()) {

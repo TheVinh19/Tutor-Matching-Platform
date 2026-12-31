@@ -43,6 +43,7 @@ import vn.giasu.booking.plans.Plans.Plan;
 import vn.giasu.booking.plans.Plans.Session;
 import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
+import vn.giasu.common.web.Place;
 
 /**
  * Plan lifecycle: learner REQUESTED -> tutor PROPOSED (sessions HELD up to 24h) -> CONFIRMED (sessions SCHEDULED) once the learner
@@ -56,7 +57,9 @@ class PlanController {
                          @NotNull PlanMode mode, @Size(max = 1000) String note,
                          // Grid flow (all four or none): how often, from when, how long, and which weekly cells suit the learner.
                          @Min(1) @Max(7) Integer sessionsPerWeek, LocalDate startDate, @Min(1) @Max(26) Integer weeks,
-                         @Size(max = 35) List<@Valid @NotNull WeeklySlot> preferredSlots) {}
+                         @Size(max = 35) List<@Valid @NotNull WeeklySlot> preferredSlots,
+                         // In person only, and then required.
+                         @Valid Place place) {}
     record WeeklySlot(@NotNull @Min(1) @Max(7) Integer dayOfWeek, @NotNull LocalTime startTime) {
         Plans.Cell cell() { return new Plans.Cell(dayOfWeek, startTime); }
     }
@@ -67,10 +70,11 @@ class PlanController {
     record ReasonRequest(@NotBlank @Size(max = 1000) String reason) {}
     /** Renewal: same tutor, subject, level and mode as the old period; the learner picks the new weekly slots freely. */
     record RenewRequest(@Size(max = 1000) String note, @NotNull @Min(1) @Max(7) Integer sessionsPerWeek, @NotNull LocalDate startDate,
-                        @NotNull @Min(1) @Max(26) Integer weeks, @NotNull @Size(min = 1, max = 35) List<@Valid @NotNull WeeklySlot> preferredSlots) {}
-    /** moves and slotChanges: how the calendar came to differ from the one agreed on, so the page need not guess. */
+                        @NotNull @Min(1) @Max(26) Integer weeks, @NotNull @Size(min = 1, max = 35) List<@Valid @NotNull WeeklySlot> preferredSlots, @Valid Place place) {}
+    /** moves and slotChanges: how the calendar came to differ from the one agreed on, so the page need not guess. places: what placeId of the plan, a session or a change names. */
     record PlanDetail(Plan plan, List<Session> sessions, List<Plans.Cell> preferredSlots, SlotChangeController.SlotChange pendingSlotChange,
-                      List<Plans.Move> moves, List<SlotChangeController.SlotChange> slotChanges) {}
+                      List<Plans.Move> moves, List<SlotChangeController.SlotChange> slotChanges, List<StudyPlaces.PlaceView> places,
+                      PlaceChangeController.PlaceChange pendingPlaceChange) {}
     /** periods: the whole course by renewal, oldest first, with the renewals that came to nothing. */
     record PlanPage(@JsonUnwrapped PlanDetail detail, PlanCards.Partner partner, List<PlanCards.Period> periods) {}
     record Waiting(long waiting) {}
@@ -85,8 +89,11 @@ class PlanController {
     private final Cases cases;
     private final PlanCards cards;
     private final IdentityClient identity;
+    private final StudyPlaces places;
 
-    PlanController(JdbcClient jdbc, Plans plans, TutorClient tutors, Notifier notifier, HoldJobs holds, Cases cases, PlanCards cards, IdentityClient identity) {
+    PlanController(JdbcClient jdbc, Plans plans, TutorClient tutors, Notifier notifier, HoldJobs holds, Cases cases, PlanCards cards, IdentityClient identity,
+                   StudyPlaces places) {
+        this.places = places;
         this.jdbc = jdbc;
         this.plans = plans;
         this.tutors = tutors;
@@ -103,7 +110,7 @@ class PlanController {
     @Transactional
     PlanDetail request(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody CreateRequest r) {
         releaseExpired();
-        return create(Plans.caller(jwt), r, null);
+        return create(jwt, r, null);
     }
 
     /**
@@ -128,15 +135,16 @@ class PlanController {
                 .param(id).query(Long.class).single() > 0;
         if (exists) throw new ApiException(HttpStatus.CONFLICT, "RENEWAL_EXISTS", "Kỳ này đã có yêu cầu gia hạn");
         CreateRequest create = new CreateRequest(old.tutorId(), old.subjectCode(), old.levelCode(), PlanMode.valueOf(old.mode()), r.note(),
-                r.sessionsPerWeek(), r.startDate(), r.weeks(), r.preferredSlots());
+                r.sessionsPerWeek(), r.startDate(), r.weeks(), r.preferredSlots(), r.place());
         try {
-            return create(old.learnerId(), create, id);
+            return create(jwt, create, id);
         } catch (DataIntegrityViolationException e) {
             throw new ApiException(HttpStatus.CONFLICT, "RENEWAL_EXISTS", "Kỳ này đã có yêu cầu gia hạn đang chờ"); // concurrent double click
         }
     }
 
-    private PlanDetail create(UUID learnerId, CreateRequest r, UUID renewedFrom) {
+    private PlanDetail create(Jwt jwt, CreateRequest r, UUID renewedFrom) {
+        UUID learnerId = Plans.caller(jwt);
         OffsetDateTime blocked = cases.restrictedUntil(learnerId);
         if (blocked != null) {
             throw new ApiException(HttpStatus.CONFLICT, "LEARNER_RESTRICTED", "Tài khoản bị tạm khóa đặt đơn mới đến "
@@ -149,6 +157,7 @@ class PlanController {
         if (!"FLEX".equals(tutor.teachingMode()) && !tutor.teachingMode().equals(r.mode().name())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "MODE_NOT_OFFERED", "Gia sư không dạy theo hình thức này");
         }
+        TutorClient.Travel travel = r.mode() == PlanMode.OFFLINE ? places.requireReach(r.tutorId(), r.place()) : null;
         boolean grid = r.preferredSlots() != null;
         LocalDate start = r.startDate();
         LocalDate end = null;
@@ -183,11 +192,12 @@ class PlanController {
                         r.sessionsPerWeek(), r.weeks(), start, end, renewedFrom,
                         learner.fullName(), learner.learnerKind(), learner.studentName(), learner.grade(), learner.goal(), learner.area(), learner.avatarId())
                 .update();
+        if (travel != null) jdbc.sql("UPDATE plans SET place_id = ? WHERE id = ?").params(places.add(id, r.place(), travel), id).update();
         for (WeeklySlot c : preferred) {
             jdbc.sql("INSERT INTO plan_preferred_slots (plan_id, day_of_week, start_time) VALUES (?, ?, ?)").params(id, c.dayOfWeek(), c.startTime()).update();
         }
         notifier.send(r.tutorId(), "PLAN_REQUESTED", "Yêu cầu học mới", "Có Học sinh gửi yêu cầu học " + r.subjectCode() + " " + r.levelCode() + ".", "PLAN", id);
-        return detailOf(id);
+        return detailOf(id, jwt);
     }
 
     @GetMapping("/api/v1/bookings/plans/me")
@@ -208,7 +218,7 @@ class PlanController {
     PlanPage detail(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
         Plan plan = plans.get(id);
         Plans.requireParticipantOrAdmin(jwt, plan.learnerId(), plan.tutorId());
-        return new PlanPage(detailOf(id), cards.partnerOf(plan, Plans.caller(jwt)), cards.periods(id));
+        return new PlanPage(detailOf(id, jwt), cards.partnerOf(plan, Plans.caller(jwt)), cards.periods(id));
     }
 
     @PostMapping("/api/v1/bookings/plans/{id}/propose")
@@ -219,6 +229,9 @@ class PlanController {
         Plan plan = plans.getForUpdate(id);
         Plans.require(plan.tutorId().equals(Plans.caller(jwt)), "NOT_PLAN_TUTOR", "Không phải gia sư của kế hoạch này");
         Plans.requireStatus("REQUESTED".equals(plan.status()), "Chỉ lập kế hoạch cho yêu cầu đang chờ");
+        if ("OFFLINE".equals(plan.mode()) && plan.placeId() == null) { // sent before places were kept
+            throw new ApiException(HttpStatus.CONFLICT, "PLACE_REQUIRED", "Yêu cầu này chưa có địa điểm học. Hãy từ chối để học sinh gửi lại kèm địa điểm");
+        }
         int rank = requireCanTakeNew(plan.tutorId()).rank(); // P15: the plan is priced at the rank it was proposed with
 
         boolean grid = plan.sessionsPerWeek() != null;
@@ -256,8 +269,8 @@ class PlanController {
         requireNoConflict(plan.tutorId(), plan.learnerId(), generated);
         try {
             for (OffsetDateTime[] s : generated) {
-                jdbc.sql("INSERT INTO sessions (id, plan_id, tutor_id, learner_id, start_at, end_at, block_until, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'HELD')")
-                        .params(UUID.randomUUID(), id, plan.tutorId(), plan.learnerId(), s[0], s[1], s[1].plus(Schedule.GAP)).update();
+                jdbc.sql("INSERT INTO sessions (id, plan_id, tutor_id, learner_id, start_at, end_at, block_until, status, place_id) VALUES (?, ?, ?, ?, ?, ?, ?, 'HELD', ?)")
+                        .params(UUID.randomUUID(), id, plan.tutorId(), plan.learnerId(), s[0], s[1], s[1].plus(Schedule.GAP), plan.placeId()).update();
             }
         } catch (DataIntegrityViolationException | ConcurrencyFailureException e) {
             // Concurrent inserts into the EXCLUDE constraint can also end in a deadlock; either way this request lost.
@@ -271,7 +284,7 @@ class PlanController {
                 .params(start, end, hold, r.meetLink(), rank, id).update();
         notifier.send(plan.learnerId(), "PLAN_PROPOSED", "Gia sư đã gửi kế hoạch học",
                 generated.size() + " buổi, cần xác nhận trước " + Schedule.text(hold) + ".", "PLAN", id);
-        return detailOf(id);
+        return detailOf(id, jwt);
     }
 
     @PostMapping("/api/v1/bookings/plans/{id}/reject")
@@ -284,7 +297,7 @@ class PlanController {
         jdbc.sql("UPDATE plans SET status = 'REJECTED', reject_reason = ?, closed_at = app_now(), updated_at = app_now() WHERE id = ?")
                 .params(r.reason().strip(), id).update();
         notifier.send(plan.learnerId(), "PLAN_REJECTED", "Gia sư từ chối yêu cầu", r.reason().strip(), "PLAN", id);
-        return detailOf(id);
+        return detailOf(id, jwt);
     }
 
     @PostMapping("/api/v1/bookings/plans/{id}/cancel")
@@ -298,7 +311,7 @@ class PlanController {
         jdbc.sql("UPDATE sessions SET status = 'RELEASED', updated_at = app_now() WHERE plan_id = ? AND status = 'HELD'").param(id).update();
         jdbc.sql("UPDATE plans SET status = 'CANCELLED', closed_at = app_now(), updated_at = app_now() WHERE id = ?").param(id).update();
         notifier.send(plan.tutorId(), "PLAN_CANCELLED", "Học sinh đã hủy yêu cầu", "Lịch giữ (nếu có) đã được giải phóng.", "PLAN", id);
-        return detailOf(id);
+        return detailOf(id, jwt);
     }
 
     // shortcut: latest 100 only, add paging/filters for the admin screens later.
@@ -334,9 +347,10 @@ class PlanController {
         }
     }
 
-    private PlanDetail detailOf(UUID id) {
-        return new PlanDetail(plans.get(id), plans.sessionsOf(id), plans.preferredSlots(id), SlotChangeController.pending(jdbc, id),
-                plans.movesOf(id), SlotChangeController.accepted(jdbc, id));
+    private PlanDetail detailOf(UUID id, Jwt jwt) {
+        Plan plan = plans.get(id);
+        return new PlanDetail(plan, plans.sessionsOf(id), plans.preferredSlots(id), SlotChangeController.pending(jdbc, id),
+                plans.movesOf(id), SlotChangeController.accepted(jdbc, id), places.of(plan, jwt), PlaceChangeController.pending(jdbc, id));
     }
 
     static void checkSlotRules(List<WeeklySlot> slots) {

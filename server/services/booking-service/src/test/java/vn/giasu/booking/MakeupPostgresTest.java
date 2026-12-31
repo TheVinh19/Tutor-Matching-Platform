@@ -669,6 +669,11 @@ class MakeupPostgresTest {
                 toDay, toTime, monday.plusWeeks(1), toMode == null ? "null" : "\"" + toMode + "\"", expected);
     }
 
+    /** The same change with a place to study. */
+    static String at(String change) {
+        return change.strip().replaceFirst("}$", ",\"place\":{\"line\":\"12 ngõ 5\",\"ward\":\"Phường Láng\",\"province\":\"Hà Nội\",\"lat\":21.01,\"lng\":105.81}}");
+    }
+
     long count(String sql, Object... params) { return jdbc.sql(sql).params(params).query(Long.class).single(); }
 
     void pricedAt(UUID plan, String mode, long paid, long price, List<UUID> sessions) {
@@ -681,10 +686,16 @@ class MakeupPostgresTest {
         UUID plan = jdbc.sql("SELECT plan_id FROM sessions WHERE id = ?").param(ids.get(0)).query(UUID.class).single();
         pricedAt(plan, "OFFLINE", 200_000, 250_000, ids);
         String url = "/api/v1/bookings/plans/" + plan + "/slot-changes";
+        // To study in person the learner says where; the tutor cannot do that for them.
+        when(tutors.travel(any(), any())).thenReturn(new TutorClient.Travel(true, false, 12));
+        call(post(url), learner, "LEARNER", changeTo("OFFLINE", 1, "08:00", 2, "14:00", 150_000L))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("PLACE_REQUIRED"));
+        call(post(url), tutor, "TUTOR", at(changeTo("OFFLINE", 1, "08:00", 2, "14:00", 150_000L)))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PLACE_REQUIRED"));
         // The page has to show the difference before anyone agrees to it.
-        call(post(url), learner, "LEARNER", changeTo("OFFLINE", 1, "08:00", 2, "14:00", null))
+        call(post(url), learner, "LEARNER", at(changeTo("OFFLINE", 1, "08:00", 2, "14:00", null)))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PRICE_CHANGED")).andExpect(jsonPath("$.details.amount").value(150_000));
-        String change = JsonPath.read(call(post(url), learner, "LEARNER", changeTo("OFFLINE", 1, "08:00", 2, "14:00", 150_000L))
+        String change = JsonPath.read(call(post(url), learner, "LEARNER", at(changeTo("OFFLINE", 1, "08:00", 2, "14:00", 150_000L)))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.toMode").value("OFFLINE")).andExpect(jsonPath("$.amount").value(150_000))
                 .andReturn().getResponse().getContentAsString(), "$.id");
         call(post("/api/v1/bookings/slot-changes/" + change + "/accept"), tutor, "TUTOR", null).andExpect(jsonPath("$.status").value("AWAITING_PAYMENT"));
@@ -706,6 +717,7 @@ class MakeupPostgresTest {
         assertEquals(0, count("SELECT count(*) FROM sessions WHERE status = 'CHANGE_HELD'"));
         assertEquals(3, count("""
                 SELECT count(*) FROM sessions WHERE plan_id = ? AND mode = 'OFFLINE' AND price = 250000 AND meet_link IS NULL
+                  AND place_id = (SELECT place_id FROM plans WHERE id = plan_id)
                   AND extract(isodow FROM start_at AT TIME ZONE 'Asia/Ho_Chi_Minh') = 2""", plan));
         event("TopUpPaid", paid); // reported again: answered again, nothing moves twice
         assertEquals(2, count("SELECT count(*) FROM outbox WHERE body LIKE '%\"PlanConfirmed\"%' AND body LIKE ?", "%" + charge + "%"));
@@ -717,12 +729,14 @@ class MakeupPostgresTest {
         String back = JsonPath.read(call(post(url), tutor, "TUTOR", changeTo("ONLINE", 2, "14:00", 2, "14:00", -150_000L))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.id");
         call(post("/api/v1/bookings/slot-changes/" + back + "/accept"), learner, "LEARNER", null).andExpect(jsonPath("$.status").value("ACCEPTED"));
-        assertEquals(3, count("SELECT count(*) FROM sessions WHERE plan_id = ? AND mode = 'ONLINE' AND price = 200000", plan));
+        assertEquals(3, count("SELECT count(*) FROM sessions WHERE plan_id = ? AND mode = 'ONLINE' AND price = 200000 AND place_id IS NULL", plan));
         assertEquals(1, count("SELECT count(*) FROM outbox WHERE body LIKE '%\"PriceDropped\"%' AND body LIKE ?", "%" + back + "%"));
 
         // Agreed but never paid: the old schedule stays, money that comes late goes back. Payment has not refunded the drop yet and still
         // holds 250.000đ per session: what was paid is booking's own price, or the second change would cost nothing.
         pricedAt(plan, "OFFLINE", 250_000, 250_000, moved);
+        call(post(url), learner, "LEARNER", at(changeTo("OFFLINE", 2, "14:00", 1, "08:00", 150_000L)))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PLACE_ALREADY_SET"));
         String unpaid = JsonPath.read(call(post(url), learner, "LEARNER", changeTo("OFFLINE", 2, "14:00", 1, "08:00", 150_000L))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.id");
         call(post("/api/v1/bookings/slot-changes/" + unpaid + "/accept"), tutor, "TUTOR", null).andExpect(jsonPath("$.status").value("AWAITING_PAYMENT"));

@@ -25,7 +25,7 @@ import vn.giasu.booking.plans.Plans.Session;
 @Component
 public class HoldJobs {
     record At(UUID id, UUID planId, OffsetDateTime at) {}
-    record Unpaid(UUID planId, UUID learnerId, UUID tutorId) {}
+    record Parties(UUID planId, UUID learnerId, UUID tutorId) {}
     record Due(UUID id, UUID planId, UUID tutorId, UUID learnerId, OffsetDateTime startAt) {}
 
     private static final String NO_CASE = " AND NOT EXISTS (SELECT 1 FROM cases c WHERE c.session_id = s.id AND c.status <> 'DECIDED')";
@@ -139,17 +139,30 @@ public class HoldJobs {
         jdbc.sql("""
                 DELETE FROM sessions WHERE status = 'CHANGE_HELD' AND moves_session IN (SELECT i.session_id FROM slot_change_items i
                     JOIN slot_changes c ON c.id = i.change_id WHERE c.status = 'AWAITING_PAYMENT' AND c.expires_at <= app_now())""").update();
-        List<Unpaid> unpaid = jdbc.sql("""
+        List<Parties> unpaid = jdbc.sql("""
                 UPDATE slot_changes c SET status = 'EXPIRED', decided_at = expires_at FROM plans p
                 WHERE p.id = c.plan_id AND c.status = 'AWAITING_PAYMENT' AND c.expires_at <= app_now() RETURNING p.id AS plan_id, p.learner_id, p.tutor_id""")
-                .query(Unpaid.class).list();
-        for (Unpaid u : unpaid) {
+                .query(Parties.class).list();
+        for (Parties u : unpaid) {
             for (UUID party : List.of(u.learnerId(), u.tutorId())) {
                 notifier.send(party, "SLOT_CHANGE_EXPIRED", "Không đổi lịch học", "Quá hạn đóng phần chênh, lịch cũ giữ nguyên.", "PLAN", u.planId());
             }
         }
         return unpaid.size()
                 + jdbc.sql("UPDATE slot_changes SET status = 'EXPIRED', decided_at = expires_at WHERE status = 'PENDING' AND expires_at <= app_now()").update();
+    }
+
+    /** The tutor did not answer: the old place stays. Own transaction, see releaseExpired. */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public int expirePlaceChanges() {
+        List<Parties> expired = jdbc.sql("""
+                UPDATE place_changes c SET status = 'EXPIRED', decided_at = expires_at FROM plans p
+                WHERE p.id = c.plan_id AND c.status = 'PENDING' AND c.expires_at <= app_now() RETURNING p.id AS plan_id, p.learner_id, p.tutor_id""")
+                .query(Parties.class).list();
+        for (Parties u : expired) {
+            notifier.send(u.learnerId(), "PLACE_CHANGE_EXPIRED", "Chưa đổi địa điểm học", "Gia sư chưa trả lời kịp nên các buổi vẫn học ở nơi cũ.", "PLAN", u.planId());
+        }
+        return expired.size();
     }
 
     /** Reminders 60 and 30 minutes before a scheduled session, to both parties, once each. */
