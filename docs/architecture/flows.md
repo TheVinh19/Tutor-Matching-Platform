@@ -77,14 +77,15 @@ flowchart TD
     AB -->|đồng ý, hoặc im lặng và<br/>có nhật ký liên hệ| CR
     AB -->|quá hạn, thiếu nhật ký| X
     AB -->|phản đối| G
-    B -->|đến giờ học| C[Gia sư báo đã dạy<br/>POST /sessions/id/complete]
+    B -->|đến giờ học| C[Gia sư kết thúc buổi và nộp báo cáo<br/>POST /sessions/id/complete]
     C --> D[COMPLETED_PENDING_CONFIRM<br/>báo học sinh, hạn xác nhận 24h<br/>tính từ lúc giao thông báo]
     D --> E{Học sinh trong 24h}
     E -->|xác nhận| F[CONFIRMED]
     E -->|phản đối + lý do| G[DISPUTED<br/>báo gia sư]
     E -->|im lặng quá 24h<br/>HoldJobs| H[CONFIRMED<br/>auto_confirmed = true]
     D -->|gửi lỗi, email bị trả lại| X[Buổi cần xác minh<br/>tiền bị khóa, admin xem]
-    E -->|im lặng quá 24h nhưng<br/>giờ dạy bất thường| X
+    E -->|im lặng quá 24h nhưng<br/>chưa có báo cáo| X
+    X -->|gia sư nộp báo cáo<br/>tính lại 24h| D
     H -->|email bị trả lại sau đó| X
     X -->|giữ kết quả| F
     X -->|cần làm rõ| G
@@ -93,6 +94,40 @@ flowchart TD
     I -->|có| J[Plan COMPLETED<br/>học sinh được viết nhận xét<br/>POST /api/v1/tutors/reviews]
     I -->|chưa| A
 ```
+
+### Buổi ngắn hơn 120 phút
+
+Buổi ngắn không tự bị phạt hay hoàn tiền. Gia sư khai giờ dạy thực tế và lý do, rồi có thể hẹn dạy bù phần thiếu vào một buổi sau. Ba mốc giờ được lưu riêng: giờ dự kiến (`sessions.start_at`, `end_at`), giờ máy chủ lúc bấm nút (`started_at`, `completed_at`) và giờ gia sư khai (`session_reports`).
+
+```mermaid
+flowchart TD
+    A[Báo cáo dưới 120 phút] --> B[Gia sư hẹn bù vào buổi sau]
+    B --> C{Học viên}
+    C -->|đồng ý| D[Buổi sau dạy hơn 120 phút]
+    C -->|không đồng ý| B
+    D --> E[Học viên xác nhận số phút đã bù]
+    E --> F([Đủ giờ: không thêm học phí, buổi hay EXP])
+    A --> G[Học viên yêu cầu kiểm tra<br/>vụ SHORT, khóa tiền của buổi]
+    D -->|không dạy thêm| G
+    G --> H{Admin kết luận}
+    H -->|thiếu do gia sư| I[PARTIAL_REFUND<br/>hoàn giá buổi × phút thiếu / 120]
+    H -->|đủ, hoặc không do gia sư| J[CONFIRMED]
+```
+
+Xác nhận bù và kết luận hoàn khóa cùng một buổi, nên một phút chỉ được bù hoặc được hoàn.
+
+### Kết quả buổi dẫn tới đâu
+
+| Kết quả buổi | Kỳ đóng ở trạng thái | Nhận xét | EXP | Tỷ lệ lỗi gia sư (Hạng) | Tiền của buổi |
+|---|---|---|---|---|---|
+| CONFIRMED | `HOAN_TAT_NGHIA_VU` nếu mọi buổi đều vậy | Mở | +10 nếu bấm bắt đầu đúng phút dự kiến; kỳ +30, gia hạn +50 | Không tính lỗi | Trả gia sư 85% |
+| PARTIAL_REFUND | `KET_THUC_CO_HOAN_MOT_PHAN` | Mở | Không +10; kỳ không +30 và không giúp +50 | Tính một buổi lỗi | Hoàn phần thiếu, gia sư nhận 85% phần còn lại |
+| FAILED_TUTOR | `KET_THUC_CO_HOAN_MOT_PHAN` | Mở | Không cộng; kỳ không +30, +50 | Tính một buổi lỗi | Hoàn cả buổi |
+| CANCELLED | `KET_THUC_CO_HOAN_MOT_PHAN` | Mở | Không cộng; kỳ không +30, +50 | Không tính lỗi | Hoàn cả buổi |
+| LEARNER_ABSENT, FORFEITED | Không ảnh hưởng | Theo các buổi khác | Không +10 | Không tính lỗi | Trả gia sư 85% |
+| Còn vụ việc hoặc buổi cần xác minh | Chưa đóng | Chưa mở | Chưa xét buổi đó | Chặn lên Hạng | Khóa |
+
+Kháng nghị đổi kết luận thì buổi, kỳ, EXP và tiền được tính lại theo kết luận mới, chỉ chuyển phần chênh.
 
 ## 4. Hủy buổi, đóng phạt và xếp bù
 
@@ -216,7 +251,10 @@ stateDiagram-v2
     IN_PROGRESS --> LEARNER_ABSENT_PENDING: gia sư báo vắng
     IN_PROGRESS --> COMPLETED_PENDING_CONFIRM: gia sư báo đã dạy
     COMPLETED_PENDING_CONFIRM --> CONFIRMED: học sinh xác nhận / tự động sau 24h
-    COMPLETED_PENDING_CONFIRM --> DISPUTED: học sinh phản đối
+    COMPLETED_PENDING_CONFIRM --> DISPUTED: học sinh phản đối, hoặc yêu cầu kiểm tra thời lượng
+    DISPUTED --> PARTIAL_REFUND: thiếu giờ do gia sư
+    CONFIRMED --> PARTIAL_REFUND: thiếu giờ do gia sư
+    PARTIAL_REFUND --> [*]
     RELEASED --> [*]
     CONFIRMED --> [*]
     FORFEITED --> [*]

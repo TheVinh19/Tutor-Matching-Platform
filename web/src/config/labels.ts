@@ -1,4 +1,4 @@
-import type { CheckReason, NoticeState, ChargeKind, ChargeStatus, DeliveryStatus, EvidenceKind, FundKind, FundStatus, LedgerState, OrderStatus, PayoutLineResult, PayoutStatus, PracticeMode, PracticeSession, ReceiptStatus, ReconcileKind, ReconcileSource, ReconcileStatus, RecoveryView, Refund, RefundReason, WaitingReceipt,
+import type { CheckReason, MinutePromise, NoticeState, ChargeKind, ChargeStatus, DeliveryStatus, EvidenceKind, FundKind, FundStatus, LedgerState, OrderStatus, PayoutLineResult, PayoutStatus, PracticeMode, PracticeSession, ReceiptStatus, ReconcileKind, ReconcileSource, ReconcileStatus, RecoveryView, Refund, RefundReason, WaitingReceipt,
   AiCallStatus, AiFeature, AiMinorsRule, AiPrompt, AiProvider, AiTaskKind, AnswerPolicy, CaseInfo, CaseOutcome, Channel, DraftVersion, ExamKind, ExamState, ExpEntry, LearningReport, Language, Mode, PlanStatus, ProfileStatus, QuestionStatus, RankFlag, ReportSection, ReviewStatus, SessionStatus, Strike,
   StrikeProposal, FaqStatus, LookupSection, TicketCategory, TicketPriority, TicketStatus, Topic, Trend,
 } from "@/types/api";
@@ -76,6 +76,7 @@ export const REFUND_REASON: Record<RefundReason, string> = {
   SESSION: "Buổi học không diễn ra và không do lỗi của bạn.",
   PENALTY: "Không phải chịu phạt nữa, tiền phạt được trả lại.",
   PRICE_DROP: "Đổi sang hình thức học rẻ hơn, phần chênh được trả lại.",
+  SHORT: "Buổi học thiếu giờ và chưa được bù, hoàn theo số phút thiếu.",
 };
 export const SESSION_STATUS: Record<SessionStatus, [string, Tone]> = {
   HELD: ["Đang giữ chỗ", "warning"], SCHEDULED: ["Đã chốt", "info"], IN_PROGRESS: ["Đang diễn ra", "info"],
@@ -84,7 +85,7 @@ export const SESSION_STATUS: Record<SessionStatus, [string, Tone]> = {
   LEARNER_ABSENT_PENDING: ["Gia sư báo học sinh vắng", "destructive"], LEARNER_ABSENT: ["Học sinh vắng", "outline"],
   TUTOR_ABSENT_REPORTED: ["Báo gia sư vắng", "destructive"], FAILED_TUTOR: ["Thất bại do gia sư", "destructive"],
   CANCELLED: ["Đã hủy", "outline"], RELEASED: ["Đã giải phóng", "outline"],
-  MAKEUP_PENDING: ["Chờ xếp bù", "warning"], LOCKED: ["Tạm khóa", "destructive"], FORFEITED: ["Đã mất buổi", "outline"],
+  MAKEUP_PENDING: ["Chờ xếp bù", "warning"], LOCKED: ["Tạm khóa", "destructive"], FORFEITED: ["Đã mất buổi", "outline"], PARTIAL_REFUND: ["Đã học, hoàn một phần", "outline"],
 };
 /** Where a session's money is. The learner must be able to tell "đã trả" from "gia sư đã nhận". */
 export const DELIVERY_STATUS: Record<DeliveryStatus, [string, Tone]> = { PENDING: ["Đang chờ", "warning"], FAILED: ["Gửi lỗi", "destructive"], SENT: ["Đã gửi", "success"] };
@@ -148,7 +149,7 @@ export const fmtRate = (rate: number | null | undefined) => (rate == null ? "Ch�
 export const CASE_STATUS: Record<CaseInfo["status"], [string, Tone]> = {
   OPEN: ["Đang xử lý", "warning"], DECIDED: ["Đã kết luận", "outline"], APPEALED: ["Đang kháng nghị", "destructive"],
 };
-export const CASE_KIND: Record<CaseInfo["kind"], string> = { DISPUTE: "Phản đối buổi học", TUTOR_ABSENT: "Gia sư không dạy", MAKEUP: "Quá hạn chưa xếp bù", PLACE: "Vấn đề về địa điểm học" };
+export const CASE_KIND: Record<CaseInfo["kind"], string> = { DISPUTE: "Phản đối buổi học", TUTOR_ABSENT: "Gia sư không dạy", MAKEUP: "Quá hạn chưa xếp bù", PLACE: "Vấn đề về địa điểm học", SHORT: "Buổi học thiếu giờ" };
 /** What became of the notice a case waits for. */
 export const NOTICE_STATE: Record<NoticeState, string> = {
   WAITING: "đang gửi thông báo cho gia sư", DELIVERED: "gia sư đã được báo", FAILED: "chưa gửi được thông báo cho gia sư", RETURNED: "email gửi gia sư bị trả lại",
@@ -158,9 +159,13 @@ export const CHECK_REASON: Record<CheckReason, string> = {
   NOTICE_FAILED: "Chưa gửi được thông báo cho học viên", EMAIL_RETURNED: "Email gửi học viên bị trả lại",
 };
 export const OUTCOME_LABEL: Record<CaseOutcome, string> = {
-  TUTOR_FAULT: "Lỗi gia sư", LEARNER_WRONG: "Người thuê khiếu nại sai", NO_FAULT: "Không lỗi bên nào",
+  TUTOR_FAULT: "Lỗi gia sư", TUTOR_SHORT: "Thiếu giờ do gia sư (hoàn một phần)", LEARNER_WRONG: "Người thuê khiếu nại sai", NO_FAULT: "Không lỗi bên nào",
 };
 export const STRIKE_LABEL: Record<Strike["kind"], string> = { SELF_CANCEL: "Tự ý hủy", NO_SHOW: "Vắng không báo", FALSE_COMPLAINT: "Khiếu nại sai" };
+export const PROMISE_STATUS: Record<MinutePromise["status"], [string, Tone]> = {
+  PROPOSED: ["Chờ học viên trả lời", "warning"], AGREED: ["Đã hẹn", "info"], DECLINED: ["Không đồng ý", "outline"], WITHDRAWN: ["Đã thay", "outline"],
+  DONE: ["Đã bù", "success"], REFUNDED: ["Đã hoàn tiền", "outline"],
+};
 export const REVIEW_STATUS: Record<ReviewStatus, [string, Tone]> = {
   PENDING: ["Chờ duyệt", "warning"], APPROVED: ["Đã duyệt", "success"], REJECTED: ["Cần sửa", "destructive"],
 };

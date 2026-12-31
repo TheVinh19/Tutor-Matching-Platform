@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.RestController;
 class ExpSourcesController {
     record Event(String key, String type, int points, String refType, UUID refId, OffsetDateTime occurredAt) {}
     /**
-     * tutorFaultFailed: sessions a case concluded as the tutor's fault (FAILED_TUTOR).
+     * tutorFaultFailed: sessions a case concluded as the tutor's fault (FAILED_TUTOR), or as short by it (PARTIAL_REFUND).
      * recentLearners: learners with a confirmed session in the last 90 days (the "popular" order of the tutor search).
      */
     record Stats(long taughtSessions, long tutorFaultFailed, long distinctLearners, long renewals, long openIssues, long recentLearners) {}
@@ -48,10 +48,11 @@ class ExpSourcesController {
                 .param(tutorId).query(Event.class).list());
         Stats stats = jdbc.sql("""
                 SELECT (SELECT count(*) FROM sessions WHERE tutor_id = :t AND status = 'CONFIRMED') AS taught_sessions,
-                       (SELECT count(*) FROM sessions WHERE tutor_id = :t AND status = 'FAILED_TUTOR') AS tutor_fault_failed,
+                       (SELECT count(*) FROM sessions WHERE tutor_id = :t AND status IN ('FAILED_TUTOR', 'PARTIAL_REFUND')) AS tutor_fault_failed,
                        (SELECT count(DISTINCT learner_id) FROM plans WHERE tutor_id = :t AND status = 'HOAN_TAT_NGHIA_VU') AS distinct_learners,
                        (SELECT count(*) FROM plans WHERE tutor_id = :t AND renewal_qualified_at IS NOT NULL) AS renewals,
-                       (SELECT count(*) FROM sessions WHERE tutor_id = :t AND status IN ('DISPUTED', 'TUTOR_ABSENT_REPORTED')) AS open_issues,
+                       (SELECT count(*) FROM sessions WHERE tutor_id = :t AND (status IN ('DISPUTED', 'TUTOR_ABSENT_REPORTED')
+                          OR EXISTS (SELECT 1 FROM cases c WHERE c.session_id = sessions.id AND c.status <> 'DECIDED'))) AS open_issues,
                        (SELECT count(DISTINCT learner_id) FROM sessions WHERE tutor_id = :t AND status = 'CONFIRMED'
                           AND start_at >= app_now() - interval '90 days') AS recent_learners""")
                 .param("t", tutorId).query(Stats.class).single();

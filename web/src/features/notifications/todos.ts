@@ -11,7 +11,7 @@ const SESSION_LABEL: Partial<Record<SessionStatus, string>> = {
   COMPLETED_PENDING_CONFIRM: "Xác nhận buổi học", LEARNER_ABSENT_PENDING: "Trả lời", IN_PROGRESS: "Kết thúc buổi học", DISPUTED: "Nộp bằng chứng", TUTOR_ABSENT_REPORTED: "Nộp bằng chứng",
 };
 const baseOf = (role: Role) => (role === "TUTOR" ? "/tutor" : "/learner");
-const sessionLabel = (s: Session) => (UNSETTLED.includes(s.status) ? "Xếp lịch mới" : SESSION_LABEL[s.status] ?? "Xem buổi học");
+const sessionLabel = (s: Session, role: Role) => (UNSETTLED.includes(s.status) ? "Xếp lịch mới" : role === "TUTOR" && s.reportDue ? "Nộp báo cáo" : SESSION_LABEL[s.status] ?? "Xem buổi học");
 const asked = (c: SlotChange, plan: Plan | undefined): Role | null => (!plan ? null : c.requestedBy === plan.learnerId ? "LEARNER" : "TUTOR");
 const changeLink = (c: SlotChange, plan: Plan | undefined, role: Role, now: number): Link | null => {
   if (Date.parse(c.expiresAt) <= now) return null;
@@ -49,7 +49,7 @@ export function liveTodos(live: Live, role: Role, now: number, name: (p: Plan) =
   }
   for (const s of live.sessions) {
     const todo = todoOf(s, role, now);
-    if (todo?.mine) todos.push({ key: `SESSION:${s.id}`, text: todo.text, deadline: todo.deadline, after: todo.after, href: `${base}/sessions/${s.id}`, label: sessionLabel(s) });
+    if (todo?.mine) todos.push({ key: `SESSION:${s.id}`, text: todo.text, deadline: todo.deadline, after: todo.after, href: `${base}/sessions/${s.id}`, label: sessionLabel(s, role) });
   }
   for (const t of live.tickets) {
     if (t.status === "WAITING_USER") todos.push({ key: `TICKET:${t.id}`, text: `Trả lời yêu cầu hỗ trợ ${t.code}: ${t.subject}`, deadline: null, href: `${base}/support/${t.id}`, label: "Trả lời" });
@@ -95,7 +95,7 @@ export function linkOf(n: Notice, role: Role, now: number, live: Live | null): (
       const s = live?.sessions.find((x) => x.id === id);
       // A lesson that never began can be reported, but this may be the reminder of it: no push.
       const act = !!s && s.status !== "SCHEDULED" && !!todoOf(s, role, now)?.mine;
-      return { href: `${base}/sessions/${id}`, label: act ? sessionLabel(s) : "Xem buổi học", act };
+      return { href: `${base}/sessions/${id}`, label: act ? sessionLabel(s, role) : "Xem buổi học", act };
     }
     case "EXAM": return see(`${base}/exams/${id}`, "Xem bài kiểm tra");
     case "PROGRESS": return see(`${base}/plans/${id}/progress`, "Xem báo cáo");

@@ -35,8 +35,10 @@ public class Deadlines {
 
     public void confirm(Session s) {
         jdbc.sql("UPDATE sessions SET confirm_deadline = NULL WHERE id = ?").param(s.id()).update();
+        String length = jdbc.sql("SELECT minutes FROM session_reports WHERE session_id = ? ORDER BY version DESC LIMIT 1").param(s.id())
+                .query(Integer.class).optional().map(m -> ", thời lượng thực tế " + m + " phút").orElse("");
         ask(Purpose.CONFIRM, s.id(), s.id(), s.learnerId(), "SESSION_COMPLETED", "Xác nhận buổi học",
-                "Gia sư báo đã dạy buổi " + Schedule.text(s.startAt()) + ". Bạn có 24 giờ để xác nhận hoặc phản đối.", "SESSION");
+                "Gia sư báo đã dạy buổi " + Schedule.text(s.startAt()) + length + ". Bạn có 24 giờ để xác nhận hoặc phản đối.", "SESSION");
     }
 
     public void absent(Session s, String reason) {
@@ -49,6 +51,7 @@ public class Deadlines {
         String title = switch (kind) {
             case "PLACE" -> "Đã nhận báo cáo về địa điểm học";
             case "MAKEUP" -> "Admin xem lại buổi chưa xếp được lịch bù";
+            case "SHORT" -> "Học viên yêu cầu học đủ giờ";
             default -> "Có khiếu nại về buổi học";
         };
         ask(Purpose.EVIDENCE, caseId, sessionId, tutorId, "CASE_OPENED", title, "PLACE".equals(kind)

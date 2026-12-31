@@ -89,7 +89,7 @@ export type Plan = {
 };
 export type SessionStatus = "HELD" | "SCHEDULED" | "IN_PROGRESS" | "CANCEL_REPORTED" | "COMPLETED_PENDING_CONFIRM" | "CONFIRMED" | "DISPUTED"
   | "LEARNER_ABSENT_PENDING" | "LEARNER_ABSENT" | "TUTOR_ABSENT_REPORTED" | "FAILED_TUTOR" | "CANCELLED" | "RELEASED"
-  | "MAKEUP_PENDING" | "LOCKED" | "FORFEITED";
+  | "MAKEUP_PENDING" | "LOCKED" | "FORFEITED" | "PARTIAL_REFUND";
 /** What calling a session off now means for the learner (TASK 6.6.1); the backend decides, the page only shows it. */
 export type CancelKind = "LEARNER_EARLY" | "LEARNER_LATE" | "LEARNER_REPEAT";
 /** One cancellation or absence. pausedAt: a case about the session is open, its deadlines stand still. */
@@ -103,9 +103,10 @@ export type Obligation = {
   cancel: { kind: CancelKind; freeCancelsLeft: number; pickDeadline: string; makeupUntil: string } | null;
 };
 
-export type CaseOutcome = "TUTOR_FAULT" | "LEARNER_WRONG" | "NO_FAULT";
+/** TUTOR_SHORT: taught, but only the missing minutes are refunded. */
+export type CaseOutcome = "TUTOR_FAULT" | "TUTOR_SHORT" | "LEARNER_WRONG" | "NO_FAULT";
 export type CaseInfo = {
-  id: string; sessionId: string; planId: string; learnerId: string; tutorId: string; kind: "DISPUTE" | "TUTOR_ABSENT" | "MAKEUP" | "PLACE";
+  id: string; sessionId: string; planId: string; learnerId: string; tutorId: string; kind: "DISPUTE" | "TUTOR_ABSENT" | "MAKEUP" | "PLACE" | "SHORT";
   status: "OPEN" | "DECIDED" | "APPEALED"; reason: string; /** null until the tutor has been told: the 72 hours count from there. */ evidenceDeadline: string | null; outcome: CaseOutcome | null;
   decisionReason: string | null; decidedBy: string | null; decidedAt: string | null; createdAt: string; updatedAt: string;
   /** Staff and admin only: the two parties never get what CSKH proposed. */
@@ -167,7 +168,19 @@ export type Session = {
   placeId: string | null;
   /** An admin has to look at it before it is accepted; its money waits. */
   checking: boolean;
+  /** Minutes taught by the tutor's last report. reportDue: a finished lesson still without one. refundMinutes: refunded by a decided case. */
+  reportedMinutes: number | null; reportDue: boolean; refundMinutes: number | null;
 };
+export type LessonDraft = { content: string; actualStart: string; actualEnd: string; lengthNote: string | null; timeNote: string | null; editReason: string | null };
+export type SessionReport = LessonDraft & { version: number; minutes: number; authorId: string; createdAt: string };
+/** Minutes missing in one lesson that the tutor offers to teach on top of a later one. Only the learner confirms them. */
+export type MinutePromise = {
+  id: string; fromSession: string; fromStart: string; toSession: string; toStart: string; minutes: number; note: string;
+  status: "PROPOSED" | "AGREED" | "DECLINED" | "WITHDRAWN" | "DONE" | "REFUNDED";
+  proposedAt: string; answeredAt: string | null; answerNote: string | null; doneMinutes: number | null; doneAt: string | null;
+};
+/** reports: newest first. missing: minutes short of 120 nobody made up. mayAsk: the learner can still ask an admin about them. */
+export type SessionReports = { reports: SessionReport[]; promises: MinutePromise[]; missing: number; mayAsk: boolean };
 export type WeekCell = { dayOfWeek: number; startTime: string };
 export type WeekWindow = { dayOfWeek: number; startTime: string; endTime: string };
 export type SlotChange = {
@@ -541,7 +554,7 @@ export type PayProvider = "VNPAY_SANDBOX" | "SEPAY_SANDBOX" | "PARTNER_MOCK";
 /** VOID: paid, but the schedule could not be confirmed, so the money goes back. */
 export type ChargeKind = "PLAN" | "RENEWAL" | "TOP_UP" | "PENALTY";
 export type ChargeStatus = "PENDING" | "EXPIRED" | "FAILED" | "PAID" | "VOID";
-export type RefundReason = "LATE" | "MISMATCH" | "HOLD_FAILED" | "PLAN_EXPIRED" | "DUPLICATE" | "MANUAL" | "SESSION" | "PENALTY" | "PRICE_DROP";
+export type RefundReason = "LATE" | "MISMATCH" | "HOLD_FAILED" | "PLAN_EXPIRED" | "DUPLICATE" | "MANUAL" | "SESSION" | "PENALTY" | "PRICE_DROP" | "SHORT";
 /** Money going back: a whole transaction that paid for nothing, or the part of one session (sessionId). REVIEW: the refund was refused, an admin is on it. */
 export type Refund = {
   providerTxn: string; amount: number; paidAt: string; status: "REFUNDING" | "REFUNDED" | "REVIEW"; reason: RefundReason; updatedAt: string;

@@ -27,13 +27,17 @@ public class Plans {
     /** One weekly grid cell (weekday + start of a 120-minute session). */
     public record Cell(int dayOfWeek, LocalTime startTime) {}
 
-    /** checking: an admin has to look at it before it is accepted (session_checks). */
+    /**
+     * checking: an admin has to look at it before it is accepted (session_checks). reportedMinutes: by the tutor's last report. reportDue: taught,
+     * and the tutor still has to report it. refundMinutes: with PARTIAL_REFUND, what was missing.
+     */
     public record Session(UUID id, UUID planId, UUID tutorId, UUID learnerId, OffsetDateTime startAt, OffsetDateTime endAt,
                           String status, String meetLink, String cancelReason, UUID cancelledBy, OffsetDateTime cancelledAt,
                           OffsetDateTime completedAt, OffsetDateTime confirmDeadline, OffsetDateTime confirmedAt,
                           boolean autoConfirmed, String disputeReason, LocalDate offerFrom, LocalDate offerTo,
                           OffsetDateTime startedAt, Integer lateMinutes, String earlyEndBy, String earlyEndNote,
-                          String absentNote, OffsetDateTime absentDeadline, OffsetDateTime cancelDeadline, Long price, String mode, UUID placeId, boolean checking) {}
+                          String absentNote, OffsetDateTime absentDeadline, OffsetDateTime cancelDeadline, Long price, String mode, UUID placeId, boolean checking,
+                          Integer reportedMinutes, boolean reportDue, Integer refundMinutes) {}
 
     /** One session that was moved to a new time on its own: where it was before. A weekly slot change is not in here. */
     public record Move(UUID sessionId, OffsetDateTime fromStart, OffsetDateTime movedAt) {}
@@ -47,6 +51,9 @@ public class Plans {
                    completed_at, confirm_deadline, confirmed_at, auto_confirmed, dispute_reason, offer_from, offer_to,
                    started_at, late_minutes, early_end_by, early_end_note, absent_note, absent_deadline, cancel_deadline, price, place_id,
                    EXISTS (SELECT 1 FROM session_checks k WHERE k.session_id = sessions.id AND k.closed_at IS NULL) AS checking,
+                   (SELECT r.minutes FROM session_reports r WHERE r.session_id = sessions.id ORDER BY r.version DESC LIMIT 1) AS reported_minutes,
+                   status = 'COMPLETED_PENDING_CONFIRM' AND report_required AND NOT EXISTS (SELECT 1 FROM session_reports r WHERE r.session_id = sessions.id) AS report_due,
+                   refund_minutes,
                    coalesce(mode, (SELECT p.mode FROM plans p WHERE p.id = plan_id)) AS mode FROM sessions""";
 
     private final JdbcClient jdbc;
@@ -131,7 +138,7 @@ public class Plans {
     }
 
     /** Sessions that are settled for closing the period: taught and accepted, learner absent, cancelled, or never booked. */
-    static final Set<String> DONE = Set.of("CONFIRMED", "LEARNER_ABSENT", "FORFEITED", "FAILED_TUTOR", "CANCELLED", "RELEASED");
+    static final Set<String> DONE = Set.of("CONFIRMED", "LEARNER_ABSENT", "FORFEITED", "FAILED_TUTOR", "CANCELLED", "RELEASED", "PARTIAL_REFUND");
     /** Open obligations: wait for the case module (P07); the period cannot close normally while one is open. */
     static final Set<String> OPEN = Set.of("DISPUTED", "TUTOR_ABSENT_REPORTED");
     /** Waiting for a makeup or for the penalty: an obligation only once the period's last day is over. */
@@ -170,7 +177,7 @@ public class Plans {
         String next;
         if (disputed || makeup || running) {
             next = "HET_KY_CON_NGHIA_VU";
-        } else if (sessions.stream().anyMatch(s -> "FAILED_TUTOR".equals(s.status())
+        } else if (sessions.stream().anyMatch(s -> "FAILED_TUTOR".equals(s.status()) || "PARTIAL_REFUND".equals(s.status())
                 || "CANCELLED".equals(s.status()) && !plan.learnerId().equals(s.cancelledBy()))) {
             next = "KET_THUC_CO_HOAN_MOT_PHAN";
         } else {

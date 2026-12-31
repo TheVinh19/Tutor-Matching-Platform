@@ -1,6 +1,8 @@
 package vn.giasu.booking.cases;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -30,6 +32,7 @@ import vn.giasu.booking.makeup.Incidents;
 import vn.giasu.booking.money.MoneyOutcomes;
 import vn.giasu.booking.plans.Plans;
 import vn.giasu.booking.plans.StudyPlaces;
+import vn.giasu.booking.reports.Reports;
 import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
 
@@ -40,7 +43,8 @@ import vn.giasu.common.web.ApiException;
  */
 @RestController
 class CaseController {
-    enum Outcome { TUTOR_FAULT, LEARNER_WRONG, NO_FAULT }
+    /** TUTOR_SHORT: taught, but minutes were missing by the tutor's fault and never made up; only they are refunded (P08). */
+    enum Outcome { TUTOR_FAULT, LEARNER_WRONG, NO_FAULT, TUTOR_SHORT }
     enum StrikeKind { SELF_CANCEL, NO_SHOW }
 
     record Case(UUID id, UUID sessionId, UUID planId, UUID learnerId, UUID tutorId, String kind, String status, String reason,
@@ -75,8 +79,9 @@ class CaseController {
     record PhoneView(String party, String phone) {}
     record EvidenceRequest(@NotNull @Size(min = 1, max = 5) List<@NotBlank @Size(max = 500) @Pattern(regexp = "https://\\S+", message = "phải là link https") String> urls,
                            @Size(max = 1000) String note) {}
-    /** noticeReviewed: the admin saw that the tutor may not know of the case and decides against them all the same. */
-    record DecideRequest(@NotNull Outcome outcome, @NotBlank @Size(max = 2000) String reason, Boolean noticeReviewed) {}
+    /** noticeReviewed: the admin saw that the tutor may not know of the case and decides against them all the same. missingMinutes: with TUTOR_SHORT, as the admin found them. */
+    record DecideRequest(@NotNull Outcome outcome, @NotBlank @Size(max = 2000) String reason, Boolean noticeReviewed,
+                         @Min(1) @Max(119) Integer missingMinutes) {}
     record ProposalRequest(@NotNull Outcome outcome, @NotBlank @Size(max = 2000) String reason) {}
     record ReasonRequest(@NotBlank @Size(max = 1000) String reason) {}
     record StrikeRequest(@NotNull StrikeKind kind, @NotBlank @Size(max = 1000) String reason, UUID sessionId) {}
@@ -89,7 +94,9 @@ class CaseController {
                    decided_by, decided_at, created_at, updated_at, proposed_outcome, proposal_reason, proposed_by, proposed_at,
                    opened_by, before_status, incident_id FROM cases""";
     /** Statuses a complaint or an earlier decision put on the session; before_status is what it was. */
-    private static final Set<String> SET_BY_CASE = Set.of("DISPUTED", "TUTOR_ABSENT_REPORTED", "FAILED_TUTOR", "CANCELLED");
+    private static final Set<String> SET_BY_CASE = Set.of("DISPUTED", "TUTOR_ABSENT_REPORTED", "FAILED_TUTOR", "CANCELLED", "PARTIAL_REFUND");
+
+    private static final Set<Outcome> AGAINST_TUTOR = Set.of(Outcome.TUTOR_FAULT, Outcome.TUTOR_SHORT);
 
     private final JdbcClient jdbc;
     private final Plans plans;
@@ -100,9 +107,11 @@ class CaseController {
     private final MoneyOutcomes money;
     private final StudyPlaces places;
     private final Deadlines deadlines;
+    private final Reports reports;
 
     CaseController(JdbcClient jdbc, Plans plans, Cases cases, Notifier notifier, IdentityClient identity, Incidents incidents, MoneyOutcomes money,
-                   StudyPlaces places, Deadlines deadlines) {
+                   StudyPlaces places, Deadlines deadlines, Reports reports) {
+        this.reports = reports;
         this.deadlines = deadlines;
         this.places = places;
         this.incidents = incidents;
@@ -244,7 +253,7 @@ class CaseController {
         String reason = r.reason().strip();
         OffsetDateTime now = AppTime.now();
         // P14: silence counts against the tutor only when the notice reached them.
-        if (r.outcome() == Outcome.TUTOR_FAULT && noTutorEvidence(id) && !deadlines.tutorTold(id, c.evidenceDeadline())) {
+        if (AGAINST_TUTOR.contains(r.outcome()) && noTutorEvidence(id) && !deadlines.tutorTold(id, c.evidenceDeadline())) {
             if (!Boolean.TRUE.equals(r.noticeReviewed())) {
                 throw new ApiException(HttpStatus.CONFLICT, "NOTICE_NOT_DELIVERED",
                         "Gia sư chưa nhận được thông báo về vụ việc và chưa nộp bằng chứng. Hãy xem lỗi gửi trước khi kết luận");
@@ -254,16 +263,24 @@ class CaseController {
         }
         Plans.Session s = plans.session(c.sessionId(), false);
         boolean refunded = money.refunded(s.id());
+        if (r.outcome() == Outcome.TUTOR_SHORT) requireShort(c, s, r.missingMinutes());
         cases.revokeStrikesOf(id);
         jdbc.sql("""
                 UPDATE cases SET status = 'DECIDED', outcome = ?, decision_reason = ?, decided_by = ?, decided_at = app_now(), updated_at = app_now()
                 WHERE id = ?""").params(r.outcome().name(), reason, admin, id).update();
         jdbc.sql("INSERT INTO case_events (case_id, action, actor_id, note) VALUES (?, 'DECIDED', ?, ?)")
-                .params(id, admin, r.outcome().name() + ": " + reason).update();
+                .params(id, admin, r.outcome().name() + ": " + (r.outcome() == Outcome.TUTOR_SHORT ? "thiếu " + r.missingMinutes() + " phút. " : "") + reason).update();
         switch (r.outcome()) {
             case TUTOR_FAULT -> {
                 jdbc.sql("UPDATE sessions SET status = 'FAILED_TUTOR', updated_at = app_now() WHERE id = ?").param(s.id()).update();
+                reports.refunded(s.id());
                 incidents.settledByCase(s.id(), true, c.incidentId(), now);
+            }
+            case TUTOR_SHORT -> {
+                jdbc.sql("UPDATE sessions SET status = 'PARTIAL_REFUND', refund_minutes = ?, updated_at = app_now() WHERE id = ?")
+                        .params(r.missingMinutes(), s.id()).update();
+                reports.refunded(s.id());
+                incidents.keepPenalties(s.id(), now);
             }
             case NO_FAULT -> {
                 jdbc.sql("UPDATE sessions SET status = 'CANCELLED', cancelled_by = NULL, updated_at = app_now() WHERE id = ?").param(s.id()).update();
@@ -271,8 +288,8 @@ class CaseController {
             }
             case LEARNER_WRONG -> {
                 learnerWrong(c, s, refunded, reason, now);
-                // Only a complaint the learner made can be a false one (P14).
-                if (c.learnerId().equals(c.openedBy()) && !"MAKEUP".equals(c.kind())) {
+                // Only a complaint the learner made can be a false one (P14). That minutes were missing is what the tutor reported.
+                if (c.learnerId().equals(c.openedBy()) && !Set.of("MAKEUP", "SHORT").contains(c.kind())) {
                     cases.strike(c.learnerId(), "FALSE_COMPLAINT", id, s.id(), "Khiếu nại sai đã xác minh: " + reason, admin);
                 }
             }
@@ -284,6 +301,17 @@ class CaseController {
             notifier.send(party, "CASE_DECIDED", "Vụ việc đã có kết luận", reason, "CASE", id);
         }
         return detailOf(get(id, false), jwt);
+    }
+
+    /** Only a taught session can be short, and minutes the learner confirmed as made up are not refunded as well. */
+    private void requireShort(Case c, Plans.Session s, Integer minutes) {
+        if (minutes == null) throw new ApiException(HttpStatus.BAD_REQUEST, "MISSING_MINUTES_REQUIRED", "Hãy nhập số phút thiếu đã xác minh");
+        String state = SET_BY_CASE.contains(s.status()) ? c.beforeStatus() : s.status();
+        Plans.requireStatus(Set.of("COMPLETED_PENDING_CONFIRM", "CONFIRMED").contains(state), "Chỉ hoàn theo phút thiếu cho buổi đã dạy");
+        if (minutes > reports.refundable(s.id())) {
+            throw new ApiException(HttpStatus.CONFLICT, "MINUTES_MADE_UP", "Học viên đã xác nhận được bù một phần, chỉ hoàn được tối đa "
+                    + reports.refundable(s.id()) + " phút");
+        }
     }
 
     /** The complaint changes nothing: the session goes on from where it was, by what the complaint was about. */
@@ -346,9 +374,9 @@ class CaseController {
         List<Event> events = jdbc.sql("SELECT action, actor_id, note, created_at FROM case_events WHERE case_id = ? ORDER BY id")
                 .param(c.id()).query(Event.class).list();
         boolean noTutorEvidence = evidence.stream().noneMatch(e -> "TUTOR".equals(e.party()));
-        String suggested = !"DECIDED".equals(c.status()) && Set.of("DISPUTE", "TUTOR_ABSENT").contains(c.kind()) && noTutorEvidence
+        String suggested = !"DECIDED".equals(c.status()) && Set.of("DISPUTE", "TUTOR_ABSENT", "SHORT").contains(c.kind()) && noTutorEvidence
                 && c.evidenceDeadline() != null && AppTime.now().isAfter(c.evidenceDeadline())
-                ? Outcome.TUTOR_FAULT.name() : null;
+                ? ("SHORT".equals(c.kind()) ? Outcome.TUTOR_SHORT : Outcome.TUTOR_FAULT).name() : null;
         List<Contact> contacts = jdbc.sql("SELECT id, actor_id, party, channel, reached, note, created_at FROM case_contacts WHERE case_id = ? ORDER BY id")
                 .param(c.id()).query(Contact.class).list();
         return new Detail(c, plans.session(c.sessionId(), false), evidence, events, suggested, contacts, places.of(plans.get(c.planId()), jwt),

@@ -294,7 +294,7 @@ class BookingApiPostgresTest {
 
         // Move every session into the past, already started on time, so the tutor can mark them taught.
         jdbc.sql("""
-                UPDATE sessions SET status = 'IN_PROGRESS',
+                UPDATE sessions SET status = 'IN_PROGRESS', report_required = false,
                                     start_at = now() - (interval '1 day' * (5 - n.rn)) - interval '3 hours',
                                     started_at = now() - (interval '1 day' * (5 - n.rn)) - interval '3 hours',
                                     end_at = now() - (interval '1 day' * (5 - n.rn)) - interval '1 hour',
@@ -622,7 +622,9 @@ class BookingApiPostgresTest {
                 .andExpect(jsonPath("$.status").value("COMPLETED_PENDING_CONFIRM"))
                 .andExpect(jsonPath("$.earlyEndBy").value("LEARNER")).andExpect(jsonPath("$.earlyEndNote").value("Con mệt, xin nghỉ sớm"));
 
-        // A session never started (old data) is not auto-accepted; a started one is.
+        // A session never started (old data) is not auto-accepted; a started and reported one is.
+        call(put(url + "/report"), tutor, "TUTOR", "{\"content\":\"Ôn tập\",\"actualStart\":\"" + Instant.now().minusSeconds(120)
+                + "\",\"actualEnd\":\"" + Instant.now().minusSeconds(1) + "\"}").andExpect(status().isOk());
         jdbc.sql("UPDATE sessions SET confirm_deadline = now() - interval '1 minute' WHERE id = ?").param(s.get(0)).update();
         jdbc.sql("""
                 UPDATE sessions SET status = 'COMPLETED_PENDING_CONFIRM', completed_at = now(), confirm_deadline = now() - interval '1 minute'

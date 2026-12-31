@@ -224,6 +224,7 @@ public class Refunds {
             case "PLAN_EXPIRED" -> "không chốt được lịch học.";
             case "SESSION" -> "buổi học không diễn ra.";
             case "PRICE_DROP" -> "hoàn phần chênh do đổi hình thức học.";
+            case "SHORT" -> "hoàn phần thời lượng buổi học bị thiếu.";
             case "PENALTY" -> "hoàn tiền phạt, bạn không phải đóng khoản này.";
             default -> "hoàn theo xử lý của quản trị viên.";
         };

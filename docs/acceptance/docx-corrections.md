@@ -20,3 +20,4 @@ Code giai đoạn 1 đã khác những câu dưới đây. DOCX chưa được s
 | Luồng nghiệp vụ | Bước tìm gia sư | "địa bàn" | "khoảng cách tới nơi học" |
 | Vai trò và quyền | Hồ sơ gia sư; Tìm kiếm | "địa bàn" | "phạm vi dạy"; "khoảng cách tới nơi học" |
 | Kiến trúc | Bản đồ | "Leaflet"; "ghim không thay thế mã địa bàn" | "MapLibre GL, bản đồ nền OpenFreeMap"; bỏ câu về mã địa bàn |
+| Quy tắc | P07 | Hủy toàn phần và hoàn một phần là hai nhánh đóng kỳ khác nhau | Kỳ có buổi được hoàn, kể cả khi hoàn hết, đóng ở `KET_THUC_CO_HOAN_MOT_PHAN` và vẫn mở nhận xét. Hoặc giữ câu cũ và yêu cầu sửa code |

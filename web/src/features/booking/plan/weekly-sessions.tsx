@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { MODE_LABEL, SESSION_STATUS } from "@/config/labels";
 import { fmtClock } from "@/lib/api";
-import { addDays, dayOf, dayText, mondayOf, shortDate } from "@/lib/week";
+import { addDays, dayOf, dayText, mondayOf, SESSION, shortDate } from "@/lib/week";
 import { cn } from "@/lib/utils";
 import type { Session, SessionMove, SlotChange } from "@/types/api";
 import { movedFrom, pendingChangeOf, weeksOf } from "./schedule";
@@ -137,11 +137,12 @@ function SessionRow({ session: s, role, now, was, moves, changes, lit, name, onC
           <StatusBadge value={SESSION_STATUS[s.status]} />
           <span className="text-muted-foreground">{MODE_LABEL[s.mode]}</span>
           {was && !waiting && <Badge variant="outline">Đã đổi lịch</Badge>}
+          {s.reportedMinutes !== null && s.reportedMinutes !== SESSION && <span className="text-muted-foreground">thực học {s.reportedMinutes} phút</span>}
           {s.lateMinutes && <span className="text-muted-foreground">muộn {s.lateMinutes} phút</span>}
         </div>
         {was && !waiting && <p className="text-muted-foreground">Dời từ {dayText(was)}, {fmtClock(was)}</p>}
         {change && <p className="text-muted-foreground">Đề nghị {changeText(change)} chưa có hiệu lực</p>}
-        {todo && <p className={todo.mine || todo.warn ? "text-warning" : "text-muted-foreground"}>{todo.text}</p>}
+        {todo && <p className={todo.mine || todo.warn ? "text-warning" : "text-muted-foreground"}>{todo.text}{!todo.deadline && todo.after && `. ${todo.after}`}</p>}
       </div>
       <div className={quiet ? "max-sm:col-start-2 max-sm:row-span-2 max-sm:row-start-1" : "col-span-2 sm:col-span-1"}>
         <SessionActions session={s} role={role} now={now} moves={moves} changes={changes} onChange={onChange} onChangeSlot={onChangeSlot} />

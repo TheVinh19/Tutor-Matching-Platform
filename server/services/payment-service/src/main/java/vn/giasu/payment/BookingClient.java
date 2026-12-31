@@ -28,9 +28,9 @@ public class BookingClient {
     public record TopUp(UUID id, UUID planId, UUID learnerId, UUID tutorId, String status, OffsetDateTime expiresAt, String mode, long amount,
                         List<TopUpSession> sessions) {}
 
-    /** What became of a session, or of the penalty (subjectId: the incident) of a session. version: counts up per subject. */
+    /** What became of a session, or of the penalty (subjectId: the incident) of a session. version: counts up per subject. minutes: with PARTIAL, how many of 120 were missing. */
     public record Outcome(UUID subjectId, int version, String subject, UUID sessionId, UUID planId, UUID learnerId, UUID tutorId, String outcome,
-                          OffsetDateTime at, LocalDate serviceDate, OffsetDateTime deadline, UUID caseId) {}
+                          OffsetDateTime at, LocalDate serviceDate, OffsetDateTime deadline, UUID caseId, Integer minutes) {}
     public record Known(UUID id, int version) {}
 
     private final RestClient client;

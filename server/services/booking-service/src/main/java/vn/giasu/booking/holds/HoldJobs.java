@@ -66,7 +66,7 @@ public class HoldJobs {
                 WHERE status = 'HELD' AND plan_id IN (SELECT id FROM expired)""").update();
     }
 
-    /** P04: only a session the tutor started is accepted by itself; without that an admin looks at it. Nothing moves during a case or a check. */
+    /** P04: only a session the tutor started and reported is accepted by itself; without that an admin looks at it. Nothing moves during a case or a check. */
     @Transactional
     public int autoConfirm() {
         int confirmed = 0;
@@ -74,6 +74,10 @@ public class HoldJobs {
             Session s = plans.session(d.id(), false);
             if (s.startedAt() == null) {
                 checks.open(s, Reason.ODD_TIME, d.at());
+                continue;
+            }
+            if (s.reportDue()) {
+                checks.open(s, Reason.NO_REPORT, d.at());
                 continue;
             }
             jdbc.sql("UPDATE sessions SET status = 'CONFIRMED', confirmed_at = confirm_deadline, auto_confirmed = true, updated_at = app_now() WHERE id = ?")

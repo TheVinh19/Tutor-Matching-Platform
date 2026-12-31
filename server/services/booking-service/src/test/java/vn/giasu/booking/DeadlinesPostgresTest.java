@@ -120,7 +120,7 @@ class DeadlinesPostgresTest {
         jobs.runDue();
     }
 
-    void complete() throws Exception { session("/complete", tutor, "TUTOR", null).andExpect(jsonPath("$.status").value("COMPLETED_PENDING_CONFIRM")); }
+    void complete() throws Exception { session("/complete", tutor, "TUTOR", NoticeEvents.report(jdbc, s)).andExpect(jsonPath("$.status").value("COMPLETED_PENDING_CONFIRM")); }
 
     void reportAbsent(boolean contacted) throws Exception {
         session("/learner-absent", tutor, "TUTOR", contacted ? "{\"reason\":\"Không vào lớp\",\"contactChannel\":\"PHONE\",\"contactedAt\":\"" + AppTime.instant() + "\"}"

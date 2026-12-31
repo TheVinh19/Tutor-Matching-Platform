@@ -140,7 +140,7 @@ class FinancePostgresTest {
 
     void says(int session, int version, String outcome, String at) {
         settlement.apply(new BookingClient.Outcome(sessions.get(session), version, "SESSION", sessions.get(session), plan, learner, tutor, outcome, vn(at),
-                LocalDate.parse("2030-02-24"), null, null));
+                LocalDate.parse("2030-02-24"), null, null, null));
     }
 
     /** Paid 800.000đ in February, 680.000đ to the tutor in March, then one session refunded after all. */

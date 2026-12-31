@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { call, container, demo, mailTo, newTutor, newUser, pay, proposed, signIn, until, type User } from "./helpers";
+import { call, container, dayIn, demo, mailTo, newTutor, newUser, pay, proposed, signIn, until, type User } from "./helpers";
 
 type Notice = { id: string; type: string; title: string };
 const inbox = async (user: User, type: string): Promise<Notice[]> => (await call<Notice[]>(user, "GET", "/notifications/me")).filter((n) => n.type === type);
@@ -8,10 +8,11 @@ test("nothing is lost while notification-service or the mail server is down", as
   test.setTimeout(240_000);
   const [tutor, learner, admin] = [await newTutor("Gia sư thông báo"), await newUser("LEARNER"), await demo("admin")];
 
+  const start = await dayIn(3);
   container("stop", "notification-service");
   let plan: string;
   try {
-    plan = await proposed(learner, tutor);
+    plan = await proposed(learner, tutor, {}, start);
     await pay(learner, plan);
   } finally { container("start", "notification-service"); }
   await until("the notices asked for while it was down", async () => (await inbox(tutor, "PLAN_CONFIRMED").catch(() => [])).length === 1 && (await inbox(learner, "PAYMENT_RECEIVED")).length === 1);

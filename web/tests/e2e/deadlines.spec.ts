@@ -14,7 +14,7 @@ test("the 24 hours to accept a lesson count from the delivered notice", async ({
     await advance(Date.parse(s.startAt) + 1000);
     await call(tutor, "POST", `/bookings/sessions/${s.id}/start`);
     await advance(Date.parse(s.endAt) + 1000);
-    await call(tutor, "POST", `/bookings/sessions/${s.id}/complete`);
+    await call(tutor, "POST", `/bookings/sessions/${s.id}/complete`, { report: { content: "Ôn chương 1", actualStart: s.startAt, actualEnd: s.endAt } });
     return s.id as string;
   };
 
@@ -56,7 +56,7 @@ test("the 24 hours to accept a lesson count from the delivered notice", async ({
   expect((await lesson(1)).confirmDeadline).toBeNull();
   await page.goto("/admin/cases?tab=checks");
   await expect(page.getByText("Email gửi học viên bị trả lại").first()).toBeVisible();
-  const check = page.getByRole("listitem").filter({ has: page.getByRole("button", { name: "Nghiệm thu buổi" }) }).first();
+  const check = page.getByRole("listitem").filter({ hasText: "Email gửi học viên bị trả lại" }).filter({ hasText: `Học viên #${learner.id.slice(-8)}` });
   await check.getByRole("button", { name: "Nghiệm thu buổi" }).click();
   await check.getByRole("textbox").fill("Đã gọi, học viên xác nhận đã học");
   await check.getByRole("button", { name: "Gửi" }).click();

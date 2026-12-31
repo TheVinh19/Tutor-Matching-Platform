@@ -177,7 +177,7 @@ class MakeupPostgresTest {
 
     void teach(UUID session, boolean confirm) throws Exception {
         jdbc.sql("""
-                UPDATE sessions SET status = 'IN_PROGRESS', start_at = app_now() - interval '3 hours', started_at = app_now() - interval '3 hours',
+                UPDATE sessions SET report_required = false, status = 'IN_PROGRESS', start_at = app_now() - interval '3 hours', started_at = app_now() - interval '3 hours',
                     end_at = app_now() - interval '1 hour', block_until = app_now() WHERE id = ?""").param(session).update();
         tutor("/complete", session, null).andExpect(status().isOk());
         NoticeEvents.delivered(jdbc, notices, session, AppTime.instant());

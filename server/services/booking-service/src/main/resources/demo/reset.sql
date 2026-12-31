@@ -3,6 +3,8 @@
 DELETE FROM contact_views;
 DELETE FROM deadline_notices;
 DELETE FROM session_checks;
+DELETE FROM minute_promises;
+DELETE FROM session_reports;
 DELETE FROM case_contacts;
 DELETE FROM case_evidence;
 DELETE FROM case_events;

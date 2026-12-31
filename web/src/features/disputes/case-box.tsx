@@ -1,20 +1,24 @@
 "use client";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ErrorBox, NativeSelect, ReasonAction, StatusBadge, useAction } from "@/components/common";
-import { CASE_KIND, CASE_STATUS, CHANNEL_LABEL, NOTICE_STATE, OUTCOME_LABEL, PARTY_LABEL } from "@/config/labels";
+import { CASE_KIND, CASE_STATUS, CHANNEL_LABEL, NOTICE_STATE, OUTCOME_LABEL, PARTY_LABEL, PROMISE_STATUS } from "@/config/labels";
 import { PlaceText } from "@/features/booking/plan/session-place";
 import { useLoad } from "@/hooks/use-load";
-import { api, fmtDateTime } from "@/lib/api";
-import type { CaseDetail, CaseInfo, CaseOutcome, Channel } from "@/types/api";
+import { api, fmtClock, fmtDateTime } from "@/lib/api";
+import type { CaseDetail, CaseInfo, CaseOutcome, Channel, SessionReports } from "@/types/api";
 import { appNow } from "@/lib/app-time";
 
 /** Booking writes proposals as "TUTOR_FAULT: reason"; show the outcome label instead of the code. */
-const eventNote = (note: string) => note.replace(/^(TUTOR_FAULT|LEARNER_WRONG|NO_FAULT):/, (_, code: CaseOutcome) => `${OUTCOME_LABEL[code]}:`);
+const eventNote = (note: string) => note.replace(/^(TUTOR_FAULT|TUTOR_SHORT|LEARNER_WRONG|NO_FAULT):/, (_, code: CaseOutcome) => `${OUTCOME_LABEL[code]}:`);
 
 /** In these cases the learner complained about nothing: the question is whose fault it is that there was no lesson. */
-const outcomeLabel = (kind: CaseInfo["kind"], o: CaseOutcome) => ((kind === "MAKEUP" || kind === "PLACE") && o === "LEARNER_WRONG" ? "Lỗi học viên (mất buổi)" : OUTCOME_LABEL[o]);
+const outcomeLabel = (kind: CaseInfo["kind"], o: CaseOutcome) => ((kind === "MAKEUP" || kind === "PLACE") && o === "LEARNER_WRONG" ? "Lỗi học viên (mất buổi)" : kind === "SHORT" && o === "LEARNER_WRONG" ? "Không hoàn (đã đủ hoặc không do gia sư)" : OUTCOME_LABEL[o]);
+
+/** Minutes are only judged where a lesson was taught. */
+const outcomesOf = (kind: CaseInfo["kind"]) => (Object.keys(OUTCOME_LABEL) as CaseOutcome[]).filter((o) => (o === "TUTOR_SHORT" ? kind === "SHORT" || kind === "DISPUTE" : o !== "NO_FAULT" || kind !== "SHORT"));
 
 type Viewer = "LEARNER" | "TUTOR" | "ADMIN" | "SUPPORT";
 const EVENT_LABEL = { OPENED: "Mở vụ việc", DECIDED: "Kết luận", APPEALED: "Kháng nghị", PROPOSED: "CSKH đề xuất", TICKET: "CSKH gắn yêu cầu hỗ trợ",
@@ -32,6 +36,7 @@ export function CaseBox({ path, viewer, onChange }: { path: string; viewer: View
   const [outcome, setOutcome] = useState<CaseOutcome | null>(null);
   const [reason, setReason] = useState("");
   const [reviewed, setReviewed] = useState(false);
+  const [minutes, setMinutes] = useState("");
   const act = useAction();
   if (error?.status === 404) return <p className="text-sm text-muted-foreground">Không tìm thấy vụ việc.</p>;
   if (error) return <ErrorBox error={error} />;
@@ -48,7 +53,7 @@ export function CaseBox({ path, viewer, onChange }: { path: string; viewer: View
   const place = data.places?.find((p) => p.id === data.session.placeId);
   const chosen = outcome ?? data.suggestedOutcome;
   // P14: a tutor who was never told does not lose for saying nothing, unless the admin has looked into it.
-  const untold = chosen === "TUTOR_FAULT" && !data.evidence.some((e) => e.party === "TUTOR") && (data.tutorNotice ? data.tutorNotice !== "DELIVERED" : !c.evidenceDeadline);
+  const untold = (chosen === "TUTOR_FAULT" || chosen === "TUTOR_SHORT") && !data.evidence.some((e) => e.party === "TUTOR") && (data.tutorNotice ? data.tutorNotice !== "DELIVERED" : !c.evidenceDeadline);
 
   return (
     <div className="grid gap-2 rounded-md border p-3 text-sm">
@@ -57,6 +62,7 @@ export function CaseBox({ path, viewer, onChange }: { path: string; viewer: View
         <StatusBadge value={CASE_STATUS[c.status]} />
       </div>
       <p><span className="font-medium">Nội dung:</span> {c.reason}</p>
+      {!party && data.session.reportedMinutes !== null && <ReportSummary id={data.session.id} />}
       {!party && place && <div className="grid gap-0.5"><span className="font-medium">Địa điểm buổi học</span><PlaceText place={place} /></div>}
       {c.status === "OPEN" && <p className="text-muted-foreground">Hạn gia sư nộp bằng chứng: {c.evidenceDeadline ? fmtDateTime(c.evidenceDeadline) : `72 giờ từ khi nhận được thông báo${data.tutorNotice && !party ? ` (${NOTICE_STATE[data.tutorNotice]})` : ""}`}{pastDeadline && " (đã quá hạn)"}</p>}
       {c.outcome && <p><span className="font-medium">Kết luận:</span> {outcomeLabel(c.kind, c.outcome)} · {c.decisionReason}</p>}
@@ -93,15 +99,21 @@ export function CaseBox({ path, viewer, onChange }: { path: string; viewer: View
         <ReasonAction label="Kháng nghị" placeholder="Căn cứ kháng nghị, có thể nộp thêm bằng chứng sau khi gửi" onSubmit={(r) => post("appeal", { reason: r })} />
       )}
       {viewer === "ADMIN" && c.status !== "DECIDED" && (
-        <form className="grid gap-1.5 border-t pt-2" onSubmit={(e) => { e.preventDefault(); if (chosen) void post("decide", { outcome: chosen, reason, noticeReviewed: untold && reviewed }, true); }}>
+        <form className="grid gap-1.5 border-t pt-2" onSubmit={(e) => { e.preventDefault(); if (chosen) void post("decide", { outcome: chosen, reason, noticeReviewed: untold && reviewed, ...(chosen === "TUTOR_SHORT" && { missingMinutes: Number(minutes) }) }, true); }}>
           {data.suggestedOutcome && <p className="text-xs font-medium text-primary">Gia sư không nộp bằng chứng trong 72 giờ: gợi ý xử theo người thuê.</p>}
           <div className="flex flex-wrap gap-1.5" role="group" aria-label="Kết luận">
-            {(Object.keys(OUTCOME_LABEL) as CaseOutcome[]).map((o) => (
+            {outcomesOf(c.kind).map((o) => (
               <Button key={o} type="button" size="sm" variant={o === chosen ? "default" : "outline"} aria-pressed={o === chosen} onClick={() => setOutcome(o)}>
                 {outcomeLabel(c.kind, o)}
               </Button>
             ))}
           </div>
+          {chosen === "TUTOR_SHORT" && (
+            <label className="grid gap-1.5 font-medium">Số phút thiếu được hoàn
+              <Input type="number" className="w-28" required min={1} max={119} value={minutes} onChange={(e) => setMinutes(e.target.value)} />
+              <span className="font-normal text-muted-foreground">Hoàn giá buổi × số phút / 120. Không tính phút học viên đã xác nhận được bù.</span>
+            </label>
+          )}
           <Textarea aria-label="Căn cứ kết luận" required maxLength={2000} placeholder="Căn cứ: đối chiếu bằng chứng hai bên, nhật ký buổi học…" value={reason} onChange={(e) => setReason(e.target.value)} />
           {untold && (
             <label className="flex items-start gap-2 rounded-md bg-warning-soft p-2 text-warning">
@@ -112,6 +124,23 @@ export function CaseBox({ path, viewer, onChange }: { path: string; viewer: View
           <Button size="sm" type="submit" className="w-fit" disabled={act.pending || !chosen || !reason.trim() || (untold && !reviewed)}>Lưu kết luận</Button>
         </form>
       )}
+    </div>
+  );
+}
+
+/** What the tutor reported and what the two agreed about missing minutes, for the people who judge. */
+function ReportSummary({ id }: { id: string }) {
+  const { data, error } = useLoad<SessionReports>(`/v1/bookings/sessions/${id}/report`);
+  if (error) return <ErrorBox error={error} />;
+  return (
+    <div className="grid gap-0.5">
+      <span className="font-medium">Báo cáo của gia sư</span>
+      <ul className="grid gap-0.5 text-muted-foreground">
+        {data?.reports.map((r) => (
+          <li key={r.version}>Bản {r.version}: {fmtClock(r.actualStart)} – {fmtClock(r.actualEnd)}, {r.minutes} phút · {r.content}{[r.lengthNote, r.timeNote, r.editReason].filter(Boolean).map((n) => ` · ${n}`)}</li>
+        ))}
+        {data?.promises.map((p) => <li key={p.id}>Hẹn bù {p.minutes} phút vào {fmtDateTime(p.toStart)}: {PROMISE_STATUS[p.status][0].toLowerCase()}{p.doneMinutes && ` ${p.doneMinutes} phút`}</li>)}
+      </ul>
     </div>
   );
 }
@@ -172,7 +201,7 @@ function SupportTools({ data, onDone }: { data: CaseDetail; onDone: () => Promis
           <form className="grid gap-1.5 border-t pt-2" onSubmit={(e) => { e.preventDefault(); if (outcome) void post("proposal", { outcome, reason }); }}>
             <span className="font-medium">Đề xuất kết luận cho admin</span>
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Đề xuất kết luận">
-              {(Object.keys(OUTCOME_LABEL) as CaseOutcome[]).map((o) => (
+              {outcomesOf(c.kind).map((o) => (
                 <Button key={o} type="button" size="sm" variant={o === outcome ? "default" : "outline"} aria-pressed={o === outcome} onClick={() => setOutcome(o)}>
                   {outcomeLabel(c.kind, o)}
                 </Button>

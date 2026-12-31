@@ -35,6 +35,7 @@ import vn.giasu.booking.makeup.Incidents;
 import vn.giasu.booking.money.MoneyOutcomes;
 import vn.giasu.booking.plans.Plans.Session;
 import vn.giasu.booking.plans.Plans;
+import vn.giasu.booking.reports.Reports;
 import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
 
@@ -56,7 +57,8 @@ class SessionController {
     enum ContactChannel { PHONE, MESSAGE, EMAIL, OTHER }
     /** contactChannel, contactedAt: how and when the tutor tried to reach the learner; without them the absence is never confirmed by itself. */
     record AbsentRequest(@NotBlank @Size(max = 1000) String reason, ContactChannel contactChannel, OffsetDateTime contactedAt) {}
-    record CompleteRequest(Party earlyEndBy, @Size(max = 1000) String earlyEndNote) {}
+    /** report: may come later (PUT .../report), but without one the session is never accepted by itself. */
+    record CompleteRequest(Party earlyEndBy, @Size(max = 1000) String earlyEndNote, @Valid Reports.Draft report) {}
     enum PlaceProblem { NOT_FOUND, UNSAFE }
     record PlaceProblemRequest(@NotNull PlaceProblem problem, @NotBlank @Size(max = 1000) String note) {}
     record MeetLinkRequest(@NotBlank @Size(max = 500) @Pattern(regexp = "https://\\S+", message = "phải là link https") String meetLink) {}
@@ -69,9 +71,11 @@ class SessionController {
     private final MoneyOutcomes money;
     private final Deadlines deadlines;
     private final Checks checks;
+    private final Reports reports;
 
     SessionController(JdbcClient jdbc, Plans plans, Notifier notifier, Cases cases, Incidents incidents, MoneyOutcomes money, Deadlines deadlines,
-                      Checks checks) {
+                      Checks checks, Reports reports) {
+        this.reports = reports;
         this.deadlines = deadlines;
         this.checks = checks;
         this.incidents = incidents;
@@ -187,6 +191,7 @@ class SessionController {
                 UPDATE sessions SET status = 'COMPLETED_PENDING_CONFIRM', completed_at = app_now(),
                     early_end_by = ?, early_end_note = ?, updated_at = app_now() WHERE id = ?""")
                 .params(early ? r.earlyEndBy().name() : null, early ? note : null, id).update();
+        if (r != null && r.report() != null) reports.write(plans.session(id, false), r.report(), s.tutorId());
         deadlines.confirm(s);
         return plans.session(id, false);
     }

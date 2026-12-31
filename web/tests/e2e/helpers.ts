@@ -82,11 +82,11 @@ export const advance = async (to: number) => call<{ steps: number; emailsWaiting
 /** The date in Vietnam, some days from the demo's today. */
 export const dayIn = async (days: number) => new Date(await now() + days * 86_400_000 + 7 * 3_600_000).toISOString().slice(0, 10);
 
-/** A period the tutor has accepted, not paid yet. */
-export async function proposed(learner: User, tutor: User, more: object = {}): Promise<string> {
-  const startDate = await dayIn(3);
+/** A period the tutor has accepted, not paid yet. startDate: needed when a service is down, because the demo clock asks all of them. */
+export async function proposed(learner: User, tutor: User, more: object = {}, startDate?: string): Promise<string> {
+  startDate ??= await dayIn(3);
   const preferredSlots = [{ dayOfWeek: new Date(`${startDate}T00:00:00Z`).getUTCDay() || 7, startTime: "09:00" }];
-  const { id } = await call(learner, "POST", "/bookings/plans", {
+  const { plan: { id } } = await call(learner, "POST", "/bookings/plans", {
     tutorId: tutor.id, subjectCode: "TOAN", levelCode: "THPT", mode: "ONLINE", sessionsPerWeek: 1, startDate, weeks: 4, preferredSlots, ...more,
   });
   await call(tutor, "POST", `/bookings/plans/${id}/propose`, { slots: preferredSlots });
@@ -107,4 +107,6 @@ export async function signIn(page: Page, login: string): Promise<void> {
   await page.getByRole("textbox", { name: "Mật khẩu" }).fill(PASSWORD);
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
   await expect(page).not.toHaveURL(/login/);
+  // The clock bar reloads the page once when it learns of a shift; a navigation before that would be lost.
+  await page.waitForLoadState("networkidle");
 }

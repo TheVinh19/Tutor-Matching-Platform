@@ -57,6 +57,7 @@ export const LOOK: Record<Exclude<SessionStatus, "RELEASED">, Look> = {
   DISPUTED: { group: "cho-xu-ly", style: "trouble", label: "Đang xử lý khiếu nại" },
   TUTOR_ABSENT_REPORTED: { group: "cho-xu-ly", style: "trouble", label: "Đang xử lý khiếu nại" },
   CONFIRMED: { group: "da-hoc", style: "done", label: "Đã học" },
+  PARTIAL_REFUND: { group: "da-hoc", style: "done", label: "Đã học, hoàn một phần" },
   CANCELLED: { group: "da-huy", style: "off", label: "Đã hủy" },
   FAILED_TUTOR: { group: "da-huy", style: "off", label: "Không diễn ra" },
   LEARNER_ABSENT: { group: "da-huy", style: "off", label: "Học sinh vắng" },
