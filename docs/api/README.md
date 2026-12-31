@@ -71,7 +71,7 @@ Mỗi quyết định duyệt ghi một sự kiện `REVIEW_DECIDED {tutorId,ite
 | GET | `/api/v1/tutors/photos/{id}` | công khai nếu hồ sơ APPROVED đang dùng | Ảnh khác chỉ chủ ảnh và ADMIN xem được, người khác nhận 404 |
 | POST | `/api/v1/tutors/admin/revisions/{id}/approve` · `/reject` | ADMIN | reject cần `{reason}`. Duyệt đúng bản đã đọc: bản đã bị thay, thu hồi hoặc xử lý → `409 REVISION_CHANGED` |
 | POST | `/api/v1/tutors/me/profile/submit` | TUTOR | DRAFT/REJECTED → PENDING; cần ≥1 môn (`400 PROFILE_INCOMPLETE`) và phạm vi dạy nếu không chỉ online (`400 TRAVEL_RANGE_NOT_SET`) |
-| GET | `/api/v1/tutors/admin/profiles?status=PENDING` | ADMIN | |
+| GET | `/api/v1/tutors/admin/profiles?view=TODO&name=&page=0&size=20` | ADMIN | `{items,page,size,total}`, mỗi dòng `{accountId,fullName,status,submittedAt,subjects,newItems}`. `view`: `TODO` (chờ duyệt và có mục mới), `NEW_ITEMS` (đã duyệt, còn bản sửa, môn, video hoặc minh chứng chờ duyệt; chi tiết ở `/admin/profiles/{id}/extras`), `DRAFT`, `PENDING`, `APPROVED`, `REJECTED`. `size` tối đa 50 |
 | GET | `/api/v1/tutors/admin/profiles/{id}` | ADMIN | `{profile,history,revision}`: hồ sơ đang công khai, lịch sử duyệt, bản sửa đang chờ (nếu có) |
 | POST | `/api/v1/tutors/admin/profiles/{id}/approve` | ADMIN | body tùy chọn `{note}`; chỉ PENDING |
 | POST | `/api/v1/tutors/admin/profiles/{id}/reject` | ADMIN | `{reason}` bắt buộc |
@@ -96,7 +96,6 @@ Mỗi quyết định duyệt ghi một sự kiện `REVIEW_DECIDED {tutorId,ite
 | POST | `/api/v1/tutors/me/videos` | TUTOR | `{url,title,subjectCode,levelCode}` link YouTube; môn/cấp phải đã khai (`400 SUBJECT_NOT_DECLARED`); tối đa 3 chưa bị từ chối (`409 VIDEO_LIMIT`). `PUT .../{id}` sửa hoặc thay video, luôn về chờ duyệt (`409 INVALID_STATUS` nếu video đang được admin duyệt) |
 | POST | `/api/v1/tutors/me/subjects` | TUTOR (hồ sơ APPROVED) | `{subjectCode,levelCode}` → chờ duyệt riêng; được duyệt ngay nếu đã có cấp cao hơn của môn (`409 SUBJECT_EXISTS`) |
 | POST | `/api/v1/tutors/me/evidence` | TUTOR | `{kind: DEGREE\|EXPERIENCE, title, url, note?, subjectCodes[]}`; chỉ `title` được công khai. `PUT .../{id}` gửi lại minh chứng bị yêu cầu sửa |
-| GET | `/api/v1/tutors/admin/review-queue` | ADMIN | hồ sơ đã duyệt còn bản sửa, môn, video hoặc minh chứng chờ duyệt (chi tiết: `/admin/profiles/{id}/extras`) |
 | POST | `/api/v1/tutors/admin/videos/{id}/approve` · `/reject` | ADMIN | reject cần `{reason}` |
 | POST | `/api/v1/tutors/admin/evidence/{id}/approve` · `/reject` | ADMIN | reject cần `{reason}`; không duyệt được khi thiếu tiêu đề hoặc môn (`409 EVIDENCE_INCOMPLETE`) |
 | GET | `/api/v1/tutors/admin/profiles/{id}/decisions` | ADMIN | mọi quyết định theo mục, mới nhất trước: `{itemType,itemId,status,reason,actorEmail,createdAt}`, `itemType` là SUBJECT, EVIDENCE, VIDEO hoặc REVISION |
@@ -114,7 +113,7 @@ Mỗi quyết định duyệt ghi một sự kiện `REVIEW_DECIDED {tutorId,ite
 | `EXPERIENCE` | Nhiều buổi `CONFIRMED` nhất từ trước đến nay | `tutor_stats.taught_sessions` |
 | `RANK_DESC`, `RANK_ASC` | Hạng cao đến thấp, thấp đến cao | `tutor_profiles.rank` |
 
-`tutor_stats` được chép từ booking-service qua `exp-sources` khoảng 10 phút một lần, nên `POPULAR` và `EXPERIENCE` có thể trễ chừng đó.
+`tutor_stats` được chép từ booking-service qua `exp-sources` khoảng 10 phút một lần cho các gia sư có thay đổi (`internal/tutors/changed`), mỗi ngày một lần cho mọi gia sư, nên `POPULAR` và `EXPERIENCE` có thể trễ chừng đó.
 
 Trang `/tutors` luôn gửi `sort`, mặc định `POPULAR`. URL có giá trị lạ được đưa về `POPULAR`. Không có sắp xếp theo độ phù hợp: việc đó thuộc API gợi ý bên dưới.
 
@@ -245,6 +244,7 @@ Tạo kế hoạch (cả gia hạn) trả `409 LEARNER_RESTRICTED` khi người 
 | POST | `/api/v1/bookings/internal/cases/statuses` | SERVICE | `{caseIds ≤100}` → `[{id,status}]` |
 | POST | `/api/v1/bookings/internal/support/plans/settled` | SERVICE | `{planIds ≤100}` → `[{planId,settledAt}]`: mốc muộn hơn giữa đóng kỳ và kết luận vụ việc gần nhất. Kỳ còn chạy hoặc còn vụ việc chưa kết luận thì không có trong kết quả |
 | POST | `/api/v1/bookings/internal/money-outcomes` | SERVICE | `{subjects:[{id,version}]}` → các kết quả tiền mới hơn version đã biết của buổi hoặc khoản phạt. payment đọc trước khi chốt kỳ và trước khi chi |
+| GET | `/api/v1/bookings/internal/tutors/changed?since=` | SERVICE | id các gia sư có kỳ, buổi hoặc vụ việc được ghi từ lúc đó |
 | POST | `/api/v1/bookings/internal/tutors/{tutorId}/exp-sources` | SERVICE | `{excluded,reviewing}` là id các kỳ đã xác nhận gian lận và đang xác minh. Trả sự kiện EXP (+10 buổi CONFIRMED bắt đầu đúng phút, +30 kỳ HOAN_TAT_NGHIA_VU, +50 gia hạn hợp lệ, mỗi sự kiện một `key`), số liệu xét Hạng và `stats.recentLearners` (người học khác nhau có buổi CONFIRMED trong 90 ngày, dùng cho `sort=POPULAR`). Kỳ thử và kỳ `excluded` không có trong đó. `frozen`: khóa sự kiện của các kỳ `reviewing`, sổ EXP không cộng cũng không trừ |
 
 Job mỗi 60 giây: kế hoạch PROPOSED quá hạn giữ → EXPIRED (buổi HELD → RELEASED); buổi chờ xác nhận quá 24h và có `startedAt` → CONFIRMED (`autoConfirmed`); LEARNER_ABSENT_PENDING quá hạn → LEARNER_ABSENT; CANCEL_REPORTED quá `cancelDeadline` → CANCELLED; đề nghị đổi giờ quá hạn → EXPIRED; nhắc buổi học trước 60 và 30 phút; nhắc gia hạn khi kỳ CONFIRMED còn ≤ 14 ngày.

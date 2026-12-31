@@ -70,6 +70,12 @@ public class FraudFlags {
         return new Held(reviewing, confirmed);
     }
 
+    /** Those of the tutors with signs still being looked into. */
+    public Set<UUID> reviewingAmong(Collection<UUID> tutorIds) {
+        if (tutorIds.isEmpty()) return Set.of();
+        return jdbc.sql("SELECT DISTINCT tutor_id FROM fraud_flags WHERE tutor_id IN (:ids) AND status = 'REVIEWING'").param("ids", tutorIds).query(UUID.class).set();
+    }
+
     public boolean reviewing(UUID tutorId) {
         return jdbc.sql("SELECT EXISTS (SELECT 1 FROM fraud_flags WHERE tutor_id = ? AND status = 'REVIEWING')").param(tutorId).query(Boolean.class).single();
     }

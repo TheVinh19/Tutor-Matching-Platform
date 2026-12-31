@@ -174,12 +174,6 @@ class ProfileExtrasController {
                 .param(accountId).query(ItemDecision.class).list();
     }
 
-    @GetMapping("/api/v1/tutors/admin/review-queue")
-    @PreAuthorize("hasRole('ADMIN')")
-    List<Profile> queue() {
-        return store.findWithPendingItems();
-    }
-
     @PostMapping("/api/v1/tutors/admin/evidence/{id}/approve")
     @PreAuthorize("hasRole('ADMIN')")
     @Transactional

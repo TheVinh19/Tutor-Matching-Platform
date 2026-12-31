@@ -140,27 +140,27 @@ Trạng thái: **Đạt**, **Không đạt**, **Chưa chạy**, **Chờ người
 
 | # | Mục | Trạng thái | Bằng chứng |
 |---|---|---|---|
-| 11.01 | Kiểm thử riêng chế độ mô phỏng và nhà cung cấp AI thật đã cấu hình, dùng dữ liệu thử không chứa thông tin riêng tư. | Chưa chạy |  |
-| 11.02 | Đo độ chính xác của chatbot bằng bộ câu hỏi mẫu, đối chiếu nội dung và nguồn FAQ hoặc quy định. | Chưa chạy |  |
-| 11.03 | Thử câu ngoài phạm vi, thiếu dữ liệu và câu trả lời không chắc chắn. Kiểm tra đề nghị chuyển CSKH và bước người dùng xác nhận. | Chưa chạy |  |
-| 11.04 | Kiểm tra câu hỏi, đáp án và lời giải AI sinh sai. Đảm bảo bản nháp chưa duyệt không xuất hiện trong đề chính thức. | Chưa chạy |  |
-| 11.05 | Kiểm tra lọc dữ liệu cá nhân, thanh toán và bằng chứng trước khi gửi cho nhà cung cấp. | Chưa chạy |  |
-| 11.06 | Kiểm tra giới hạn lượt, trần chi phí, tắt AI, mất kết nối và phản hồi quá hạn. | Chưa chạy |  |
-| 11.07 | Thử mất mạng, tải lại trang, hết giờ và nộp đồng thời khi thi. Đối chiếu câu trả lời, điểm số và số lần nộp. | Chưa chạy |  |
-| 11.08 | Kiểm tra so sánh đầu kỳ và cuối kỳ theo chủ đề, lịch sử điểm qua nhiều lần gia hạn và quyền truy cập kết quả. | Chưa chạy |  |
+| 11.01 | Kiểm thử riêng chế độ mô phỏng và nhà cung cấp AI thật đã cấu hình, dùng dữ liệu thử không chứa thông tin riêng tư. | Chờ người dùng | Chế độ mô phỏng: 213 test của ai-service đạt. Nhà cung cấp thật cần bạn chọn khóa và mức chi |
+| 11.02 | Đo độ chính xác của chatbot bằng bộ câu hỏi mẫu, đối chiếu nội dung và nguồn FAQ hoặc quy định. | Đạt | `RetrieverEvalTest` 62 câu: có nguồn 39/39, thiếu dữ liệu 8/9, ngoài phạm vi 14/14. Câu sai: "Hai anh em học chung một tài khoản được không?" bị trả lời bằng `POL-PAY`. Đo với bộ tìm nguồn và AI mô phỏng, chưa đo với AI thật |
+| 11.03 | Thử câu ngoài phạm vi, thiếu dữ liệu và câu trả lời không chắc chắn. Kiểm tra đề nghị chuyển CSKH và bước người dùng xác nhận. | Đạt | `AiApiPostgresTest` `answersWithSourceOrSaysItHasNoDataAndEscalatesOnce`, `aQuestionAboutSomethingElseIsRefusedAndCannotBecomeATicket` |
+| 11.04 | Kiểm tra câu hỏi, đáp án và lời giải AI sinh sai. Đảm bảo bản nháp chưa duyệt không xuất hiện trong đề chính thức. | Đạt | `QuestionCheckTest`; `GeneratePostgresTest.practiceQuestionsAreSolvedAgainAndOnlyTheOnesThatAgreeAreKept`; `AiTaskPostgresTest.anEmptyDraftGetsTheQuestionsAtOnceAndTheyMustBeRead`; `AssignPostgresTest.refusesAWrongPeriodAnOldRevisionAndAnUnfinishedDraft` |
+| 11.05 | Kiểm tra lọc dữ liệu cá nhân, thanh toán và bằng chứng trước khi gửi cho nhà cung cấp. | Đạt | `PiiMaskerTest`; `AiApiPostgresTest` `personalDataIsHiddenFromTheModelAndTheLog`; `SupportPostgresTest.personalDetailsAreHiddenFromEveryProviderAndTheLog` |
+| 11.06 | Kiểm tra giới hạn lượt, trần chi phí, tắt AI, mất kết nối và phản hồi quá hạn. | Đạt | `AiLimitsPostgresTest`; `AiCostPostgresTest.theLimitOfADayStopsTheRealProviderOnly`; `AiApiPostgresTest` `turnedOffAiLeavesTheSourcesToAnswer`; `RoutingAiClientTest.aSlowProviderIsNotWaitedForLongerThanTheCallAllows`; `AiTaskPostgresTest.anAnswerAfterFiveMinutesIsDropped…` |
+| 11.07 | Thử mất mạng, tải lại trang, hết giờ và nộp đồng thời khi thi. Đối chiếu câu trả lời, điểm số và số lần nộp. | Đạt | `exams.spec.ts` trên trình duyệt: mất mạng, tải lại, hai tab cùng nộp, hết giờ; `AttemptPostgresTest.submittingByHandAndByTheJobAtTheSameTimeGradesOnce` |
+| 11.08 | Kiểm tra so sánh đầu kỳ và cuối kỳ theo chủ đề, lịch sử điểm qua nhiều lần gia hạn và quyền truy cập kết quả. | Đạt | `ComparePostgresTest`; `AssessmentApiPostgresTest.gradebookFollowsTheRenewalChain…` (3 kỳ nối tiếp); người ngoài bị từ chối trong `exams.spec.ts` |
 
 ### 12. Nghiệm thu chăm sóc khách hàng — Cao
 
 | # | Mục | Trạng thái | Bằng chứng |
 |---|---|---|---|
-| 12.01 | Kiểm tra vòng đời phiếu từ tạo mới, tiếp nhận, chờ phản hồi đến giải quyết, mở lại và đóng tự động theo thiết kế CSKH. | Chưa chạy |  |
-| 12.02 | Kiểm tra hội thoại trực tuyến và khi một bên ngoại tuyến, lịch sử tin nhắn và thông báo chưa đọc. | Chưa chạy |  |
-| 12.03 | Kiểm tra phân công, tiếp nhận, chuyển nhân viên và quyền xem sau khi chuyển. | Chưa chạy |  |
-| 12.04 | Chuyển phiếu thành vụ việc, kiểm tra liên kết hai chiều và đồng bộ trạng thái khi có kết luận hoặc kháng nghị. | Chưa chạy |  |
-| 12.05 | Kiểm tra CSKH ghi liên hệ và đề xuất kết luận, admin phê duyệt. Đảm bảo CSKH không tự quyết định tiền, vi phạm hoặc Hạng. | Chưa chạy |  |
-| 12.06 | Kiểm tra tải lên, quyền truy cập và thời hạn lưu tệp đính kèm. | Chưa chạy |  |
-| 12.07 | Kiểm tra tạo, duyệt, cập nhật FAQ và nguồn trả lời của trợ lý AI. | Chưa chạy |  |
-| 12.08 | Đối chiếu báo cáo nhóm vấn đề, thời gian phản hồi, tình trạng quá hạn và đánh giá sau hỗ trợ. | Chưa chạy |  |
+| 12.01 | Kiểm tra vòng đời phiếu từ tạo mới, tiếp nhận, chờ phản hồi đến giải quyết, mở lại và đóng tự động theo thiết kế CSKH. | Đạt | `CareApiPostgresTest` `oneConversationFromFirstMessageToRating`, `silenceResolvesAndThenClosesARequest`; `support.spec.ts` |
+| 12.02 | Kiểm tra hội thoại trực tuyến và khi một bên ngoại tuyến, lịch sử tin nhắn và thông báo chưa đọc. | Đạt | `support.spec.ts`: hai trình duyệt cùng lúc, gửi khi mất mạng không mất và không trùng, số chưa đọc về 0 sau khi mở |
+| 12.03 | Kiểm tra phân công, tiếp nhận, chuyển nhân viên và quyền xem sau khi chuyển. | Đạt | `CareApiPostgresTest` `queueGoesByPriorityThenTimeAndOnlyOneTakesARequest`, `takenOverOnlyFromSomebodyGoneForTenMinutes`, `staffReadTheirOwnFiguresAndTheAdminEverybodys` |
+| 12.04 | Chuyển phiếu thành vụ việc, kiểm tra liên kết hai chiều và đồng bộ trạng thái khi có kết luận hoặc kháng nghị. | Đạt | `CareApiPostgresTest.caseOpensOnlyWithTheTextTheAuthorAgreedTo`, `support.spec.ts` |
+| 12.05 | Kiểm tra CSKH ghi liên hệ và đề xuất kết luận, admin phê duyệt. Đảm bảo CSKH không tự quyết định tiền, vi phạm hoặc Hạng. | Đạt | `BookingApiPostgresTest` `supportTakesInCasesAndProposesButOnlyAdminDecides`, `supportProposesStrikesThatCountOnlyAfterAdminApproval` |
+| 12.06 | Kiểm tra tải lên, quyền truy cập và thời hạn lưu tệp đính kèm. | Đạt | `CareApiPostgresTest` `filesArePrivateCheckedAndLimited`, `filesLoseTheirContentNinetyDaysAfterEverythingIsOver` |
+| 12.07 | Kiểm tra tạo, duyệt, cập nhật FAQ và nguồn trả lời của trợ lý AI. | Đạt | `CareApiPostgresTest` `faqFeedsTheAssistantAndGapsComeBack`; `AiApiPostgresTest` `answersWithSource…` dẫn đúng FAQ |
+| 12.08 | Đối chiếu báo cáo nhóm vấn đề, thời gian phản hồi, tình trạng quá hạn và đánh giá sau hỗ trợ. | Đạt | `CareApiPostgresTest` `reportsCountWhatHappened`, `staffReadTheirOwnFigures…` (số tính tay từ dữ liệu gốc) |
 
 ### 13. Kiểm thử E2E toàn hệ thống — Rất cao
 
@@ -179,12 +179,12 @@ Trạng thái: **Đạt**, **Không đạt**, **Chưa chạy**, **Chờ người
 
 | # | Mục | Trạng thái | Bằng chứng |
 |---|---|---|---|
-| 14.01 | Đo thời gian phản hồi API, số truy vấn và dung lượng phản hồi với tập dữ liệu nhỏ và lớn. | Chưa chạy |  |
-| 14.02 | Phân trang và lọc hồ sơ ở backend thay vì tải toàn bộ danh sách cho màn hình duyệt hồ sơ. | Chưa chạy |  |
-| 14.03 | Rà soát truy vấn kế hoạch và buổi học trong PlanCards, hạn chế tải lịch sử không cần thiết. | Chưa chạy |  |
-| 14.04 | Tối ưu ExpSyncJob để ưu tiên dữ liệu thay đổi thay vì gọi booking lần lượt cho toàn bộ gia sư mỗi 10 phút. | Chưa chạy |  |
-| 14.05 | Kiểm tra truy vấn chậm, truy vấn lặp và index. So sánh kết quả trước và sau tối ưu. | Chưa chạy |  |
-| 14.06 | Kiểm thử tải đồng thời trên môi trường thử nghiệm, theo dõi CPU và RAM của toàn bộ stack và đo lại trên VPS thử nghiệm. | Chưa chạy |  |
+| 14.01 | Đo thời gian phản hồi API, số truy vấn và dung lượng phản hồi với tập dữ liệu nhỏ và lớn. | Đạt | `docs/acceptance/performance.md`: p50/p95, số truy vấn, dung lượng với dữ liệu nhỏ và lớn |
+| 14.02 | Phân trang và lọc hồ sơ ở backend thay vì tải toàn bộ danh sách cho màn hình duyệt hồ sơ. | Đạt | `GET /tutors/admin/profiles?view=&name=&page=`; `TutorApiPostgresTest.adminQueueIsPagedAndFoundByName`; 1.650 KB → 5,6 KB |
+| 14.03 | Rà soát truy vấn kế hoạch và buổi học trong PlanCards, hạn chế tải lịch sử không cần thiết. | Đạt | `PlanCards` đếm buổi trong SQL, chỉ đọc 7 ngày cuối mỗi kỳ và buổi sắp tới; chưa phân trang kỳ đã đóng, lý do trong `docs/acceptance/performance.md` |
+| 14.04 | Tối ưu ExpSyncJob để ưu tiên dữ liệu thay đổi thay vì gọi booking lần lượt cho toàn bộ gia sư mỗi 10 phút. | Đạt | `ExpSyncJob.syncChanged`, `TutorApiPostgresTest.syncAsksOnlyForTutorsWithChanges`; đồng bộ đủ mỗi ngày |
+| 14.05 | Kiểm tra truy vấn chậm, truy vấn lặp và index. So sánh kết quả trước và sau tối ưu. | Đạt | Xét Hạng 1.357 ms → 83 ms; không cần thêm index, số đo trong `docs/acceptance/performance.md` |
+| 14.06 | Kiểm thử tải đồng thời trên môi trường thử nghiệm, theo dõi CPU và RAM của toàn bộ stack và đo lại trên VPS thử nghiệm. | Chờ người dùng | Đã thử tải 10, 50, 100 người trên máy phát triển (`docs/acceptance/performance.md`). Chưa đo trên VPS |
 | 14.07 | Đối chiếu quyền của LEARNER, TUTOR, SUPPORT và ADMIN. Kiểm tra JWT, vai trò và quyền sở hữu dữ liệu tại từng service. | Chưa chạy |  |
 | 14.08 | Kiểm tra đăng nhập, đăng xuất, phiên hết hạn và quyền truy cập sau khi tài khoản bị hạn chế. | Chưa chạy |  |
 | 14.09 | Kiểm tra quyền xem ảnh, địa chỉ, thông tin liên hệ, tài liệu, bằng chứng và thông tin nhận tiền. | Chưa chạy |  |

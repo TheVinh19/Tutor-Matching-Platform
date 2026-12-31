@@ -380,6 +380,8 @@ export type DraftConfig = {
 };
 export type DraftView = { draft: Draft; questions: DraftQuestion[] };
 export type DraftSummary = Omit<Draft, "instructions" | "config" | "createdAt"> & { questionCount: number };
+/** newItems: approved, with something sent since that still waits for a decision. */
+export type ProfileQueueRow = Pick<TutorProfile, "accountId" | "fullName" | "status" | "submittedAt" | "subjects"> & { newItems: boolean };
 export type Page<T> = { items: T[]; page: number; size: number; total: number };
 /** questionId and position are null for a problem of the whole draft. */
 export type DraftIssue = { questionId: string | null; position: number | null; level: "ERROR" | "WARNING"; code: string; message: string };

@@ -7,12 +7,15 @@ import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -75,6 +78,16 @@ class ExpSourcesController {
                 .param("t", tutorId).param("agreed", Plans.AGREED).query(PaidPlan.class).list();
         List<UUID> tests = jdbc.sql("SELECT id FROM plans WHERE tutor_id = ? AND is_test").param(tutorId).query(UUID.class).list();
         return new Sources(events, stats, frozen, plans, tests);
+    }
+
+    /** Tutors with a period, lesson or case written since then: the only ones whose facts can differ. */
+    @GetMapping("/api/v1/bookings/internal/tutors/changed")
+    List<UUID> changed(@RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime since) {
+        return jdbc.sql("""
+                SELECT tutor_id FROM plans WHERE updated_at >= :since
+                UNION SELECT tutor_id FROM sessions WHERE updated_at >= :since
+                UNION SELECT p.tutor_id FROM cases c JOIN plans p ON p.id = c.plan_id WHERE c.updated_at >= :since""")
+                .param("since", since).query(UUID.class).list();
     }
 
     private JdbcClient.StatementSpec counted(String select, UUID tutorId, SourcesRequest r) {

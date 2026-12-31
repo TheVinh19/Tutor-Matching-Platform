@@ -164,8 +164,8 @@ class TutorApiPostgresTest {
         call(put("/api/v1/tutors/me/profile"), tutor, "TUTOR", profileJson("OFFLINE", subjects))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PROFILE_LOCKED"));
         call(get("/api/v1/tutors/" + tutor), null, null, null).andExpect(status().isNotFound());
-        call(get("/api/v1/tutors/admin/profiles"), admin, "ADMIN", null)
-                .andExpect(jsonPath("$[*].accountId", hasItem(tutor.toString())));
+        call(get("/api/v1/tutors/admin/profiles?view=PENDING&size=50"), admin, "ADMIN", null)
+                .andExpect(jsonPath("$.items[*].accountId", hasItem(tutor.toString())));
 
         call(post("/api/v1/tutors/admin/profiles/" + tutor + "/approve"), UUID.randomUUID(), "LEARNER", null).andExpect(status().isForbidden());
         approveDeclaredSubjects(tutor, subjects);
@@ -442,6 +442,46 @@ class TutorApiPostgresTest {
 
     static final String TOAN = "{\"subjectCode\":\"TOAN\",\"levelCode\":\"THCS\"}";
 
+    @Autowired vn.giasu.tutor.experience.ExpSyncJob syncJob;
+
+    /** After one round over everybody, only the tutors booking names are asked for again. */
+    @Test
+    void syncAsksOnlyForTutorsWithChanges() throws Exception {
+        UUID changed = approvedTutor("ONLINE", TOAN), quiet = approvedTutor("ONLINE", TOAN);
+        syncJob.syncAll();
+        when(booking.changedTutors(any())).thenReturn(List.of(changed));
+        org.mockito.Mockito.clearInvocations(booking);
+        when(booking.expSources(eq(changed), any(), any())).thenReturn(sources(List.of(event("session:x", "SESSION_ON_TIME", 10)), 1, 0, 0, 0, 0));
+        syncJob.syncChanged();
+        verify(booking, never()).expSources(eq(quiet), any(), any());
+        assertEquals(10, jdbc.sql("SELECT sum(points)::int FROM exp_ledger WHERE tutor_id = ?").param(changed).query(Integer.class).single());
+
+        // Booking fails half way: the next run asks from the same moment again, so nothing is lost.
+        var since = org.mockito.ArgumentCaptor.forClass(Instant.class);
+        when(booking.expSources(eq(changed), any(), any())).thenThrow(new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "BOOKING_UNAVAILABLE", "x"));
+        syncJob.syncChanged();
+        syncJob.syncChanged();
+        verify(booking, org.mockito.Mockito.times(3)).changedTutors(since.capture());
+        assertEquals(since.getAllValues().get(1), since.getAllValues().get(2));
+        org.mockito.Mockito.doReturn(sources(List.of(), 0, 0, 0, 0, 0)).when(booking).expSources(eq(changed), any(), any());
+    }
+
+    @Test
+    void adminQueueIsPagedAndFoundByName() throws Exception {
+        String name = "Đỗ Ánh " + UUID.randomUUID().toString().substring(0, 8);
+        for (int i = 0; i < 3; i++) {
+            UUID tutor = approvedTutor("ONLINE", TOAN);
+            jdbc.sql("UPDATE tutor_profiles SET full_name = ? WHERE account_id = ?").params(name + " " + i, tutor).update();
+        }
+        String list = "/api/v1/tutors/admin/profiles?view=APPROVED&size=2&name={name}&page=";
+        call(get(list + 0, name.toUpperCase()), admin, "ADMIN", null).andExpect(jsonPath("$.total").value(3))
+                .andExpect(jsonPath("$.items[*].fullName", is(List.of(name + " 0", name + " 1")))).andExpect(jsonPath("$.items[0].subjects[0].subjectCode").value("TOAN"));
+        call(get(list + 1, name), admin, "ADMIN", null).andExpect(jsonPath("$.items[*].fullName", is(List.of(name + " 2"))));
+        call(get(list + 0, "%"), admin, "ADMIN", null).andExpect(jsonPath("$.total").value(0)); // plain text, not a pattern
+        call(get(list + 0, name), UUID.randomUUID(), "SUPPORT", null).andExpect(status().isForbidden());
+        call(get("/api/v1/tutors/admin/profiles?size=51"), admin, "ADMIN", null).andExpect(status().isBadRequest());
+    }
+
     @Test
     void reversedDecisionTakesExpBackOnce() throws Exception {
         UUID tutor = approvedTutor("ONLINE", TOAN);
@@ -684,7 +724,7 @@ class TutorApiPostgresTest {
         String video = JsonPath.read(call(get("/api/v1/tutors/me/extras"), tutor, "TUTOR", null).andReturn().getResponse().getContentAsString(), "$.videos[0].id");
         call(post("/api/v1/tutors/admin/videos/" + video + "/reject"), admin, "ADMIN", "{\"reason\":\"Không thấy giảng\"}")
                 .andExpect(jsonPath("$.videos[0].status").value("REJECTED"));
-        call(get("/api/v1/tutors/admin/review-queue"), admin, "ADMIN", null).andExpect(jsonPath("$[*].accountId", hasItem(tutor.toString())));
+        call(get("/api/v1/tutors/admin/profiles?view=NEW_ITEMS&size=50"), admin, "ADMIN", null).andExpect(jsonPath("$.items[*].accountId", hasItem(tutor.toString())));
         List<String> pending = JsonPath.read(call(get("/api/v1/tutors/admin/profiles/" + tutor + "/extras"), admin, "ADMIN", null).andReturn().getResponse().getContentAsString(),
                 "$.videos[?(@.status == 'PENDING')].id");
         String second = pending.get(0);
@@ -1095,7 +1135,7 @@ class TutorApiPostgresTest {
         publicPage(tutor).andExpect(jsonPath("$.bio").value("Giới thiệu")).andExpect(jsonPath("$.education").value(""));
         call(get("/api/v1/tutors/search?subjects=SINH&size=50"), null, null, null).andExpect(jsonPath("$.items[*].accountId", hasItem(tutor.toString())))
                 .andExpect(jsonPath("$.items[*].bio", not(hasItem("Bản một"))));
-        call(get("/api/v1/tutors/admin/review-queue"), admin, "ADMIN", null).andExpect(jsonPath("$[*].accountId", hasItem(tutor.toString())));
+        call(get("/api/v1/tutors/admin/profiles?view=NEW_ITEMS&size=50"), admin, "ADMIN", null).andExpect(jsonPath("$.items[*].accountId", hasItem(tutor.toString())));
         call(get("/api/v1/tutors/me/profile"), tutor, "TUTOR", null).andExpect(jsonPath("$.status").value("APPROVED")).andExpect(jsonPath("$.publicVisible").value(true))
                 .andExpect(jsonPath("$.bio").value("Giới thiệu")).andExpect(jsonPath("$.revision.status").value("PENDING")).andExpect(jsonPath("$.revision.content.bio").value("Bản một"));
 

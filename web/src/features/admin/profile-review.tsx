@@ -1,17 +1,18 @@
 "use client";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Empty, ErrorBox, NativeSelect, PageTitle, Skeleton, StatusBadge } from "@/components/common";
 import { PROFILE_STATUS } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { fmtDate } from "@/lib/api";
+import { cn } from "@/lib/utils";
 import { useCatalog } from "@/features/tutors/catalog";
 import { groupSubjects } from "@/features/tutors/subject-groups";
-import type { ProfileExtras, ProfileStatus, TutorProfile } from "@/types/api";
+import type { Page, ProfileExtras, ProfileQueueRow } from "@/types/api";
 
 type Names = ReturnType<typeof useCatalog>;
 /** TODO = everything waiting for a decision. NEW_ITEMS = approved tutors who sent an edit of the profile, a new subject, evidence or video. */
@@ -34,10 +35,12 @@ export function ProfileReview() {
   useEffect(() => {
     if (search.current && search.current !== document.activeElement) search.current.value = q;
   }, [q]);
-  const setFilters = (nextView: View, name: string) => {
+  const page = Math.max(1, Math.trunc(Number(params.get("trang"))) || 1);
+  const setFilters = (nextView: View, name: string, nextPage = 1) => {
     const next = new URLSearchParams();
     if (nextView !== "TODO") next.set("loc", nextView);
     if (name) next.set("ten", name);
+    if (nextPage > 1) next.set("trang", String(nextPage));
     window.history.replaceState(null, "", next.size ? `?${next}` : window.location.pathname);
   };
   return (
@@ -56,21 +59,21 @@ export function ProfileReview() {
         </label>
       </div>
       {/* Remounted per view, so rows of another status never show while loading. */}
-      <Queue key={view} view={view} q={q} back={params.toString()} />
+      <Queue key={view} view={view} q={q} page={page} back={params.toString()} onPage={(p) => { setFilters(view, q, p); window.scrollTo(0, 0); }} />
     </>
   );
 }
 
-function Queue({ view, q, back }: { view: View; q: string; back: string }) {
-  const status: ProfileStatus | null = view === "NEW_ITEMS" ? null : view === "TODO" ? "PENDING" : view;
-  const list = useLoad<TutorProfile[]>(status && `/v1/tutors/admin/profiles?status=${status}`);
-  const fresh = useLoad<TutorProfile[]>("/v1/tutors/admin/review-queue");
+function Queue({ view, q, page, back, onPage }: { view: View; q: string; page: number; back: string; onPage: (page: number) => void }) {
+  const [name, setName] = useState(q.trim());
+  // Not a request for every key.
+  useEffect(() => {
+    const timer = setTimeout(() => setName(q.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [q]);
+  const { data, error, loading, reload } = useLoad<Page<ProfileQueueRow>>(`/v1/tutors/admin/profiles?${new URLSearchParams({ view, name, page: String(page - 1) })}`);
   const names = useCatalog();
-  const error = list.error ?? fresh.error;
-  const loaded = fresh.data !== null && (status === null || list.data !== null) && !names.loading;
-  const name = q.trim().toLocaleLowerCase("vi");
-  const rows = [...(list.data ?? []), ...(view === "TODO" || view === "NEW_ITEMS" ? fresh.data ?? [] : [])]
-    .filter((p) => p.fullName.toLocaleLowerCase("vi").includes(name));
+  const loaded = data !== null && !names.loading;
 
   useEffect(() => {
     const y = sessionStorage.getItem(SCROLL_KEY);
@@ -79,28 +82,29 @@ function Queue({ view, q, back }: { view: View; q: string; back: string }) {
     window.scrollTo(0, Number(y));
   }, [loaded]);
 
-  if (error) return <ErrorBox error={error} onRetry={() => { void list.reload(); void fresh.reload(); }} />;
+  if (error) return <ErrorBox error={error} onRetry={() => void reload()} />;
   if (!loaded) return <div role="status" className="grid gap-2"><span className="sr-only">Đang tải hàng đợi…</span>{[1, 2, 3].map((i) => <Skeleton key={i} className="h-16" />)}</div>;
-  if (rows.length === 0) return <Empty>{name ? "Không có gia sư nào khớp tên này." : view === "TODO" ? "Đã xử lý hết. Không có hồ sơ nào chờ duyệt." : "Không có hồ sơ nào ở trạng thái này."}</Empty>;
+  const { items: rows, total } = data;
+  const pages = Math.max(1, Math.ceil(total / data.size));
+  if (total === 0) return <Empty>{name ? "Không có gia sư nào khớp tên này." : view === "TODO" ? "Đã xử lý hết. Không có hồ sơ nào chờ duyệt." : "Không có hồ sơ nào ở trạng thái này."}</Empty>;
   return (
     <>
-      <p role="status" className="mb-2 text-sm text-muted-foreground">{rows.length} hồ sơ</p>
-      <div className="overflow-hidden rounded-xl bg-white text-sm ring-1 ring-foreground/10">
+      <p role="status" className="mb-2 text-sm text-muted-foreground">{total} hồ sơ</p>
+      <div className={cn("overflow-hidden rounded-xl bg-white text-sm ring-1 ring-foreground/10", loading && "opacity-60")}>
         <div aria-hidden className={`hidden gap-4 border-b bg-muted px-4 py-2 text-xs font-semibold text-muted-foreground md:grid ${COLUMNS}`}>
           <span>Gia sư</span><span>Môn và cấp</span><span>Ngày gửi hồ sơ</span><span>Trạng thái</span><span className="w-20" />
         </div>
         <ul className="divide-y">
           {rows.map((p) => {
-            const isNew = p.status === "APPROVED" && !!fresh.data?.some((x) => x.accountId === p.accountId);
             return (
               <li key={p.accountId} className={`grid items-center gap-x-4 gap-y-1.5 px-4 py-3 ${COLUMNS}`}>
                 <span className="font-semibold text-heading">{p.fullName}</span>
                 <div className="grid min-w-0 gap-0.5">
                   <span>{groupSubjects(p.subjects).map((g) => `${names.subject(g.subjectCode)} · ${names.levels(g.levelCodes)}`).join("; ") || "Chưa có môn"}</span>
-                  {isNew && <NewItems id={p.accountId} names={names} />}
+                  {p.newItems && <NewItems id={p.accountId} names={names} />}
                 </div>
                 <span className="text-muted-foreground"><span className="md:hidden">Gửi hồ sơ </span>{fmtDate(p.submittedAt)}</span>
-                <span className="flex flex-wrap gap-1"><StatusBadge value={PROFILE_STATUS[p.status]} />{isNew && <Badge variant="warning">Có mục mới</Badge>}</span>
+                <span className="flex flex-wrap gap-1"><StatusBadge value={PROFILE_STATUS[p.status]} />{p.newItems && <Badge variant="warning">Có mục mới</Badge>}</span>
                 <Link href={`/admin/profiles/${p.accountId}${back && `?${back}`}`} aria-label={`Mở hồ sơ ${p.fullName}`} className={buttonVariants({ size: "sm", variant: "outline", className: "w-fit border-primary/40 text-primary" })}
                   onClick={() => sessionStorage.setItem(SCROLL_KEY, String(window.scrollY))}>Mở hồ sơ</Link>
               </li>
@@ -108,6 +112,13 @@ function Queue({ view, q, back }: { view: View; q: string; back: string }) {
           })}
         </ul>
       </div>
+      {(pages > 1 || page > 1) && (
+        <nav aria-label="Phân trang" className="mt-3 flex items-center justify-center gap-3 text-sm">
+          <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => onPage(Math.min(page - 1, pages))}>Trang trước</Button>
+          <span className="tabular-nums">Trang {page}/{pages}</span>
+          <Button size="sm" variant="outline" disabled={page >= pages} onClick={() => onPage(page + 1)}>Trang sau</Button>
+        </nav>
+      )}
     </>
   );
 }

@@ -90,21 +90,34 @@ public class ProfileStore {
         return withDetails(jdbc.sql(SELECT + " WHERE account_id IN (:ids)").param("ids", accountIds).query(this::row).list());
     }
 
-    public List<Profile> findByStatus(Status status) {
-        List<Profile> base = jdbc.sql(SELECT + " WHERE status = ? ORDER BY submitted_at NULLS LAST, account_id")
-                .param(status.name()).query(this::row).list();
-        return withDetails(base);
-    }
+    /** TODO: every profile waiting for a decision, sent for the first time or approved with NEW_ITEMS. The others are the statuses. */
+    public enum View { TODO, NEW_ITEMS, DRAFT, PENDING, APPROVED, REJECTED }
+    /** newItems: approved, with an edit, subject, video or piece of evidence still waiting for a decision. */
+    public record QueueRow(UUID accountId, String fullName, Status status, Instant submittedAt, List<SubjectLevel> subjects, boolean newItems) {}
+    public record QueuePage(List<QueueRow> items, int page, int size, long total) {}
 
-    /** Approved profiles with an edit, subject, video or piece of evidence still waiting for a decision. */
-    public List<Profile> findWithPendingItems() {
-        return withDetails(jdbc.sql(SELECT + """
-                 p WHERE status = 'APPROVED' AND (
-                    EXISTS (SELECT 1 FROM profile_revisions x WHERE x.account_id = p.account_id AND x.status = 'PENDING')
-                    OR EXISTS (SELECT 1 FROM tutor_subjects x WHERE x.account_id = p.account_id AND x.status = 'PENDING')
-                    OR EXISTS (SELECT 1 FROM tutor_videos x WHERE x.account_id = p.account_id AND x.status = 'PENDING')
-                    OR EXISTS (SELECT 1 FROM tutor_evidence x WHERE x.account_id = p.account_id AND x.status = 'PENDING'))
-                ORDER BY full_name, account_id""").query(this::row).list());
+    private static final String NEW_ITEMS = """
+            (p.status = 'APPROVED' AND (EXISTS (SELECT 1 FROM profile_revisions x WHERE x.account_id = p.account_id AND x.status = 'PENDING')
+                OR EXISTS (SELECT 1 FROM tutor_subjects x WHERE x.account_id = p.account_id AND x.status = 'PENDING')
+                OR EXISTS (SELECT 1 FROM tutor_videos x WHERE x.account_id = p.account_id AND x.status = 'PENDING')
+                OR EXISTS (SELECT 1 FROM tutor_evidence x WHERE x.account_id = p.account_id AND x.status = 'PENDING')))""";
+
+    /** For the admin: the longest waiting first, then approved ones by name. name: part of it, whatever the case. */
+    public QueuePage queue(View view, String name, int page, int size) {
+        String where = switch (view) {
+            case TODO -> "(p.status = 'PENDING' OR " + NEW_ITEMS + ")";
+            case NEW_ITEMS -> NEW_ITEMS;
+            default -> "p.status = '" + view.name() + "'";
+        } + " AND position(lower(:name) IN lower(p.full_name)) > 0 ";
+        List<QueueRow> rows = jdbc.sql("SELECT p.account_id, p.full_name, p.status, p.submitted_at, " + NEW_ITEMS + " FROM tutor_profiles p WHERE " + where + """
+                 ORDER BY p.status = 'APPROVED', CASE WHEN p.status <> 'APPROVED' THEN p.submitted_at END NULLS LAST, p.full_name, p.account_id
+                 LIMIT :size OFFSET :offset""").param("name", name).param("size", size).param("offset", (long) page * size)
+                .query((rs, n) -> new QueueRow(rs.getObject(1, UUID.class), rs.getString(2), Status.valueOf(rs.getString(3)),
+                        rs.getTimestamp(4) == null ? null : rs.getTimestamp(4).toInstant(), List.of(), rs.getBoolean(5))).list();
+        Map<UUID, List<SubjectLevel>> subjects = subjects(rows.stream().map(QueueRow::accountId).toList());
+        long total = jdbc.sql("SELECT count(*) FROM tutor_profiles p WHERE " + where).param("name", name).query(Long.class).single();
+        return new QueuePage(rows.stream().map(r -> new QueueRow(r.accountId(), r.fullName(), r.status(), r.submittedAt(),
+                subjects.getOrDefault(r.accountId(), List.of()), r.newItems())).toList(), page, size, total);
     }
 
     public List<Profile> withDetails(List<Profile> profiles) {

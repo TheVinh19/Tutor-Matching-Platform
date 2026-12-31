@@ -1160,6 +1160,13 @@ class BookingApiPostgresTest {
                 .andExpect(jsonPath("$.stats.renewals").value(1)).andExpect(jsonPath("$.stats.openIssues").value(0))
                 .andExpect(jsonPath("$.stats.recentLearners").value(1)); // one learner, four sessions
 
+        // What the next sync has to look at.
+        call(get("/api/v1/bookings/internal/tutors/changed?since=" + java.time.Instant.now().minusSeconds(3600)), UUID.randomUUID(), "SERVICE", null)
+                .andExpect(jsonPath("$", hasItem(tutor.toString())));
+        call(get("/api/v1/bookings/internal/tutors/changed?since=" + java.time.Instant.now().plusSeconds(86400L * 30)), UUID.randomUUID(), "SERVICE", null)
+                .andExpect(jsonPath("$", hasSize(0)));
+        call(get("/api/v1/bookings/internal/tutors/changed?since=2027-01-01T00:00:00Z"), tutor, "TUTOR", null).andExpect(status().isForbidden());
+
         // Over 90 days ago: still taught, no longer recent.
         jdbc.sql("UPDATE sessions SET start_at = start_at - interval '98 days', end_at = end_at - interval '98 days', block_until = block_until - interval '98 days' WHERE plan_id = ?")
                 .param(old).update();

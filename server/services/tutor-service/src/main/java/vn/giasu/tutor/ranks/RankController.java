@@ -9,6 +9,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -80,8 +81,8 @@ class RankController {
     @GetMapping("/api/v1/tutors/admin/ranks")
     @PreAuthorize("hasRole('ADMIN')")
     List<RankView> list(@RequestParam(required = false) Flag flag) {
-        return jdbc.sql(ROW + " WHERE status = 'APPROVED' ORDER BY full_name").query(Row.class).list().stream()
-                .map(this::view).filter(v -> flag == null || v.flag() == flag).toList();
+        return views(jdbc.sql(ROW + " WHERE status = 'APPROVED' ORDER BY full_name, account_id").query(Row.class).list()).stream()
+                .filter(v -> flag == null || v.flag() == flag).toList();
     }
 
     @GetMapping("/api/v1/tutors/admin/ranks/{accountId}")
@@ -175,13 +176,21 @@ class RankController {
         return new RankDetail(view(row(accountId)), ledger.entries(accountId, 100), decisions);
     }
 
-    private RankView view(Row row) {
-        UUID id = row.accountId();
-        ExpLedger.Stats stats = ledger.stats(id);
-        int exp = ledger.total(id);
-        Flag flag = flags.flags(List.of(id)).getOrDefault(id, Flag.OK);
-        return new RankView(id, row.fullName(), row.rank(), row.entryRank2(), row.rankSince(), exp, stats,
-                RankRules.completionRate(stats.taughtSessions(), stats.tutorFaultFailed()), flag, fraud.reviewing(id));
+    private RankView view(Row row) { return views(List.of(row)).getFirst(); }
+
+    /** The same number of queries for one tutor and for all of them. */
+    private List<RankView> views(List<Row> rows) {
+        List<UUID> ids = rows.stream().map(Row::accountId).toList();
+        Map<UUID, ExpLedger.Stats> stats = ledger.stats(ids);
+        Map<UUID, Integer> exp = ledger.totals(ids);
+        Map<UUID, Flag> flagged = flags.flags(ids);
+        Set<UUID> verifying = fraud.reviewingAmong(ids);
+        return rows.stream().map(row -> {
+            UUID id = row.accountId();
+            ExpLedger.Stats s = stats.getOrDefault(id, ExpLedger.Stats.EMPTY);
+            return new RankView(id, row.fullName(), row.rank(), row.entryRank2(), row.rankSince(), exp.getOrDefault(id, 0), s,
+                    RankRules.completionRate(s.taughtSessions(), s.tutorFaultFailed()), flagged.getOrDefault(id, Flag.OK), verifying.contains(id));
+        }).toList();
     }
 
     /** Booking down must not block reading or deciding a demotion; the last synced numbers are used. */

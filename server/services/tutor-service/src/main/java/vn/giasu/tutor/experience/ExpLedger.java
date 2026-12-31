@@ -3,6 +3,7 @@ package vn.giasu.tutor.experience;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -25,7 +26,7 @@ public class ExpLedger {
     public record Entry(UUID id, String sourceKey, String type, int points, String refType, UUID refId, String reason,
                         OffsetDateTime occurredAt, OffsetDateTime createdAt) {}
     public record Stats(int taughtSessions, int tutorFaultFailed, int distinctLearners, int renewals, int openIssues, OffsetDateTime syncedAt) {
-        static final Stats EMPTY = new Stats(0, 0, 0, 0, 0, null);
+        public static final Stats EMPTY = new Stats(0, 0, 0, 0, 0, null);
     }
 
     private record Fact(String key, String type, int points, int entries, String refType, UUID refId) {}
@@ -42,8 +43,11 @@ public class ExpLedger {
         this.tx = tx;
     }
 
-    public int total(UUID tutorId) {
-        return jdbc.sql("SELECT greatest(0, coalesce(sum(points), 0)) FROM exp_ledger WHERE tutor_id = ?").param(tutorId).query(Integer.class).single();
+    /** By tutor; one without entries has none. */
+    public Map<UUID, Integer> totals(Collection<UUID> tutorIds) {
+        if (tutorIds.isEmpty()) return Map.of();
+        return jdbc.sql("SELECT tutor_id, greatest(0, sum(points))::int FROM exp_ledger WHERE tutor_id IN (:ids) GROUP BY tutor_id").param("ids", tutorIds)
+                .query((rs, n) -> Map.entry(rs.getObject(1, UUID.class), rs.getInt(2))).list().stream().collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
     }
 
     public List<Entry> entries(UUID tutorId, int limit) {
@@ -130,10 +134,16 @@ public class ExpLedger {
         return added;
     }
 
-    public Stats stats(UUID tutorId) {
+    public Stats stats(UUID tutorId) { return stats(List.of(tutorId)).getOrDefault(tutorId, Stats.EMPTY); }
+
+    /** By tutor; one never synced has none. */
+    public Map<UUID, Stats> stats(Collection<UUID> tutorIds) {
+        if (tutorIds.isEmpty()) return Map.of();
         return jdbc.sql("""
-                SELECT taught_sessions, tutor_fault_failed, distinct_learners, renewals, open_issues, synced_at FROM tutor_stats WHERE account_id = ?""")
-                .param(tutorId).query(Stats.class).optional().orElse(Stats.EMPTY);
+                SELECT account_id, taught_sessions, tutor_fault_failed, distinct_learners, renewals, open_issues, synced_at FROM tutor_stats WHERE account_id IN (:ids)""")
+                .param("ids", tutorIds)
+                .query((rs, n) -> Map.entry(rs.getObject(1, UUID.class), new Stats(rs.getInt(2), rs.getInt(3), rs.getInt(4), rs.getInt(5), rs.getInt(6), rs.getObject(7, OffsetDateTime.class))))
+                .list().stream().collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
     }
 
     public Optional<Integer> pointsOf(UUID tutorId, String sourceKey) {

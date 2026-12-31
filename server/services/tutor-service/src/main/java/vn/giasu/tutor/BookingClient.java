@@ -43,6 +43,15 @@ public class BookingClient {
         }
     }
 
+    /** Tutors with something changed in booking since then. */
+    public List<UUID> changedTutors(Instant since) {
+        try {
+            return client.get().uri("/api/v1/bookings/internal/tutors/changed?since={since}", since).retrieve().body(new ParameterizedTypeReference<List<UUID>>() {});
+        } catch (RestClientException e) {
+            throw unavailable();
+        }
+    }
+
     private final RestClient client;
 
     BookingClient(InternalClients clients, @Value("${BOOKING_SERVICE_URL:http://localhost:8083}") String baseUrl) {

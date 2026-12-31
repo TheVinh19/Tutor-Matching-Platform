@@ -193,7 +193,7 @@ public class Plans {
         if ("HOAN_TAT_NGHIA_VU".equals(next)) {
             qualifyRenewal(planId);
         } else {
-            jdbc.sql("UPDATE plans SET renewal_qualified_at = NULL WHERE renewed_from = ? AND renewal_qualified_at IS NOT NULL").param(planId).update();
+            jdbc.sql("UPDATE plans SET renewal_qualified_at = NULL, updated_at = app_now() WHERE renewed_from = ? AND renewal_qualified_at IS NOT NULL").param(planId).update();
         }
         if (plan.closedAt() != null) return; // told once
         if (closed) {
@@ -217,7 +217,7 @@ public class Plans {
      * It no longer does when every lesson of the new one was given back to the learner (K27); a part of them changes nothing.
      */
     public void qualifyRenewal(UUID oldPlanId) {
-        jdbc.sql("UPDATE plans n SET renewal_qualified_at = NULL WHERE n.renewed_from = ? AND n.renewal_qualified_at IS NOT NULL AND NOT " + SOMETHING_KEPT)
+        jdbc.sql("UPDATE plans n SET renewal_qualified_at = NULL, updated_at = app_now() WHERE n.renewed_from = ? AND n.renewal_qualified_at IS NOT NULL AND NOT " + SOMETHING_KEPT)
                 .param(oldPlanId).update();
         jdbc.sql("""
                 UPDATE plans n SET renewal_qualified_at = app_now(), updated_at = app_now() FROM plans o
