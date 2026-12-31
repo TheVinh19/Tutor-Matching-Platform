@@ -42,10 +42,10 @@ Trạng thái: **Đạt**, **Không đạt**, **Chưa chạy**, **Chờ người
 
 | # | Mục | Trạng thái | Bằng chứng |
 |---|---|---|---|
-| 03.01 | Rà soát thông báo đặt học, chốt lịch, đổi hoặc hủy buổi, gia hạn, nghiệm thu, tranh chấp và kết quả thanh toán. | Chưa chạy |  |
-| 03.02 | Ghi sự kiện cần gửi qua Outbox trong cùng transaction với thay đổi nghiệp vụ. Kiểm tra trường hợp notification-service ngừng hoạt động. | Chưa chạy | Test tự động đạt: `AtomicityPostgresTest` (transaction hủy thì không có thông báo). Còn thiếu: tắt rồi bật notification-service trên stack thử, kịch bản `notices.spec.ts` đã viết nhưng chưa chạy |
-| 03.03 | Gửi lại khi thất bại, chống xử lý trùng bằng ProcessedEvents và kiểm tra khi dịch vụ hoạt động trở lại. | Chưa chạy | Test tự động đạt: `DeliveryPostgresTest` (gửi trùng, SMTP lỗi rồi thành công, worker chết). Còn thiếu: `notices.spec.ts` chưa chạy |
-| 03.04 | Lưu trạng thái theo người nhận và kênh gửi, thời điểm thành công, số lần thử và nguyên nhân lỗi. Theo dõi các thông báo còn tồn. | Chưa chạy | Test tự động đạt: `DeliveryPostgresTest`. Trang `/admin/notifications` chưa mở thử trên trình duyệt |
+| 03.01 | Rà soát thông báo đặt học, chốt lịch, đổi hoặc hủy buổi, gia hạn, nghiệm thu, tranh chấp và kết quả thanh toán. | Đạt | Danh sách loại thông báo và loại được gửi email ở `EmailText`; `NoticeTextTest` kiểm mọi thông báo của booking không lộ dữ liệu riêng |
+| 03.02 | Ghi sự kiện cần gửi qua Outbox trong cùng transaction với thay đổi nghiệp vụ. Kiểm tra trường hợp notification-service ngừng hoạt động. | Đạt | `AtomicityPostgresTest`; `notices.spec.ts` tắt rồi bật notification-service, không mất thông báo |
+| 03.03 | Gửi lại khi thất bại, chống xử lý trùng bằng ProcessedEvents và kiểm tra khi dịch vụ hoạt động trở lại. | Đạt | `DeliveryPostgresTest`; `notices.spec.ts` tắt rồi bật máy chủ thư, gửi lại được |
+| 03.04 | Lưu trạng thái theo người nhận và kênh gửi, thời điểm thành công, số lần thử và nguyên nhân lỗi. Theo dõi các thông báo còn tồn. | Đạt | `DeliveryPostgresTest`; `notices.spec.ts` mở `/admin/notifications`, thấy lỗi và bấm gửi lại |
 | 03.05 | Kiểm tra cả hai bên nhận nhắc lịch trước 60 và 30 phút, kể cả sau khi dời lịch. | Đạt | `BookingApiPostgresTest.aMovedLessonIsRemindedAgainAtItsNewTime`, `remindersAreSentOnce` |
 | 03.06 | Bổ sung giờ học, địa chỉ hoặc nút vào phòng online và liên hệ hỗ trợ. Chỉ hiển thị thông tin riêng cho đúng người nhận. | Chưa chạy | Test tự động đạt: nội dung nhắc lịch chỉ có phường, `notices.test.ts` cho nút vào lớp. Chưa mở thử trên trình duyệt |
 
@@ -53,49 +53,49 @@ Trạng thái: **Đạt**, **Không đạt**, **Chưa chạy**, **Chờ người
 
 | # | Mục | Trạng thái | Bằng chứng |
 |---|---|---|---|
-| 04.01 | Đối chiếu thiết kế rút gọn trước đây với P04, P11 và P14 để chốt lại điều kiện bắt đầu tính hạn. | Chưa chạy |  |
-| 04.02 | Chỉ bắt đầu hạn nghiệm thu 24 giờ khi đã ghi thông báo web và SMTP chấp nhận email. Lưu thời điểm đủ điều kiện, không yêu cầu người nhận đã đọc. | Chưa chạy |  |
-| 04.03 | Áp dụng điều kiện gửi hợp lệ cho hạn nộp bằng chứng 72 giờ của gia sư. Gửi lại khi lỗi và không tính hạn trong lúc chờ. | Chưa chạy |  |
-| 04.04 | Rà soát hạn phản đối 24 giờ khi gia sư báo người học vắng. Không tự xác nhận vắng nếu chưa thông báo thành công hoặc thiếu nhật ký. | Chưa chạy |  |
-| 04.05 | Chặn tự nghiệm thu khi thiếu báo cáo, thời gian bất thường chưa được giải thích hoặc còn vụ việc liên quan. | Chưa chạy |  |
-| 04.06 | Khi email trả lỗi sau tự nghiệm thu, đánh dấu cần xác minh lại, giữ khoản liên quan chưa chi và ghi rủi ro với khoản đã chi. Giữ lịch sử giao dịch. | Chưa chạy |  |
-| 04.07 | Yêu cầu admin xem xét lỗi gửi trước khi xử bất lợi cho gia sư vì không phản hồi. | Chưa chạy |  |
-| 04.08 | Dùng đồng hồ demo kiểm tra trước, đúng và sau hạn, gửi lỗi rồi thành công, gửi trùng và email trả lỗi muộn. | Chưa chạy |  |
+| 04.01 | Đối chiếu thiết kế rút gọn trước đây với P04, P11 và P14 để chốt lại điều kiện bắt đầu tính hạn. | Đạt | Đối chiếu trong `docs/superpowers/plans/2027-01-01-phase-1-completion.md` mục 04 và 9 |
+| 04.02 | Chỉ bắt đầu hạn nghiệm thu 24 giờ khi đã ghi thông báo web và SMTP chấp nhận email. Lưu thời điểm đủ điều kiện, không yêu cầu người nhận đã đọc. | Đạt | `DeadlinesPostgresTest` `theDayStartsWhenTheNoticeArrives`; `deadlines.spec.ts` |
+| 04.03 | Áp dụng điều kiện gửi hợp lệ cho hạn nộp bằng chứng 72 giờ của gia sư. Gửi lại khi lỗi và không tính hạn trong lúc chờ. | Đạt | `DeadlinesPostgresTest` `theTutorHasThreeDaysFromTheDeliveryToAnswerACase`; `CaseFilesPostgresTest` `aFileOfTheTutorIsEvidenceAndHasTheSameDeadline` |
+| 04.04 | Rà soát hạn phản đối 24 giờ khi gia sư báo người học vắng. Không tự xác nhận vắng nếu chưa thông báo thành công hoặc thiếu nhật ký. | Đạt | `DeadlinesPostgresTest` `absenceNeedsTheContactLogAndTheDeliveredNotice`, `anAbsenceWithEverythingIsConfirmedAtTheDeadline` |
+| 04.05 | Chặn tự nghiệm thu khi thiếu báo cáo, thời gian bất thường chưa được giải thích hoặc còn vụ việc liên quan. | Đạt | `ReportsPostgresTest` `withoutAReportNothingIsAcceptedAlone…`; `DeadlinesPostgresTest` `aSessionTheTutorNeverStartedIsNotAcceptedAlone` |
+| 04.06 | Khi email trả lỗi sau tự nghiệm thu, đánh dấu cần xác minh lại, giữ khoản liên quan chưa chi và ghi rủi ro với khoản đã chi. Giữ lịch sử giao dịch. | Đạt | `DeadlinesPostgresTest.anEmailReturnedAfterTheSystemAcceptedLocksTheMoney`; `PayoutPostgresTest.paidMoneyUnderReviewAgainIsListedAndStays`; `deadlines.spec.ts` |
+| 04.07 | Yêu cầu admin xem xét lỗi gửi trước khi xử bất lợi cho gia sư vì không phản hồi. | Đạt | `BookingApiPostgresTest.supportTakesInCasesAndProposesButOnlyAdminDecides`: chưa báo được cho gia sư thì `409 NOTICE_NOT_DELIVERED`, admin xác nhận đã xem mới kết luận được và có dòng nhật ký |
+| 04.08 | Dùng đồng hồ demo kiểm tra trước, đúng và sau hạn, gửi lỗi rồi thành công, gửi trùng và email trả lỗi muộn. | Đạt | `DeadlinesPostgresTest` chạy trên đồng hồ demo; `deadlines.spec.ts` tua trước và sau hạn, tắt máy chủ thư, đánh dấu thư bị trả lại |
 
 ### 05. Báo cáo buổi học và bù thời lượng — Cao
 
 | # | Mục | Trạng thái | Bằng chứng |
 |---|---|---|---|
-| 05.01 | Xác nhận lại phạm vi từng được giản lược trong thiết kế buổi học trước khi triển khai. | Chưa chạy |  |
-| 05.02 | Cho gia sư báo cáo nội dung, giờ bắt đầu và kết thúc thực tế, lý do kết thúc sớm và thỏa thuận về thời lượng. | Chưa chạy |  |
-| 05.03 | Tách giờ dự kiến, giờ thực tế và thời điểm máy chủ ghi nhận. Lưu từng phiên bản báo cáo, người sửa và lý do sửa. | Chưa chạy |  |
-| 05.04 | Xử lý thời gian mâu thuẫn trước khi tự nghiệm thu. Không tự phạt hoặc hoàn tiền chỉ vì buổi học ngắn hơn 120 phút. | Chưa chạy |  |
-| 05.05 | Lưu cam kết bù số phút còn thiếu, liên kết buổi gốc với buổi bù và ghi nhận xác nhận của hai bên. | Chưa chạy |  |
-| 05.06 | Kiểm tra trường hợp buổi đầu học 90 phút, buổi sau học 150 phút và xác nhận bù 30 phút. Không tạo học phí, ca riêng hoặc EXP riêng cho phần bù. | Chưa chạy |  |
-| 05.07 | Nếu buổi sau chỉ học 120 phút, giữ cam kết chưa hoàn thành và cho phép yêu cầu kiểm tra. Không vừa hoàn tiền vừa tính đã bù. | Chưa chạy |  |
+| 05.01 | Xác nhận lại phạm vi từng được giản lược trong thiết kế buổi học trước khi triển khai. | Đạt | `docs/acceptance/docx-corrections.md` và bảng "Kết quả buổi dẫn tới đâu" ở `docs/architecture/flows.md` |
+| 05.02 | Cho gia sư báo cáo nội dung, giờ bắt đầu và kết thúc thực tế, lý do kết thúc sớm và thỏa thuận về thời lượng. | Đạt | `ReportsPostgresTest`; `reports.spec.ts` |
+| 05.03 | Tách giờ dự kiến, giờ thực tế và thời điểm máy chủ ghi nhận. Lưu từng phiên bản báo cáo, người sửa và lý do sửa. | Đạt | `ReportsPostgresTest` `timesThatContradictAreExplainedOrRefusedAndEveryVersionStays` |
+| 05.04 | Xử lý thời gian mâu thuẫn trước khi tự nghiệm thu. Không tự phạt hoặc hoàn tiền chỉ vì buổi học ngắn hơn 120 phút. | Đạt | `ReportsPostgresTest` `timesThatContradict…`, `aBrokenPromiseIsOnlyJudgedWhenTheLearnerAsks` |
+| 05.05 | Lưu cam kết bù số phút còn thiếu, liên kết buổi gốc với buổi bù và ghi nhận xác nhận của hai bên. | Đạt | `ReportsPostgresTest` `minutesMadeUpInALaterLessonCostAndEarnNothingExtra`; `reports.spec.ts` |
+| 05.06 | Kiểm tra trường hợp buổi đầu học 90 phút, buổi sau học 150 phút và xác nhận bù 30 phút. Không tạo học phí, ca riêng hoặc EXP riêng cho phần bù. | Đạt | `ReportsPostgresTest` `minutesMadeUpInALaterLessonCostAndEarnNothingExtra`; `reports.spec.ts` |
+| 05.07 | Nếu buổi sau chỉ học 120 phút, giữ cam kết chưa hoàn thành và cho phép yêu cầu kiểm tra. Không vừa hoàn tiền vừa tính đã bù. | Đạt | `ReportsPostgresTest` `aBrokenPromiseIsOnlyJudgedWhenTheLearnerAsks`, `makingUpAndRefundingExcludeEachOther`; `SettlementPostgresTest.missingMinutes…` |
 
 ### 06. Khiếu nại, bằng chứng và gia sư mất liên lạc — Cao
 
 | # | Mục | Trạng thái | Bằng chứng |
 |---|---|---|---|
-| 06.01 | Đối chiếu phạm vi nộp bằng chứng bằng liên kết hiện tại với yêu cầu lưu tệp. Bổ sung tải trực tiếp ảnh, video và tài liệu khi chốt phạm vi. | Chưa chạy |  |
-| 06.02 | Kiểm tra loại tệp, dung lượng và quyền tải lên, xem, tải xuống theo vai trò và vụ việc. | Chưa chạy |  |
-| 06.03 | Lưu tệp riêng tư và lịch sử bổ sung bằng chứng. Giữ tệp ít nhất 90 ngày sau khi cả kỳ học và vụ việc đã đóng. | Chưa chạy |  |
-| 06.04 | Theo dõi tối thiểu hai lần liên hệ gia sư trong 24 giờ từ báo cáo, kèm kênh, thời điểm và kết quả từng lần. | Chưa chạy |  |
-| 06.05 | Cảnh báo CSKH khi chưa liên hệ đủ. Hiển thị nhật ký và căn cứ cho admin trước khi quyết định. | Chưa chạy |  |
-| 06.06 | Tách mốc xác minh liên lạc 24 giờ khỏi hạn bằng chứng 72 giờ. Không tự kết luận vi phạm khi hết 24 giờ. | Chưa chạy |  |
-| 06.07 | Kiểm tra tạm chặn đơn mới, quyết định hủy theo từng đơn và buổi, kể cả kỳ gia hạn đã thanh toán. Không giữ tiền các đơn không liên quan. | Chưa chạy |  |
+| 06.01 | Đối chiếu phạm vi nộp bằng chứng bằng liên kết hiện tại với yêu cầu lưu tệp. Bổ sung tải trực tiếp ảnh, video và tài liệu khi chốt phạm vi. | Đạt | Tải trực tiếp PDF, JPG, PNG theo P14; video nộp bằng liên kết (quyết định C1). `cases.spec.ts` |
+| 06.02 | Kiểm tra loại tệp, dung lượng và quyền tải lên, xem, tải xuống theo vai trò và vụ việc. | Đạt | `CaseFilesPostgresTest` `filesAreCheckedAndCountedByTheServer`, `aFileIsReadOnlyByTheTwoPartiesAndStaff…`; `cases.spec.ts` |
+| 06.03 | Lưu tệp riêng tư và lịch sử bổ sung bằng chứng. Giữ tệp ít nhất 90 ngày sau khi cả kỳ học và vụ việc đã đóng. | Đạt | `CaseFilesPostgresTest` `filesStayNinetyDaysAfterThePeriodAndItsCasesAreOver` |
+| 06.04 | Theo dõi tối thiểu hai lần liên hệ gia sư trong 24 giờ từ báo cáo, kèm kênh, thời điểm và kết quả từng lần. | Đạt | `CaseFilesPostgresTest` `callsToAMissingTutorAreCountedApartFromTheEvidenceDeadline`; `cases.spec.ts` |
+| 06.05 | Cảnh báo CSKH khi chưa liên hệ đủ. Hiển thị nhật ký và căn cứ cho admin trước khi quyết định. | Đạt | `cases.spec.ts`: CSKH thấy cảnh báo 0/2 lần, admin thấy nhật ký trước khi quyết định |
+| 06.06 | Tách mốc xác minh liên lạc 24 giờ khỏi hạn bằng chứng 72 giờ. Không tự kết luận vi phạm khi hết 24 giờ. | Đạt | `CaseFilesPostgresTest` `callsToAMissingTutorAreCountedApartFromTheEvidenceDeadline` |
+| 06.07 | Kiểm tra tạm chặn đơn mới, quyết định hủy theo từng đơn và buổi, kể cả kỳ gia hạn đã thanh toán. Không giữ tiền các đơn không liên quan. | Đạt | `CaseFilesPostgresTest` `aBlockedTutorTakesNoNewPeriods…`; `MakeupPostgresTest.cancellingListedSessionsReachesAPaidRenewalAndNothingElse`; `cases.spec.ts` |
 
 ### 07. Chống gian lận EXP và Hạng — Cao
 
 | # | Mục | Trạng thái | Bằng chứng |
 |---|---|---|---|
-| 07.01 | Rà lại phạm vi P13 từng hoãn trong thiết kế EXP và Hạng. | Chưa chạy |  |
-| 07.02 | Đánh dấu đơn kiểm thử bằng `is_test`. Loại các đơn này khỏi EXP, số người thuê, số lần gia hạn và chỉ số uy tín công khai. | Chưa chạy |  |
-| 07.03 | Phát hiện dấu hiệu nhiều tài khoản dùng chung thông tin liên hệ hoặc thanh toán và các chuỗi gia hạn bất thường. | Chưa chạy |  |
-| 07.04 | Gắn cờ kèm căn cứ để admin xác minh. Không tự kết luận gian lận chỉ dựa vào địa chỉ IP. | Chưa chạy |  |
-| 07.05 | Tạm dừng xét EXP và Hạng liên quan trong lúc xác minh, không ảnh hưởng đến tiền của đơn khác. | Chưa chạy |  |
-| 07.06 | Cho phép gỡ cờ hoặc đảo điểm sau kết luận. Kiểm tra sổ EXP không cộng hoặc trừ lặp khi đồng bộ lại. | Chưa chạy |  |
+| 07.01 | Rà lại phạm vi P13 từng hoãn trong thiết kế EXP và Hạng. | Đạt | Mục "Cập nhật 2027-01-01" trong `docs/superpowers/specs/2026-11-25-exp-rank-reviews-design.md`; kháng nghị Hạng vẫn ngoài phạm vi |
+| 07.02 | Đánh dấu đơn kiểm thử bằng `is_test`. Loại các đơn này khỏi EXP, số người thuê, số lần gia hạn và chỉ số uy tín công khai. | Đạt | `MakeupPostgresTest` `testAndCheatingPeriodsCountNowhere`; `TutorApiPostgresTest` `anAdminRaisesAFlagByHandAndTestPeriodsLoseTheirReview`; `exp.spec.ts` |
+| 07.03 | Phát hiện dấu hiệu nhiều tài khoản dùng chung thông tin liên hệ hoặc thanh toán và các chuỗi gia hạn bất thường. | Đạt | `TutorApiPostgresTest` `aSharedPhoneHoldsExp…`, `aConfirmedSignAsks…`, `threeRenewalsIn90Days…`; `LearnerProfilePostgresTest.sharedPhonesNameTheAccountsOnly`; `PayoutPostgresTest.sharedAccountsNameThePeopleOnly` |
+| 07.04 | Gắn cờ kèm căn cứ để admin xác minh. Không tự kết luận gian lận chỉ dựa vào địa chỉ IP. | Đạt | `TutorApiPostgresTest` `aSharedPhoneHoldsExpUntilAnAdminDecides`; `exp.spec.ts`. Không dùng địa chỉ IP |
+| 07.05 | Tạm dừng xét EXP và Hạng liên quan trong lúc xác minh, không ảnh hưởng đến tiền của đơn khác. | Đạt | `TutorApiPostgresTest` `aSharedPhoneHoldsExp…` (EXP đứng yên), `threeRenewalsIn90Days…` (chưa lên Hạng); `exp.spec.ts` kiểm kỳ học giữ nguyên trạng thái |
+| 07.06 | Cho phép gỡ cờ hoặc đảo điểm sau kết luận. Kiểm tra sổ EXP không cộng hoặc trừ lặp khi đồng bộ lại. | Đạt | `TutorApiPostgresTest` `aSharedPhoneHoldsExpUntilAnAdminDecides`: đồng bộ hai lần sau mỗi kết luận, điểm không đổi |
 
 ### 08. Dữ liệu ngân hàng câu hỏi — Trung bình
 
@@ -251,25 +251,25 @@ Trạng thái: **Đạt**, **Không đạt**, **Chưa chạy**, **Chờ người
 | K09 | Giao dịch đang chờ rồi nhận webhook trùng | Chưa chạy |  |
 | K10 | Buổi ngày cuối tháng nghiệm thu ngày 1 kế tiếp | Chưa chạy |  |
 | K11 | Thay gia sư, chỉ còn hai tuần | Chưa chạy |  |
-| K12 | Buổi thực tế 90 phút và cam kết bù 30 phút vào buổi sau | Chưa chạy |  |
+| K12 | Buổi thực tế 90 phút và cam kết bù 30 phút vào buổi sau | Đạt | `ReportsPostgresTest` `aBrokenPromiseIsOnlyJudgedWhenTheLearnerAsks` |
 | K13 | Qua 14 ngày cuối kỳ còn kháng nghị | Chưa chạy |  |
 | K14 | Nhận xét vi phạm | Chưa chạy |  |
 | K15 | Email trả lỗi sau nghiệm thu tự động | Chưa chạy |  |
 | K16 | Cùng buổi muộn và thiếu giờ, có khiếu nại/kết luận vi phạm; sau đó phá kỳ | Chưa chạy |  |
-| K17 | Kỳ gia hạn trả đủ, gia sư bị xác minh mất liên lạc | Chưa chạy |  |
+| K17 | Kỳ gia hạn trả đủ, gia sư bị xác minh mất liên lạc | Đạt | `MakeupPostgresTest.cancellingListedSessionsReachesAPaidRenewalAndNothingElse`; `cases.spec.ts` |
 | K18 | Nhận xét quá 14 ngày sau đóng kỳ, hoặc phát sinh khiếu nại sau đó | Chưa chạy |  |
-| K19 | Hai email có cùng dấu vết thanh toán | Chưa chạy |  |
+| K19 | Hai email có cùng dấu vết thanh toán | Đạt | `TutorApiPostgresTest` `aConfirmedSignAsksAgainOnlyAboutNewPeriods` (chung tài khoản nhận tiền); `PayoutPostgresTest.sharedAccountsNameThePeopleOnly` |
 | K20 | Dời buổi cuối hợp lệ từ 28/01 sang 18/02 | Chưa chạy |  |
-| K21 | 7 buổi bình thường +1 buổi ngắn được người thuê chấp nhận/không phản đối | Chưa chạy |  |
+| K21 | 7 buổi bình thường +1 buổi ngắn được người thuê chấp nhận/không phản đối | Đạt | `ReportsPostgresTest` `aBrokenPromise…`: buổi ngắn không bị phản đối, kỳ vẫn đóng `HOAN_TAT_NGHIA_VU` |
 | K22 | Hạng 3 có 4.000 EXP, phạt −100 còn 3.900, có vi phạm xác minh trong 90 ngày | Chưa chạy |  |
 | K23 | Một người thuê gia hạn hai kỳ liên tiếp, mỗi lượt đủ điều kiện thưởng | Chưa chạy |  |
 | K24 | Đổi online sang trực tiếp sau thanh toán | Chưa chạy |  |
 | K25 | Buổi dự kiến dời vượt 6 tháng, vụ việc kéo dài sau đó | Chưa chạy |  |
 | K26 | Gia sư đặc cách Hạng 2 chưa có mẫu dạy trên hệ thống | Chưa chạy |  |
-| K27 | Gia hạn bị hủy/hoàn sau đã cộng +50 | Chưa chạy |  |
-| K28 | Buổi trước 90 phút, hứa bù 30 phút buổi sau nhưng buổi sau chỉ 120 phút; người thuê chưa phản đối | Chưa chạy |  |
-| K29 | Người thuê yêu cầu bù đúng cam kết, gia sư nộp bằng chứng trong 3 ngày | Chưa chạy |  |
-| K30 | Gia sư bắt đầu thực tế khác phút dự kiến, không khiếu nại, có log/báo cáo hợp lệ | Chưa chạy |  |
+| K27 | Gia hạn bị hủy/hoàn sau đã cộng +50 | Đạt | `MakeupPostgresTest` `aRenewalGivenBackInFullNoLongerCounts`; `TutorApiPostgresTest` `aSharedPhoneHoldsExp…` cho phần đảo điểm |
+| K28 | Buổi trước 90 phút, hứa bù 30 phút buổi sau nhưng buổi sau chỉ 120 phút; người thuê chưa phản đối | Đạt | `ReportsPostgresTest` `aBrokenPromiseIsOnlyJudgedWhenTheLearnerAsks` |
+| K29 | Người thuê yêu cầu bù đúng cam kết, gia sư nộp bằng chứng trong 3 ngày | Đạt | `ReportsPostgresTest` `aBrokenPromise…`; `DeadlinesPostgresTest` `theTutorHasThreeDaysFromTheDeliveryToAnswerACase` |
+| K30 | Gia sư bắt đầu thực tế khác phút dự kiến, không khiếu nại, có log/báo cáo hợp lệ | Đạt | `ReportsPostgresTest.aLateStartCostsOnlyThePointsForBeingOnTime` |
 | K31 | Hết 72 giờ từ thông báo hợp lệ không có bằng chứng gia sư, sau đó gia sư kháng nghị | Chưa chạy |  |
 | K32 | Sau sửa ngày nghỉ/ngoại lệ, kế hoạch còn 0 buổi hoặc tổng tiền 0 | Chưa chạy |  |
 | K33 | QR hiển thị tiền cố định, bản ghi nhận tiền hoặc số tiền từ trình duyệt bị sửa | Chưa chạy |  |
@@ -277,7 +277,7 @@ Trạng thái: **Đạt**, **Không đạt**, **Chưa chạy**, **Chờ người
 | K35 | Thu bù thất bại/hết hạn rồi tiền mới đến | Chưa chạy |  |
 | K36 | Khoảng nghỉ dự kiến 59 phút/60 phút, buổi thực tế kết thúc muộn | Chưa chạy |  |
 | K37 | Qua mốc cuối kỳ +14 ngày còn vụ đang kháng nghị | Chưa chạy |  |
-| K38 | Buổi sau 150 phút có xác nhận bù30 từ buổi90 trước | Chưa chạy |  |
+| K38 | Buổi sau 150 phút có xác nhận bù30 từ buổi90 trước | Đạt | `ReportsPostgresTest` `minutesMadeUpInALaterLessonCostAndEarnNothingExtra`; `reports.spec.ts` |
 | K39 | Gia sư giao bài đầu kỳ cho học sinh của kỳ đã chốt | Chưa chạy |  |
 | K40 | Học sinh nộp bài cuối kỳ | Chưa chạy |  |
 | K41 | Kỳ gia hạn bắt đầu | Chưa chạy |  |

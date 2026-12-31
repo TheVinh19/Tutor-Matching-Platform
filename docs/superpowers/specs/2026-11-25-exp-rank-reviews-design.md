@@ -10,6 +10,8 @@ Làm P09/P10/P12/P13 (phần cốt lõi) cho báo cáo DATN: sổ EXP chống l�
 
 `is_test`, phát hiện gian lận nhiều tài khoản, kháng nghị Hạng, tự dừng gửi kế hoạch khi mất điều kiện duy trì (chỉ cảnh báo admin), đảo +50 khi hủy kỳ gia hạn (chưa có luồng hủy kỳ đã chốt), nhãn "Mới tham gia".
 
+**Cập nhật 2027-01-01:** `is_test`, dấu hiệu nhiều tài khoản và gia hạn dày, đảo +50 khi hoàn hết kỳ gia hạn, tự dừng nhận kế hoạch khi mất điều kiện giữ Hạng đều đã có. Xem mục "Chống gian lận EXP" trong `docs/architecture/flows.md`. `exp-sources` giờ là `POST` và nhận danh sách kỳ cần bỏ hoặc cần giữ yên. Kháng nghị Hạng vẫn chưa có.
+
 ## Cách làm
 
 Tutor-service giữ sổ `exp_ledger`, mỗi dòng có `source_key` duy nhất theo gia sư. Một job (và nút admin "Đồng bộ") gọi booking `GET /internal/tutors/{id}/exp-sources` lấy sự kiện đủ điều kiện + số liệu xét Hạng, chèn dòng còn thiếu, lưu số liệu vào `tutor_stats`. Chọn kéo thay vì booking đẩy: tutor-service tắt không mất điểm (lần sau bù), số liệu xét Hạng cũng từ booking. Kafka chưa nối, dùng sẽ nặng hơn.

@@ -10,6 +10,7 @@ export default defineConfig({
   workers: 1, // one clock for everybody
   reporter: "list",
   use: {
+    actionTimeout: 30_000,
     baseURL: process.env.E2E_WEB ?? "http://localhost:13000",
     channel: process.env.E2E_BROWSER ?? "msedge", // comes with Windows, so nothing to download
     locale: "vi-VN", timezoneId: "Asia/Ho_Chi_Minh", viewport: { width: 1280, height: 900 },

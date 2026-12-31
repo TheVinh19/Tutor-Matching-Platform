@@ -2,6 +2,7 @@ package vn.giasu.identity.accounts;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -113,6 +114,12 @@ public class LearnerProfiles {
         return jdbc.sql("SELECT account_id, id FROM account_photos WHERE kind = 'AVATAR' AND account_id IN (:ids)").param("ids", accounts)
                 .query((rs, n) -> Map.entry(rs.getObject("account_id", UUID.class), rs.getObject("id", UUID.class))).list().stream()
                 .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+    }
+
+    /** Groups of these accounts with the same phone number. */
+    public List<List<UUID>> sharedPhones(List<UUID> accounts) {
+        return jdbc.sql("SELECT array_agg(id ORDER BY id) FROM accounts WHERE id IN (:ids) AND phone IS NOT NULL GROUP BY phone HAVING count(*) > 1").param("ids", accounts)
+                .query((rs, n) -> Arrays.asList((UUID[]) rs.getArray(1).getArray())).list();
     }
 
     private static LearnerKind kind(ResultSet rs) throws SQLException {

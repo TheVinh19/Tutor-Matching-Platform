@@ -13,7 +13,7 @@ function plan(id: string, status: PlanStatus, more: Partial<PlanCard> = {}): Pla
   return {
     id, learnerId: "l", tutorId: "t", subjectCode: "TOAN", levelCode: "THPT", mode: "ONLINE", note: "", status, paymentStatus: null, rejectReason: null, startDate: past, endDate: null,
     holdExpiresAt: null, meetLink: null, createdAt: "2026-11-01T00:00:00Z", proposedAt: null, confirmedAt: paid ? "2026-11-02T00:00:00Z" : null, closedAt: null, sessionsPerWeek: null, weeks: null,
-    renewedFrom: null, renewalQualifiedAt: null, courseId: paid ? id : null, partner: { id: "t", name: null, avatarUrl: null, learner: null }, sessionCounts: {}, weekly: [], nextSession: null, placeId: null, place: null, ...more,
+    renewedFrom: null, renewalQualifiedAt: null, courseId: paid ? id : null, partner: { id: "t", name: null, avatarUrl: null, learner: null }, sessionCounts: {}, weekly: [], nextSession: null, placeId: null, place: null, reviewsOpen: true, ...more,
   };
 }
 const renewal = (id: string, of: string, status: PlanStatus, more: Partial<PlanCard> = {}) => plan(id, status, { renewedFrom: of, courseId: "p1", ...more });

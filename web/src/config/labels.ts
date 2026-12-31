@@ -1,5 +1,5 @@
 import type { CheckReason, MinutePromise, NoticeState, ChargeKind, ChargeStatus, DeliveryStatus, EvidenceKind, FundKind, FundStatus, LedgerState, OrderStatus, PayoutLineResult, PayoutStatus, PracticeMode, PracticeSession, ReceiptStatus, ReconcileKind, ReconcileSource, ReconcileStatus, RecoveryView, Refund, RefundReason, WaitingReceipt,
-  AiCallStatus, AiFeature, AiMinorsRule, AiPrompt, AiProvider, AiTaskKind, AnswerPolicy, CaseInfo, CaseOutcome, Channel, DraftVersion, ExamKind, ExamState, ExpEntry, LearningReport, Language, Mode, PlanStatus, ProfileStatus, QuestionStatus, RankFlag, ReportSection, ReviewStatus, SessionStatus, Strike,
+  AiCallStatus, AiFeature, AiMinorsRule, AiPrompt, AiProvider, AiTaskKind, AnswerPolicy, CaseInfo, CaseOutcome, Channel, DraftVersion, ExamKind, ExamState, ExpEntry, FraudFlag, FraudStatus, LearningReport, Language, Mode, PlanStatus, ProfileStatus, QuestionStatus, RankFlag, ReportSection, ReviewStatus, SessionStatus, Strike,
   StrikeProposal, FaqStatus, LookupSection, TicketCategory, TicketPriority, TicketStatus, Topic, Trend,
 } from "@/types/api";
 
@@ -140,6 +140,10 @@ export const RANK_LABEL = ["", "Hạng 1 · Cơ bản", "Hạng 2 · Kinh nghi�
 export const RANK_FLAG: Record<RankFlag, [string, Tone]> = {
   OK: ["Ổn định", "outline"], ELIGIBLE_UP: ["Đủ điều kiện lên Hạng", "success"], MUST_REVIEW: ["Mất điều kiện giữ Hạng", "destructive"],
 };
+export const FRAUD_KIND: Record<FraudFlag["kind"], string> = {
+  SHARED_PHONE: "Dùng chung số điện thoại", SHARED_ACCOUNT: "Dùng chung tài khoản nhận tiền", DENSE_RENEWALS: "Gia hạn dày bất thường", MANUAL: "Admin ghi nhận",
+};
+export const FRAUD_STATUS: Record<FraudStatus, [string, Tone]> = { REVIEWING: ["Đang xác minh", "warning"], CONFIRMED: ["Đã xác nhận gian lận", "destructive"], DISMISSED: ["Đã gỡ", "outline"] };
 export const EXP_TYPE: Record<ExpEntry["type"], string> = {
   INITIAL: "Khởi tạo Hạng 2 đầu vào", SESSION_ON_TIME: "Buổi dạy đúng giờ", PERIOD_COMPLETED: "Kỳ hoàn tất nghĩa vụ",
   RENEWAL: "Gia hạn hợp lệ", PENALTY: "Phạt sau xác minh",

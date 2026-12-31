@@ -24,6 +24,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 import vn.giasu.booking.IdentityClient;
 import vn.giasu.booking.Notifier;
 import vn.giasu.booking.deadlines.Deadlines.Purpose;
@@ -35,6 +36,7 @@ import vn.giasu.booking.plans.StudyPlaces;
 import vn.giasu.booking.reports.Reports;
 import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
+import vn.giasu.common.web.PrivateFile;
 
 /**
  * P07/P12/P14 cases. Both parties see the case and add evidence links; only the admin decides. Without tutor evidence after 72h the
@@ -51,8 +53,12 @@ class CaseController {
                 OffsetDateTime evidenceDeadline, String outcome, String decisionReason, UUID decidedBy, OffsetDateTime decidedAt,
                 OffsetDateTime createdAt, OffsetDateTime updatedAt,
                 String proposedOutcome, String proposalReason, UUID proposedBy, OffsetDateTime proposedAt,
-                UUID openedBy, String beforeStatus, UUID incidentId) {}
-    record Evidence(long id, UUID submittedBy, String party, String url, String note, OffsetDateTime createdAt) {}
+                UUID openedBy, String beforeStatus, UUID incidentId,
+                /* P11, only when the tutor was reported missing: the end of the first 24 hours, and how often staff tried to reach the tutor in them */
+                OffsetDateTime contactUntil, Integer tutorContacts) {}
+    /** Either a link (url) or a file; purgedAt: the file is no longer kept. */
+    record Evidence(long id, UUID submittedBy, String party, String url, String note, OffsetDateTime createdAt,
+                    UUID fileId, String fileName, String mime, Integer size, OffsetDateTime purgedAt) {}
     record Event(String action, UUID actorId, String note, OffsetDateTime createdAt) {}
     record Contact(long id, UUID actorId, String party, String channel, boolean reached, String note, OffsetDateTime createdAt) {}
     /** tutorNotice: what became of the notice the 72 hours count from, null for a case from before it was followed. places: where the period is or was studied, oldest first; the address itself for an admin only. */
@@ -92,7 +98,11 @@ class CaseController {
     private static final String SELECT = """
             SELECT id, session_id, plan_id, learner_id, tutor_id, kind, status, reason, evidence_deadline, outcome, decision_reason,
                    decided_by, decided_at, created_at, updated_at, proposed_outcome, proposal_reason, proposed_by, proposed_at,
-                   opened_by, before_status, incident_id FROM cases""";
+                   opened_by, before_status, incident_id,
+                   CASE WHEN kind = 'TUTOR_ABSENT' THEN %1$s + interval '24 hours' END AS contact_until,
+                   CASE WHEN kind = 'TUTOR_ABSENT' THEN (SELECT count(*)::int FROM case_contacts k WHERE k.case_id = cases.id AND k.party = 'TUTOR'
+                       AND k.created_at BETWEEN %1$s AND %1$s + interval '24 hours') END AS tutor_contacts
+            FROM cases""".formatted("(SELECT max(e.created_at) FROM case_events e WHERE e.case_id = cases.id AND e.action = 'OPENED')");
     /** Statuses a complaint or an earlier decision put on the session; before_status is what it was. */
     private static final Set<String> SET_BY_CASE = Set.of("DISPUTED", "TUTOR_ABSENT_REPORTED", "FAILED_TUTOR", "CANCELLED", "PARTIAL_REFUND");
 
@@ -108,9 +118,11 @@ class CaseController {
     private final StudyPlaces places;
     private final Deadlines deadlines;
     private final Reports reports;
+    private final CaseFiles files;
 
     CaseController(JdbcClient jdbc, Plans plans, Cases cases, Notifier notifier, IdentityClient identity, Incidents incidents, MoneyOutcomes money,
-                   StudyPlaces places, Deadlines deadlines, Reports reports) {
+                   StudyPlaces places, Deadlines deadlines, Reports reports, CaseFiles files) {
+        this.files = files;
         this.reports = reports;
         this.deadlines = deadlines;
         this.places = places;
@@ -163,19 +175,40 @@ class CaseController {
     @PreAuthorize("hasAnyRole('LEARNER', 'TUTOR')")
     @Transactional
     PartyDetail addEvidence(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody EvidenceRequest r) {
-        Case c = get(id, true);
         UUID me = Plans.caller(jwt);
+        String party = submitter(get(id, true), me);
+        String note = r.note() == null || r.note().isBlank() ? null : r.note().strip();
+        for (String url : r.urls()) {
+            jdbc.sql("INSERT INTO case_evidence (case_id, submitted_by, party, url, note) VALUES (?, ?, ?, ?, ?)").params(id, me, party, url.strip(), note).update();
+        }
+        return submitted(id, jwt);
+    }
+
+    /** One file at a time; files with the same batchId are one submission. The same clientId again is the same file. */
+    @PostMapping("/api/v1/bookings/cases/{id}/files")
+    @PreAuthorize("hasAnyRole('LEARNER', 'TUTOR')")
+    @Transactional
+    PartyDetail addFile(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @RequestParam UUID batchId, @RequestParam UUID clientId,
+                        @RequestParam(required = false) String note, @RequestParam MultipartFile file) {
+        if (note != null && note.length() > 1000) throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Ghi chú tối đa 1000 ký tự");
+        UUID me = Plans.caller(jwt);
+        String party = submitter(get(id, true), me);
+        files.store(id, me, party, batchId, clientId, note == null || note.isBlank() ? null : note.strip(), PrivateFile.of(file));
+        return submitted(id, jwt);
+    }
+
+    /** LEARNER or TUTOR, once it is sure that this person may add evidence now. */
+    private static String submitter(Case c, UUID me) {
         boolean tutor = me.equals(c.tutorId());
         Plans.require(tutor || me.equals(c.learnerId()), "NOT_CASE_PARTY", "Không phải bên trong vụ việc");
         Plans.requireStatus(!"DECIDED".equals(c.status()), "Vụ việc đã có kết luận; hãy kháng nghị để bổ sung căn cứ");
         if (tutor && "OPEN".equals(c.status()) && c.evidenceDeadline() != null && AppTime.now().isAfter(c.evidenceDeadline())) {
             throw new ApiException(HttpStatus.CONFLICT, "EVIDENCE_WINDOW_CLOSED", "Đã quá hạn 72 giờ nộp bằng chứng");
         }
-        String note = r.note() == null || r.note().isBlank() ? null : r.note().strip();
-        for (String url : r.urls()) {
-            jdbc.sql("INSERT INTO case_evidence (case_id, submitted_by, party, url, note) VALUES (?, ?, ?, ?, ?)")
-                    .params(id, me, tutor ? "TUTOR" : "LEARNER", url.strip(), note).update();
-        }
+        return tutor ? "TUTOR" : "LEARNER";
+    }
+
+    private PartyDetail submitted(UUID id, Jwt jwt) {
         jdbc.sql("UPDATE cases SET updated_at = app_now() WHERE id = ?").param(id).update();
         return PartyDetail.of(detailOf(get(id, false), jwt));
     }
@@ -369,7 +402,9 @@ class CaseController {
     }
 
     private Detail detailOf(Case c, Jwt jwt) {
-        List<Evidence> evidence = jdbc.sql("SELECT id, submitted_by, party, url, note, created_at FROM case_evidence WHERE case_id = ? ORDER BY id")
+        List<Evidence> evidence = jdbc.sql("""
+                SELECT e.id, e.submitted_by, e.party, e.url, e.note, e.created_at, f.id AS file_id, f.name AS file_name, f.mime, f.size, f.purged_at
+                FROM case_evidence e LEFT JOIN case_files f ON f.evidence_id = e.id WHERE e.case_id = ? ORDER BY e.id""")
                 .param(c.id()).query(Evidence.class).list();
         List<Event> events = jdbc.sql("SELECT action, actor_id, note, created_at FROM case_events WHERE case_id = ? ORDER BY id")
                 .param(c.id()).query(Event.class).list();

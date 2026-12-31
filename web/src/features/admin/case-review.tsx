@@ -7,8 +7,10 @@ import { Empty, ErrorBox, NativeSelect, PageTitle, StatusBadge, TabBar, useActio
 import { CASE_KIND, CASE_STATUS, STRIKE_LABEL } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtClock, fmtDate, fmtDateTime } from "@/lib/api";
-import { CaseBox } from "@/features/disputes/case-box";
+import { CaseBox, fewCalls } from "@/features/disputes/case-box";
+import { RiskCancel } from "./risk-cancel";
 import { SessionChecks } from "./session-checks";
+import { TutorBlock } from "./tutor-block";
 import type { CaseInfo, Restriction } from "@/types/api";
 
 /** /admin/cases: open/appealed cases first; decide with a reason; learner strikes and the 30-day block (P14). */
@@ -39,6 +41,7 @@ export function CaseReview({ caseId, checks }: { caseId?: string; checks?: boole
                       className={`grid w-full gap-1 rounded-md border p-2 text-left text-sm hover:bg-accent ${selected?.id === c.id ? "border-primary" : ""}`}>
                       <span className="flex items-center justify-between gap-2 font-medium">{CASE_KIND[c.kind]} <StatusBadge value={CASE_STATUS[c.status]} /></span>
                       <span className="line-clamp-1 text-xs text-muted-foreground">{fmtDate(c.createdAt)} · {c.reason}</span>
+                      {fewCalls(c) && <span className="text-xs text-warning">{fewCalls(c)}</span>}
                     </button>
                   </li>
                 ))}
@@ -49,6 +52,7 @@ export function CaseReview({ caseId, checks }: { caseId?: string; checks?: boole
         {selected ? (
           <div key={selected.id} className="grid content-start gap-4">
             <CaseBox path={`/v1/bookings/cases/${selected.id}`} viewer="ADMIN" onChange={reload} />
+            {selected.kind === "TUTOR_ABSENT" && <><TutorBlock tutorId={selected.tutorId} /><RiskCancel tutorId={selected.tutorId} /></>}
             <LearnerStrikes learnerId={selected.learnerId} />
           </div>
         ) : caseId ? <CaseBox path={`/v1/bookings/cases/${caseId}`} viewer="ADMIN" onChange={reload} /> : <Empty>Chọn một vụ việc.</Empty>}

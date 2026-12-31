@@ -19,6 +19,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -43,6 +44,8 @@ import vn.giasu.identity.accounts.LearnerProfiles.Snapshot;
 @RequestMapping("/api/v1/identity")
 class LearnerProfileController {
     static final int MAX_IDS = 100;
+
+    record PeopleRequest(@NotNull @Size(max = 1000) List<@NotNull UUID> ids) {}
 
     record ProfileRequest(@Size(max = 500) String bio, @Size(max = 100) String area, LearnerKind learnerKind, @Size(max = 100) String studentName,
                           @Min(1) @Max(12) Integer grade, @Size(max = 500) String goal,
@@ -106,6 +109,10 @@ class LearnerProfileController {
         if (ids.size() > MAX_IDS) throw new ApiException(HttpStatus.BAD_REQUEST, "TOO_MANY_IDS", "Tối đa " + MAX_IDS + " id mỗi lần");
         return profiles.avatars(ids);
     }
+
+    /** For tutor-service, signs of cheating (P13): who among these accounts has the same phone number. Only who, never the number. */
+    @PostMapping("/internal/accounts/shared-phones")
+    List<List<UUID>> sharedPhones(@Valid @RequestBody PeopleRequest r) { return r.ids().isEmpty() ? List.of() : profiles.sharedPhones(r.ids()); }
 
     private static UUID id(Jwt jwt) { return UUID.fromString(jwt.getSubject()); }
     private static PhotoKind kind(String path) { return PhotoKind.valueOf(path.toUpperCase(Locale.ROOT)); }

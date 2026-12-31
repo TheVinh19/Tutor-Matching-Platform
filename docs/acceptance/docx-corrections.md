@@ -20,4 +20,11 @@ Code giai đoạn 1 đã khác những câu dưới đây. DOCX chưa được s
 | Luồng nghiệp vụ | Bước tìm gia sư | "địa bàn" | "khoảng cách tới nơi học" |
 | Vai trò và quyền | Hồ sơ gia sư; Tìm kiếm | "địa bàn" | "phạm vi dạy"; "khoảng cách tới nơi học" |
 | Kiến trúc | Bản đồ | "Leaflet"; "ghim không thay thế mã địa bàn" | "MapLibre GL, bản đồ nền OpenFreeMap"; bỏ câu về mã địa bàn |
-| Quy tắc | P07 | Hủy toàn phần và hoàn một phần là hai nhánh đóng kỳ khác nhau | Kỳ có buổi được hoàn, kể cả khi hoàn hết, đóng ở `KET_THUC_CO_HOAN_MOT_PHAN` và vẫn mở nhận xét. Hoặc giữ câu cũ và yêu cầu sửa code |
+| Quy tắc | P07 | "Kết thúc có hủy toàn phần buổi hoặc hủy cả kỳ ghi riêng" | "vẫn đóng ở `KET_THUC_CO_HOAN_MOT_PHAN`, không mở nhận xét". Code không có trạng thái đóng kỳ riêng cho trường hợp này |
+
+## Bằng chứng và chống gian lận EXP (nhóm 06, 07)
+
+| File | Mục | Đang ghi | Đề nghị |
+|---|---|---|---|
+| Yêu cầu | Mục nộp bằng chứng có video | Tải ảnh, video, tài liệu | Tải trực tiếp PDF, JPG, PNG theo P14; video nộp bằng liên kết |
+| Quy tắc | P13 | "chuỗi gia hạn bất thường" | Ghi rõ mốc: từ 3 lần gia hạn của một người thuê với một gia sư trong 90 ngày. Kỳ 4 tuần gia hạn đều cũng chạm mốc này, nên đây chỉ là lý do để xem lại |

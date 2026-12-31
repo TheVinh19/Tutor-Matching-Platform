@@ -36,7 +36,7 @@ function Item({ review: r, onChange }: { review: FullReview; onChange: () => voi
     <Card>
       <CardContent className="grid gap-2 pt-6 text-sm">
         <p className="whitespace-pre-line">{r.content}</p>
-        <p className="text-xs text-muted-foreground">{fmtDate(r.createdAt)} · gia sư {r.tutorId.slice(0, 8)} · kỳ {r.planId.slice(0, 8)}{r.hidden && " · đang ẩn"}</p>
+        <p className="text-xs text-muted-foreground">{fmtDate(r.createdAt)} · gia sư {r.tutorId.slice(0, 8)} · kỳ {r.planId.slice(0, 8)}{r.hidden && " · đang ẩn"}{r.excluded && " · không công khai vì kỳ học không được tính"}</p>
         {r.reportReason && <p><span className="font-medium">Gia sư báo vi phạm:</span> {r.reportReason}</p>}
         {r.reply && <p><span className="font-medium">Phản hồi:</span> {r.reply}</p>}
         <ErrorBox error={error} />

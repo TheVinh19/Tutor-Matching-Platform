@@ -6,14 +6,18 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.support.TransactionTemplate;
 import vn.giasu.common.time.AppTime;
 import vn.giasu.tutor.BookingClient;
 import vn.giasu.tutor.BookingClient.ExpEvent;
 import vn.giasu.tutor.BookingClient.ExpSources;
+import vn.giasu.tutor.ranks.FraudFlags;
 
 /** P09/P13 EXP ledger: append-only rows, one per source key and correction, EXP = max(0, sum). */
 @Repository
@@ -28,10 +32,14 @@ public class ExpLedger {
 
     private final JdbcClient jdbc;
     private final BookingClient booking;
+    private final FraudFlags fraud;
+    private final TransactionTemplate tx;
 
-    ExpLedger(JdbcClient jdbc, BookingClient booking) {
+    ExpLedger(JdbcClient jdbc, BookingClient booking, FraudFlags fraud, TransactionTemplate tx) {
         this.jdbc = jdbc;
         this.booking = booking;
+        this.fraud = fraud;
+        this.tx = tx;
     }
 
     public int total(UUID tutorId) {
@@ -58,15 +66,33 @@ public class ExpLedger {
 
     /**
      * Pulls qualifying events and rank inputs from booking; safe to repeat. Returns how many new rows were written.
-     * Not @Transactional on purpose: a booking failure must not mark a caller's transaction rollback-only; each insert is idempotent.
+     * Not @Transactional on purpose: a booking failure must not mark a caller's transaction rollback-only. New signs of cheating (P13)
+     * are raised first, so the EXP they are about is not added; when that or an admin changes what is held, booking is asked again.
      */
     public int sync(UUID tutorId) {
-        ExpSources sources = booking.expSources(tutorId);
+        List<FraudFlags.Sign> signs = null;
+        for (int tries = 0; tries < 3; tries++) {
+            FraudFlags.Held held = fraud.held(tutorId);
+            ExpSources sources = booking.expSources(tutorId, held.confirmed(), held.reviewing());
+            if (signs == null) signs = fraud.shared(tutorId, sources.plans());
+            List<FraudFlags.Sign> found = signs;
+            Optional<Integer> added = tx.execute(t -> {
+                fraud.lock(tutorId);
+                fraud.raise(tutorId, found, sources.plans());
+                return fraud.held(tutorId).equals(held) ? Optional.of(write(tutorId, sources, held)) : Optional.empty();
+            });
+            if (added.isPresent()) return added.get();
+        }
+        return 0; // still changing: the next run catches up
+    }
+
+    private int write(UUID tutorId, ExpSources sources, FraudFlags.Held held) {
+        Set<String> frozen = Set.copyOf(sources.frozen());
         int added = 0;
         for (ExpEvent e : sources.events()) {
-            if (add(tutorId, e.key(), e.type(), e.points(), e.refType(), e.refId(), null, null, e.occurredAt())) added++;
+            if (!frozen.contains(e.key()) && add(tutorId, e.key(), e.type(), e.points(), e.refType(), e.refId(), null, null, e.occurredAt())) added++;
         }
-        added += adjust(tutorId, sources.events());
+        added += adjust(tutorId, sources.events(), frozen);
         BookingClient.ExpStats s = sources.stats();
         jdbc.sql("""
                 INSERT INTO tutor_stats (account_id, taught_sessions, tutor_fault_failed, distinct_learners, renewals, open_issues, recent_learners, synced_at)
@@ -75,14 +101,19 @@ public class ExpLedger {
                     distinct_learners = excluded.distinct_learners, renewals = excluded.renewals, open_issues = excluded.open_issues,
                     recent_learners = excluded.recent_learners, synced_at = app_now()""")
                 .params(tutorId, s.taughtSessions(), s.tutorFaultFailed(), s.distinctLearners(), s.renewals(), s.openIssues(), s.recentLearners()).update();
+        jdbc.sql("""
+                UPDATE reviews SET excluded = NOT excluded
+                WHERE tutor_id = :tutor AND excluded <> (plan_id = ANY (cast(:plans AS uuid[])))""").param("tutor", tutorId)
+                .param("plans", Stream.concat(sources.testPlans().stream(), held.confirmed().stream()).map(UUID::toString).collect(Collectors.joining(",", "{", "}"))).update();
         return added;
     }
 
     /**
      * A reversed decision takes its EXP back (TASK 6.6): where the rows of a booking fact no longer add up to what booking says now,
-     * one more row ("key#n") makes up the difference. Two syncs at once write the same n, so only one of them counts.
+     * one more row ("key#n") makes up the difference. So does a period marked as a test or found to be cheating.
+     * One under review (frozen) neither gains nor loses. Two syncs at once write the same n, so only one of them counts.
      */
-    private int adjust(UUID tutorId, List<ExpEvent> events) {
+    private int adjust(UUID tutorId, List<ExpEvent> events, Set<String> frozen) {
         Map<String, Integer> expected = events.stream().collect(Collectors.toMap(ExpEvent::key, ExpEvent::points, (a, b) -> a));
         List<Fact> facts = jdbc.sql("""
                 SELECT split_part(source_key, '#', 1) AS key, min(type) AS type, sum(points)::int AS points, count(*)::int AS entries,
@@ -92,7 +123,7 @@ public class ExpLedger {
         int added = 0;
         for (Fact f : facts) {
             int difference = expected.getOrDefault(f.key(), 0) - f.points();
-            if (difference == 0) continue;
+            if (difference == 0 || frozen.contains(f.key())) continue;
             String reason = difference < 0 ? "Thu hồi EXP do kết luận thay đổi" : "Cộng lại EXP do kết luận thay đổi";
             if (add(tutorId, f.key() + "#" + f.entries(), f.type(), difference, f.refType(), f.refId(), reason, null, null)) added++;
         }

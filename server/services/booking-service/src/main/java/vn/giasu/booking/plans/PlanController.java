@@ -79,7 +79,8 @@ class PlanController {
     record PlanPage(@JsonUnwrapped PlanDetail detail, PlanCards.Partner partner, List<PlanCards.Period> periods) {}
     record Waiting(long waiting) {}
     record Conflict(OffsetDateTime startAt, OffsetDateTime endAt, String side) {}
-    record Eligibility(UUID planId, UUID learnerId, UUID tutorId, String status, OffsetDateTime closedAt) {}
+    /** reviewsOpen: see Plan. */
+    record Eligibility(UUID planId, UUID learnerId, UUID tutorId, String status, OffsetDateTime closedAt, boolean reviewsOpen) {}
 
     private final JdbcClient jdbc;
     private final Plans plans;
@@ -326,7 +327,7 @@ class PlanController {
     @GetMapping("/api/v1/bookings/internal/plans/{id}/review-eligibility")
     Eligibility eligibility(@PathVariable UUID id) {
         Plan plan = plans.get(id);
-        return new Eligibility(plan.id(), plan.learnerId(), plan.tutorId(), plan.status(), plan.closedAt());
+        return new Eligibility(plan.id(), plan.learnerId(), plan.tutorId(), plan.status(), plan.closedAt(), plan.reviewsOpen());
     }
 
     /** P09: a tutor who lost a rank condition sends no new plans until the admin decides; confirmed periods go on. */
@@ -335,6 +336,7 @@ class PlanController {
         if (tutor.rankUnderReview()) {
             throw new ApiException(HttpStatus.CONFLICT, "RANK_UNDER_REVIEW", "Gia sư đang chờ admin xét lại Hạng, tạm dừng nhận kế hoạch mới");
         }
+        if (TutorBlocks.blocked(jdbc, tutorId)) throw new ApiException(HttpStatus.CONFLICT, "TUTOR_BLOCKED", "Gia sư đang tạm dừng nhận đơn mới");
         return tutor;
     }
 

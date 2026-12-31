@@ -489,7 +489,7 @@ class MakeupPostgresTest {
         decide(caseOf(s), "LEARNER_WRONG").andExpect(jsonPath("$.session.status").value("LOCKED"));
         assertEquals(7, Duration.between(AppTime.instant(), deadline(s, "penalty_deadline")).plusMinutes(5).toDays());
         assertEquals(List.of("LOCKED"), money(s));
-        call(get("/api/v1/bookings/internal/tutors/" + tutor + "/exp-sources"), admin, "SERVICE", null)
+        call(post("/api/v1/bookings/internal/tutors/" + tutor + "/exp-sources"), admin, "SERVICE", "{\"excluded\":[],\"reviewing\":[]}")
                 .andExpect(jsonPath("$.stats.taughtSessions").value(0)).andExpect(jsonPath("$.events.length()").value(0));
         assertEquals(1L, jdbc.sql("SELECT count(*) FROM learner_strikes WHERE learner_id = ? AND kind = 'FALSE_COMPLAINT'").param(learner)
                 .query(Long.class).single());
@@ -588,6 +588,25 @@ class MakeupPostgresTest {
         assertEquals("KET_THUC_CO_HOAN_MOT_PHAN", planState(ids.get(0)));
     }
 
+    /** K17: a paid renewal is cancelled by its listed sessions too; what is not listed goes on, with its money. */
+    @Test
+    void cancellingListedSessionsReachesAPaidRenewalAndNothingElse() throws Exception {
+        List<UUID> ids = period();
+        for (int i = 0; i < 3; i++) teach(ids.get(i), true);
+        List<UUID> renewal = period(monday.plusWeeks(5), planOf(ids.get(0)));
+        call(post("/api/v1/bookings/admin/tutors/" + tutor + "/cancel-sessions"), admin, "ADMIN", "{\"sessionIds\":[\"" + ids.get(3) + "\",\"" + renewal.get(0) + "\",\"" + renewal.get(1)
+                + "\"],\"reason\":\"Gia sư mất liên lạc\"}").andExpect(status().isOk());
+        for (UUID s : List.of(ids.get(3), renewal.get(0), renewal.get(1))) assertEquals("REFUND", money(s).getLast());
+        assertEquals("KET_THUC_CO_HOAN_MOT_PHAN", planState(ids.get(0)));
+        assertEquals("CONFIRMED", planState(renewal.get(0)));
+        for (UUID s : List.of(renewal.get(2), renewal.get(3))) {
+            assertEquals("SCHEDULED", state(s));
+            assertEquals(List.of(), money(s));
+        }
+        assertEquals("ACCEPTED", money(ids.get(0)).getLast());
+        assertEquals(0L, jdbc.sql("SELECT count(*) FROM plans WHERE renewed_from = ? AND renewal_qualified_at IS NOT NULL").param(planOf(ids.get(0))).query(Long.class).single());
+    }
+
     // ---- periods
 
     @Test
@@ -620,14 +639,77 @@ class MakeupPostgresTest {
         call(post("/api/v1/bookings/internal/cases/from-ticket"), admin, "SERVICE", "{\"ticketId\":\"" + UUID.randomUUID() + "\",\"authorId\":\"" + learner
                 + "\",\"sessionId\":\"" + ids.get(0) + "\",\"reason\":\"x\"}").andExpect(status().isOk());
         assertEquals("HOAN_TAT_NGHIA_VU", planState(ids.get(0))); // until it is decided
+        reviewsOpen(plan, true);
         decide(caseOf(ids.get(0)), "NO_FAULT");
+        reviewsOpen(plan, false); // C3: a whole lesson was given back
         assertEquals("KET_THUC_CO_HOAN_MOT_PHAN", planState(ids.get(0)));
         assertEquals(0L, jdbc.sql(qualified).param(plan).query(Long.class).single());
         verify(notifier, never()).send(any(), eq("PLAN_COMPLETED"), any(), any(), any(), any());
         call(post("/api/v1/bookings/cases/" + caseOf(ids.get(0)) + "/appeal"), tutor, "TUTOR", "{\"reason\":\"Có log\"}").andExpect(status().isOk());
         decide(caseOf(ids.get(0)), "LEARNER_WRONG");
+        reviewsOpen(plan, true);
         assertEquals("HOAN_TAT_NGHIA_VU", planState(ids.get(0)));
         assertEquals(1L, jdbc.sql(qualified).param(plan).query(Long.class).single());
+    }
+
+    /** K27: the +50 goes once the whole renewal was given back, not for a part of it, and comes back with the decision that brings a lesson back. */
+    @Test
+    void aRenewalGivenBackInFullNoLongerCounts() throws Exception {
+        List<UUID> ids = period();
+        for (UUID s : ids) teach(s, true);
+        List<UUID> renewal = period(monday.plusWeeks(5), planOf(ids.get(0)));
+        String cancel = "/api/v1/bookings/admin/tutors/" + tutor + "/cancel-sessions";
+        call(post(cancel), admin, "ADMIN", "{\"sessionIds\":[\"" + renewal.get(0) + "\"],\"reason\":\"x\"}").andExpect(status().isOk());
+        expSources(List.of(), List.of()).andExpect(jsonPath("$.stats.renewals").value(1)).andExpect(jsonPath("$.events[?(@.type == 'RENEWAL')].points").value(50));
+        call(post(cancel), admin, "ADMIN", "{\"sessionIds\":[" + renewal.stream().skip(1).map(s -> "\"" + s + "\"").collect(Collectors.joining(",")) + "],\"reason\":\"x\"}")
+                .andExpect(status().isOk());
+        assertEquals("KET_THUC_CO_HOAN_MOT_PHAN", planState(renewal.get(0)));
+        for (int i = 0; i < 2; i++) {
+            expSources(List.of(), List.of()).andExpect(jsonPath("$.stats.renewals").value(0)).andExpect(jsonPath("$.events[?(@.type == 'RENEWAL')]").isEmpty())
+                    .andExpect(jsonPath("$.events[?(@.type == 'PERIOD_COMPLETED')].points").value(30));
+        }
+    }
+
+    ResultActions expSources(List<UUID> excluded, List<UUID> reviewing) throws Exception {
+        return call(post("/api/v1/bookings/internal/tutors/" + tutor + "/exp-sources"), admin, "SERVICE",
+                "{\"excluded\":" + json(excluded) + ",\"reviewing\":" + json(reviewing) + "}").andExpect(status().isOk());
+    }
+
+    void reviewsOpen(UUID plan, boolean open) throws Exception {
+        call(get("/api/v1/bookings/internal/plans/" + plan + "/review-eligibility"), admin, "SERVICE", null).andExpect(jsonPath("$.reviewsOpen").value(open));
+    }
+
+    static String json(List<UUID> ids) { return ids.stream().map(i -> "\"" + i + "\"").collect(Collectors.joining(",", "[", "]")); }
+
+    /** P13: a test period counts nowhere and takes its renewal with it; one under review is only named. */
+    @Test
+    void testAndCheatingPeriodsCountNowhere() throws Exception {
+        List<UUID> ids = period();
+        for (UUID s : ids) teach(s, true);
+        UUID old = planOf(ids.get(0));
+        UUID next = planOf(period(monday.plusWeeks(5), old).get(0));
+        String[] zero = {"taughtSessions", "distinctLearners", "renewals", "recentLearners", "openIssues", "tutorFaultFailed"};
+        expSources(List.of(), List.of()).andExpect(jsonPath("$.stats.taughtSessions").value(4)).andExpect(jsonPath("$.stats.renewals").value(1))
+                .andExpect(jsonPath("$.plans.length()").value(2)).andExpect(jsonPath("$.plans[?(@.renewal == true)].id").value(next.toString())).andExpect(jsonPath("$.frozen").isEmpty());
+        expSources(List.of(), List.of(old)).andExpect(jsonPath("$.stats.taughtSessions").value(4)).andExpect(jsonPath("$.frozen.length()").value(6)); // 4 lessons, the period, the renewal of it
+        expSources(List.of(next), List.of()).andExpect(jsonPath("$.stats.renewals").value(0)).andExpect(jsonPath("$.stats.taughtSessions").value(4));
+        ResultActions excluded = expSources(List.of(old), List.of()).andExpect(jsonPath("$.events").isEmpty());
+        for (String s : zero) excluded.andExpect(jsonPath("$.stats." + s).value(0));
+
+        String mark = "/api/v1/bookings/admin/plans/" + old + "/test";
+        call(post(mark), tutor, "TUTOR", "{\"test\":true,\"reason\":\"x\"}").andExpect(status().isForbidden());
+        call(post(mark), admin, "ADMIN", "{\"test\":true,\"reason\":\"Đơn chạy thử\"}").andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id == '" + old + "')].test").value(true)).andExpect(jsonPath("$[?(@.id == '" + old + "')].marks[0].reason").value("Đơn chạy thử"));
+        call(post(mark), admin, "ADMIN", "{\"test\":true,\"reason\":\"x\"}").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SAME_MARK"));
+        ResultActions test = expSources(List.of(), List.of()).andExpect(jsonPath("$.events").isEmpty()).andExpect(jsonPath("$.testPlans[0]").value(old.toString()))
+                .andExpect(jsonPath("$.plans.length()").value(1));
+        for (String s : zero) test.andExpect(jsonPath("$.stats." + s).value(0));
+        call(get("/api/v1/bookings/internal/plans/" + old + "/review-eligibility"), admin, "SERVICE", null).andExpect(jsonPath("$.reviewsOpen").value(false));
+        assertEquals("ACCEPTED", money(ids.get(0)).getLast()); // its money goes on
+
+        call(post(mark), admin, "ADMIN", "{\"test\":false,\"reason\":\"Đánh dấu nhầm\"}").andExpect(status().isOk());
+        expSources(List.of(), List.of()).andExpect(jsonPath("$.stats.taughtSessions").value(4)).andExpect(jsonPath("$.stats.renewals").value(1));
+        assertEquals(2L, jdbc.sql("SELECT count(*) FROM plan_test_marks WHERE plan_id = ?").param(old).query(Long.class).single());
     }
 
     // ---- what payment reads before it pays

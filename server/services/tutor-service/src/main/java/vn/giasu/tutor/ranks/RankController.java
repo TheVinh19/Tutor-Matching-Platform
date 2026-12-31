@@ -4,6 +4,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.OffsetDateTime;
@@ -23,6 +24,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import vn.giasu.common.web.ApiException;
+import vn.giasu.tutor.BookingClient;
 import vn.giasu.tutor.experience.ExpLedger;
 import vn.giasu.tutor.experience.ExpSyncJob;
 import vn.giasu.tutor.ranks.RankRules.Flag;
@@ -35,8 +37,13 @@ import vn.giasu.tutor.ranks.RankRules.Flag;
 class RankController {
     enum RefType { SESSION, PLAN }
 
+    enum Outcome { CONFIRMED, DISMISSED }
+
+    /** verifying: signs of cheating are being looked into, so some EXP stands still and the rank does not go up (P13). */
     record RankView(UUID accountId, String fullName, int rank, boolean entryRank2, OffsetDateTime rankSince, int exp,
-                    ExpLedger.Stats stats, Double completionRate, Flag flag) {}
+                    ExpLedger.Stats stats, Double completionRate, Flag flag, boolean verifying) {}
+    record FlagRequest(@NotBlank @Size(max = 1000) String reason, @NotEmpty @Size(max = 50) Set<@NotNull UUID> planIds) {}
+    record JudgeRequest(@NotNull Outcome outcome, @NotBlank @Size(max = 1000) String reason) {}
     record Decision(int fromRank, int toRank, String reason, UUID actorId, OffsetDateTime createdAt) {}
     record RankDetail(RankView view, List<ExpLedger.Entry> entries, List<Decision> decisions) {}
     record DecideRequest(@NotNull @Min(1) @Max(3) Integer rank, @NotBlank @Size(max = 1000) String reason) {}
@@ -52,12 +59,16 @@ class RankController {
     private final ExpLedger ledger;
     private final ExpSyncJob syncJob;
     private final RankFlags flags;
+    private final FraudFlags fraud;
+    private final BookingClient booking;
 
-    RankController(JdbcClient jdbc, ExpLedger ledger, ExpSyncJob syncJob, RankFlags flags) {
+    RankController(JdbcClient jdbc, ExpLedger ledger, ExpSyncJob syncJob, RankFlags flags, FraudFlags fraud, BookingClient booking) {
         this.jdbc = jdbc;
         this.ledger = ledger;
         this.syncJob = syncJob;
         this.flags = flags;
+        this.fraud = fraud;
+        this.booking = booking;
     }
 
     @GetMapping("/api/v1/tutors/me/exp")
@@ -93,6 +104,9 @@ class RankController {
         if (r.rank() == row.rank()) throw new ApiException(HttpStatus.BAD_REQUEST, "SAME_RANK", "Gia sư đang ở Hạng này");
         if (r.rank() > row.rank()) {
             trySync(accountId);
+            if (fraud.reviewing(accountId)) {
+                throw new ApiException(HttpStatus.CONFLICT, "FRAUD_REVIEW", "Gia sư đang có dấu hiệu bất thường cần xác minh, chưa lên Hạng được");
+            }
             if (r.rank() != row.rank() + 1 || view(row).flag() != Flag.ELIGIBLE_UP) {
                 throw new ApiException(HttpStatus.CONFLICT, "NOT_ELIGIBLE", "Gia sư chưa đủ điều kiện lên Hạng " + r.rank());
             }
@@ -120,6 +134,35 @@ class RankController {
         return detailOf(accountId);
     }
 
+    @GetMapping("/api/v1/tutors/admin/ranks/{accountId}/fraud-flags")
+    @PreAuthorize("hasRole('ADMIN')")
+    List<FraudFlags.Flag> fraudFlags(@PathVariable UUID accountId) {
+        return fraud.of(row(accountId).accountId());
+    }
+
+    @PostMapping("/api/v1/tutors/admin/ranks/{accountId}/fraud-flags")
+    @PreAuthorize("hasRole('ADMIN')")
+    List<FraudFlags.Flag> raise(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID accountId, @Valid @RequestBody FlagRequest r) {
+        row(accountId);
+        for (UUID plan : r.planIds()) {
+            if (booking.planEligibility(plan).filter(p -> p.tutorId().equals(accountId)).isEmpty()) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "NOT_THEIR_PLAN", "Có kỳ học không phải của gia sư này");
+            }
+        }
+        fraud.raiseByHand(accountId, r.reason().strip(), r.planIds(), UUID.fromString(jwt.getSubject()));
+        trySync(accountId);
+        return fraud.of(accountId);
+    }
+
+    /** CONFIRMED takes the EXP of its periods back, DISMISSED gives what was held; the sync does either, however often it runs. */
+    @PostMapping("/api/v1/tutors/admin/ranks/fraud-flags/{flagId}/decide")
+    @PreAuthorize("hasRole('ADMIN')")
+    List<FraudFlags.Flag> judge(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID flagId, @Valid @RequestBody JudgeRequest r) {
+        UUID tutorId = fraud.decide(flagId, FraudFlags.Status.valueOf(r.outcome().name()), r.reason().strip(), UUID.fromString(jwt.getSubject()));
+        trySync(tutorId);
+        return fraud.of(tutorId);
+    }
+
     private RankDetail detailSynced(UUID accountId) {
         Row row = row(accountId);
         if ("APPROVED".equals(row.status())) trySync(accountId);
@@ -138,7 +181,7 @@ class RankController {
         int exp = ledger.total(id);
         Flag flag = flags.flags(List.of(id)).getOrDefault(id, Flag.OK);
         return new RankView(id, row.fullName(), row.rank(), row.entryRank2(), row.rankSince(), exp, stats,
-                RankRules.completionRate(stats.taughtSessions(), stats.tutorFaultFailed()), flag);
+                RankRules.completionRate(stats.taughtSessions(), stats.tutorFaultFailed()), flag, fraud.reviewing(id));
     }
 
     /** Booking down must not block reading or deciding a demotion; the last synced numbers are used. */

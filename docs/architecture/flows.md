@@ -66,6 +66,12 @@ Người học đề nghị nơi mới từ một ngày; gia sư trả lời tro
 
 Gia sư tới nơi mà không tìm được địa chỉ (đã bắt đầu buổi và chờ 15 phút) hoặc thấy không an toàn thì báo qua `POST /sessions/id/place-problem`: buổi chuyển DISPUTED, mở vụ việc `PLACE`, tiền được giữ và chưa ai bị phạt tới khi admin kết luận.
 
+### Bằng chứng và liên hệ khi gia sư vắng
+
+- Hai bên nộp liên kết, hoặc tệp PDF, JPG, PNG (10 MB mỗi tệp, 5 tệp mỗi lần, 30 tệp mỗi bên mỗi vụ). Chỉ hai bên, CSKH và admin tải được; mỗi lần tải được ghi lại. Tệp bị xóa sau 90 ngày kể từ khi kỳ và mọi vụ của kỳ đã xong; tên tệp và lịch sử nộp còn lại.
+- Vụ `TUTOR_ABSENT` có hai mốc riêng. 24 giờ từ lúc báo: CSKH phải liên hệ gia sư ít nhất hai lần, thiếu thì CSKH và admin thấy cảnh báo. 72 giờ từ khi gia sư nhận được thông báo: hạn nộp bằng chứng. Hết mốc nào cũng không tự kết luận.
+- Admin có thể tạm chặn đơn mới của gia sư trước khi kết luận vụ việc, rồi chọn từng buổi cần hủy, kể cả buổi của kỳ gia hạn đã trả tiền. Buổi không chọn và tiền của đơn khác không đổi.
+
 ## 3. Buổi học: dạy, nghiệm thu, phản đối
 
 ```mermaid
@@ -128,6 +134,25 @@ Xác nhận bù và kết luận hoàn khóa cùng một buổi, nên một phú
 | Còn vụ việc hoặc buổi cần xác minh | Chưa đóng | Chưa mở | Chưa xét buổi đó | Chặn lên Hạng | Khóa |
 
 Kháng nghị đổi kết luận thì buổi, kỳ, EXP và tiền được tính lại theo kết luận mới, chỉ chuyển phần chênh.
+
+Nhận xét ở bảng trên chỉ mở khi kỳ không có buổi nào hoàn toàn bộ (FAILED_TUTOR, hoặc hủy không do học viên). Quy tắc này tính cho các kỳ đóng từ bản V18 của booking.
+
+Gia hạn mất +50 khi kỳ cũ không còn `HOAN_TAT_NGHIA_VU`, hoặc khi mọi buổi của kỳ mới đều đã hoàn cho học viên. Hoàn một phần kỳ mới thì giữ +50.
+
+### Chống gian lận EXP
+
+```mermaid
+flowchart TD
+    A[Đồng bộ EXP của một gia sư] --> B{Có dấu hiệu?<br/>chung số điện thoại, chung tài khoản nhận tiền,<br/>từ 3 lần gia hạn trong 90 ngày}
+    B -->|không| C[Cộng, đảo điểm như thường]
+    B -->|có| D[REVIEWING<br/>EXP các kỳ liên quan đứng yên, chưa lên Hạng]
+    M[Admin tự ghi] --> D
+    D -->|admin gỡ| E[DISMISSED<br/>cộng phần còn thiếu]
+    D -->|admin xác nhận| F[CONFIRMED<br/>đảo điểm, bỏ khỏi số liệu và nhận xét công khai]
+    E <-->|đổi kết luận| F
+```
+
+Mỗi service tự so dữ liệu của mình và chỉ trả id bị trùng: identity so số điện thoại, payment so tài khoản nhận tiền. Địa chỉ IP không được dùng. Tiền không bị giữ ở bước nào. Admin cũng đánh dấu được kỳ thử (`plans.is_test`): kỳ này không vào EXP, Hạng, số liệu công khai và nhận xét.
 
 ## 4. Hủy buổi, đóng phạt và xếp bù
 

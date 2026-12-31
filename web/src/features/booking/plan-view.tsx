@@ -142,7 +142,7 @@ function CourseTabs({ data, role, reload }: Part) {
         </Card>
       </div>
       <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-4">
-        {role === "LEARNER" && closed && plan.closedAt && now < new Date(plan.closedAt).getTime() + REVIEW_DAYS * 86_400_000 && <ReviewForm planId={plan.id} closedAt={plan.closedAt} />}
+        {role === "LEARNER" && closed && plan.reviewsOpen && plan.closedAt && now < new Date(plan.closedAt).getTime() + REVIEW_DAYS * 86_400_000 && <ReviewForm planId={plan.id} closedAt={plan.closedAt} />}
         <PlanInfo detail={data} learner={data.partner?.learner} role={role} base={base}>
           {canChangePlace && <Button ref={mover} size="sm" variant="outline" className="w-fit" onClick={() => setMoving(true)}><MapPin aria-hidden /> {plan.placeId ? "Đổi địa điểm học" : "Thêm địa điểm học"}</Button>}
         </PlanInfo>

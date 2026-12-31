@@ -1,6 +1,9 @@
 package vn.giasu.tutor;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpStatus;
@@ -28,6 +31,15 @@ public class PaymentClient {
             List<RankPrice> prices = client.get().uri("/api/v1/payments/internal/rank-prices").retrieve().body(new ParameterizedTypeReference<>() {});
             if (prices == null) throw unavailable();
             return prices;
+        } catch (RestClientException e) {
+            throw unavailable();
+        }
+    }
+
+    /** Groups of these people whose money goes to the same account; never the account itself. */
+    public List<List<UUID>> sharedAccounts(Collection<UUID> ids) {
+        try {
+            return client.post().uri("/api/v1/payments/internal/shared-accounts").body(Map.of("ids", ids)).retrieve().body(new ParameterizedTypeReference<>() {});
         } catch (RestClientException e) {
             throw unavailable();
         }

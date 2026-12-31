@@ -121,7 +121,7 @@ class TutorProfileController {
         String version = revisions.version(accountId); // read first: a change right after makes it too old, which is noticed, never too new
         Profile profile = store.find(accountId).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "PROFILE_NOT_FOUND", "Chưa có hồ sơ"));
         ExpLedger.Stats s = ledger.stats(accountId);
-        int reviews = jdbc.sql("SELECT count(*) FROM reviews WHERE tutor_id = ? AND NOT hidden").param(accountId).query(Integer.class).single();
+        int reviews = jdbc.sql("SELECT count(*) FROM reviews WHERE tutor_id = ? AND NOT hidden AND NOT excluded").param(accountId).query(Integer.class).single();
         return new MyProfile(profile, store.isPublic(accountId), revisions.open(accountId).orElse(null), version, new MyStats(s.taughtSessions(), s.distinctLearners(), reviews),
                 store.travelRange(accountId).orElse(null));
     }

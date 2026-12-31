@@ -635,7 +635,7 @@ class BookingApiPostgresTest {
         call(post("/api/v1/bookings/sessions/" + s.get(1) + "/confirm"), learner, "LEARNER", null).andExpect(jsonPath("$.status").value("CONFIRMED"));
 
         // Late start and no start: both taught, neither earns the +10.
-        call(get("/api/v1/bookings/internal/tutors/" + tutor + "/exp-sources"), UUID.randomUUID(), "SERVICE", null)
+        call(post("/api/v1/bookings/internal/tutors/" + tutor + "/exp-sources"), UUID.randomUUID(), "SERVICE", "{\"excluded\":[],\"reviewing\":[]}")
                 .andExpect(jsonPath("$.events", hasSize(0))).andExpect(jsonPath("$.stats.taughtSessions").value(2));
     }
 
@@ -1065,9 +1065,10 @@ class BookingApiPostgresTest {
         call(get("/api/v1/bookings/plans/" + next), learner, "LEARNER", null).andExpect(jsonPath("$.plan.renewalQualifiedAt").isNotEmpty());
 
         // EXP sources for tutor-service: 4 on-time sessions, the completed period, the qualified renewal.
+        final String NOTHING_HELD = "{\"excluded\":[],\"reviewing\":[]}";
         String sources = "/api/v1/bookings/internal/tutors/" + tutor + "/exp-sources";
-        call(get(sources), tutor, "TUTOR", null).andExpect(status().isForbidden());
-        call(get(sources), UUID.randomUUID(), "SERVICE", null)
+        call(post(sources), tutor, "TUTOR", NOTHING_HELD).andExpect(status().isForbidden());
+        call(post(sources), UUID.randomUUID(), "SERVICE", NOTHING_HELD)
                 .andExpect(jsonPath("$.events", hasSize(6)))
                 .andExpect(jsonPath("$.events[?(@.type == 'SESSION_ON_TIME')]", hasSize(4)))
                 .andExpect(jsonPath("$.events[?(@.type == 'PERIOD_COMPLETED')].key", hasItem("period:" + old)))
@@ -1079,7 +1080,7 @@ class BookingApiPostgresTest {
         // Over 90 days ago: still taught, no longer recent.
         jdbc.sql("UPDATE sessions SET start_at = start_at - interval '98 days', end_at = end_at - interval '98 days', block_until = block_until - interval '98 days' WHERE plan_id = ?")
                 .param(old).update();
-        call(get(sources), UUID.randomUUID(), "SERVICE", null)
+        call(post(sources), UUID.randomUUID(), "SERVICE", NOTHING_HELD)
                 .andExpect(jsonPath("$.stats.taughtSessions").value(4)).andExpect(jsonPath("$.stats.recentLearners").value(0));
     }
 
@@ -1160,7 +1161,7 @@ class BookingApiPostgresTest {
         teachAndConfirm(s.get(2), 4, tutor, learner);
         teachAndConfirm(s.get(3), 3, tutor, learner);
         assertEquals("KET_THUC_CO_HOAN_MOT_PHAN", planStatus(plan));
-        call(get("/api/v1/bookings/internal/tutors/" + tutor + "/exp-sources"), UUID.randomUUID(), "SERVICE", null)
+        call(post("/api/v1/bookings/internal/tutors/" + tutor + "/exp-sources"), UUID.randomUUID(), "SERVICE", "{\"excluded\":[],\"reviewing\":[]}")
                 .andExpect(jsonPath("$.stats.tutorFaultFailed").value(1)).andExpect(jsonPath("$.stats.openIssues").value(0));
     }
 

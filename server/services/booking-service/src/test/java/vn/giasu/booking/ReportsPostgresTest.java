@@ -185,7 +185,7 @@ class ReportsPostgresTest {
         return jdbc.sql("SELECT id FROM cases WHERE session_id = ? AND kind = 'SHORT'").param(s).query(UUID.class).single();
     }
 
-    ResultActions exp() throws Exception { return call(get("/api/v1/bookings/internal/tutors/" + tutor + "/exp-sources"), admin, "SERVICE", null); }
+    ResultActions exp() throws Exception { return call(post("/api/v1/bookings/internal/tutors/" + tutor + "/exp-sources"), admin, "SERVICE", "{\"excluded\":[],\"reviewing\":[]}"); }
 
     String planStatus() { return strings("SELECT status FROM plans WHERE id = ?", plan).getFirst(); }
 
@@ -232,7 +232,22 @@ class ReportsPostgresTest {
         write(report(s, 0, 120, ",\"editReason\":\"x\"")).andExpect(status().isConflict());
     }
 
-    /** NT, K30: 90 minutes, then 150, of which the learner confirms 30 as made up. */
+    /** K30: a minute late is still a lesson that is paid and counted, only without the points for being on time. */
+    @Test
+    void aLateStartCostsOnlyThePointsForBeingOnTime() throws Exception {
+        taught(120);
+        jdbc.sql("UPDATE sessions SET started_at = start_at + interval '1 minute' WHERE id = ?").param(s).update();
+        session("/confirm", learner, "LEARNER", null).andExpect(jsonPath("$.status").value("CONFIRMED"));
+        teachNext(120);
+        call(post("/api/v1/bookings/sessions/" + next + "/confirm"), learner, "LEARNER", null).andExpect(status().isOk());
+        assertEquals("HOAN_TAT_NGHIA_VU", planStatus());
+        assertEquals(List.of("ACCEPTED", "ACCEPTED"), strings("SELECT outcome FROM money_outcomes WHERE session_id IN (?, ?)", s, next));
+        exp().andExpect(jsonPath("$.stats.taughtSessions").value(2)).andExpect(jsonPath("$.stats.tutorFaultFailed").value(0))
+                .andExpect(jsonPath("$.events[?(@.type == 'SESSION_ON_TIME')].key", org.hamcrest.Matchers.contains("session:" + next)))
+                .andExpect(jsonPath("$.events[?(@.type == 'PERIOD_COMPLETED')]", org.hamcrest.Matchers.hasSize(1)));
+    }
+
+    /** K38: 90 minutes, then 150, of which the learner confirms 30 as made up. */
     @Test
     void minutesMadeUpInALaterLessonCostAndEarnNothingExtra() throws Exception {
         taught(90);
@@ -280,7 +295,8 @@ class ReportsPostgresTest {
         exp().andExpect(jsonPath("$.stats.taughtSessions").value(1)).andExpect(jsonPath("$.stats.tutorFaultFailed").value(1)).andExpect(jsonPath("$.stats.openIssues").value(0))
                 .andExpect(jsonPath("$.events[?(@.type == 'PERIOD_COMPLETED')]", org.hamcrest.Matchers.hasSize(0)))
                 .andExpect(jsonPath("$.events[?(@.type == 'SESSION_ON_TIME')]", org.hamcrest.Matchers.hasSize(1)));
-        call(get("/api/v1/bookings/internal/plans/" + plan + "/review-eligibility"), UUID.randomUUID(), "SERVICE", null).andExpect(jsonPath("$.status").value("KET_THUC_CO_HOAN_MOT_PHAN"));
+        call(get("/api/v1/bookings/internal/plans/" + plan + "/review-eligibility"), UUID.randomUUID(), "SERVICE", null).andExpect(jsonPath("$.status").value("KET_THUC_CO_HOAN_MOT_PHAN"))
+                .andExpect(jsonPath("$.reviewsOpen").value(true)); // only a part was given back
         done(promise, 30).andExpect(status().isConflict()); // refunded: it cannot count as made up as well
         assertEquals(List.of("REFUNDED"), strings("SELECT status FROM minute_promises WHERE id = ?", promise));
 

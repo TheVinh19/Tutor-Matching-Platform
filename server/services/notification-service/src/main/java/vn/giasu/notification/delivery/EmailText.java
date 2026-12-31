@@ -19,7 +19,7 @@ final class EmailText {
             "SLOT_CHANGE_REQUESTED", "SLOT_CHANGE_ACCEPTED", "SLOT_CHANGE_PAYMENT", "SLOT_CHANGE_FAILED", "SLOT_CHANGE_EXPIRED", "SLOT_CHANGE_CANCELLED",
             "PLACE_CHANGE_REQUESTED", "PLACE_CHANGE_ACCEPTED", "PLACE_CHANGE_EXPIRED",
             "PAYMENT_RECEIVED", "PAYMENT_REFUNDING", "PAYMENT_REFUNDED", "REFUND_FAILED",
-            "PAYOUT_ACCOUNT_NEEDED", "PAYOUT_DONE", "PAYOUT_RECOVERY");
+            "TUTOR_BLOCKED", "TUTOR_UNBLOCKED", "PAYOUT_ACCOUNT_NEEDED", "PAYOUT_DONE", "PAYOUT_RECOVERY");
 
     /** The body holds something typed by a person or private: the email says this instead. */
     private static final Map<String, String> INSTEAD = Map.ofEntries(

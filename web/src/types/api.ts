@@ -50,7 +50,8 @@ export type Recommendation = {
 export type Recommendations = { items: Recommendation[]; candidates: number };
 export type Review = { id: string; planId: string; content: string; createdAt: string; reply: string | null; repliedAt: string | null };
 export type FullReview = Review & {
-  tutorId: string; learnerId: string; hidden: boolean; reportReason: string | null; reportedAt: string | null;
+  tutorId: string; learnerId: string; hidden: boolean;
+  /** Its period counts for nothing (a test, or found to be cheating), so it is not public. */ excluded: boolean; reportReason: string | null; reportedAt: string | null;
 };
 export type ReviewModeration = { action: "HIDE" | "RESTORE"; reason: string; actorId: string; createdAt: string };
 
@@ -59,6 +60,8 @@ export type ExpStats = { taughtSessions: number; tutorFaultFailed: number; disti
 export type RankView = {
   accountId: string; fullName: string; rank: number; entryRank2: boolean; rankSince: string | null; exp: number;
   stats: ExpStats; completionRate: number | null; flag: RankFlag;
+  /** Signs of cheating are being looked into: some EXP stands still and the rank does not go up (P13). */
+  verifying: boolean;
 };
 export type ExpEntry = {
   id: string; sourceKey: string; type: "INITIAL" | "SESSION_ON_TIME" | "PERIOD_COMPLETED" | "RENEWAL" | "PENALTY";
@@ -66,6 +69,17 @@ export type ExpEntry = {
 };
 export type RankDecision = { fromRank: number; toRank: number; reason: string; actorId: string; createdAt: string };
 export type RankDetail = { view: RankView; entries: ExpEntry[]; decisions: RankDecision[] };
+export type FraudStatus = "REVIEWING" | "CONFIRMED" | "DISMISSED";
+export type FraudFlag = {
+  id: string; kind: "SHARED_PHONE" | "SHARED_ACCOUNT" | "DENSE_RENEWALS" | "MANUAL"; basis: string; status: FraudStatus;
+  /** Null when the system raised it. */ raisedBy: string | null; createdAt: string; planIds: string[];
+  decisions: { outcome: Exclude<FraudStatus, "REVIEWING">; reason: string; actorId: string; createdAt: string }[];
+};
+/** A period of a tutor that was paid for, as the admin sees it. test: earns nothing and counts nowhere. */
+export type PaidPlan = {
+  id: string; learnerId: string; subjectCode: string; levelCode: string; status: PlanStatus; confirmedAt: string | null; closedAt: string | null;
+  renewedFrom: string | null; test: boolean; marks: { test: boolean; reason: string; markedBy: string; markedAt: string }[];
+};
 export type HistoryEntry = { action: string; reason: string | null; actorId: string; createdAt: string };
 
 export type Slot = {
@@ -86,6 +100,8 @@ export type Plan = {
   renewedFrom: string | null; renewalQualifiedAt: string | null;
   /** Where its lessons in person are from now on, one of the places of the plan; null online and on old plans. */
   placeId: string | null;
+  /** Once closed: false when a whole lesson was given back (P07) or the period was a test (P13). */
+  reviewsOpen: boolean;
 };
 export type SessionStatus = "HELD" | "SCHEDULED" | "IN_PROGRESS" | "CANCEL_REPORTED" | "COMPLETED_PENDING_CONFIRM" | "CONFIRMED" | "DISPUTED"
   | "LEARNER_ABSENT_PENDING" | "LEARNER_ABSENT" | "TUTOR_ABSENT_REPORTED" | "FAILED_TUTOR" | "CANCELLED" | "RELEASED"
@@ -111,8 +127,13 @@ export type CaseInfo = {
   decisionReason: string | null; decidedBy: string | null; decidedAt: string | null; createdAt: string; updatedAt: string;
   /** Staff and admin only: the two parties never get what CSKH proposed. */
   proposedOutcome?: CaseOutcome | null; proposalReason?: string | null; proposedBy?: string | null; proposedAt?: string | null;
+  /** Staff and admin, when the tutor was reported missing: until when at least 2 tries to reach the tutor count (P11), and how many there were. */
+  contactUntil?: string | null; tutorContacts?: number | null;
 };
-export type CaseEvidence = { id: number; submittedBy: string; party: "LEARNER" | "TUTOR"; url: string; note: string | null; createdAt: string };
+export type CaseEvidence = { id: number; submittedBy: string; party: "LEARNER" | "TUTOR"; note: string | null; createdAt: string;
+  /** A link, or a file with the fields after it. */ url: string | null; fileId: string | null; fileName: string | null; mime: string | null; size: number | null; purgedAt: string | null };
+/** liftedAt null: in force. */
+export type TutorBlock = { id: string; reason: string; blockedAt: string; liftedAt: string | null; liftReason: string | null };
 export type CaseEvent = { action: "OPENED" | "DECIDED" | "APPEALED" | "PROPOSED" | "TICKET" | "NOTICE_RETURNED" | "NOTICE_REVIEWED"; actorId: string | null; note: string | null; createdAt: string };
 export type Channel = "PHONE" | "MESSAGE" | "EMAIL" | "OTHER";
 export type CaseContact = { id: number; actorId: string; party: "LEARNER" | "TUTOR"; channel: Channel; reached: boolean; note: string; createdAt: string };

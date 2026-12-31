@@ -22,18 +22,22 @@ import vn.giasu.tutor.profiles.ProfileStore.Mode;
 /** Calls booking-service internal API. Booking owns schedules and plans; tutor only reads. */
 @Component
 public class BookingClient {
-    public record PlanEligibility(UUID planId, UUID learnerId, UUID tutorId, String status, Instant closedAt) {}
+    /** reviewsOpen: false when a whole lesson was given back (P07) or the period was a test (P13). */
+    public record PlanEligibility(UUID planId, UUID learnerId, UUID tutorId, String status, Instant closedAt, boolean reviewsOpen) {}
     /** One qualifying fact for EXP; key is unique per tutor (session:/period:/renewal: + id). */
     public record ExpEvent(String key, String type, int points, String refType, UUID refId, Instant occurredAt) {}
     public record ExpStats(int taughtSessions, int tutorFaultFailed, int distinctLearners, int renewals, int openIssues, int recentLearners) {}
     public record WeeklySlot(int dayOfWeek, LocalTime startTime) {}
     /** A tutor and mode with no free session has no entry. */
     public record FreeSlots(UUID tutorId, Mode mode, List<WeeklySlot> slots) {}
-    public record ExpSources(List<ExpEvent> events, ExpStats stats) {}
+    public record PaidPlan(UUID id, UUID learnerId, boolean renewal, Instant confirmedAt) {}
+    /** frozen: keys of the periods under review, whose EXP stands still. testPlans: count for nothing, left out of the rest already. */
+    public record ExpSources(List<ExpEvent> events, ExpStats stats, List<String> frozen, List<PaidPlan> plans, List<UUID> testPlans) {}
 
-    public ExpSources expSources(UUID tutorId) {
+    /** excluded: periods to leave out like test ones. reviewing: periods to freeze. */
+    public ExpSources expSources(UUID tutorId, Collection<UUID> excluded, Collection<UUID> reviewing) {
         try {
-            return client.get().uri("/api/v1/bookings/internal/tutors/{id}/exp-sources", tutorId).retrieve().body(ExpSources.class);
+            return client.post().uri("/api/v1/bookings/internal/tutors/{id}/exp-sources", tutorId).body(Map.of("excluded", excluded, "reviewing", reviewing)).retrieve().body(ExpSources.class);
         } catch (RestClientException e) {
             throw unavailable();
         }

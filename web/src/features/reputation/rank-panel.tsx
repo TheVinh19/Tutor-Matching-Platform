@@ -33,6 +33,7 @@ export function RankSummary({ view }: { view: RankView }) {
           <Stat label="Ở Hạng này từ" value={fmtDate(view.rankSince)} hint={next && "cần ≥ 90 ngày để lên"} />
         </dl>
         {next && <p className="text-muted-foreground">Ngưỡng lên Hạng {view.rank + 1}: {next.exp.toLocaleString("vi-VN")} EXP và các điều kiện trên; admin xét và quyết định.</p>}
+        {view.verifying && <p className="rounded-md bg-warning-soft px-2 py-1.5 text-warning">Lumi đang xác minh một số kỳ học. EXP của các kỳ này tạm chưa cập nhật và Hạng chưa tăng; thu nhập không thay đổi.</p>}
         {view.entryRank2 && <p className="text-muted-foreground">Hạng 2 đầu vào: miễn điều kiện 3 người thuê / 2 gia hạn.</p>}
         <p className="text-xs text-muted-foreground">Cập nhật số liệu: {s.syncedAt ? fmtDateTime(s.syncedAt) : "chưa đồng bộ"}</p>
       </CardContent>

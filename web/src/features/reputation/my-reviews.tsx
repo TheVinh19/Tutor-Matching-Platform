@@ -31,7 +31,7 @@ function ReviewItem({ review: r, onChange }: { review: FullReview; onChange: () 
       <CardContent className="grid gap-2 pt-6 text-sm">
         <p className="whitespace-pre-line">{r.content}</p>
         <p className="text-xs text-muted-foreground">
-          {fmtDate(r.createdAt)}{r.hidden && " · đã bị admin ẩn"}{r.reportedAt && ` · đã báo vi phạm: ${r.reportReason}`}
+          {fmtDate(r.createdAt)}{r.hidden && " · đã bị admin ẩn"}{r.excluded && " · không công khai"}{r.reportedAt && ` · đã báo vi phạm: ${r.reportReason}`}
         </p>
         {r.reply ? (
           <div className="rounded-md bg-muted p-2"><p className="text-xs font-medium">Phản hồi của bạn · {fmtDate(r.repliedAt)}</p><p className="whitespace-pre-line">{r.reply}</p></div>

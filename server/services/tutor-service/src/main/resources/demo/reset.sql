@@ -4,6 +4,8 @@ DELETE FROM review_moderation WHERE review_id IN (SELECT id FROM reviews WHERE p
 DELETE FROM reviews WHERE plan_id <> '10000000-0000-0000-0000-000000000001';
 DELETE FROM exp_ledger WHERE NOT (tutor_id::text LIKE '00000000-0000-0000-0000-%' AND source_key = 'initial');
 DELETE FROM tutor_stats;
+DELETE FROM fraud_flags;
+UPDATE reviews SET excluded = false WHERE excluded;
 DELETE FROM outbox;
 DELETE FROM rank_decisions;
 -- The one of R__demo_z_revision.sql stays, whatever was decided about it.

@@ -103,6 +103,18 @@ class LearnerProfilePostgresTest {
         learner(save("{\"learnerKind\":\"SELF\",\"studentName\":\"An\",\"goal\":\" \"}")).andExpect(jsonPath("$.studentName").doesNotExist()).andExpect(jsonPath("$.goal").doesNotExist());
     }
 
+    /** P13: who shares a phone number, never the number. */
+    @Test
+    void sharedPhonesNameTheAccountsOnly() throws Exception {
+        String ids = "{\"ids\":[\"" + TUTOR + "\",\"" + LEARNER + "\",\"" + OTHER + "\"]}";
+        jdbc.update("UPDATE accounts SET phone = CASE WHEN id = ? THEN NULL ELSE '0922222222' END WHERE id IN (?, ?, ?)", OTHER, TUTOR, LEARNER, OTHER);
+        String found = as(UUID.randomUUID(), "SERVICE", post(API + "/internal/accounts/shared-phones").contentType(MediaType.APPLICATION_JSON).content(ids))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].length()").value(2)).andReturn().getResponse().getContentAsString();
+        assertThat(found).contains(TUTOR.toString(), LEARNER.toString()).doesNotContain("0922");
+        as(UUID.randomUUID(), "ADMIN", post(API + "/internal/accounts/shared-phones").contentType(MediaType.APPLICATION_JSON).content(ids)).andExpect(status().isForbidden());
+        jdbc.update("UPDATE accounts SET phone = NULL");
+    }
+
     @Test
     void refusesWrongValues() throws Exception {
         for (String bad : new String[] {"{\"grade\":13}", "{\"interests\":[\"<b>\"]}", "{\"interests\":[null]}", "{\"coverPreset\":\"url(x)\"}", "{\"goal\":\"" + "a".repeat(501) + "\"}"}) {

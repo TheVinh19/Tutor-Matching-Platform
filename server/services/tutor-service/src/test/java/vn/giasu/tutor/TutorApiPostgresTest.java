@@ -66,6 +66,7 @@ class TutorApiPostgresTest {
     @Autowired JwtIssuer issuer;
     @MockitoBean BookingClient booking;
     @MockitoBean PaymentClient payment;
+    @MockitoBean IdentityClient identity;
     @MockitoSpyBean RankFlags flags;
     MockMvc mvc;
     final UUID admin = UUID.randomUUID();
@@ -74,13 +75,13 @@ class TutorApiPostgresTest {
     void setUp() {
         mvc = MockMvcBuilders.webAppContextSetup(context)
                 .addFilters(context.getBean("springSecurityFilterChain", jakarta.servlet.Filter.class)).build();
-        when(booking.expSources(any())).thenReturn(sources(List.of(), 0, 0, 0, 0, 0));
+        when(booking.expSources(any(), any(), any())).thenReturn(sources(List.of(), 0, 0, 0, 0, 0));
     }
 
     @Autowired org.springframework.jdbc.core.simple.JdbcClient jdbc;
 
     static BookingClient.ExpSources sources(List<BookingClient.ExpEvent> events, int taught, int failed, int learners, int renewals, int open) {
-        return new BookingClient.ExpSources(events, new BookingClient.ExpStats(taught, failed, learners, renewals, open, 0));
+        return new BookingClient.ExpSources(events, new BookingClient.ExpStats(taught, failed, learners, renewals, open, 0), List.of(), List.of(), List.of());
     }
 
     static BookingClient.ExpEvent event(String key, String type, int points) {
@@ -307,8 +308,8 @@ class TutorApiPostgresTest {
         UUID a = approvedTutor("ONLINE", subject);
         UUID b = approvedTutor("ONLINE", subject);
         UUID c = approvedTutor("OFFLINE", subject); // never synced: counts as zero
-        when(booking.expSources(a)).thenReturn(new BookingClient.ExpSources(List.of(), new BookingClient.ExpStats(5, 0, 2, 0, 0, 2)));
-        when(booking.expSources(b)).thenReturn(new BookingClient.ExpSources(List.of(), new BookingClient.ExpStats(9, 0, 7, 0, 0, 1)));
+        when(booking.expSources(eq(a), any(), any())).thenReturn(new BookingClient.ExpSources(List.of(), new BookingClient.ExpStats(5, 0, 2, 0, 0, 2), List.of(), List.of(), List.of()));
+        when(booking.expSources(eq(b), any(), any())).thenReturn(new BookingClient.ExpSources(List.of(), new BookingClient.ExpStats(9, 0, 7, 0, 0, 1), List.of(), List.of(), List.of()));
         for (UUID t : List.of(a, b)) call(get("/api/v1/tutors/me/exp"), t, "TUTOR", null).andExpect(status().isOk());
         jdbc.sql("UPDATE tutor_profiles SET rank = 3 WHERE account_id = ?").param(c).update();
         jdbc.sql("UPDATE tutor_profiles SET rank = 2 WHERE account_id = ?").param(a).update();
@@ -394,17 +395,17 @@ class TutorApiPostgresTest {
         UUID plan = UUID.randomUUID();
         String json = "{\"planId\":\"" + plan + "\",\"content\":\"Gia sư dạy dễ hiểu, đúng giờ.\"}";
 
-        when(booking.planEligibility(plan)).thenReturn(Optional.of(new BookingClient.PlanEligibility(plan, learner, tutor, "CONFIRMED", null)));
+        when(booking.planEligibility(plan)).thenReturn(Optional.of(new BookingClient.PlanEligibility(plan, learner, tutor, "CONFIRMED", null, true)));
         call(post("/api/v1/tutors/reviews"), learner, "LEARNER", json).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("REVIEW_NOT_ALLOWED"));
 
         // Still owing obligations (open dispute): no review yet.
-        when(booking.planEligibility(plan)).thenReturn(Optional.of(new BookingClient.PlanEligibility(plan, learner, tutor, "HET_KY_CON_NGHIA_VU", null)));
+        when(booking.planEligibility(plan)).thenReturn(Optional.of(new BookingClient.PlanEligibility(plan, learner, tutor, "HET_KY_CON_NGHIA_VU", null, true)));
         call(post("/api/v1/tutors/reviews"), learner, "LEARNER", json).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("REVIEW_NOT_ALLOWED"));
 
-        when(booking.planEligibility(plan)).thenReturn(Optional.of(new BookingClient.PlanEligibility(plan, learner, tutor, "HOAN_TAT_NGHIA_VU", Instant.now().minus(Duration.ofDays(15)))));
+        when(booking.planEligibility(plan)).thenReturn(Optional.of(new BookingClient.PlanEligibility(plan, learner, tutor, "HOAN_TAT_NGHIA_VU", Instant.now().minus(Duration.ofDays(15)), true)));
         call(post("/api/v1/tutors/reviews"), learner, "LEARNER", json).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("REVIEW_WINDOW_CLOSED"));
 
-        when(booking.planEligibility(plan)).thenReturn(Optional.of(new BookingClient.PlanEligibility(plan, learner, tutor, "KET_THUC_CO_HOAN_MOT_PHAN", Instant.now().minus(Duration.ofDays(1)))));
+        when(booking.planEligibility(plan)).thenReturn(Optional.of(new BookingClient.PlanEligibility(plan, learner, tutor, "KET_THUC_CO_HOAN_MOT_PHAN", Instant.now().minus(Duration.ofDays(1)), true)));
         call(post("/api/v1/tutors/reviews"), UUID.randomUUID(), "LEARNER", json).andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("NOT_PLAN_OWNER"));
         call(post("/api/v1/tutors/reviews"), tutor, "TUTOR", json).andExpect(status().isForbidden());
         call(post("/api/v1/tutors/reviews"), learner, "LEARNER", json).andExpect(status().isCreated());
@@ -446,26 +447,168 @@ class TutorApiPostgresTest {
         UUID tutor = approvedTutor("ONLINE", TOAN);
         var session = event("session:a", "SESSION_ON_TIME", 10);
         var period = event("period:p", "PERIOD_COMPLETED", 30);
-        when(booking.expSources(tutor)).thenReturn(sources(List.of(session, period), 1, 0, 1, 0, 0));
+        when(booking.expSources(eq(tutor), any(), any())).thenReturn(sources(List.of(session, period), 1, 0, 1, 0, 0));
         call(get("/api/v1/tutors/me/exp"), tutor, "TUTOR", null).andExpect(jsonPath("$.view.exp").value(40));
         // The appeal changes the outcome: neither the session nor the period counts any more.
-        when(booking.expSources(tutor)).thenReturn(sources(List.of(), 0, 1, 0, 0, 0));
+        when(booking.expSources(eq(tutor), any(), any())).thenReturn(sources(List.of(), 0, 1, 0, 0, 0));
         for (int i = 0; i < 2; i++) {
             call(get("/api/v1/tutors/me/exp"), tutor, "TUTOR", null).andExpect(jsonPath("$.view.exp").value(0))
                     .andExpect(jsonPath("$.entries", org.hamcrest.Matchers.hasSize(4)));
         }
         // And back again.
-        when(booking.expSources(tutor)).thenReturn(sources(List.of(session, period), 1, 0, 1, 0, 0));
+        when(booking.expSources(eq(tutor), any(), any())).thenReturn(sources(List.of(session, period), 1, 0, 1, 0, 0));
         for (int i = 0; i < 2; i++) {
             call(get("/api/v1/tutors/me/exp"), tutor, "TUTOR", null).andExpect(jsonPath("$.view.exp").value(40))
                     .andExpect(jsonPath("$.entries", org.hamcrest.Matchers.hasSize(6)));
         }
     }
 
+    /** What booking would answer: two learners, "a" with a session, "b" with a period and renewals; it leaves out what is excluded and names what is frozen. */
+    void twoLearners(UUID tutor, BookingClient.PaidPlan a, List<BookingClient.PaidPlan> b, List<UUID> tests) {
+        var all = java.util.stream.Stream.concat(java.util.stream.Stream.of(a), b.stream()).toList();
+        when(booking.expSources(eq(tutor), any(), any())).thenAnswer(inv -> {
+            java.util.Collection<UUID> out = new java.util.HashSet<>(inv.<java.util.Collection<UUID>>getArgument(1));
+            out.addAll(tests);
+            java.util.Collection<UUID> reviewing = inv.getArgument(2);
+            var events = all.stream().filter(p -> !out.contains(p.id()))
+                    .map(p -> new BookingClient.ExpEvent("period:" + p.id(), "PERIOD_COMPLETED", 30, "PLAN", p.id(), Instant.now())).toList();
+            return new BookingClient.ExpSources(events, new BookingClient.ExpStats(100, 0, 3, 2, 0, 0), reviewing.stream().map(p -> "period:" + p).toList(),
+                    all.stream().filter(p -> !tests.contains(p.id())).toList(), tests);
+        });
+    }
+
+    static BookingClient.PaidPlan paid(UUID learner, boolean renewal, int daysAgo) {
+        return new BookingClient.PaidPlan(UUID.randomUUID(), learner, renewal, Instant.now().minus(Duration.ofDays(daysAgo)));
+    }
+
+    ResultActions exp(UUID tutor, int points) throws Exception {
+        return call(get("/api/v1/tutors/me/exp"), tutor, "TUTOR", null).andExpect(jsonPath("$.view.exp").value(points));
+    }
+
+    ResultActions judge(UUID flag, String outcome) throws Exception {
+        return call(post("/api/v1/tutors/admin/ranks/fraud-flags/" + flag + "/decide"), admin, "ADMIN", "{\"outcome\":\"" + outcome + "\",\"reason\":\"Đã gọi hai bên\"}");
+    }
+
+    /** K19, P13: the same phone asks for a review; its EXP waits, then comes or goes with the decision, once however often it is synced. */
+    @Test
+    void aSharedPhoneHoldsExpUntilAnAdminDecides() throws Exception {
+        UUID tutor = approvedTutor("ONLINE", TOAN);
+        UUID same = UUID.randomUUID();
+        var a = paid(same, false, 30);
+        var b = paid(UUID.randomUUID(), false, 30);
+        twoLearners(tutor, a, List.of(b), List.of());
+        exp(tutor, 60).andExpect(jsonPath("$.view.verifying").value(false));
+
+        // The phone is changed to the tutor's own: what was earned stays, nothing is judged.
+        when(identity.sharedPhones(any())).thenReturn(List.of(List.of(tutor, same)));
+        for (int i = 0; i < 2; i++) exp(tutor, 60).andExpect(jsonPath("$.view.verifying").value(true)).andExpect(jsonPath("$.entries.length()").value(2));
+        String url = "/api/v1/tutors/admin/ranks/" + tutor + "/fraud-flags";
+        call(get(url), tutor, "TUTOR", null).andExpect(status().isForbidden());
+        UUID flag = UUID.fromString(JsonPath.read(call(get(url), admin, "ADMIN", null).andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].kind").value("SHARED_PHONE"))
+                .andExpect(jsonPath("$[0].status").value("REVIEWING")).andExpect(jsonPath("$[0].planIds[0]").value(a.id().toString())).andExpect(jsonPath("$[0].planIds.length()").value(1))
+                .andReturn().getResponse().getContentAsString(), "$[0].id"));
+
+        // A new period of the same learner waits too; the other learner's counts at once.
+        var a2 = paid(same, false, 1);
+        var b2 = paid(b.learnerId(), false, 1);
+        twoLearners(tutor, a, List.of(b, a2, b2), List.of());
+        for (int i = 0; i < 2; i++) exp(tutor, 90);
+        call(get(url), admin, "ADMIN", null).andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].planIds.length()").value(2));
+
+        judge(flag, "CONFIRMED").andExpect(jsonPath("$[0].status").value("CONFIRMED")).andExpect(jsonPath("$[0].decisions[0].reason").value("Đã gọi hai bên"));
+        judge(flag, "CONFIRMED").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SAME_OUTCOME"));
+        for (int i = 0; i < 2; i++) exp(tutor, 60).andExpect(jsonPath("$.entries.length()").value(4)).andExpect(jsonPath("$.view.verifying").value(false));
+
+        judge(flag, "DISMISSED").andExpect(status().isOk());
+        for (int i = 0; i < 2; i++) exp(tutor, 120).andExpect(jsonPath("$.entries.length()").value(6)); // a comes back, a2 comes for the first time
+        call(get(url), admin, "ADMIN", null).andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].decisions.length()").value(2)); // not raised again
+    }
+
+    @Test
+    void aConfirmedSignAsksAgainOnlyAboutNewPeriods() throws Exception {
+        UUID tutor = approvedTutor("ONLINE", TOAN);
+        UUID one = UUID.randomUUID();
+        UUID two = UUID.randomUUID();
+        when(payment.sharedAccounts(any())).thenReturn(List.of(List.of(one, two)));
+        var a = paid(one, false, 30);
+        var b = paid(two, false, 30);
+        twoLearners(tutor, a, List.of(b), List.of());
+        exp(tutor, 0); // held before it was ever added
+        String url = "/api/v1/tutors/admin/ranks/" + tutor + "/fraud-flags";
+        UUID flag = UUID.fromString(JsonPath.read(call(get(url), admin, "ADMIN", null).andExpect(jsonPath("$[0].kind").value("SHARED_ACCOUNT"))
+                .andExpect(jsonPath("$[0].planIds.length()").value(2)).andReturn().getResponse().getContentAsString(), "$[0].id"));
+        judge(flag, "CONFIRMED").andExpect(status().isOk());
+        exp(tutor, 0).andExpect(jsonPath("$.entries.length()").value(0));
+        var later = paid(one, false, 0);
+        twoLearners(tutor, a, List.of(b, later), List.of());
+        exp(tutor, 0).andExpect(jsonPath("$.view.verifying").value(true));
+        call(get(url), admin, "ADMIN", null).andExpect(jsonPath("$.length()").value(2)).andExpect(jsonPath("$[0].status").value("REVIEWING"))
+                .andExpect(jsonPath("$[0].planIds.length()").value(1)).andExpect(jsonPath("$[0].planIds[0]").value(later.id().toString()));
+    }
+
+    @Test
+    void threeRenewalsIn90DaysAskForAReviewAndStopTheRankFromGoingUp() throws Exception {
+        UUID tutor = approvedTutor("ONLINE", TOAN);
+        UUID learner = UUID.randomUUID();
+        var first = paid(learner, false, 120);
+        twoLearners(tutor, first, List.of(paid(learner, true, 95), paid(learner, true, 60), paid(learner, true, 1)), List.of());
+        jdbc.sql("INSERT INTO exp_ledger (id, tutor_id, source_key, type, points) VALUES (?, ?, 'test:bulk', 'SESSION_ON_TIME', 1200)").params(UUID.randomUUID(), tutor).update();
+        jdbc.sql("UPDATE tutor_profiles SET rank_since = now() - interval '100 days' WHERE account_id = ?").param(tutor).update();
+        exp(tutor, 1320).andExpect(jsonPath("$.view.verifying").value(false)).andExpect(jsonPath("$.view.flag").value("ELIGIBLE_UP")); // 94 days from first to last
+
+        // The next one makes three within 90 days. The decision itself finds that out.
+        var renewals = List.of(paid(learner, true, 95), paid(learner, true, 60), paid(learner, true, 30), paid(learner, true, 1));
+        twoLearners(tutor, first, renewals, List.of());
+        String decide = "/api/v1/tutors/admin/ranks/" + tutor + "/decide";
+        call(post(decide), admin, "ADMIN", "{\"rank\":2,\"reason\":\"Đủ\"}").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("FRAUD_REVIEW"));
+        call(get("/api/v1/tutors/admin/ranks/" + tutor), admin, "ADMIN", null).andExpect(jsonPath("$.view.flag").value("OK")).andExpect(jsonPath("$.view.verifying").value(true));
+        String url = "/api/v1/tutors/admin/ranks/" + tutor + "/fraud-flags";
+        UUID flag = UUID.fromString(JsonPath.read(call(get(url), admin, "ADMIN", null).andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].kind").value("DENSE_RENEWALS"))
+                .andExpect(jsonPath("$[0].planIds.length()").value(4)).andReturn().getResponse().getContentAsString(), "$[0].id"));
+        judge(flag, "DISMISSED").andExpect(status().isOk());
+        call(post(decide), admin, "ADMIN", "{\"rank\":2,\"reason\":\"Đủ\"}").andExpect(jsonPath("$.view.rank").value(2));
+        call(get(url), admin, "ADMIN", null).andExpect(jsonPath("$.length()").value(1));
+    }
+
+    @Test
+    void anAdminRaisesAFlagByHandAndTestPeriodsLoseTheirReview() throws Exception {
+        UUID tutor = approvedTutor("ONLINE", TOAN);
+        UUID learner = UUID.randomUUID();
+        var a = paid(learner, false, 30);
+        var b = paid(learner, false, 1);
+        twoLearners(tutor, a, List.of(b), List.of());
+        exp(tutor, 60);
+        for (var p : List.of(a, b)) when(booking.planEligibility(p.id())).thenReturn(Optional.of(new BookingClient.PlanEligibility(p.id(), learner, tutor, "HOAN_TAT_NGHIA_VU", Instant.now(), true)));
+        String review = "{\"planId\":\"%s\",\"content\":\"Gia sư dạy dễ hiểu, đúng giờ.\"}";
+        call(post("/api/v1/tutors/reviews"), learner, "LEARNER", review.formatted(a.id())).andExpect(status().isCreated());
+
+        String url = "/api/v1/tutors/admin/ranks/" + tutor + "/fraud-flags";
+        String doubt = "{\"reason\":\"Hai bên khai không khớp\",\"planIds\":[\"%s\"]}";
+        UUID theirs = UUID.randomUUID();
+        when(booking.planEligibility(theirs)).thenReturn(Optional.of(new BookingClient.PlanEligibility(theirs, learner, UUID.randomUUID(), "CONFIRMED", null, true)));
+        call(post(url), admin, "ADMIN", doubt.formatted(theirs)).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("NOT_THEIR_PLAN"));
+        UUID flag = UUID.fromString(JsonPath.read(call(post(url), admin, "ADMIN", doubt.formatted(a.id())).andExpect(jsonPath("$[0].kind").value("MANUAL"))
+                .andExpect(jsonPath("$[0].raisedBy").value(admin.toString())).andReturn().getResponse().getContentAsString(), "$[0].id"));
+        exp(tutor, 60);
+        call(get("/api/v1/tutors/" + tutor + "/reviews"), null, null, null).andExpect(jsonPath("$.length()").value(1)); // nothing is judged yet
+        judge(flag, "CONFIRMED");
+        exp(tutor, 30);
+        call(get("/api/v1/tutors/" + tutor + "/reviews"), null, null, null).andExpect(jsonPath("$.length()").value(0));
+        judge(flag, "DISMISSED");
+        exp(tutor, 60);
+        call(get("/api/v1/tutors/" + tutor + "/reviews"), null, null, null).andExpect(jsonPath("$.length()").value(1));
+
+        twoLearners(tutor, a, List.of(b), List.of(a.id())); // booking says it was a test
+        for (int i = 0; i < 2; i++) exp(tutor, 30);
+        call(get("/api/v1/tutors/" + tutor + "/reviews"), null, null, null).andExpect(jsonPath("$.length()").value(0));
+        when(booking.planEligibility(b.id())).thenReturn(Optional.of(new BookingClient.PlanEligibility(b.id(), learner, tutor, "HOAN_TAT_NGHIA_VU", Instant.now(), false)));
+        call(post("/api/v1/tutors/reviews"), learner, "LEARNER", review.formatted(b.id())).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("REVIEW_NOT_ALLOWED"));
+    }
+
     @Test
     void expSyncIsIdempotentAndAdminDecidesRank() throws Exception {
         UUID tutor = approvedTutor("ONLINE", TOAN);
-        when(booking.expSources(tutor)).thenReturn(sources(List.of(event("session:a", "SESSION_ON_TIME", 10), event("session:b", "SESSION_ON_TIME", 10),
+        when(booking.expSources(eq(tutor), any(), any())).thenReturn(sources(List.of(event("session:a", "SESSION_ON_TIME", 10), event("session:b", "SESSION_ON_TIME", 10),
                 event("period:p", "PERIOD_COMPLETED", 30), event("renewal:r", "RENEWAL", 50)), 100, 0, 3, 2, 0));
         call(get("/api/v1/tutors/me/exp"), tutor, "TUTOR", null).andExpect(jsonPath("$.view.exp").value(100));
         call(get("/api/v1/tutors/me/exp"), tutor, "TUTOR", null).andExpect(jsonPath("$.view.exp").value(100))
@@ -706,7 +849,7 @@ class TutorApiPostgresTest {
         UUID tutor = UUID.randomUUID();
         UUID learner = UUID.randomUUID();
         UUID plan = UUID.randomUUID();
-        when(booking.planEligibility(plan)).thenReturn(Optional.of(new BookingClient.PlanEligibility(plan, learner, tutor, "HOAN_TAT_NGHIA_VU", Instant.now())));
+        when(booking.planEligibility(plan)).thenReturn(Optional.of(new BookingClient.PlanEligibility(plan, learner, tutor, "HOAN_TAT_NGHIA_VU", Instant.now(), true)));
         String id = JsonPath.read(call(post("/api/v1/tutors/reviews"), learner, "LEARNER",
                 "{\"planId\":\"" + plan + "\",\"content\":\"Dạy khó hiểu, hay đổi lịch.\"}").andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString(), "$.id");

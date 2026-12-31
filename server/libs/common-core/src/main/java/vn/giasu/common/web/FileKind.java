@@ -1,11 +1,11 @@
-package vn.giasu.care.tickets;
+package vn.giasu.common.web;
 
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 
-/** The kinds of file support accepts (P14), told by the first bytes and the name together, never by what the browser says. */
+/** The kinds of file people may send (P14), told by the first bytes and the name together, never by what the browser says. */
 enum FileKind {
     PDF("application/pdf", List.of(".pdf"), 0x25, 0x50, 0x44, 0x46, 0x2D),
     JPEG("image/jpeg", List.of(".jpg", ".jpeg"), 0xFF, 0xD8, 0xFF),

@@ -6,10 +6,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Empty, ErrorBox, NativeSelect, PageTitle, StatusBadge, useAction } from "@/components/common";
-import { fmtRate, RANK_FLAG } from "@/config/labels";
+import { fmtRate, FRAUD_STATUS, RANK_FLAG } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { api } from "@/lib/api";
+import { ExpIntegrity } from "@/features/admin/exp-integrity";
 import { RiskCancel } from "@/features/admin/risk-cancel";
+import { TutorBlock } from "@/features/admin/tutor-block";
 import { DecisionList, ExpLedgerList, RankSummary } from "@/features/reputation/rank-panel";
 import type { RankDetail, RankFlag, RankView } from "@/types/api";
 
@@ -42,7 +44,7 @@ export function RankReview() {
                   <li key={v.accountId}>
                     <button type="button" onClick={() => setSelected(v.accountId)}
                       className={`grid w-full gap-1 rounded-md border p-2 text-left text-sm hover:bg-accent ${selected === v.accountId ? "border-primary" : ""}`}>
-                      <span className="flex items-center justify-between gap-2 font-medium">{v.fullName} <StatusBadge value={RANK_FLAG[v.flag]} /></span>
+                      <span className="flex items-center justify-between gap-2 font-medium">{v.fullName} <StatusBadge value={v.verifying ? FRAUD_STATUS.REVIEWING : RANK_FLAG[v.flag]} /></span>
                       <span className="text-xs text-muted-foreground">Hạng {v.rank} · {v.exp.toLocaleString("vi-VN")} EXP · {fmtRate(v.completionRate)}</span>
                     </button>
                   </li>
@@ -126,6 +128,8 @@ function RankDetailPanel({ id, onChange }: { id: string; onChange: () => void })
           </form>
         </CardContent>
       </Card>
+      <ExpIntegrity tutorId={id} onChange={done} />
+      <TutorBlock tutorId={id} />
       <RiskCancel tutorId={id} />
       <DecisionList decisions={data.decisions} />
       <ExpLedgerList entries={data.entries} />

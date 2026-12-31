@@ -127,6 +127,25 @@ class PayoutPostgresTest {
                 .header("Authorization", "Bearer " + issuer.issue(id, role, "x@t.vn", Duration.ofHours(1)).getTokenValue()));
     }
 
+    /** P13: only who shares an account, whatever the letter case, never which account. */
+    @Test
+    void sharedAccountsNameThePeopleOnly() throws Exception {
+        UUID teacher = UUID.randomUUID();
+        List<UUID> learners = java.util.stream.Stream.generate(UUID::randomUUID).limit(4).toList();
+        jdbc.sql("INSERT INTO tutor_payout_accounts (tutor_id, bank_code, account_no, holder) VALUES (?, 'PAYPAL', 'Same@example.com', 'A')").param(teacher).update();
+        String[][] accounts = {{"PAYPAL", "same@example.com"}, {"VCB", "123456789"}, {"ACB", "123456789"}, {"VCB", "987654321"}};
+        for (int i = 0; i < 4; i++) {
+            jdbc.sql("INSERT INTO learner_refund_accounts (learner_id, bank_code, account_no, holder) VALUES (?, ?, ?, 'B')").params(learners.get(i), accounts[i][0], accounts[i][1]).update();
+        }
+        String url = "/api/v1/payments/internal/shared-accounts";
+        String body = "{\"ids\":[" + java.util.stream.Stream.concat(java.util.stream.Stream.of(teacher), learners.stream()).map(i -> "\"" + i + "\"").collect(java.util.stream.Collectors.joining(",")) + "]}";
+        String found = call(post(url).content(body), UUID.randomUUID(), "SERVICE").andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].length()").value(2)).andReturn().getResponse().getContentAsString();
+        org.junit.jupiter.api.Assertions.assertTrue(found.contains(teacher.toString()) && found.contains(learners.get(0).toString()), found);
+        call(post(url).content("{\"ids\":[]}"), UUID.randomUUID(), "SERVICE").andExpect(jsonPath("$.length()").value(0));
+        call(post(url).content(body), UUID.randomUUID(), "ADMIN").andExpect(status().isForbidden());
+    }
+
     /** Four online sessions of rank 1, 200.000đ each, paid on 20/02/2030 with this fee. */
     void paidPlan(int fee) throws Exception {
         at("2030-02-20T08:00:00");

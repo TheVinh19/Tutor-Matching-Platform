@@ -33,8 +33,11 @@ test("a short lesson is made up later, or refunded for the minutes that are miss
   // The tutor offers to make up for it, the learner agrees.
   const open = async (id: string) => {
     const row = page.locator(`#buoi-${id}`);
-    await row.getByRole("button", { name: /Thao tác khác/ }).click();
-    await page.getByRole("menuitem", { name: "Báo cáo buổi học" }).click();
+    // The page scrolls to the lesson and focuses it right after it loads, which closes a menu opened that early.
+    await expect(async () => {
+      await row.getByRole("button", { name: /Thao tác khác/ }).click({ timeout: 2_000 });
+      await page.getByRole("menuitem", { name: "Báo cáo buổi học" }).click({ timeout: 2_000 });
+    }).toPass();
   };
   await open(first.id);
   await dialog.getByRole("button", { name: "Hẹn dạy bù" }).click();
@@ -72,7 +75,7 @@ test("a short lesson is made up later, or refunded for the minutes that are miss
   const { caseInfo } = await until("the case", async () => call(learner, "GET", `/bookings/sessions/${third.id}/case`).catch(() => null));
 
   await signIn(page, admin.login);
-  await page.goto(`/admin/cases?id=${caseInfo.id}`);
+  await page.goto(`/admin/cases?case=${caseInfo.id}`);
   await page.getByRole("button", { name: "Thiếu giờ do gia sư" }).click();
   await page.getByLabel("Số phút thiếu được hoàn").fill("30");
   await page.getByLabel("Căn cứ kết luận").fill("Báo cáo của gia sư ghi 90 phút");
