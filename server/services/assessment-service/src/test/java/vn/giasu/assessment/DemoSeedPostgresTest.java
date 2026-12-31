@@ -36,6 +36,12 @@ class DemoSeedPostgresTest extends ApiPostgresTest {
                 + " AND (SELECT count(DISTINCT o) FROM unnest(ARRAY[option_a, option_b, option_c, option_d]) o) < 4").query(String.class).list());
         Map<String, Object> letters = jdbc.sql("SELECT count(DISTINCT correct) AS n" + sample).query().singleRow();
         assertEquals(4L, letters.get("n"));
+        // Every other subject and level waits for a person: none of it may reach an exam by itself.
+        List<Integer> waiting = jdbc.sql("SELECT count(*) FROM questions WHERE source = 'Câu mẫu do AI soạn, chờ duyệt' AND status = 'PENDING'"
+                + " AND origin = 'AI' AND topic_id IS NOT NULL GROUP BY subject_code, level_code").query(Integer.class).list();
+        assertTrue(!waiting.isEmpty() && waiting.stream().allMatch(n -> n >= 60), "per group: " + waiting);
+        assertEquals(0, jdbc.sql("SELECT count(*) FROM questions WHERE source = 'Câu mẫu do AI soạn, chờ duyệt' AND status <> 'PENDING'")
+                .query(Integer.class).single());
 
         UUID tutor = UUID.randomUUID();
         UUID planId = UUID.randomUUID();

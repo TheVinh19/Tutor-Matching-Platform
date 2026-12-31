@@ -101,7 +101,7 @@ Trạng thái: **Đạt**, **Không đạt**, **Chưa chạy**, **Chờ người
 
 | # | Mục | Trạng thái | Bằng chứng |
 |---|---|---|---|
-| 08.01 | Thống kê số câu đã duyệt theo môn, cấp học, chủ đề và độ khó. Đối chiếu với dữ liệu mẫu hiện có. | Chưa chạy |  |
+| 08.01 | Thống kê số câu đã duyệt theo môn, cấp học, chủ đề và độ khó. Đối chiếu với dữ liệu mẫu hiện có. | Đạt | `infra/demo/check-questions.mjs --topics` thống kê theo môn, cấp, chủ đề, độ khó, trạng thái |
 | 08.02 | Bổ sung các môn và cấp học còn thiếu, hướng tới 60–100 câu mỗi nhóm môn và cấp học. | Chưa chạy |  |
 | 08.03 | Kiểm tra phân bố độ khó, câu trùng, đáp án đúng và chất lượng lời giải. | Chưa chạy |  |
 | 08.04 | Sinh nhiều đề liên tiếp để đo mức trùng câu, kiểm tra xáo đáp án và cách xử lý khi thiếu câu phù hợp. | Chưa chạy |  |

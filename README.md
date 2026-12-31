@@ -115,6 +115,10 @@ node --env-file=.env infra/demo/one-month.mjs
 
 Thêm `--all` để script tự làm cả ba bước và kiểm tra số tiền. Muốn xem lệnh chi bị từ chối, đổi tài khoản nhận tiền của `tutor1` thành số có đuôi `999` trước bước 3, rồi bấm "Chi lại" ở `/admin/payouts`.
 
+## Ngân hàng câu hỏi mẫu
+
+`node infra/demo/check-questions.mjs` đếm và kiểm tra câu mẫu ngay trên file SQL: câu trùng, phương án trùng, thiếu lời giải, lệch độ khó, công thức lỗi. Thêm `--topics` để xem theo chủ đề. Chỉ Toán lớp 9 đã duyệt; các nhóm còn lại nạp ở trạng thái chờ, admin duyệt ở `/admin/questions` thì mới dùng để tạo đề được.
+
 ## Chạy từ IDE hoặc terminal
 
 Cần Java 25 (LTS), Maven 3.9+, Node.js 24 LTS (repo cũng chấp nhận Node 25). Bật hạ tầng trước, mỗi app một PowerShell riêng:
