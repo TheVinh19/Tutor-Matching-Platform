@@ -48,7 +48,3 @@ management:
 demo:
   clock:
     base: /api/v1/notifications
-# This service only reads events, so it has no outbox table to send from.
-events:
-  relay:
-    enabled: false

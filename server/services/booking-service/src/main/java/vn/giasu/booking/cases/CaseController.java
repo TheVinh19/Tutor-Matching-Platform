@@ -24,6 +24,8 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import vn.giasu.booking.IdentityClient;
 import vn.giasu.booking.Notifier;
+import vn.giasu.booking.deadlines.Deadlines.Purpose;
+import vn.giasu.booking.deadlines.Deadlines;
 import vn.giasu.booking.makeup.Incidents;
 import vn.giasu.booking.money.MoneyOutcomes;
 import vn.giasu.booking.plans.Plans;
@@ -49,9 +51,9 @@ class CaseController {
     record Evidence(long id, UUID submittedBy, String party, String url, String note, OffsetDateTime createdAt) {}
     record Event(String action, UUID actorId, String note, OffsetDateTime createdAt) {}
     record Contact(long id, UUID actorId, String party, String channel, boolean reached, String note, OffsetDateTime createdAt) {}
-    /** places: where the period is or was studied, oldest first; the address itself for an admin only. */
+    /** tutorNotice: what became of the notice the 72 hours count from, null for a case from before it was followed. places: where the period is or was studied, oldest first; the address itself for an admin only. */
     record Detail(Case caseInfo, Plans.Session session, List<Evidence> evidence, List<Event> events, String suggestedOutcome,
-                  List<Contact> contacts, List<StudyPlaces.PlaceView> places) {}
+                  List<Contact> contacts, List<StudyPlaces.PlaceView> places, String tutorNotice) {}
     /** What the learner and the tutor get: nothing the staff wrote for the admin (contacts, proposal). */
     record PartyCase(UUID id, UUID sessionId, UUID planId, UUID learnerId, UUID tutorId, String kind, String status, String reason,
                      OffsetDateTime evidenceDeadline, String outcome, String decisionReason, OffsetDateTime decidedAt,
@@ -73,7 +75,9 @@ class CaseController {
     record PhoneView(String party, String phone) {}
     record EvidenceRequest(@NotNull @Size(min = 1, max = 5) List<@NotBlank @Size(max = 500) @Pattern(regexp = "https://\\S+", message = "phải là link https") String> urls,
                            @Size(max = 1000) String note) {}
-    record DecideRequest(@NotNull Outcome outcome, @NotBlank @Size(max = 2000) String reason) {}
+    /** noticeReviewed: the admin saw that the tutor may not know of the case and decides against them all the same. */
+    record DecideRequest(@NotNull Outcome outcome, @NotBlank @Size(max = 2000) String reason, Boolean noticeReviewed) {}
+    record ProposalRequest(@NotNull Outcome outcome, @NotBlank @Size(max = 2000) String reason) {}
     record ReasonRequest(@NotBlank @Size(max = 1000) String reason) {}
     record StrikeRequest(@NotNull StrikeKind kind, @NotBlank @Size(max = 1000) String reason, UUID sessionId) {}
     record Strike(long id, String kind, UUID caseId, UUID sessionId, String reason, OffsetDateTime restrictedUntil, OffsetDateTime revokedAt,
@@ -95,9 +99,11 @@ class CaseController {
     private final Incidents incidents;
     private final MoneyOutcomes money;
     private final StudyPlaces places;
+    private final Deadlines deadlines;
 
     CaseController(JdbcClient jdbc, Plans plans, Cases cases, Notifier notifier, IdentityClient identity, Incidents incidents, MoneyOutcomes money,
-                   StudyPlaces places) {
+                   StudyPlaces places, Deadlines deadlines) {
+        this.deadlines = deadlines;
         this.places = places;
         this.incidents = incidents;
         this.money = money;
@@ -153,7 +159,7 @@ class CaseController {
         boolean tutor = me.equals(c.tutorId());
         Plans.require(tutor || me.equals(c.learnerId()), "NOT_CASE_PARTY", "Không phải bên trong vụ việc");
         Plans.requireStatus(!"DECIDED".equals(c.status()), "Vụ việc đã có kết luận; hãy kháng nghị để bổ sung căn cứ");
-        if (tutor && "OPEN".equals(c.status()) && AppTime.now().isAfter(c.evidenceDeadline())) {
+        if (tutor && "OPEN".equals(c.status()) && c.evidenceDeadline() != null && AppTime.now().isAfter(c.evidenceDeadline())) {
             throw new ApiException(HttpStatus.CONFLICT, "EVIDENCE_WINDOW_CLOSED", "Đã quá hạn 72 giờ nộp bằng chứng");
         }
         String note = r.note() == null || r.note().isBlank() ? null : r.note().strip();
@@ -202,7 +208,7 @@ class CaseController {
     @PostMapping("/api/v1/bookings/support/cases/{id}/proposal")
     @PreAuthorize("hasRole('SUPPORT')")
     @Transactional
-    Detail propose(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody DecideRequest r) {
+    Detail propose(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody ProposalRequest r) {
         Case c = get(id, true);
         Plans.requireStatus(!"DECIDED".equals(c.status()), "Vụ việc đã có kết luận");
         UUID me = Plans.caller(jwt);
@@ -237,6 +243,15 @@ class CaseController {
         UUID admin = Plans.caller(jwt);
         String reason = r.reason().strip();
         OffsetDateTime now = AppTime.now();
+        // P14: silence counts against the tutor only when the notice reached them.
+        if (r.outcome() == Outcome.TUTOR_FAULT && noTutorEvidence(id) && !deadlines.tutorTold(id, c.evidenceDeadline())) {
+            if (!Boolean.TRUE.equals(r.noticeReviewed())) {
+                throw new ApiException(HttpStatus.CONFLICT, "NOTICE_NOT_DELIVERED",
+                        "Gia sư chưa nhận được thông báo về vụ việc và chưa nộp bằng chứng. Hãy xem lỗi gửi trước khi kết luận");
+            }
+            jdbc.sql("INSERT INTO case_events (case_id, action, actor_id, note) VALUES (?, 'NOTICE_REVIEWED', ?, ?)")
+                    .params(id, admin, "Đã xem: gia sư chưa nhận được thông báo và chưa nộp bằng chứng").update();
+        }
         Plans.Session s = plans.session(c.sessionId(), false);
         boolean refunded = money.refunded(s.id());
         cases.revokeStrikesOf(id);
@@ -331,11 +346,17 @@ class CaseController {
         List<Event> events = jdbc.sql("SELECT action, actor_id, note, created_at FROM case_events WHERE case_id = ? ORDER BY id")
                 .param(c.id()).query(Event.class).list();
         boolean noTutorEvidence = evidence.stream().noneMatch(e -> "TUTOR".equals(e.party()));
-        String suggested = !"DECIDED".equals(c.status()) && Set.of("DISPUTE", "TUTOR_ABSENT").contains(c.kind()) && noTutorEvidence && AppTime.now().isAfter(c.evidenceDeadline())
+        String suggested = !"DECIDED".equals(c.status()) && Set.of("DISPUTE", "TUTOR_ABSENT").contains(c.kind()) && noTutorEvidence
+                && c.evidenceDeadline() != null && AppTime.now().isAfter(c.evidenceDeadline())
                 ? Outcome.TUTOR_FAULT.name() : null;
         List<Contact> contacts = jdbc.sql("SELECT id, actor_id, party, channel, reached, note, created_at FROM case_contacts WHERE case_id = ? ORDER BY id")
                 .param(c.id()).query(Contact.class).list();
-        return new Detail(c, plans.session(c.sessionId(), false), evidence, events, suggested, contacts, places.of(plans.get(c.planId()), jwt));
+        return new Detail(c, plans.session(c.sessionId(), false), evidence, events, suggested, contacts, places.of(plans.get(c.planId()), jwt),
+                deadlines.status(Purpose.EVIDENCE, c.id()).orElse(null));
+    }
+
+    private boolean noTutorEvidence(UUID id) {
+        return jdbc.sql("SELECT count(*) FROM case_evidence WHERE case_id = ? AND party = 'TUTOR'").param(id).query(Long.class).single() == 0;
     }
 
     /** Session first, then the case: the order every other path locks them in. */

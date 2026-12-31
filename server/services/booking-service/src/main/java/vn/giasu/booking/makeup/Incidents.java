@@ -34,7 +34,7 @@ public class Incidents {
     public record Incident(UUID id, UUID sessionId, UUID planId, UUID learnerId, UUID tutorId, String kind, String reason, OffsetDateTime slotStart,
                            OffsetDateTime createdAt, String penalty, OffsetDateTime penaltyDeadline, OffsetDateTime pickDeadline,
                            LocalDate makeupUntil, OffsetDateTime offeredAt, OffsetDateTime declinedAt, OffsetDateTime pausedAt, String result,
-                           OffsetDateTime closedAt) {}
+                           OffsetDateTime closedAt, String contactChannel, OffsetDateTime contactedAt) {}
     /** What calling the session off now would mean. */
     public record CancelPreview(String kind, long freeCancelsLeft, OffsetDateTime pickDeadline, LocalDate makeupUntil) {}
     /** PenaltyPaid from payment-service, only for money that arrived in time. */
@@ -44,7 +44,7 @@ public class Incidents {
 
     private static final String SELECT = """
             SELECT id, session_id, plan_id, learner_id, tutor_id, kind, reason, slot_start, created_at, penalty, penalty_deadline, pick_deadline,
-                   makeup_until, offered_at, declined_at, paused_at, result, closed_at FROM session_incidents""";
+                   makeup_until, offered_at, declined_at, paused_at, result, closed_at, contact_channel, contacted_at FROM session_incidents""";
     private static final LocalTime LAST_START = Schedule.DAY_END.minus(Schedule.SESSION_LENGTH);
 
     private final JdbcClient jdbc;
@@ -130,11 +130,12 @@ public class Incidents {
         notifier.send(s.learnerId(), "SESSION_CANCEL_REPORTED", "Báo bận/hủy buổi học", "Buổi " + Schedule.text(s.startAt()) + ": " + reason, "SESSION", s.id());
     }
 
-    /** The tutor reported an absence: the seven days start now, the choice comes once the learner agrees or does not object. */
-    public void absenceReported(Session s, String reason) {
+    /** The tutor reported an absence: the seven days start now (again once the learner is told), the choice comes once the learner agrees or does not object. */
+    public void absenceReported(Session s, String reason, String contactChannel, OffsetDateTime contactedAt) {
         OffsetDateTime now = AppTime.now();
         Incident i = create(s, "LEARNER_ABSENT", reason, now);
-        jdbc.sql("UPDATE session_incidents SET penalty_deadline = ? WHERE id = ?").params(now.plusDays(Schedule.PENALTY_DAYS), i.id()).update();
+        jdbc.sql("UPDATE session_incidents SET penalty_deadline = ?, contact_channel = ?, contacted_at = ? WHERE id = ?")
+                .params(now.plusDays(Schedule.PENALTY_DAYS), contactChannel, contactedAt, i.id()).update();
         money.session(s.id(), now);
     }
 
@@ -366,7 +367,8 @@ public class Incidents {
         boolean stillToPay = penalty != null && !"PAID".equals(i.penalty());
         Limits limits = atLeast(i.pickDeadline(), stillToPay ? penalty : min, i.makeupUntil());
         return new Incident(i.id(), i.sessionId(), i.planId(), i.learnerId(), i.tutorId(), i.kind(), i.reason(), i.slotStart(), i.createdAt(),
-                i.penalty(), penalty, limits.pickDeadline(), limits.makeupUntil(), i.offeredAt(), i.declinedAt(), null, i.result(), i.closedAt());
+                i.penalty(), penalty, limits.pickDeadline(), limits.makeupUntil(), i.offeredAt(), i.declinedAt(), null, i.result(), i.closedAt(),
+                i.contactChannel(), i.contactedAt());
     }
 
     private List<Incident> withPenalty(UUID sessionId) {

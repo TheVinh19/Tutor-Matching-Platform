@@ -3,28 +3,32 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
-import { Empty, ErrorBox, NativeSelect, PageTitle, StatusBadge, useAction } from "@/components/common";
+import { Empty, ErrorBox, NativeSelect, PageTitle, StatusBadge, TabBar, useAction } from "@/components/common";
 import { CASE_KIND, CASE_STATUS, STRIKE_LABEL } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtClock, fmtDate, fmtDateTime } from "@/lib/api";
 import { CaseBox } from "@/features/disputes/case-box";
+import { SessionChecks } from "./session-checks";
 import type { CaseInfo, Restriction } from "@/types/api";
 
 /** /admin/cases: open/appealed cases first; decide with a reason; learner strikes and the 30-day block (P14). */
-export function CaseReview({ caseId }: { caseId?: string }) {
+export function CaseReview({ caseId, checks }: { caseId?: string; checks?: boolean }) {
+  const [tab, setTab] = useState<"CASES" | "CHECKS">(checks ? "CHECKS" : "CASES");
   const [status, setStatus] = useState<CaseInfo["status"] | "">("OPEN");
   const [selected, setSelected] = useState<CaseInfo | null>(null);
   const { data, error, reload } = useLoad<CaseInfo[]>(`/v1/bookings/admin/cases${status ? `?status=${status}` : ""}`);
   return (
     <>
-      <PageTitle title="Vụ việc" description="Gia sư có 72 giờ nộp bằng chứng. Có bằng chứng thì đối chiếu hai phía; không có thì xử theo người thuê trong phạm vi vụ.">
-        <NativeSelect aria-label="Lọc trạng thái" className="w-48" value={status} onChange={(e) => setStatus(e.target.value as CaseInfo["status"] | "")}>
+      <PageTitle title="Vụ việc" description="Gia sư có 72 giờ nộp bằng chứng, tính từ khi nhận được thông báo. Có bằng chứng thì đối chiếu hai phía; không có thì xử theo người thuê trong phạm vi vụ.">
+        {tab === "CASES" && <NativeSelect aria-label="Lọc trạng thái" className="w-48" value={status} onChange={(e) => setStatus(e.target.value as CaseInfo["status"] | "")}>
           <option value="">Tất cả</option>
           {(Object.keys(CASE_STATUS) as CaseInfo["status"][]).map((s) => <option key={s} value={s}>{CASE_STATUS[s][0]}</option>)}
-        </NativeSelect>
+        </NativeSelect>}
       </PageTitle>
-      <ErrorBox error={error} />
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
+      <TabBar value={tab} onChange={setTab} tabs={[["CASES", "Vụ việc"], ["CHECKS", "Buổi cần xác minh"]]} />
+      {tab === "CHECKS" && <SessionChecks onCase={() => { setTab("CASES"); setStatus("OPEN"); void reload(); }} />}
+      {tab === "CASES" && <ErrorBox error={error} />}
+      {tab === "CASES" && <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
         <Card className="self-start">
           <CardContent className="pt-6">
             {data?.length === 0 ? <Empty>Không có vụ việc.</Empty> : (
@@ -48,7 +52,7 @@ export function CaseReview({ caseId }: { caseId?: string }) {
             <LearnerStrikes learnerId={selected.learnerId} />
           </div>
         ) : caseId ? <CaseBox path={`/v1/bookings/cases/${caseId}`} viewer="ADMIN" onChange={reload} /> : <Empty>Chọn một vụ việc.</Empty>}
-      </div>
+      </div>}
     </>
   );
 }

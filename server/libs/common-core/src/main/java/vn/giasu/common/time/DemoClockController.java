@@ -24,12 +24,15 @@ import org.springframework.web.bind.annotation.RestController;
 class DemoClockController {
     record ClockView(Instant now, long shiftSeconds, Instant nextDue) {}
     record ShiftRequest(long shiftMillis) {}
+    record Backlog(long waiting, long delayed) {}
 
     private final DemoClock clock;
     private final ObjectProvider<DemoJob> jobs;
+    private final ObjectProvider<DemoBacklog> backlogs;
     private final DataSource dataSource;
 
-    DemoClockController(DemoClock clock, ObjectProvider<DemoJob> jobs, DataSource dataSource) {
+    DemoClockController(DemoClock clock, ObjectProvider<DemoJob> jobs, ObjectProvider<DemoBacklog> backlogs, DataSource dataSource) {
+        this.backlogs = backlogs;
         this.clock = clock;
         this.jobs = jobs;
         this.dataSource = dataSource;
@@ -53,6 +56,13 @@ class DemoClockController {
         all.forEach(DemoJob::runDue);
         if (last) all.forEach(DemoJob::afterJump);
         return view();
+    }
+
+    /** What still has to happen at the current demo time before the clock may move on. */
+    @PostMapping("/internal/demo/settle")
+    Backlog settle() {
+        List<DemoBacklog> all = backlogs.orderedStream().toList();
+        return new Backlog(all.stream().mapToLong(DemoBacklog::waiting).sum(), all.stream().mapToLong(DemoBacklog::delayed).sum());
     }
 
     /** Deletes everything outside the demo seed and goes back to real time: the only way back, since the clock moves forward only. */

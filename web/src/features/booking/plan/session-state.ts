@@ -62,14 +62,17 @@ export function whenText(startAt: string, now: number) {
 /** mine: this person has to act; otherwise it waits for somebody else. deadline is null when the session does not carry it. */
 export type Todo = { text: string; mine: boolean; deadline: string | null; after?: string; /** Nothing to press, but it must not be overlooked. */ warn?: boolean };
 
+/** The deadline counts from the moment the notice is delivered; until then there is none. */
+const NOT_YET = "Hạn 24 giờ bắt đầu khi thông báo được gửi tới bạn.";
+
 /** which: how to call the session; a place that shows its date already says "buổi này". */
 export function todoOf(s: Session, role: Role, now: number, which = `buổi ${dayText(s.startAt)}`): Todo | null {
   const learner = role === "LEARNER";
   switch (s.status) {
     case "COMPLETED_PENDING_CONFIRM":
-      return learner ? { text: `Xác nhận ${which} đã học`, mine: true, deadline: s.confirmDeadline, after: "Quá hạn sẽ tự xác nhận." } : null;
+      return learner ? { text: `Xác nhận ${which} đã học`, mine: true, deadline: s.confirmDeadline, after: s.confirmDeadline ? "Quá hạn sẽ tự xác nhận." : NOT_YET } : null;
     case "LEARNER_ABSENT_PENDING":
-      return learner ? { text: `Gia sư báo bạn vắng ${which}`, mine: true, deadline: s.absentDeadline, after: "Quá hạn coi như đồng ý." }
+      return learner ? { text: `Gia sư báo bạn vắng ${which}`, mine: true, deadline: s.absentDeadline, after: s.absentDeadline ? "Quá hạn coi như đồng ý." : NOT_YET }
         : { text: `Chờ học viên trả lời việc vắng ${which}`, mine: false, deadline: s.absentDeadline };
     case "CANCEL_REPORTED": {
       const after = "Không có lịch mới thì buổi bị hủy và hoàn tiền.";

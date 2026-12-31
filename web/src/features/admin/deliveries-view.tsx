@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { Empty, ErrorBox, PageTitle, Skeleton, StatusBadge, TabBar, useAction } from "@/components/common";
+import { Empty, ErrorBox, PageTitle, ReasonAction, Skeleton, StatusBadge, TabBar, useAction } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import { DELIVERY_ERROR, DELIVERY_STATUS } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
@@ -40,9 +40,15 @@ export function DeliveriesView() {
                   <p className="text-muted-foreground">
                     Gửi tới {who(d.recipientId) ?? <span className="font-mono break-all">{d.recipientId}</span>} · tạo lúc {fmtDateTime(d.createdAt)}
                   </p>
-                  {d.error && <p className="text-destructive">{DELIVERY_ERROR[d.error] ?? d.error} · đã thử {d.attempts} lần</p>}
+                  {d.error && <p className="text-destructive">{DELIVERY_ERROR[d.error] ?? d.error} {d.returnReason && `: ${d.returnReason}`} · đã thử {d.attempts} lần</p>}
                   {d.sentAt && <p className="text-muted-foreground">Máy chủ thư nhận lúc {fmtDateTime(d.sentAt)}, lần thử thứ {d.attempts}</p>}
                 </div>
+                {d.status === "SENT" && (
+                  <ReasonAction label="Email bị trả lại" placeholder="Nội dung thư báo lỗi, VD: hộp thư không tồn tại" onSubmit={async (reason) => {
+                    await api(`/v1/notifications/admin/deliveries/${d.noticeId}/returned`, { method: "POST", body: { reason } });
+                    await reload();
+                  }} />
+                )}
                 {d.status !== "SENT" && (
                   <Button size="sm" variant="outline" disabled={act.pending} aria-label={`Gửi lại: ${d.title}`} onClick={() => void act.run(async () => {
                     await api(`/v1/notifications/admin/deliveries/${d.noticeId}/retry`, { method: "POST" });

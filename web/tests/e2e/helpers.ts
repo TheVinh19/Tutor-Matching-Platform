@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { expect, type Page } from "@playwright/test";
 
 const API = process.env.E2E_API ?? "http://localhost:18090";
@@ -6,6 +7,9 @@ const MAIL = process.env.E2E_MAIL ?? "http://localhost:18025";
 const PASSWORD = "Demo@12345";
 /** Hoàn Kiếm, Hà Nội. */
 export const HOME = { line: "12 Lý Thái Tổ", detail: "Tầng 3", ward: "Phường Hoàn Kiếm", province: "Hà Nội", lat: 21.0285, lng: 105.8542 };
+
+/** Only containers of the throwaway stack (project lumi-e2e). */
+export const container = (action: "stop" | "start", service: string) => execFileSync("docker", [action, `lumi-e2e-${service}-1`], { stdio: "ignore" });
 
 export type User = { login: string; token: string; id: string };
 
@@ -73,6 +77,8 @@ export async function newTutor(name: string): Promise<User> {
 }
 
 export const now = async () => Date.parse((await call(await demo("admin"), "GET", "/identity/admin/demo/clock")).now);
+/** Moves the demo clock of the whole stack forward, stopping at every deadline on the way. */
+export const advance = async (to: number) => call<{ steps: number; emailsWaiting: number }>(await demo("admin"), "POST", "/identity/admin/demo/clock", { to: new Date(to).toISOString() });
 /** The date in Vietnam, some days from the demo's today. */
 export const dayIn = async (days: number) => new Date(await now() + days * 86_400_000 + 7 * 3_600_000).toISOString().slice(0, 10);
 

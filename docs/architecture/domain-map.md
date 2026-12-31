@@ -70,6 +70,7 @@ Module trong khung: `connections`, `conversations`, `availability`, `plans`, `ho
 - Sở hữu địa điểm học đã thỏa thuận (`study_places`, chỉ thêm, không sửa) và đề nghị đổi địa điểm. Trước khi thanh toán gia sư chỉ thấy phường và khoảng cách; sự kiện, thông báo và danh sách không có địa chỉ.
 - Sở hữu trạng thái kỳ/buổi, giờ dự kiến/thực tế, báo cáo, lịch sử sửa, nghiệm thu/phản đối, cam kết bù và ngày kết thúc ban đầu/hiện hành.
 - Sở hữu sự cố, yêu cầu thay gia sư, vụ việc, hồ sơ bằng chứng, kháng nghị, quyết định nghiệp vụ và phần nghĩa vụ còn mở.
+- Sở hữu các hạn tính từ thông báo (`deadline_notices`) và danh sách buổi cần admin xác minh (`session_checks`). Còn dòng mở thì tiền của buổi bị khóa.
 - Nhận giá từ payment, lưu snapshot giá và số tiền gốc cùng phiên bản kế hoạch. Nhận kết quả thanh toán để chốt kế hoạch/đổi lịch/gia hạn.
 - Xác định thời điểm kỳ hoàn tất nghĩa vụ, được nhận xét và gia hạn đủ điều kiện. Phát sự kiện cho tutor, payment và notification khi triển khai tích hợp.
 
@@ -91,7 +92,7 @@ Module trong khung: `inbox`, `email`, `delivery`, `consumers`.
 
 - Sở hữu hộp thông báo web, nội dung gửi, địa chỉ nhận, các lần gửi và kết quả gửi.
 - Lưu từng lần gửi theo thông báo và kênh (`deliveries`), tự thử lại email lỗi, cho admin xem và gửi lại. Không lưu địa chỉ email, hỏi identity lúc gửi.
-- Cung cấp dấu vết thông báo để booking áp dụng các hạn nghiệm thu/bằng chứng; hợp đồng thời điểm bắt đầu timer phải được định nghĩa rõ trước khi thêm nghiệp vụ.
+- Phát kết quả gửi vào `notification.events` để booking bắt đầu các hạn nghiệm thu, phản đối vắng và bằng chứng (hợp đồng ở `docs/api/README.md`, mục "Hạn tính từ thông báo").
 - Không quyết định tự nghiệm thu, lỗi gia sư, điều kiện nhận tiền hay đóng vụ việc.
 
 ### Assessment service

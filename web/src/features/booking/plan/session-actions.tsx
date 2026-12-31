@@ -3,19 +3,19 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 import { Menu } from "@base-ui/react/menu";
 import { Ban, CalendarSync, Ellipsis, FileText, Info, LifeBuoy, Link2, MapPinOff, Repeat, Video, type LucideIcon } from "lucide-react";
-import { ErrorBox, ReasonForm, StatusBadge, useAction } from "@/components/common";
+import { ErrorBox, NativeSelect, ReasonForm, StatusBadge, useAction } from "@/components/common";
 import { Modal } from "@/components/modal";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { MODE_LABEL, PARTY_LABEL, SESSION_STATUS } from "@/config/labels";
+import { CHANNEL_LABEL, MODE_LABEL, PARTY_LABEL, SESSION_STATUS } from "@/config/labels";
 import { RescheduleBox } from "@/features/booking/reschedule-box";
 import { CancelBox, ObligationBox } from "@/features/booking/session-obligation";
 import { CaseBox } from "@/features/disputes/case-box";
 import { api, fmtClock, fmtDate, fmtDateTime } from "@/lib/api";
 import { appNow } from "@/lib/app-time";
 import { cn } from "@/lib/utils";
-import { dayText, longDayText } from "@/lib/week";
-import type { Session, SessionMove, SlotChange } from "@/types/api";
+import { dayOf, dayText, longDayText } from "@/lib/week";
+import type { Channel, Session, SessionMove, SlotChange } from "@/types/api";
 import { earlierTimes, pendingChangeOf } from "./schedule";
 import { SessionPlace } from "./session-place";
 import { actionsOf, UNSETTLED, type Role, type SessionAction } from "./session-state";
@@ -124,7 +124,7 @@ export function SessionActions({ session: s, role, now, bare, moves = [], change
           {open !== "detail" && <p className="text-sm text-muted-foreground">{longDayText(s.startAt)} · {fmtClock(s.startAt)} – {fmtClock(s.endAt)}</p>}
           {open === "end" && <EndEarly onSubmit={(body) => post("complete", body)} onClose={close} />}
           {open === "dispute" && <ReasonForm variant="destructive" submit="Gửi phản đối" placeholder={s.status === "LEARNER_ABSENT_PENDING" ? "Vì sao bạn không đồng ý bị ghi vắng?" : "Vì sao bạn phản đối buổi này?"} onSubmit={(reason) => post("dispute", { reason })} onClose={close} />}
-          {open === "reportLearner" && <ReasonForm variant="destructive" submit="Báo vắng" placeholder="Đã chờ 15 phút, đã liên hệ thế nào?" onSubmit={(reason) => post("learner-absent", { reason })} onClose={close} />}
+          {open === "reportLearner" && <AbsentReport session={s} now={now} onSubmit={(body) => post("learner-absent", body)} onClose={close} />}
           {open === "reportTutor" && <ReasonForm variant="destructive" submit="Gửi báo cáo" placeholder="Gia sư chưa vào lớp, bạn đã liên hệ thế nào?" onSubmit={(reason) => post("tutor-absent", { reason })} onClose={close} />}
           {open === "placeProblem" && <PlaceProblem session={s} now={now} onSubmit={(body) => post("place-problem", body)} onClose={close} />}
           {open === "cancel" && (role === "LEARNER" ? <CancelBox session={s} onDone={() => { close(); onChange(); }} onClose={close} /> : (
@@ -161,6 +161,27 @@ function EndEarly({ onSubmit, onClose }: { onSubmit: (body: { earlyEndBy: Role; 
         </div>
       </div>
       <ReasonForm variant="default" submit="Kết thúc" placeholder="Lý do, VD: học sinh mệt xin nghỉ sớm" onSubmit={(earlyEndNote) => onSubmit({ earlyEndBy: by, earlyEndNote })} onClose={onClose} />
+    </>
+  );
+}
+
+/** P11: without how and when the tutor tried to reach the learner, the absence is never confirmed by itself. */
+function AbsentReport({ session: s, now, onSubmit, onClose }: { session: Session; now: number; onSubmit: (body: { reason: string; contactChannel: Channel; contactedAt: string }) => Promise<unknown>; onClose: () => void }) {
+  const [channel, setChannel] = useState<Channel>("PHONE");
+  const [time, setTime] = useState(fmtClock(new Date(now).toISOString()));
+  return (
+    <>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="grid gap-1.5 text-sm font-medium">Đã liên hệ học viên qua
+          <NativeSelect value={channel} onChange={(e) => setChannel(e.target.value as Channel)}>
+            {(Object.keys(CHANNEL_LABEL) as Channel[]).map((k) => <option key={k} value={k}>{CHANNEL_LABEL[k]}</option>)}
+          </NativeSelect>
+        </label>
+        <label className="grid gap-1.5 text-sm font-medium">Lúc
+          <Input type="time" required value={time} onChange={(e) => setTime(e.target.value)} />
+        </label>
+      </div>
+      <ReasonForm variant="destructive" submit="Báo vắng" placeholder="Học viên trả lời thế nào, hoặc không trả lời?" onSubmit={(reason) => onSubmit({ reason, contactChannel: channel, contactedAt: `${dayOf(s.startAt)}T${time || "00:00"}:00+07:00` })} onClose={onClose} />
     </>
   );
 }
@@ -234,6 +255,10 @@ export function SessionInfo({ session: s, role, now, moves, changes }: { session
   if (s.status === "CANCEL_REPORTED" && s.cancelDeadline) rows.push(["Hạn xếp lịch mới", `${fmtDateTime(s.cancelDeadline)}. Quá hạn thì buổi bị hủy và hoàn tiền.`]);
   if (s.disputeReason) rows.push(["Lý do phản đối", s.disputeReason]);
   if (s.status === "COMPLETED_PENDING_CONFIRM" && s.confirmDeadline) rows.push(["Hạn xác nhận", `${fmtDateTime(s.confirmDeadline)} (quá hạn sẽ tự xác nhận)`]);
+  if (["COMPLETED_PENDING_CONFIRM", "LEARNER_ABSENT_PENDING"].includes(s.status) && !(s.confirmDeadline ?? s.absentDeadline) && !s.checking) {
+    rows.push(["Hạn trả lời", role === "LEARNER" ? "24 giờ, tính từ khi thông báo được gửi tới bạn." : "24 giờ, tính từ khi học viên nhận được thông báo."]);
+  }
+  if (s.checking) rows.push(["Xác minh", "Quản trị viên đang xem buổi này. Tiền buổi học tạm giữ tới khi xem xong."]);
   if (s.confirmedAt) rows.push(["Xác nhận lúc", `${fmtDateTime(s.confirmedAt)}${s.autoConfirmed ? " (tự xác nhận sau 24 giờ)" : ""}`]);
   return (
     <>

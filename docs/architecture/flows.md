@@ -73,15 +73,21 @@ flowchart TD
     A([Buổi SCHEDULED]) --> B{Trước giờ học}
     B -->|gia sư đổi link Meet<br/>PUT /sessions/id/meet-link| A
     B -->|một bên báo bận/hủy<br/>POST /sessions/id/cancel| CR([Sang luồng hủy và xếp bù])
-    B -->|đến giờ học, học viên không đến<br/>POST /sessions/id/learner-absent| AB[LEARNER_ABSENT_PENDING<br/>24h để phản đối]
-    AB -->|đồng ý hoặc im lặng| CR
+    B -->|đến giờ học, học viên không đến<br/>POST /sessions/id/learner-absent| AB[LEARNER_ABSENT_PENDING<br/>24h để phản đối, từ lúc giao thông báo]
+    AB -->|đồng ý, hoặc im lặng và<br/>có nhật ký liên hệ| CR
+    AB -->|quá hạn, thiếu nhật ký| X
     AB -->|phản đối| G
     B -->|đến giờ học| C[Gia sư báo đã dạy<br/>POST /sessions/id/complete]
-    C --> D[COMPLETED_PENDING_CONFIRM<br/>hạn xác nhận 24h<br/>báo học sinh]
+    C --> D[COMPLETED_PENDING_CONFIRM<br/>báo học sinh, hạn xác nhận 24h<br/>tính từ lúc giao thông báo]
     D --> E{Học sinh trong 24h}
     E -->|xác nhận| F[CONFIRMED]
     E -->|phản đối + lý do| G[DISPUTED<br/>báo gia sư]
     E -->|im lặng quá 24h<br/>HoldJobs| H[CONFIRMED<br/>auto_confirmed = true]
+    D -->|gửi lỗi, email bị trả lại| X[Buổi cần xác minh<br/>tiền bị khóa, admin xem]
+    E -->|im lặng quá 24h nhưng<br/>giờ dạy bất thường| X
+    H -->|email bị trả lại sau đó| X
+    X -->|giữ kết quả| F
+    X -->|cần làm rõ| G
     F --> I{Hết buổi của plan?}
     H --> I
     I -->|có| J[Plan COMPLETED<br/>học sinh được viết nhận xét<br/>POST /api/v1/tutors/reviews]

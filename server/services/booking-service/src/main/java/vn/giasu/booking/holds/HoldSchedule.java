@@ -27,6 +27,7 @@ class HoldSchedule implements DemoJob {
     @Scheduled(fixedDelayString = "${booking.jobs.delay:60000}", initialDelayString = "${booking.jobs.delay:60000}")
     public void runDue() {
         jobs.releaseExpired();
+        jobs.askAgain();
         jobs.autoConfirm();
         jobs.confirmAbsences();
         jobs.cancelExpiredReports();

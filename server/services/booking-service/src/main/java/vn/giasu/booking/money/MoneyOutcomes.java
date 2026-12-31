@@ -32,7 +32,7 @@ public class MoneyOutcomes {
     /** One version of one subject: the session itself, or the incident whose penalty this is. */
     public record Outcome(UUID subjectId, int version, String subject, UUID sessionId, UUID planId, UUID learnerId, UUID tutorId, String outcome,
                           OffsetDateTime at, LocalDate serviceDate, OffsetDateTime deadline, UUID caseId) {}
-    record State(String status, OffsetDateTime startAt, UUID learnerId, UUID cancelledBy, UUID openCase) {}
+    record State(String status, OffsetDateTime startAt, UUID learnerId, UUID cancelledBy, UUID openCase, boolean openCheck) {}
     record Missing(UUID id, OffsetDateTime at) {}
 
     static final String SELECT = """
@@ -51,7 +51,8 @@ public class MoneyOutcomes {
     public void session(UUID id, OffsetDateTime at) {
         State s = jdbc.sql("""
                 SELECT status, start_at, learner_id, cancelled_by,
-                       (SELECT c.id FROM cases c WHERE c.session_id = sessions.id AND c.status <> 'DECIDED') AS open_case FROM sessions WHERE id = ?""")
+                       (SELECT c.id FROM cases c WHERE c.session_id = sessions.id AND c.status <> 'DECIDED') AS open_case,
+                       EXISTS (SELECT 1 FROM session_checks k WHERE k.session_id = sessions.id AND k.closed_at IS NULL) AS open_check FROM sessions WHERE id = ?""")
                 .param(id).query(State.class).single();
         Session now = of(s);
         Optional<Outcome> last = last(id);
@@ -71,7 +72,7 @@ public class MoneyOutcomes {
     }
 
     private static Session of(State s) {
-        if (s.openCase() != null) return Session.LOCKED;
+        if (s.openCase() != null || s.openCheck()) return Session.LOCKED;
         return switch (s.status()) {
             case "CONFIRMED" -> Session.ACCEPTED;
             case "LEARNER_ABSENT" -> Session.ABSENCE_CONFIRMED;

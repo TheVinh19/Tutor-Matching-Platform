@@ -31,8 +31,9 @@ class NoticeTextTest {
 
     /** Call it after each test: everything sent in it reads well. */
     static void check(Notifier notifier) {
-        assertEquals(List.of(), mockingDetails(notifier).getInvocations().stream().filter(i -> i.getMethod().getName().equals("send") && i.getArgument(1) != null)
-                .filter(i -> !readable(i.getArgument(1), i.getArgument(2), i.getArgument(3))).map(i -> i.getArgument(1) + ": " + i.getArgument(3)).toList());
+        assertEquals(List.of(), mockingDetails(notifier).getInvocations().stream().filter(i -> i.getMethod().getName().equals("send"))
+                .map(i -> java.util.Arrays.stream(i.getArguments()).filter(a -> a == null || a instanceof String).toList()).filter(a -> a.getFirst() != null)
+                .filter(a -> !readable((String) a.get(0), (String) a.get(1), (String) a.get(2))).map(a -> a.get(0) + ": " + a.get(2)).toList());
     }
 
     static boolean readable(String type, String title, String body) {

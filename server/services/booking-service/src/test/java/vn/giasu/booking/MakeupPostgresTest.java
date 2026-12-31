@@ -51,6 +51,7 @@ import org.springframework.web.context.WebApplicationContext;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import vn.giasu.booking.deadlines.NoticeResults;
 import vn.giasu.booking.plans.PlanPayments;
 import vn.giasu.common.events.ProcessedEvents;
 import vn.giasu.common.security.JwtIssuer;
@@ -73,6 +74,7 @@ class MakeupPostgresTest {
     @Autowired DemoJob jobs;
     @Autowired PlanPayments payments;
     @Autowired ProcessedEvents processed;
+    @Autowired NoticeResults notices;
     @MockitoBean TutorClient tutors;
     @MockitoBean Notifier notifier;
     @MockitoBean IdentityClient identity;
@@ -178,6 +180,7 @@ class MakeupPostgresTest {
                 UPDATE sessions SET status = 'IN_PROGRESS', start_at = app_now() - interval '3 hours', started_at = app_now() - interval '3 hours',
                     end_at = app_now() - interval '1 hour', block_until = app_now() WHERE id = ?""").param(session).update();
         tutor("/complete", session, null).andExpect(status().isOk());
+        NoticeEvents.delivered(jdbc, notices, session, AppTime.instant());
         if (confirm) learner("/confirm", session, null).andExpect(jsonPath("$.status").value("CONFIRMED"));
         // Out of the way of the next one taught in the same test.
         jdbc.sql("""
@@ -191,7 +194,9 @@ class MakeupPostgresTest {
         startsIn(session, "-20 minutes");
         tutor("/start", session, null).andExpect(status().isOk());
         jdbc.sql("UPDATE sessions SET started_at = start_at WHERE id = ?").param(session).update();
-        tutor("/learner-absent", session, "{\"reason\":\"Gọi 2 lần không nghe\"}").andExpect(jsonPath("$.status").value("LEARNER_ABSENT_PENDING"));
+        tutor("/learner-absent", session, "{\"reason\":\"Gọi 2 lần không nghe\",\"contactChannel\":\"PHONE\",\"contactedAt\":\"" + AppTime.instant() + "\"}")
+                .andExpect(jsonPath("$.status").value("LEARNER_ABSENT_PENDING"));
+        NoticeEvents.delivered(jdbc, notices, session, AppTime.instant());
     }
 
     void cancelLate(UUID session) throws Exception {
@@ -205,7 +210,9 @@ class MakeupPostgresTest {
                 .andExpect(status().isOk());
     }
 
+    /** The tutor knows of the case before it is decided. */
     ResultActions decide(UUID caseId, String outcome) throws Exception {
+        NoticeEvents.delivered(jdbc, notices, caseId, AppTime.instant());
         return call(post("/api/v1/bookings/admin/cases/" + caseId + "/decide"), admin, "ADMIN", "{\"outcome\":\"" + outcome + "\",\"reason\":\"Đã đối chiếu\"}")
                 .andExpect(status().isOk());
     }
@@ -241,7 +248,7 @@ class MakeupPostgresTest {
     /** With or without a retry callback. */
     void told(UUID who, String type, UUID session, int times) {
         assertEquals(times, mockingDetails(notifier).getInvocations().stream().filter(i -> i.getMethod().getName().equals("send"))
-                .map(i -> i.getArguments()).filter(a -> who.equals(a[0]) && type.equals(a[1]) && "SESSION".equals(a[4]) && session.equals(a[5])).count());
+                .map(i -> i.getArguments()).map(a -> a.length == 7 ? java.util.Arrays.copyOfRange(a, 1, 7) : a).filter(a -> who.equals(a[0]) && type.equals(a[1]) && "SESSION".equals(a[4]) && session.equals(a[5])).count());
     }
 
     // ---- times in notifications
@@ -435,7 +442,7 @@ class MakeupPostgresTest {
         List<UUID> ids = period();
         UUID s = ids.get(0);
         absent(s);
-        Instant deadline = deadline(s, "penalty_deadline"); // seven days from the report, not from the confirmation
+        Instant deadline = deadline(s, "penalty_deadline"); // seven days from the delivered notice, not from the confirmation
         assertEquals(List.of("LOCKED"), money(s));
         advanceTo(in(1, 1));
         assertEquals("LOCKED", state(s));

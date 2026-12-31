@@ -37,7 +37,7 @@ export function SupportCases({ caseId }: { caseId?: string }) {
                         className={`grid w-full gap-1 rounded-md border p-2 text-left text-sm hover:bg-accent ${selected?.id === c.id ? "border-primary" : ""}`}>
                         <span className="flex items-center justify-between gap-2 font-medium">{CASE_KIND[c.kind]} <StatusBadge value={CASE_STATUS[c.status]} /></span>
                         <span className="line-clamp-1 text-xs text-muted-foreground">
-                          {fmtDate(c.createdAt)}{c.status === "OPEN" && ` · hạn bằng chứng ${fmtDateTime(c.evidenceDeadline)}`}{c.proposedOutcome && " · đã đề xuất"} · {c.reason}
+                          {fmtDate(c.createdAt)}{c.status === "OPEN" && (c.evidenceDeadline ? ` · hạn bằng chứng ${fmtDateTime(c.evidenceDeadline)}` : " · chưa báo được gia sư")}{c.proposedOutcome && " · đã đề xuất"} · {c.reason}
                         </span>
                       </button>
                     </li>

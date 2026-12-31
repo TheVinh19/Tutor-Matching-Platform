@@ -12,6 +12,11 @@ public class Notifier {
     Notifier(Outbox outbox) { this.outbox = outbox; }
 
     public void send(UUID recipientId, String type, String title, String body, String refType, UUID refId) {
-        outbox.notice(UUID.randomUUID(), recipientId, type, title, body, refType, refId);
+        send(UUID.randomUUID(), recipientId, type, title, body, refType, refId);
+    }
+
+    /** id: chosen by the caller, who waits to hear what became of this very notice. */
+    public void send(UUID id, UUID recipientId, String type, String title, String body, String refType, UUID refId) {
+        outbox.notice(id, recipientId, type, title, body, refType, refId);
     }
 }

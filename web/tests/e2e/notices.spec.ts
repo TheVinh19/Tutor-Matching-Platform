@@ -1,9 +1,6 @@
-import { execFileSync } from "node:child_process";
 import { expect, test } from "@playwright/test";
-import { call, demo, mailTo, newTutor, newUser, pay, proposed, signIn, until, type User } from "./helpers";
+import { call, container, demo, mailTo, newTutor, newUser, pay, proposed, signIn, until, type User } from "./helpers";
 
-/** Only containers of the throwaway stack (project lumi-e2e). */
-const container = (action: "stop" | "start", service: string) => execFileSync("docker", [action, `lumi-e2e-${service}-1`], { stdio: "ignore" });
 type Notice = { id: string; type: string; title: string };
 const inbox = async (user: User, type: string): Promise<Notice[]> => (await call<Notice[]>(user, "GET", "/notifications/me")).filter((n) => n.type === type);
 

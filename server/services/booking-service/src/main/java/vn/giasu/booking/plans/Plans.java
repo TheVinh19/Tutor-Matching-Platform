@@ -27,12 +27,13 @@ public class Plans {
     /** One weekly grid cell (weekday + start of a 120-minute session). */
     public record Cell(int dayOfWeek, LocalTime startTime) {}
 
+    /** checking: an admin has to look at it before it is accepted (session_checks). */
     public record Session(UUID id, UUID planId, UUID tutorId, UUID learnerId, OffsetDateTime startAt, OffsetDateTime endAt,
                           String status, String meetLink, String cancelReason, UUID cancelledBy, OffsetDateTime cancelledAt,
                           OffsetDateTime completedAt, OffsetDateTime confirmDeadline, OffsetDateTime confirmedAt,
                           boolean autoConfirmed, String disputeReason, LocalDate offerFrom, LocalDate offerTo,
                           OffsetDateTime startedAt, Integer lateMinutes, String earlyEndBy, String earlyEndNote,
-                          String absentNote, OffsetDateTime absentDeadline, OffsetDateTime cancelDeadline, Long price, String mode, UUID placeId) {}
+                          String absentNote, OffsetDateTime absentDeadline, OffsetDateTime cancelDeadline, Long price, String mode, UUID placeId, boolean checking) {}
 
     /** One session that was moved to a new time on its own: where it was before. A weekly slot change is not in here. */
     public record Move(UUID sessionId, OffsetDateTime fromStart, OffsetDateTime movedAt) {}
@@ -45,6 +46,7 @@ public class Plans {
             SELECT id, plan_id, tutor_id, learner_id, start_at, end_at, status, meet_link, cancel_reason, cancelled_by, cancelled_at,
                    completed_at, confirm_deadline, confirmed_at, auto_confirmed, dispute_reason, offer_from, offer_to,
                    started_at, late_minutes, early_end_by, early_end_note, absent_note, absent_deadline, cancel_deadline, price, place_id,
+                   EXISTS (SELECT 1 FROM session_checks k WHERE k.session_id = sessions.id AND k.closed_at IS NULL) AS checking,
                    coalesce(mode, (SELECT p.mode FROM plans p WHERE p.id = plan_id)) AS mode FROM sessions""";
 
     private final JdbcClient jdbc;
@@ -145,7 +147,7 @@ public class Plans {
 
     /** Something other than a makeup is still open; a makeup alone does not stop a renewal. */
     boolean disputed(UUID planId, List<Session> sessions) {
-        return sessions.stream().anyMatch(s -> OPEN.contains(s.status()))
+        return sessions.stream().anyMatch(s -> OPEN.contains(s.status()) || s.checking() && DONE.contains(s.status()))
                 || jdbc.sql("SELECT count(*) FROM cases WHERE plan_id = ? AND status <> 'DECIDED'").param(planId).query(Long.class).single() > 0;
     }
 

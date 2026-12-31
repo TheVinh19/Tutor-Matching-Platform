@@ -38,6 +38,8 @@ class RecoveryController {
                     boolean appealWon, OffsetDateTime createdAt, OffsetDateTime updatedAt) {}
     record Entry(UUID recoveryId, String kind, long amount, String note, UUID adminId, OffsetDateTime at) {}
     record RecoveryView(Recovery recovery, List<Entry> entries) {}
+    /** amount: what the tutor got. at: when booking locked it again. caseId: null while an admin only checks the session. */
+    record AtRisk(UUID receiptId, UUID sessionId, UUID planId, UUID tutorId, String kind, long amount, OffsetDateTime at, UUID caseId) {}
 
     private static final String SELECT = """
             SELECT r.id, r.receipt_id, r.session_id, c.plan_id, r.tutor_id, r.direction, r.amount, r.recovered, r.status, r.appeal_won, r.created_at, r.updated_at
@@ -57,6 +59,15 @@ class RecoveryController {
         List<Entry> entries = jdbc.sql("SELECT recovery_id, kind, amount, note, admin_id, at FROM recovery_entries ORDER BY id").query(Entry.class).list();
         return jdbc.sql(SELECT + " ORDER BY r.status <> 'DUE', r.created_at DESC, r.id").query(Recovery.class).list().stream()
                 .map(r -> new RecoveryView(r, entries.stream().filter(e -> e.recoveryId().equals(r.id())).toList())).toList();
+    }
+
+    /** Money the tutor already has while the session is under review again (P11, P14): nothing moves before the decision, but it may have to come back. */
+    @GetMapping("/api/v1/payments/admin/at-risk")
+    List<AtRisk> atRisk() {
+        return jdbc.sql("""
+                SELECT f.receipt_id, f.session_id, o.plan_id, f.tutor_id, f.kind, (f.amount * (100 - f.fee_percent) + 50) / 100 AS amount, o.at, o.case_id
+                FROM session_funds f JOIN outcomes o ON o.subject_id = f.subject_id
+                WHERE f.status = 'PAID_OUT' AND f.returned_at IS NULL AND o.outcome = 'LOCKED' ORDER BY o.at, f.session_id""").query(AtRisk.class).list();
     }
 
     @PostMapping("/api/v1/payments/admin/recoveries/{id}/entries")

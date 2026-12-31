@@ -60,7 +60,7 @@ import vn.giasu.notification.email.Mail;
 /** From a request on Kafka to an email the mail server took: once each, tried again, never with private text in it. */
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(classes = NotificationApplication.class, properties = {"JWT_SECRET=test-secret-test-secret-test-secret-123",
-        "spring.kafka.listener.auto-startup=false", "notification.email.delay=3600000", "WEB_URL=https://lumi.test/"})
+        "spring.kafka.listener.auto-startup=false", "events.relay.enabled=false", "notification.email.delay=3600000", "WEB_URL=https://lumi.test/"})
 class DeliveryPostgresTest {
     static final String ADMIN = "/api/v1/notifications/admin/deliveries";
     /** Account id to what identity answers; an id not here is unknown to it. */
@@ -106,6 +106,7 @@ class DeliveryPostgresTest {
     void setUp() {
         mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(context.getBean("springSecurityFilterChain", Filter.class)).build();
         jdbc.sql("DELETE FROM notifications").update();
+        jdbc.sql("DELETE FROM outbox").update();
         ACCOUNTS.put(person.toString(), "{\"email\":\"person@example.org\",\"role\":\"TUTOR\"}");
     }
 
@@ -240,5 +241,56 @@ class DeliveryPostgresTest {
         due(left); // the claim ran out
         job.runDue();
         assertEquals("SENT|2|", email(left));
+    }
+
+    List<String> results(UUID notice) {
+        return jdbc.sql("SELECT body::jsonb ->> 'type' FROM outbox WHERE topic = 'notification.events' AND event_key = ? ORDER BY created_at")
+                .param(notice.toString()).query(String.class).list();
+    }
+
+    /** Booking counts 24 and 72 hours from this, so it must come once, only after SMTP took the email, and never for one still failing. */
+    @Test
+    void whoAskedIsToldWhenANoticeArrived() {
+        doThrow(new MailSendException("down")).when(mail).send(any(), any(), any());
+        UUID notice = ask(person, "SESSION_COMPLETED", "Xác nhận buổi học", "Bạn có 24 giờ.");
+        job.runDue();
+        assertEquals(List.of(), results(notice));
+        assertEquals(0L, job.waiting());
+        assertEquals(1L, job.delayed());
+        reset(mail);
+        due(notice);
+        job.runDue();
+        job.runDue();
+        assertEquals(List.of("NoticeDelivered"), results(notice));
+        assertEquals(0L, job.delayed());
+        // The later of the two channels: the email, tried again after the web notice was there.
+        assertEquals(true, jdbc.sql("""
+                SELECT (body::jsonb -> 'payload' ->> 'at')::timestamptz = (SELECT max(sent_at) FROM deliveries WHERE notice_id = ?)
+                    AND body::jsonb -> 'payload' ->> 'recipientId' = ? FROM outbox WHERE event_key = ?""")
+                .params(notice, person.toString(), notice.toString()).query(Boolean.class).single());
+        UUID nowhere = ask(UUID.randomUUID(), "SESSION_COMPLETED", "Xác nhận buổi học", "Bạn có 24 giờ.");
+        job.runDue();
+        assertEquals(List.of("NoticeFailed"), results(nowhere));
+    }
+
+    @Test
+    void anAdminMarksAnEmailThatCameBack() throws Exception {
+        UUID notice = ask(person, "SESSION_COMPLETED", "Xác nhận buổi học", "Bạn có 24 giờ.");
+        String url = ADMIN + "/" + notice + "/returned";
+        String reason = "{\"reason\":\" Hộp thư không tồn tại \"}";
+        call(post(url).contentType("application/json").content(reason), "ADMIN").andExpect(status().isConflict()); // not sent yet
+        job.runDue();
+        call(post(url).contentType("application/json").content(reason), "TUTOR").andExpect(status().isForbidden());
+        call(post(url).contentType("application/json").content("{\"reason\":\" \"}"), "ADMIN").andExpect(status().isBadRequest());
+        call(post(url).contentType("application/json").content(reason), "ADMIN").andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("FAILED")).andExpect(jsonPath("$.error").value("RETURNED"))
+                .andExpect(jsonPath("$.returnReason").value("Hộp thư không tồn tại"));
+        call(post(url).contentType("application/json").content(reason), "ADMIN").andExpect(status().isConflict());
+        assertEquals(List.of("NoticeDelivered", "NoticeReturned"), results(notice));
+        call(post(ADMIN + "/" + notice + "/retry"), "ADMIN").andExpect(status().isOk());
+        job.runDue();
+        assertEquals(List.of("NoticeDelivered", "NoticeReturned", "NoticeDelivered"), results(notice));
+        assertEquals(1L, jdbc.sql("SELECT count(*) FROM deliveries WHERE notice_id = ? AND returned_by = ? AND return_reason IS NOT NULL")
+                .params(notice, person).query(Long.class).single());
     }
 }

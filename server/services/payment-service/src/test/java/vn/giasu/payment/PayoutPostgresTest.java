@@ -202,7 +202,7 @@ class PayoutPostgresTest {
         call(get("/api/v1/payments/tutor/income"), UUID.randomUUID(), "TUTOR").andExpect(jsonPath("$.funds.length()").value(0));
         call(get("/api/v1/payments/admin/payout-batches"), admin, "ADMIN").andExpect(jsonPath("$[0].paid").value(680000))
                 .andExpect(jsonPath("$[0].feeAmount").value(120000));
-        for (String path : List.of("/admin/payout-batches", "/admin/recoveries", "/tutor/income")) {
+        for (String path : List.of("/admin/payout-batches", "/admin/recoveries", "/admin/at-risk", "/tutor/income")) {
             call(get("/api/v1/payments" + path), learner, "LEARNER").andExpect(status().isForbidden());
             call(get("/api/v1/payments" + path), learner, "SUPPORT").andExpect(status().isForbidden());
         }
@@ -425,6 +425,26 @@ class PayoutPostgresTest {
         call(post(url).content("{\"kind\":\"RECOVERED\",\"amount\":1,\"note\":\"x\"}"), admin, "ADMIN").andExpect(status().isConflict());
         assertEquals(0, Books.balance(jdbc, "RECEIVABLE"));
         assertEquals(-70000, Books.balance(jdbc, "LOSS"));
+    }
+
+    /** The email about a session came back after the tutor was paid: listed while it is looked at, and the books do not move. */
+    @Test
+    void paidMoneyUnderReviewAgainIsListedAndStays() throws Exception {
+        paidPlan(15);
+        account();
+        allAccepted();
+        runAt("2030-03-10T00:00:00");
+        says(0, 2, "LOCKED", "2030-03-10T00:00:30", "2030-02-24"); // the order is already out
+        payouts.answered(payout(), "OK", "CHI1");
+        assertEquals("PAID_OUT", fund(0));
+        String url = "/api/v1/payments/admin/at-risk";
+        call(get(url), admin, "ADMIN").andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].amount").value(170000))
+                .andExpect(jsonPath("$[0].sessionId").value(sessions.get(0).toString()));
+        assertEquals(0, count("SELECT count(*) FROM refunds"));
+        says(0, 3, "ACCEPTED", "2030-03-11T00:00:00", "2030-02-24");
+        call(get(url), admin, "ADMIN").andExpect(jsonPath("$.length()").value(0));
+        assertEquals(0, count("SELECT count(*) FROM recoveries"));
+        Books.check(jdbc);
     }
 
     @Test

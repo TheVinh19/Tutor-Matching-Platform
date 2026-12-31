@@ -52,6 +52,7 @@ import org.springframework.web.context.WebApplicationContext;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import vn.giasu.booking.deadlines.NoticeResults;
 import vn.giasu.booking.holds.HoldJobs;
 import vn.giasu.booking.plans.PlanPayments;
 import vn.giasu.common.events.ProcessedEvents;
@@ -73,6 +74,7 @@ class BookingApiPostgresTest {
     @Autowired DemoJob schedule;
     @Autowired PlanPayments payments;
     @Autowired ProcessedEvents processed;
+    @Autowired NoticeResults notices;
     @MockitoBean TutorClient tutors;
     @MockitoBean Notifier notifier;
     @MockitoBean IdentityClient identity;
@@ -651,9 +653,9 @@ class BookingApiPostgresTest {
         call(post(first + "/learner-absent"), tutor, "TUTOR", "{\"reason\":\"Gọi 2 lần\"}")
                 .andExpect(status().isConflict()); // the tutor only just pressed start
         jdbc.sql("UPDATE sessions SET started_at = now() - interval '16 minutes' WHERE id = ?").param(s.get(0)).update();
-        call(post(first + "/learner-absent"), tutor, "TUTOR", "{\"reason\":\"Gọi 2 lần không nghe\"}")
-                .andExpect(jsonPath("$.status").value("LEARNER_ABSENT_PENDING")).andExpect(jsonPath("$.absentDeadline").isNotEmpty());
-        verify(notifier).send(eq(learner), eq("SESSION_LEARNER_ABSENT"), anyString(), anyString(), eq("SESSION"), eq(s.get(0)));
+        call(post(first + "/learner-absent"), tutor, "TUTOR", "{\"reason\":\"Gọi 2 lần không nghe\",\"contactChannel\":\"PHONE\",\"contactedAt\":\"" + Instant.now() + "\"}")
+                .andExpect(jsonPath("$.status").value("LEARNER_ABSENT_PENDING")).andExpect(jsonPath("$.absentDeadline").value(org.hamcrest.Matchers.nullValue()));
+        verify(notifier).send(any(), eq(learner), eq("SESSION_LEARNER_ABSENT"), anyString(), anyString(), eq("SESSION"), eq(s.get(0)));
         jdbc.sql("UPDATE sessions SET absent_deadline = now() - interval '1 minute' WHERE id = ?").param(s.get(0)).update();
         jobs.confirmAbsences();
         call(get(first), learner, "LEARNER", null).andExpect(jsonPath("$.status").value("LOCKED"));
@@ -1113,7 +1115,7 @@ class BookingApiPostgresTest {
                     completed_at = now() - interval '2 days', confirm_deadline = now() + interval '1 hour' WHERE id = ?""").param(s.get(0)).update();
         call(post("/api/v1/bookings/sessions/" + s.get(0) + "/dispute"), learner, "LEARNER", "{\"reason\":\"Gia sư dạy 30 phút\"}").andExpect(status().isOk());
         String c1 = caseIdOf(s.get(0));
-        verify(notifier).send(eq(tutor), eq("CASE_OPENED"), anyString(), anyString(), eq("CASE"), eq(UUID.fromString(c1)));
+        verify(notifier).send(any(), eq(tutor), eq("CASE_OPENED"), anyString(), anyString(), eq("CASE"), eq(UUID.fromString(c1)));
         call(get("/api/v1/bookings/sessions/" + s.get(0) + "/case"), learner, "LEARNER", null)
                 .andExpect(jsonPath("$.caseInfo.status").value("OPEN")).andExpect(jsonPath("$.caseInfo.kind").value("DISPUTE"));
         call(get("/api/v1/bookings/cases/" + c1), UUID.randomUUID(), "LEARNER", null).andExpect(status().isForbidden());
@@ -1145,7 +1147,7 @@ class BookingApiPostgresTest {
         startsIn(s.get(1), "-1 day -20 minutes");
         call(post("/api/v1/bookings/sessions/" + s.get(1) + "/tutor-absent"), learner, "LEARNER", "{\"reason\":\"Không vào lớp\"}").andExpect(status().isOk());
         String c2 = caseIdOf(s.get(1));
-        jdbc.sql("UPDATE cases SET evidence_deadline = now() - interval '1 minute' WHERE id = ?").param(UUID.fromString(c2)).update();
+        NoticeEvents.delivered(jdbc, notices, UUID.fromString(c2), Instant.now().minus(Duration.ofHours(73)));
         call(post("/api/v1/bookings/cases/" + c2 + "/evidence"), tutor, "TUTOR", "{\"urls\":[\"https://drive.google.com/late\"]}")
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("EVIDENCE_WINDOW_CLOSED"));
         call(get("/api/v1/bookings/admin/cases?status=OPEN"), admin, "ADMIN", null).andExpect(jsonPath("$[*].id", hasItem(c2)));
@@ -1233,7 +1235,11 @@ class BookingApiPostgresTest {
                 .andExpect(jsonPath("$.events[*].action", hasItem("PROPOSED")));
         call(post("/api/v1/bookings/admin/cases/" + c + "/decide"), support, "SUPPORT", proposal).andExpect(status().isForbidden());
         call(get("/api/v1/bookings/sessions/" + s.get(1)), learner, "LEARNER", null).andExpect(jsonPath("$.status").value("TUTOR_ABSENT_REPORTED"));
-        call(post("/api/v1/bookings/admin/cases/" + c + "/decide"), admin, "ADMIN", proposal).andExpect(jsonPath("$.session.status").value("FAILED_TUTOR"));
+        // The tutor has not been told yet: their silence says nothing, unless the admin has looked into it.
+        call(post("/api/v1/bookings/admin/cases/" + c + "/decide"), admin, "ADMIN", proposal)
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("NOTICE_NOT_DELIVERED"));
+        call(post("/api/v1/bookings/admin/cases/" + c + "/decide"), admin, "ADMIN", proposal.replace("}", ",\"noticeReviewed\":true}"))
+                .andExpect(jsonPath("$.session.status").value("FAILED_TUTOR")).andExpect(jsonPath("$.events[*].action", hasItem("NOTICE_REVIEWED")));
         call(get("/api/v1/bookings/support/cases/" + c + "/phone?party=TUTOR"), support, "SUPPORT", null).andExpect(status().isConflict());
         call(post("/api/v1/bookings/support/cases/" + c + "/proposal"), support, "SUPPORT", proposal).andExpect(status().isConflict());
     }

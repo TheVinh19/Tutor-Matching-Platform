@@ -10,11 +10,14 @@ import org.springframework.transaction.annotation.Transactional;
 import vn.giasu.booking.Notifier;
 import vn.giasu.booking.Schedule;
 import vn.giasu.booking.cases.Cases;
-import vn.giasu.booking.makeup.Incidents;
+import vn.giasu.booking.deadlines.Checks.Reason;
+import vn.giasu.booking.deadlines.Checks;
+import vn.giasu.booking.deadlines.Deadlines;
 import vn.giasu.booking.makeup.Incidents.Incident;
+import vn.giasu.booking.makeup.Incidents;
 import vn.giasu.booking.money.MoneyOutcomes;
-import vn.giasu.booking.plans.Plans;
 import vn.giasu.booking.plans.Plans.Session;
+import vn.giasu.booking.plans.Plans;
 
 /**
  * Time-based transitions: expired holds free their slots; taught sessions not confirmed or disputed in 24h are accepted (P04);
@@ -30,14 +33,20 @@ public class HoldJobs {
 
     private static final String NO_CASE = " AND NOT EXISTS (SELECT 1 FROM cases c WHERE c.session_id = s.id AND c.status <> 'DECIDED')";
 
+    private static final String NO_CHECK = " AND NOT EXISTS (SELECT 1 FROM session_checks k WHERE k.session_id = s.id AND k.closed_at IS NULL)";
+
     private final JdbcClient jdbc;
     private final Plans plans;
     private final Notifier notifier;
     private final Incidents incidents;
     private final Cases cases;
     private final MoneyOutcomes money;
+    private final Deadlines deadlines;
+    private final Checks checks;
 
-    HoldJobs(JdbcClient jdbc, Plans plans, Notifier notifier, Incidents incidents, Cases cases, MoneyOutcomes money) {
+    HoldJobs(JdbcClient jdbc, Plans plans, Notifier notifier, Incidents incidents, Cases cases, MoneyOutcomes money, Deadlines deadlines, Checks checks) {
+        this.deadlines = deadlines;
+        this.checks = checks;
         this.incidents = incidents;
         this.cases = cases;
         this.money = money;
@@ -57,25 +66,57 @@ public class HoldJobs {
                 WHERE status = 'HELD' AND plan_id IN (SELECT id FROM expired)""").update();
     }
 
-    /** Only sessions the tutor actually started are auto-accepted; nothing about a session with an undecided case is. */
+    /** P04: only a session the tutor started is accepted by itself; without that an admin looks at it. Nothing moves during a case or a check. */
     @Transactional
     public int autoConfirm() {
-        List<At> confirmed = jdbc.sql("""
-                UPDATE sessions s SET status = 'CONFIRMED', confirmed_at = confirm_deadline, auto_confirmed = true, updated_at = app_now()
-                WHERE status = 'COMPLETED_PENDING_CONFIRM' AND confirm_deadline <= app_now() AND started_at IS NOT NULL""" + NO_CASE
-                + " RETURNING id, plan_id, confirm_deadline AS at").query(At.class).list();
-        confirmed.forEach(c -> money.session(c.id(), c.at()));
-        confirmed.stream().map(At::planId).distinct().forEach(plans::closeIfDone);
-        return confirmed.size();
+        int confirmed = 0;
+        for (At d : due("status = 'COMPLETED_PENDING_CONFIRM' AND confirm_deadline <= app_now()" + NO_CHECK, "confirm_deadline")) {
+            Session s = plans.session(d.id(), false);
+            if (s.startedAt() == null) {
+                checks.open(s, Reason.ODD_TIME, d.at());
+                continue;
+            }
+            jdbc.sql("UPDATE sessions SET status = 'CONFIRMED', confirmed_at = confirm_deadline, auto_confirmed = true, updated_at = app_now() WHERE id = ?")
+                    .param(d.id()).update();
+            money.session(d.id(), d.at());
+            plans.closeIfDone(d.planId());
+            confirmed++;
+        }
+        return confirmed;
     }
 
     /** P11: no objection within 24h of the tutor's absence report: the learner chooses between the penalty and losing the session. */
     @Transactional
     public int confirmAbsences() {
-        List<At> due = due("status = 'LEARNER_ABSENT_PENDING' AND absent_deadline <= app_now()", "absent_deadline");
-        for (At d : due) incidents.absenceStands(plans.session(d.id(), false), d.at());
-        due.stream().map(At::planId).distinct().forEach(plans::closeIfDone);
-        return due.size();
+        int confirmed = 0;
+        for (At d : due("status = 'LEARNER_ABSENT_PENDING' AND absent_deadline <= app_now()" + NO_CHECK, "absent_deadline")) {
+            Session s = plans.session(d.id(), false);
+            if (incidents.open(d.id()).orElseThrow().contactChannel() == null) {
+                checks.open(s, Reason.NO_CONTACT_LOG, d.at());
+                continue;
+            }
+            incidents.absenceStands(s, d.at());
+            plans.closeIfDone(d.planId());
+            confirmed++;
+        }
+        return confirmed;
+    }
+
+    /** Deadlines nobody was told about, from before they waited for a notice: asked for once, and they start over. */
+    @Transactional
+    public int askAgain() {
+        List<Deadlines.Waiting> waiting = deadlines.neverAsked();
+        for (Deadlines.Waiting w : waiting) {
+            Session s = plans.session(w.sessionId(), true);
+            if (w.caseId() != null) {
+                deadlines.evidence(w.caseId(), s.id(), s.tutorId(), jdbc.sql("SELECT kind FROM cases WHERE id = ?").param(w.caseId()).query(String.class).single());
+            } else if ("LEARNER_ABSENT_PENDING".equals(s.status())) {
+                deadlines.absent(s, s.absentNote());
+            } else if ("COMPLETED_PENDING_CONFIRM".equals(s.status())) {
+                deadlines.confirm(s);
+            }
+        }
+        return waiting.size();
     }
 
     /** The tutor's cancel report with no new time by its deadline cancels the session, refunded in full. */

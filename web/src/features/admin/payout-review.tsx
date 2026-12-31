@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -8,7 +9,7 @@ import { Empty, ErrorBox, PageTitle, Skeleton, StatusBadge, useAction } from "@/
 import { FUND_KIND, PAYOUT_STATUS, payoutLine, RECOVERY_STATUS, shortId } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtDate, fmtDateTime, fmtMoney, fmtMonth, fmtUsd } from "@/lib/api";
-import type { PayoutBatch, PayoutBatchDetail, RecoveryKind, RecoveryView } from "@/types/api";
+import type { AtRisk, PayoutBatch, PayoutBatchDetail, RecoveryKind, RecoveryView } from "@/types/api";
 
 /** /admin/payouts: the monthly lists (closed on the 8th, paid on the 10th) and what has to come back afterwards (TASK 6.8). */
 export function PayoutReview({ batch }: { batch?: string }) {
@@ -41,6 +42,7 @@ export function PayoutReview({ batch }: { batch?: string }) {
             {current && <Batch key={current} id={current} onChange={reload} />}
           </div>
         )}
+        <AtRiskList />
         <Recoveries />
       </div>
     </>
@@ -104,6 +106,29 @@ function Batch({ id, onChange }: { id: string; onChange: () => Promise<void> }) 
             </table>
           </div>
         </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Paid already, and an admin is looking at the session again: nothing moves yet, but the money may have to come back (P11). */
+function AtRiskList() {
+  const { data, error, reload } = useLoad<AtRisk[]>("/v1/payments/admin/at-risk");
+  if (!data?.length && !error) return null;
+  return (
+    <Card>
+      <CardHeader><CardTitle>Đã chi, đang xem lại</CardTitle></CardHeader>
+      <CardContent className="grid gap-3 text-sm">
+        <p className="text-muted-foreground">Gia sư đã nhận các khoản này nhưng buổi học đang bị khiếu nại hoặc cần xác minh. Chưa thu lại gì trước khi có kết luận.</p>
+        <ErrorBox error={error} onRetry={reload} />
+        <ul className="grid gap-2">
+          {data?.map((r) => (
+            <li key={`${r.receiptId}-${r.sessionId}-${r.kind}`} className="flex flex-wrap items-center justify-between gap-2">
+              <span>Gia sư {shortId(r.tutorId)}: <span className="font-medium">{fmtMoney(r.amount)}</span> <span className="text-muted-foreground">· khóa lại lúc {fmtDateTime(r.at)}</span></span>
+              <Link className="text-primary underline" href={r.caseId ? `/admin/cases?case=${r.caseId}` : "/admin/cases?tab=checks"}>{r.caseId ? "Xem vụ việc" : "Buổi cần xác minh"}</Link>
+            </li>
+          ))}
+        </ul>
       </CardContent>
     </Card>
   );

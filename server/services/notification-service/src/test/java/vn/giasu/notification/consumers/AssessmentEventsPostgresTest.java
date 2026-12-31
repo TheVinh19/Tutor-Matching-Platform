@@ -18,7 +18,7 @@ import vn.giasu.notification.NotificationApplication;
 /** assessment.events become notices, and Kafka may deliver an event more than once. */
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(classes = NotificationApplication.class, properties = {"JWT_SECRET=test-secret-test-secret-test-secret-123",
-        "spring.kafka.listener.auto-startup=false"})
+        "spring.kafka.listener.auto-startup=false", "events.relay.enabled=false"})
 class AssessmentEventsPostgresTest {
     @Container @ServiceConnection
     static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");

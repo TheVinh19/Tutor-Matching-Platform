@@ -13,7 +13,7 @@ function session(date: string, time = "11:00", status: SessionStatus = "SCHEDULE
     id: `s${String(++serial).padStart(4, "0")}`, planId: "p", tutorId: "t", learnerId: "l", startAt: startAt.toISOString(), endAt: new Date(startAt.getTime() + 7_200_000).toISOString(), status,
     meetLink: "https://meet.example/x", cancelReason: null, cancelledBy: null, cancelledAt: null, completedAt: null, confirmDeadline: null, confirmedAt: null, autoConfirmed: false,
     disputeReason: null, offerFrom: null, offerTo: null, mode: "ONLINE", startedAt: null, lateMinutes: null, earlyEndBy: null, earlyEndNote: null, absentNote: null, absentDeadline: null,
-    cancelDeadline: null, price: null, placeId: null, ...more,
+    cancelDeadline: null, price: null, placeId: null, checking: false, ...more,
   };
 }
 /** dates: of the first week. */
@@ -213,6 +213,13 @@ test("earlier times of a session, and a change that is only asked for", () => {
   for (const other of [{ status: "ACCEPTED" as const }, { status: "DECLINED" as const }, { fromDay: 4 }, { fromTime: "15:00:00" }, { planId: "q" }, { effectiveFrom: "2027-02-04" }]) assert.equal(pendingChangeOf(s, [{ ...change, ...other }], now), null);
   assert.equal(pendingChangeOf(s, [change], Date.parse(change.expiresAt)), null);
   assert.equal(pendingChangeOf({ ...s, status: "CANCELLED" }, [change], now), null);
+});
+
+test("a deadline that has not started is not shown as one", () => {
+  const now = at("2026-12-30T14:00");
+  const todo = (more: Partial<Session>) => todoOf(session("2026-12-30", "11:00", "COMPLETED_PENDING_CONFIRM", more), "LEARNER", now);
+  assert.match(todo({ confirmDeadline: null })?.after ?? "", /bắt đầu khi thông báo được gửi/);
+  assert.equal(todo({ confirmDeadline: "2026-12-31T07:00:00Z" })?.after, "Quá hạn sẽ tự xác nhận.");
 });
 
 test("what waits for whom", () => {

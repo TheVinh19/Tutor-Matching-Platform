@@ -10,10 +10,13 @@ import org.springframework.mail.MailAuthenticationException;
 import org.springframework.mail.MailException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import vn.giasu.common.security.InternalClients;
+import vn.giasu.common.time.AppTime;
+import vn.giasu.common.time.DemoBacklog;
 import vn.giasu.common.time.DemoJob;
 import vn.giasu.notification.email.Mail;
 
@@ -22,7 +25,7 @@ import vn.giasu.notification.email.Mail;
  * crashed worker left behind comes back by itself. The mail server may have taken an email just before a crash: that one goes out twice.
  */
 @Component
-class EmailJob implements DemoJob {
+class EmailJob implements DemoJob, DemoBacklog {
     private static final Logger log = LoggerFactory.getLogger(EmailJob.class);
     private static final String LEASE = "interval '2 minutes'"; // longer than identity and SMTP can take together
     /** 30s, 1m, 2m, 4m ... 30m apart: about three hours in all, then an admin decides. */
@@ -35,13 +38,17 @@ class EmailJob implements DemoJob {
 
     private final JdbcClient jdbc;
     private final Mail mail;
+    private final TransactionTemplate tx;
+    private final Results results;
     private final RestClient identity;
     private final String webUrl;
 
-    EmailJob(JdbcClient jdbc, Mail mail, InternalClients clients, @Value("${IDENTITY_SERVICE_URL:http://localhost:8081}") String identityUrl,
+    EmailJob(JdbcClient jdbc, Mail mail, TransactionTemplate tx, Results results, InternalClients clients, @Value("${IDENTITY_SERVICE_URL:http://localhost:8081}") String identityUrl,
              @Value("${WEB_URL:http://localhost:3000}") String webUrl) {
         this.jdbc = jdbc;
         this.mail = mail;
+        this.tx = tx;
+        this.results = results;
         this.identity = clients.create(identityUrl, Duration.ofSeconds(10));
         this.webUrl = webUrl.replaceAll("/+$", "");
     }
@@ -51,6 +58,20 @@ class EmailJob implements DemoJob {
     @Scheduled(fixedDelayString = "${notification.email.delay:1000}")
     public void runDue() {
         for (Waiting w = claim(); w != null; w = claim()) deliver(w);
+    }
+
+    /** The clock waits for the first try of every email, not for the next one: that can be half an hour away. */
+    @Override
+    public long waiting() {
+        runDue();
+        return count("error IS NULL");
+    }
+
+    @Override
+    public long delayed() { return count("error IS NOT NULL"); }
+
+    private long count(String which) {
+        return jdbc.sql("SELECT count(*) FROM deliveries WHERE channel = 'EMAIL' AND status = 'PENDING' AND " + which).query(Long.class).single();
     }
 
     private Waiting claim() {
@@ -86,20 +107,26 @@ class EmailJob implements DemoJob {
             fail(w, "SMTP_REFUSED", false);
             return;
         }
-        jdbc.sql("UPDATE deliveries SET status = 'SENT', sent_at = app_now(), next_try_at = NULL, error = NULL WHERE notice_id = ? AND channel = 'EMAIL' AND status = 'PENDING'")
-                .param(w.noticeId()).update();
+        tx.executeWithoutResult(t -> {
+            int sent = jdbc.sql("UPDATE deliveries SET status = 'SENT', sent_at = app_now(), next_try_at = NULL, error = NULL WHERE notice_id = ? AND channel = 'EMAIL' AND status = 'PENDING'")
+                    .param(w.noticeId()).update();
+            if (sent == 1) results.delivered(w.noticeId(), w.recipientId());
+        });
     }
 
     /** Only the kind of error is kept: the text of a mail server often repeats the address. */
     private void fail(Waiting w, String error, boolean hopeless) {
         boolean last = hopeless || w.attempts() >= MAX_ATTEMPTS;
         log.warn("Email of notice {} not sent ({}), try {}{}", w.noticeId(), error, w.attempts(), last ? ", given up" : "");
-        jdbc.sql("""
+        tx.executeWithoutResult(t -> {
+            int changed = jdbc.sql("""
                 UPDATE deliveries SET error = :error, status = CASE WHEN :last THEN 'FAILED' ELSE 'PENDING' END,
                     next_try_at = CASE WHEN :last THEN NULL ELSE real_now() + :wait * interval '1 second' END
                 WHERE notice_id = :id AND channel = 'EMAIL' AND status = 'PENDING' AND attempts = :attempts""")
                 .param("error", error).param("last", last).param("wait", wait(w.attempts()).toSeconds()).param("id", w.noticeId())
                 .param("attempts", w.attempts()).update();
+            if (changed == 1 && last) results.failed(w.noticeId(), w.recipientId(), error, AppTime.now());
+        });
     }
 
     static Duration wait(int attempts) {

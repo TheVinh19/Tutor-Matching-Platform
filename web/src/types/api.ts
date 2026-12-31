@@ -106,18 +106,27 @@ export type Obligation = {
 export type CaseOutcome = "TUTOR_FAULT" | "LEARNER_WRONG" | "NO_FAULT";
 export type CaseInfo = {
   id: string; sessionId: string; planId: string; learnerId: string; tutorId: string; kind: "DISPUTE" | "TUTOR_ABSENT" | "MAKEUP" | "PLACE";
-  status: "OPEN" | "DECIDED" | "APPEALED"; reason: string; evidenceDeadline: string; outcome: CaseOutcome | null;
+  status: "OPEN" | "DECIDED" | "APPEALED"; reason: string; /** null until the tutor has been told: the 72 hours count from there. */ evidenceDeadline: string | null; outcome: CaseOutcome | null;
   decisionReason: string | null; decidedBy: string | null; decidedAt: string | null; createdAt: string; updatedAt: string;
   /** Staff and admin only: the two parties never get what CSKH proposed. */
   proposedOutcome?: CaseOutcome | null; proposalReason?: string | null; proposedBy?: string | null; proposedAt?: string | null;
 };
 export type CaseEvidence = { id: number; submittedBy: string; party: "LEARNER" | "TUTOR"; url: string; note: string | null; createdAt: string };
-export type CaseEvent = { action: "OPENED" | "DECIDED" | "APPEALED" | "PROPOSED" | "TICKET"; actorId: string | null; note: string | null; createdAt: string };
+export type CaseEvent = { action: "OPENED" | "DECIDED" | "APPEALED" | "PROPOSED" | "TICKET" | "NOTICE_RETURNED" | "NOTICE_REVIEWED"; actorId: string | null; note: string | null; createdAt: string };
 export type Channel = "PHONE" | "MESSAGE" | "EMAIL" | "OTHER";
 export type CaseContact = { id: number; actorId: string; party: "LEARNER" | "TUTOR"; channel: Channel; reached: boolean; note: string; createdAt: string };
 export type CaseDetail = {
   caseInfo: CaseInfo; session: Session; evidence: CaseEvidence[]; events: CaseEvent[]; suggestedOutcome: CaseOutcome | null; contacts?: CaseContact[];
   /** Staff and admin only. */ places?: StudyPlace[];
+  /** What became of the notice to the tutor; null on a case from before it was followed. */ tutorNotice: NoticeState | null;
+};
+export type NoticeState = "WAITING" | "DELIVERED" | "FAILED" | "RETURNED";
+export type CheckReason = "NO_REPORT" | "ODD_TIME" | "NO_CONTACT_LOG" | "NOTICE_FAILED" | "EMAIL_RETURNED";
+/** A session the system may not accept by itself, waiting for an admin; its money is locked meanwhile. */
+export type SessionCheck = {
+  sessionId: string; planId: string; learnerId: string; tutorId: string; startAt: string; endAt: string; status: SessionStatus;
+  startedAt: string | null; completedAt: string | null; absentNote: string | null; contactChannel: Channel | "UNKNOWN" | null; contactedAt: string | null;
+  reasons: CheckReason[]; openedAt: string;
 };
 export type Strike = {
   id: number; kind: "SELF_CANCEL" | "NO_SHOW" | "FALSE_COMPLAINT"; caseId: string | null; sessionId: string | null; reason: string;
@@ -156,6 +165,8 @@ export type Session = {
   /** Fixed when the period was paid; null on sample data. */
   price: number | null;
   placeId: string | null;
+  /** An admin has to look at it before it is accepted; its money waits. */
+  checking: boolean;
 };
 export type WeekCell = { dayOfWeek: number; startTime: string };
 export type WeekWindow = { dayOfWeek: number; startTime: string; endTime: string };
@@ -213,6 +224,7 @@ export type Notice = { id: string; type: string; title: string; body: string; re
 export type DeliveryStatus = "PENDING" | "FAILED" | "SENT";
 export type Delivery = {
   noticeId: string; recipientId: string; type: string; title: string; status: DeliveryStatus; attempts: number; nextTryAt: string | null; sentAt: string | null; error: string | null; createdAt: string;
+  /** An admin saw the email come back; error is RETURNED until it is sent again. */ returnedAt: string | null; returnReason: string | null;
 };
 /** Emails of notices. retrying: of the pending ones, those that failed at least once. */
 export type Deliveries = { pending: number; retrying: number; failed: number; items: Delivery[] };
@@ -514,7 +526,8 @@ export type AdminAccount = { id: string; username: string | null; email: string 
 
 /** Demo clock (profile demo): business time = real time + shiftSeconds; nextDue = the next deadline a jump stops at. */
 export type DemoClock = { now: string; shiftSeconds: number; nextDue: string | null };
-export type DemoJump = { now: string; shiftSeconds: number; steps: number };
+/** emailsWaiting: emails that keep failing, so the deadlines that count from them did not start. */
+export type DemoJump = { now: string; shiftSeconds: number; steps: number; emailsWaiting: number };
 
 /** Payment of a study period (escrow, spec 2026-12-10): amount fixed per session at the P15 price of the tutor's rank. */
 export type ChargeItem = { sessionId: string; startAt: string; rank: number; mode: "ONLINE" | "OFFLINE"; unitPrice: number; amount: number };
@@ -658,6 +671,8 @@ export type ReconcileView = {
   days: { day: string; source: ReconcileSource; status: ReconcileStatus; checked: number; ranAt: string }[]; issues: ReconcileIssue[];
 };
 
+/** Paid to the tutor, and the session is under review again. */
+export type AtRisk = { receiptId: string; sessionId: string; planId: string; tutorId: string; kind: "SESSION" | "TOP_UP" | "PENALTY"; amount: number; at: string; caseId: string | null };
 export type RecoveryKind = "RECOVERED" | "HARD_TO_RECOVER" | "SETTLED";
 export type RecoveryView = {
   recovery: {

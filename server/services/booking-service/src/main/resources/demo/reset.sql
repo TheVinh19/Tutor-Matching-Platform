@@ -1,6 +1,8 @@
 -- Demo reset (profile demo): back to the demo seed. Demo accounts use ids 00000000-0000-0000-0000-*, the seed plans
 -- 10000000-0000-0000-0000-*. Run by POST .../internal/demo/reset and by infra/postgres/clean-non-demo.ps1.
 DELETE FROM contact_views;
+DELETE FROM deadline_notices;
+DELETE FROM session_checks;
 DELETE FROM case_contacts;
 DELETE FROM case_evidence;
 DELETE FROM case_events;

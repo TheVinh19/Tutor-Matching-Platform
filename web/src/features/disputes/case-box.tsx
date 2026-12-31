@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { ErrorBox, NativeSelect, ReasonAction, StatusBadge, useAction } from "@/components/common";
-import { CASE_KIND, CASE_STATUS, CHANNEL_LABEL, OUTCOME_LABEL, PARTY_LABEL } from "@/config/labels";
+import { CASE_KIND, CASE_STATUS, CHANNEL_LABEL, NOTICE_STATE, OUTCOME_LABEL, PARTY_LABEL } from "@/config/labels";
 import { PlaceText } from "@/features/booking/plan/session-place";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtDateTime } from "@/lib/api";
@@ -17,7 +17,8 @@ const eventNote = (note: string) => note.replace(/^(TUTOR_FAULT|LEARNER_WRONG|NO
 const outcomeLabel = (kind: CaseInfo["kind"], o: CaseOutcome) => ((kind === "MAKEUP" || kind === "PLACE") && o === "LEARNER_WRONG" ? "Lỗi học viên (mất buổi)" : OUTCOME_LABEL[o]);
 
 type Viewer = "LEARNER" | "TUTOR" | "ADMIN" | "SUPPORT";
-const EVENT_LABEL = { OPENED: "Mở vụ việc", DECIDED: "Kết luận", APPEALED: "Kháng nghị", PROPOSED: "CSKH đề xuất", TICKET: "CSKH gắn yêu cầu hỗ trợ" } as const;
+const EVENT_LABEL = { OPENED: "Mở vụ việc", DECIDED: "Kết luận", APPEALED: "Kháng nghị", PROPOSED: "CSKH đề xuất", TICKET: "CSKH gắn yêu cầu hỗ trợ",
+  NOTICE_RETURNED: "Email gửi gia sư bị trả lại", NOTICE_REVIEWED: "Đã xem lỗi gửi thông báo" } as const;
 
 /**
  * One case (P07/P14): reason, evidence links from both sides, history. Parties add evidence and appeal; the admin decides.
@@ -30,6 +31,7 @@ export function CaseBox({ path, viewer, onChange }: { path: string; viewer: View
   const [note, setNote] = useState("");
   const [outcome, setOutcome] = useState<CaseOutcome | null>(null);
   const [reason, setReason] = useState("");
+  const [reviewed, setReviewed] = useState(false);
   const act = useAction();
   if (error?.status === 404) return <p className="text-sm text-muted-foreground">Không tìm thấy vụ việc.</p>;
   if (error) return <ErrorBox error={error} />;
@@ -40,11 +42,13 @@ export function CaseBox({ path, viewer, onChange }: { path: string; viewer: View
     await api(`/v1/bookings/${admin ? "admin/" : ""}cases/${c.id}/${sub}`, { method: "POST", body });
     await done();
   });
-  const pastDeadline = new Date(c.evidenceDeadline).getTime() < appNow();
+  const pastDeadline = c.evidenceDeadline !== null && new Date(c.evidenceDeadline).getTime() < appNow();
   const party = viewer === "LEARNER" || viewer === "TUTOR";
   const canAddEvidence = party && c.status !== "DECIDED" && !(viewer === "TUTOR" && c.status === "OPEN" && pastDeadline);
   const place = data.places?.find((p) => p.id === data.session.placeId);
   const chosen = outcome ?? data.suggestedOutcome;
+  // P14: a tutor who was never told does not lose for saying nothing, unless the admin has looked into it.
+  const untold = chosen === "TUTOR_FAULT" && !data.evidence.some((e) => e.party === "TUTOR") && (data.tutorNotice ? data.tutorNotice !== "DELIVERED" : !c.evidenceDeadline);
 
   return (
     <div className="grid gap-2 rounded-md border p-3 text-sm">
@@ -54,7 +58,7 @@ export function CaseBox({ path, viewer, onChange }: { path: string; viewer: View
       </div>
       <p><span className="font-medium">Nội dung:</span> {c.reason}</p>
       {!party && place && <div className="grid gap-0.5"><span className="font-medium">Địa điểm buổi học</span><PlaceText place={place} /></div>}
-      {c.status === "OPEN" && <p className="text-muted-foreground">Hạn gia sư nộp bằng chứng: {fmtDateTime(c.evidenceDeadline)}{pastDeadline && " (đã quá hạn)"}</p>}
+      {c.status === "OPEN" && <p className="text-muted-foreground">Hạn gia sư nộp bằng chứng: {c.evidenceDeadline ? fmtDateTime(c.evidenceDeadline) : `72 giờ từ khi nhận được thông báo${data.tutorNotice && !party ? ` (${NOTICE_STATE[data.tutorNotice]})` : ""}`}{pastDeadline && " (đã quá hạn)"}</p>}
       {c.outcome && <p><span className="font-medium">Kết luận:</span> {outcomeLabel(c.kind, c.outcome)} · {c.decisionReason}</p>}
       {!party && c.proposedOutcome && c.status !== "DECIDED" && (
         <p className="rounded-md bg-muted px-2 py-1.5"><span className="font-medium">CSKH đề xuất:</span> {outcomeLabel(c.kind, c.proposedOutcome)} · {c.proposalReason}{c.proposedAt && <span className="text-muted-foreground"> · {fmtDateTime(c.proposedAt)}</span>}</p>
@@ -89,7 +93,7 @@ export function CaseBox({ path, viewer, onChange }: { path: string; viewer: View
         <ReasonAction label="Kháng nghị" placeholder="Căn cứ kháng nghị, có thể nộp thêm bằng chứng sau khi gửi" onSubmit={(r) => post("appeal", { reason: r })} />
       )}
       {viewer === "ADMIN" && c.status !== "DECIDED" && (
-        <form className="grid gap-1.5 border-t pt-2" onSubmit={(e) => { e.preventDefault(); if (chosen) void post("decide", { outcome: chosen, reason }, true); }}>
+        <form className="grid gap-1.5 border-t pt-2" onSubmit={(e) => { e.preventDefault(); if (chosen) void post("decide", { outcome: chosen, reason, noticeReviewed: untold && reviewed }, true); }}>
           {data.suggestedOutcome && <p className="text-xs font-medium text-primary">Gia sư không nộp bằng chứng trong 72 giờ: gợi ý xử theo người thuê.</p>}
           <div className="flex flex-wrap gap-1.5" role="group" aria-label="Kết luận">
             {(Object.keys(OUTCOME_LABEL) as CaseOutcome[]).map((o) => (
@@ -99,7 +103,13 @@ export function CaseBox({ path, viewer, onChange }: { path: string; viewer: View
             ))}
           </div>
           <Textarea aria-label="Căn cứ kết luận" required maxLength={2000} placeholder="Căn cứ: đối chiếu bằng chứng hai bên, nhật ký buổi học…" value={reason} onChange={(e) => setReason(e.target.value)} />
-          <Button size="sm" type="submit" className="w-fit" disabled={act.pending || !chosen || !reason.trim()}>Lưu kết luận</Button>
+          {untold && (
+            <label className="flex items-start gap-2 rounded-md bg-warning-soft p-2 text-warning">
+              <input type="checkbox" className="mt-1" checked={reviewed} onChange={(e) => setReviewed(e.target.checked)} />
+              Gia sư chưa nộp bằng chứng và có thể chưa biết về vụ việc{data.tutorNotice && `: ${NOTICE_STATE[data.tutorNotice]}`}. Tôi đã xem lỗi gửi và vẫn kết luận lỗi gia sư.
+            </label>
+          )}
+          <Button size="sm" type="submit" className="w-fit" disabled={act.pending || !chosen || !reason.trim() || (untold && !reviewed)}>Lưu kết luận</Button>
         </form>
       )}
     </div>

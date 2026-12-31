@@ -1,4 +1,4 @@
-import type { ChargeKind, ChargeStatus, DeliveryStatus, EvidenceKind, FundKind, FundStatus, LedgerState, OrderStatus, PayoutLineResult, PayoutStatus, PracticeMode, PracticeSession, ReceiptStatus, ReconcileKind, ReconcileSource, ReconcileStatus, RecoveryView, Refund, RefundReason, WaitingReceipt,
+import type { CheckReason, NoticeState, ChargeKind, ChargeStatus, DeliveryStatus, EvidenceKind, FundKind, FundStatus, LedgerState, OrderStatus, PayoutLineResult, PayoutStatus, PracticeMode, PracticeSession, ReceiptStatus, ReconcileKind, ReconcileSource, ReconcileStatus, RecoveryView, Refund, RefundReason, WaitingReceipt,
   AiCallStatus, AiFeature, AiMinorsRule, AiPrompt, AiProvider, AiTaskKind, AnswerPolicy, CaseInfo, CaseOutcome, Channel, DraftVersion, ExamKind, ExamState, ExpEntry, LearningReport, Language, Mode, PlanStatus, ProfileStatus, QuestionStatus, RankFlag, ReportSection, ReviewStatus, SessionStatus, Strike,
   StrikeProposal, FaqStatus, LookupSection, TicketCategory, TicketPriority, TicketStatus, Topic, Trend,
 } from "@/types/api";
@@ -90,7 +90,7 @@ export const SESSION_STATUS: Record<SessionStatus, [string, Tone]> = {
 export const DELIVERY_STATUS: Record<DeliveryStatus, [string, Tone]> = { PENDING: ["Đang chờ", "warning"], FAILED: ["Gửi lỗi", "destructive"], SENT: ["Đã gửi", "success"] };
 export const DELIVERY_ERROR: Record<string, string> = {
   NO_ACCOUNT: "Không còn tài khoản này", NO_EMAIL: "Tài khoản không có email", ACCOUNT_UNAVAILABLE: "Chưa lấy được địa chỉ email",
-  SMTP_LOGIN: "Máy chủ thư từ chối đăng nhập", SMTP_REFUSED: "Máy chủ thư không nhận", TOO_LATE: "Buổi học đã bắt đầu, không nhắc nữa",
+  SMTP_LOGIN: "Máy chủ thư từ chối đăng nhập", SMTP_REFUSED: "Máy chủ thư không nhận", TOO_LATE: "Buổi học đã bắt đầu, không nhắc nữa", RETURNED: "Email bị trả lại",
 };
 
 export const FUND_STATUS: Record<FundStatus, [string, Tone]> = {
@@ -149,6 +149,14 @@ export const CASE_STATUS: Record<CaseInfo["status"], [string, Tone]> = {
   OPEN: ["Đang xử lý", "warning"], DECIDED: ["Đã kết luận", "outline"], APPEALED: ["Đang kháng nghị", "destructive"],
 };
 export const CASE_KIND: Record<CaseInfo["kind"], string> = { DISPUTE: "Phản đối buổi học", TUTOR_ABSENT: "Gia sư không dạy", MAKEUP: "Quá hạn chưa xếp bù", PLACE: "Vấn đề về địa điểm học" };
+/** What became of the notice a case waits for. */
+export const NOTICE_STATE: Record<NoticeState, string> = {
+  WAITING: "đang gửi thông báo cho gia sư", DELIVERED: "gia sư đã được báo", FAILED: "chưa gửi được thông báo cho gia sư", RETURNED: "email gửi gia sư bị trả lại",
+};
+export const CHECK_REASON: Record<CheckReason, string> = {
+  NO_REPORT: "Buổi chưa có báo cáo", ODD_TIME: "Giờ dạy ghi nhận bất thường, chưa được giải thích", NO_CONTACT_LOG: "Báo vắng không ghi cách liên hệ học viên",
+  NOTICE_FAILED: "Chưa gửi được thông báo cho học viên", EMAIL_RETURNED: "Email gửi học viên bị trả lại",
+};
 export const OUTCOME_LABEL: Record<CaseOutcome, string> = {
   TUTOR_FAULT: "Lỗi gia sư", LEARNER_WRONG: "Người thuê khiếu nại sai", NO_FAULT: "Không lỗi bên nào",
 };
