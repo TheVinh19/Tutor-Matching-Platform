@@ -53,13 +53,13 @@ class DemoAccountSeeder implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) {
-        // save() merges by id: inserts on first run, refreshes the hash if DEMO_PASSWORD changed.
         String hash = encoder.encode(password); // once: BCrypt is slow on purpose
         ACCOUNTS.forEach(a -> {
-            Account account = new Account(a.id(), a.email(), hash, a.role());
+            // Changes the stored one, so a restart neither empties what its user filled in nor lets disabled staff back in.
+            Account account = accounts.findById(a.id()).orElseGet(() -> new Account(a.id(), a.email(), hash, a.role()));
+            account.setPasswordHash(hash); // DEMO_PASSWORD may have changed
             account.verifyEmail();
-            account.setPhone(a.phone());
-            accounts.findById(a.id()).ifPresent(stored -> account.setStatus(stored.getStatus())); // a restart does not let disabled staff back in
+            if (account.getPhone() == null) account.setPhone(a.phone());
             accounts.save(account);
         });
         log.info("Demo accounts ready: {}", ACCOUNTS.size());

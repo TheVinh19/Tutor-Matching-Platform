@@ -12,10 +12,13 @@ import vn.giasu.common.web.ApiException;
 
 @Component
 public class FacebookCredentials {
-    public record Profile(String subject, String email) {}
+    /** picture: address of the one they chose at Facebook, null while they have the grey silhouette. */
+    public record Profile(String subject, String email, String picture) {}
     record DebugResponse(Token data) {}
     record Token(String app_id, String user_id, boolean is_valid, String type) {}
-    record User(String id, String email) {}
+    record User(String id, String email, Picture picture) {}
+    record Picture(PictureData data) {}
+    record PictureData(String url, boolean is_silhouette) {}
 
     private final RestClient graph;
     private final String appId;
@@ -41,10 +44,11 @@ public class FacebookCredentials {
             Token token = result == null ? null : result.data();
             if (token == null || !token.is_valid() || !appId.equals(token.app_id()) || !"USER".equals(token.type())
                     || token.user_id() == null || !token.user_id().matches("[0-9]{1,50}")) throw invalid();
-            User user = graph.get().uri("/me?fields=id,email").headers(h -> h.setBearerAuth(credential))
+            User user = graph.get().uri("/me?fields=id,email,picture.width(512).height(512)").headers(h -> h.setBearerAuth(credential))
                     .retrieve().body(User.class);
             if (user == null || !token.user_id().equals(user.id())) throw invalid();
-            return new Profile(appId + ":" + user.id(), user.email());
+            PictureData picture = user.picture() == null ? null : user.picture().data();
+            return new Profile(appId + ":" + user.id(), user.email(), picture == null || picture.is_silhouette() ? null : picture.url());
         } catch (HttpClientErrorException ex) {
             throw invalid();
         } catch (RestClientException ex) {

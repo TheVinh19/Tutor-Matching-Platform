@@ -38,12 +38,13 @@ class DemoAccountsPostgresTest {
     @Autowired PasswordEncoder encoder;
     @MockitoBean GoogleCredentials google;
     @MockitoBean vn.giasu.identity.authentication.FacebookCredentials facebook;
+    @MockitoBean vn.giasu.identity.authentication.ProviderPictures pictures;
 
     @Test
     void facebookRequiresInboxProofThenUsesAppScopedId() throws Exception {
         MockMvc mvc = MockMvcBuilders.webAppContextSetup(context)
                 .addFilters(context.getBean("springSecurityFilterChain", jakarta.servlet.Filter.class)).build();
-        when(facebook.verify("new")).thenReturn(new vn.giasu.identity.authentication.FacebookCredentials.Profile("1:2", "fb@example.org"));
+        when(facebook.verify("new")).thenReturn(new vn.giasu.identity.authentication.FacebookCredentials.Profile("1:2", "fb@example.org", null));
         String login = "{\"credential\":\"new\"}";
         auth(mvc, "/facebook", login).andExpect(jsonPath("$.code").value("ROLE_REQUIRED"));
         auth(mvc, "/facebook", "{\"credential\":\"new\",\"role\":\"TUTOR\"}")
@@ -145,9 +146,9 @@ class DemoAccountsPostgresTest {
     void googleCreatesOrLinksByVerifiedEmailAndReplacesUnverifiedPassword() throws Exception {
         MockMvc mvc = MockMvcBuilders.webAppContextSetup(context)
                 .addFilters(context.getBean("springSecurityFilterChain", jakarta.servlet.Filter.class)).build();
-        when(google.verifiedEmail("new")).thenReturn("google@example.org");
-        when(google.verifiedEmail("existing")).thenReturn("learner1@demo.giasu.vn");
-        when(google.verifiedEmail("reserved")).thenReturn("reserved@example.org");
+        when(google.verify("new")).thenReturn(new GoogleCredentials.Person("google@example.org", null));
+        when(google.verify("existing")).thenReturn(new GoogleCredentials.Person("learner1@demo.giasu.vn", null));
+        when(google.verify("reserved")).thenReturn(new GoogleCredentials.Person("reserved@example.org", null));
         auth(mvc, "/google", "{\"credential\":\"new\"}").andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("ROLE_REQUIRED"));
         auth(mvc, "/google", "{\"credential\":\"new\",\"role\":\"TUTOR\"}").andExpect(status().isOk())
@@ -168,8 +169,8 @@ class DemoAccountsPostgresTest {
                 .addFilters(context.getBean("springSecurityFilterChain", jakarta.servlet.Filter.class)).build();
         for (String who : java.util.List.of("g", "f", "both")) {
             String email = who + "@left.example.org";
-            when(google.verifiedEmail(who)).thenReturn(email);
-            when(facebook.verify(who)).thenReturn(new vn.giasu.identity.authentication.FacebookCredentials.Profile("1:" + who, email));
+            when(google.verify(who)).thenReturn(new GoogleCredentials.Person(email, null));
+            when(facebook.verify(who)).thenReturn(new vn.giasu.identity.authentication.FacebookCredentials.Profile("1:" + who, email, null));
             // Without a role nothing is created, neither for a new email nor for one left unproven.
             int before = accountCount();
             for (String provider : java.util.List.of("/google", "/facebook")) {
@@ -204,6 +205,28 @@ class DemoAccountsPostgresTest {
         auth(mvc, "/google", social("both", "LEARNER", null)).andExpect(status().isOk());
         auth(mvc, "/facebook", social("both", "TUTOR", "123456")).andExpect(jsonPath("$.code").value("INVALID_CODE"));
         org.assertj.core.api.Assertions.assertThat(roleOf("both@left.example.org")).isEqualTo("LEARNER");
+    }
+
+    @Test
+    void onlyANewLearnerWhoAgreedGetsThePictureOnce() throws Exception {
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context)
+                .addFilters(context.getBean("springSecurityFilterChain", jakarta.servlet.Filter.class)).build();
+        for (String who : java.util.List.of("yes", "no", "tutor")) {
+            when(google.verify(who)).thenReturn(new GoogleCredentials.Person(who + "@pic.example.org", "https://lh3.googleusercontent.com/" + who));
+        }
+        when(facebook.verify("fb")).thenReturn(new vn.giasu.identity.authentication.FacebookCredentials.Profile("1:pic", "fb@pic.example.org", "https://a.fbcdn.net/fb"));
+        String yes = "\",\"role\":\"LEARNER\",\"usePicture\":true}";
+        auth(mvc, "/google", "{\"credential\":\"yes" + yes).andExpect(status().isOk());
+        auth(mvc, "/google", "{\"credential\":\"yes" + yes).andExpect(status().isOk()); // signs in again
+        auth(mvc, "/google", social("no", "LEARNER", null)).andExpect(status().isOk());
+        auth(mvc, "/google", "{\"credential\":\"tutor\",\"role\":\"TUTOR\",\"usePicture\":true}").andExpect(status().isOk());
+        auth(mvc, "/facebook", "{\"credential\":\"fb" + yes).andExpect(jsonPath("$.code").value("FACEBOOK_CODE_REQUIRED"));
+        setCode("fb@pic.example.org", "FACEBOOK");
+        auth(mvc, "/facebook", "{\"credential\":\"fb\",\"code\":\"123456" + yes).andExpect(status().isOk());
+
+        org.mockito.Mockito.verify(pictures).copyAfterCommit(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq("https://lh3.googleusercontent.com/yes"));
+        org.mockito.Mockito.verify(pictures).copyAfterCommit(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq("https://a.fbcdn.net/fb"));
+        org.mockito.Mockito.verifyNoMoreInteractions(pictures);
     }
 
     /** Known limit: someone who proves the email with a code keeps the role recorded at sign-up. */
@@ -280,6 +303,19 @@ class DemoAccountsPostgresTest {
             mvc.perform(put("/api/v1/identity/me/full-name").header("Authorization", bearer).contentType(MediaType.APPLICATION_JSON).content("{\"fullName\":\" \"}"))
                     .andExpect(learner ? status().isBadRequest() : status().is4xxClientError());
         }
+    }
+
+    @Test
+    void aRestartKeepsWhatTheUserOfADemoAccountFilledIn() throws Exception {
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context)
+                .addFilters(context.getBean("springSecurityFilterChain", jakarta.servlet.Filter.class)).build();
+        String bearer = "Bearer " + com.jayway.jsonpath.JsonPath.read(auth(mvc, "/login", "{\"login\":\"tutor2@demo.giasu.vn\",\"password\":\"Demo-pass-123\"}")
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.accessToken");
+        mvc.perform(put("/api/v1/identity/me/basics").header("Authorization", bearer).contentType(MediaType.APPLICATION_JSON).content("{\"phone\":\"0987654321\",\"birthDate\":\"1998-06-21\"}"))
+                .andExpect(status().isOk());
+        context.getBean(org.springframework.boot.ApplicationRunner.class).run(null);
+        mvc.perform(get("/api/v1/identity/me").header("Authorization", bearer))
+                .andExpect(jsonPath("$.phone").value("0987654321")).andExpect(jsonPath("$.birthDate").value("1998-06-21"));
     }
 
     @Test
