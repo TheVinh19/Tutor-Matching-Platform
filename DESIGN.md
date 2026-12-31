@@ -14,7 +14,7 @@
 | Vai trò | Giá trị | Dùng cho |
 |---|---|---|
 | `primary` | `#C2410C` | CTA, link, mục menu đang chọn (chữ trắng trên nền này đạt 5.2:1) |
-| `accent` | `#FFF1E6` | Nền mục chọn, chip điều kiện lọc, avatar |
+| `accent` | `#FFF1E6` | Nền mục chọn, chip điều kiện lọc |
 | `heading` / `foreground` | `#24292D` | Tiêu đề, chữ quan trọng |
 | `muted-foreground` | `#595D69` | Chữ phụ, metadata |
 | `border` | `#E8ECF1` | Viền card, đường kẻ |
@@ -23,6 +23,7 @@
 | `navy` | `#1D3B53` | Banner, footer, khối hero |
 | `highlight` | `#F7C32E` | Gạch chân tiêu đề, nhãn "Ví dụ", điểm nhấn nhỏ |
 | `pastel-1..4` | `#FEF5E4` `#ECEEF1` `#F1EEFB` `#E7F5F6` | Nền thẻ số liệu, ô icon (chỉ đặt icon, không đặt chữ màu cam lên `pastel-2`) |
+| `avatar-1..4` | `#FFE3CF` `#FDE9BF` `#E0D9F8` `#CDEBEE` | Nền chữ cái đầu khi chưa có ảnh, chữ `navy` |
 | `success` | `#047857` trên `#E7F8F3` | Đạt, xong, đã duyệt |
 | `warning` | `#92400E` trên `#FEF5E4` | Đang chờ |
 | `info` | `#066AC9` trên `#E6F0FA` | Đang diễn ra |
@@ -59,10 +60,14 @@ Breakpoint: dưới 768px một cột, `px-4`; từ 768px `px-6`; từ 1024px hi
 | Component | Nơi | Quy tắc |
 |---|---|---|
 | `PageTitle` | `components/common.tsx` | Tiêu đề trang workspace, hành động chính bên phải. |
-| `ProfileHeader` | `components/profile-header.tsx` | Đầu trang hồ sơ của chính người dùng: ảnh đại diện, tên là `h1`, mô tả, badge; `cover` thêm ảnh bìa phía trên (ảnh tự tải đứng trước bốn mẫu `COVERS`). Dùng thay `PageTitle`. |
-| `Avatar` | `components/avatar.tsx` | Ảnh tròn của một người. Chưa có ảnh hoặc ảnh lỗi thì hiện chữ cái đầu của tên gọi. Luôn đứng cạnh tên nên trình đọc màn hình bỏ qua. |
-| `PhotoPicker` | `components/photo-picker.tsx` | Hộp thoại đổi ảnh: chọn tệp, chỉnh vị trí bằng thanh trượt, cắt đúng khung rồi mới gửi. Đại diện 512×512, bìa 1500×500. |
-| `CoverChoice` | `components/cover-choice.tsx` | Bốn mẫu ảnh bìa có sẵn, bấm là lưu. Không có mẫu nào được chọn khi đang dùng ảnh tự tải. |
+| `ProfileHeader` | `components/profile-header.tsx` | Đầu trang hồ sơ của chính người dùng: bìa, ảnh đè lên bìa, tên là `h1`, dấu đã duyệt, tiêu đề, `ProfileTag`, bốn ô liên hệ. Ô trống ghi "Chưa cập nhật". Không biết vai trò, trang truyền nội dung vào. Dùng thay `PageTitle`. Trên điện thoại nút chỉ còn icon hoặc nhãn ngắn. |
+| `ProfileCover` | `components/profile-cover.tsx` | Dải bìa 4:1, thấp nhất 120px; ảnh tự tải đứng trước bốn mẫu `COVERS`. Dùng chung cho hồ sơ cá nhân và trang công khai của gia sư. |
+| `ProfilePanel`, `ProfileSection` | `components/profile-section.tsx` | Một tab của hồ sơ và từng phần trong đó: tên phần, nội dung để đọc, bút chì, nhãn "Có nội dung mới chờ duyệt". `Facts` bỏ dòng trống; phần còn trống hoàn toàn có một `AddPrompt`. `PrivacyNote` ghi ai thấy gì. |
+| `EditDialog`, `EditField` | `components/edit-dialog.tsx` | Sửa một phần trong hộp thoại. Mở thì focus vào ô đầu; lỗi nằm ngay dưới ô và nhận focus; lỗi máy chủ thì hộp thoại vẫn mở, giữ chữ đã nhập. `GuardedModal` hỏi lại khi đóng mà còn thay đổi. |
+| `useToast` | `components/toast.tsx` | Báo ngắn khi lưu xong, trong vùng `role="status"`. Lỗi không dùng toast. |
+| `Avatar` | `components/avatar.tsx` | Ảnh tròn của một người, tải khi cuộn tới. Chưa có ảnh hoặc ảnh lỗi thì hiện chữ cái đầu của tên gọi trên nền `avatar-1..4`, cùng tên luôn cùng màu. Luôn đứng cạnh tên nên trình đọc màn hình bỏ qua. |
+| `PhotoPicker` | `components/photo-picker.tsx` | Hộp thoại đổi ảnh: chọn tệp, kéo hoặc dùng phím mũi tên, phóng to 1–3 lần, cắt đúng khung rồi mới gửi. Còn ảnh chưa lưu thì hỏi lại khi đóng. Đại diện 512×512, bìa 1600×400 có hai vạch cho phần luôn hiện trên điện thoại. |
+| `CoverChoice` | `components/cover-choice.tsx` | Bốn mẫu ảnh bìa vẽ sẵn, bấm là lưu. Không có mẫu nào được chọn khi đang dùng ảnh tự tải. |
 | `UrlTabs` | `components/url-tabs.tsx` | Tab của cả một trang, tab đang mở nằm trong `?tab=`. Tab chỉ dựng khi mở lần đầu rồi giữ nguyên, nên chữ đang gõ không mất. Hàng tab cuộn ngang trong khung của nó. `initial`: tab mở khi URL chưa ghi tab nào. |
 | `PlanView` | `features/booking/plan-view.tsx` | Trang của một kỳ học. Kỳ đã chốt có tab `tong-quan`, `lich`, `bai-kiem-tra`, `hoc-phi` (gia sư thấy "Thu nhập"), `cac-ky`, và ô chọn kỳ khi khóa học có từ hai kỳ. `?session=` mở tab lịch ngay tại buổi đó. Yêu cầu chưa chốt không có tab: chỉ có nội dung yêu cầu và việc mỗi bên làm được. |
 | `AccountMenu` | `components/layout/account-menu.tsx` | Menu tài khoản ở góc phải, hiện họ tên và ảnh (`useMe`), chưa có tên thì hiện email. Đăng xuất xóa phần chưa gửi được lên máy chủ của tài khoản đó khỏi trình duyệt (`lib/keep.ts`), nên hỏi lại khi còn phần như vậy. Ngoại lệ: bản nháp đặt lịch bị xóa mà không hỏi, vì nó chỉ được giữ trong tab đang mở và chọn lại mất khoảng một phút. Chỉ xóa và rời trang khi máy chủ xác nhận đã đăng xuất (`lib/logout.ts`); chưa được thì ở lại trang và báo lỗi. Phần hỏi lại nằm trong `useSignOut` (`components/layout/sign-out.tsx`), dùng chung với nút "Đổi sang tài khoản khác" ở `BookingCard`. |

@@ -1,52 +1,82 @@
 "use client";
 import { useState } from "react";
-import Link from "next/link";
+import { BadgeCheck, CirclePlay } from "lucide-react";
 import { ErrorBox, Field, Skeleton, useAction } from "@/components/common";
+import { Chips, Facts, MoreLink, ProfilePanel, ProfileSection } from "@/components/profile-section";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { LANGUAGE_LABEL, MODE_LABEL } from "@/config/labels";
+import { EVIDENCE_LABEL, MODE_LABEL } from "@/config/labels";
 import { useCatalog } from "@/features/tutors/catalog";
 import { classesDropped, settingsOf, settingsRequest } from "@/features/tutors/profile-parts";
 import { groupSubjects } from "@/features/tutors/subject-groups";
-import { AreaPicker, LanguagePicker, ModeSelect } from "@/features/tutors/teaching-fields";
+import { AreaPicker, ModeSelect } from "@/features/tutors/teaching-fields";
 import { useLoad } from "@/hooks/use-load";
 import { useNow } from "@/hooks/use-now";
-import { api } from "@/lib/api";
-import type { MyTutorProfile, PlanCard } from "@/types/api";
+import { api, fmtMoney } from "@/lib/api";
+import type { MyTutorProfile, PlanCard, ProfileExtras } from "@/types/api";
 
-/** What the tutor teaches (reviewed on the other page) and how, which counts as soon as it is saved. */
+/** What the tutor teaches and has proven (reviewed on the other page) and how they teach, which counts as soon as it is saved. */
 export function TeachingTab({ profile: p, reload }: { profile: MyTutorProfile; reload: () => Promise<void> }) {
   const names = useCatalog();
+  const [editing, setEditing] = useState(false);
   return (
-    <div className="grid gap-4">
-      <Card>
-        <CardHeader><CardTitle>Môn và cấp học</CardTitle></CardHeader>
-        <CardContent className="grid gap-3">
-          {p.subjects.length === 0 ? <p className="text-muted-foreground">Chưa chọn môn nào.</p>
-            : <ul className="flex flex-wrap gap-2">{groupSubjects(p.subjects).map((g) => <li key={g.key} className="rounded-lg bg-muted px-3 py-1.5 text-sm font-medium text-heading">{names.subject(g.subjectCode)} · {names.levels(g.levelCodes)}</li>)}</ul>}
-          <Link href="/tutor/teaching-profile?muc=mon-day" className="max-md:tap w-fit text-sm font-medium text-primary hover:underline">Thêm môn, gửi minh chứng và video</Link>
-        </CardContent>
-      </Card>
-      {p.status === "PENDING" ? <Settings profile={p} names={names} /> : <SettingsForm key={JSON.stringify(settingsOf(p))} profile={p} names={names} reload={reload} />}
-    </div>
+    <ProfilePanel>
+      <ProfileSection title="Môn và cấp học">
+        {p.subjects.length === 0 ? <p className="text-muted-foreground">Chưa chọn môn nào.</p>
+          : <Chips items={groupSubjects(p.subjects).map((g) => `${names.subject(g.subjectCode)} · ${names.levels(g.levelCodes)}`)} />}
+        <MoreLink href="/tutor/teaching-profile?muc=mon-day">Thêm môn ở Hồ sơ giảng dạy</MoreLink>
+      </ProfileSection>
+      <ProfileSection title="Cách dạy" onEdit={p.status === "PENDING" || editing ? undefined : () => setEditing(true)}>
+        {editing ? <SettingsForm profile={p} names={names} onClose={() => setEditing(false)} reload={reload} /> : (
+          <>
+            <Facts rows={[["Hình thức", MODE_LABEL[p.teachingMode]], ["Khu vực dạy trực tiếp", p.teachingMode !== "ONLINE" && (p.areaCodes.map(names.area).join("; ") || "Chưa chọn")]]} />
+            {p.status === "PENDING" && <p className="text-muted-foreground">Sửa được sau khi hồ sơ được duyệt.</p>}
+          </>
+        )}
+      </ProfileSection>
+      <ProfileSection title="Học phí">
+        <p>Theo Hạng do Lumi quy định, gia sư không tự đặt giá.</p>
+        {p.publicVisible && <Tuition id={p.accountId} rank={p.rank} />}
+      </ProfileSection>
+      <Checked subject={names.subject} />
+    </ProfilePanel>
   );
 }
 
-function Settings({ profile: p, names }: { profile: MyTutorProfile; names: ReturnType<typeof useCatalog> }) {
+function Tuition({ id, rank }: { id: string; rank: number }) {
+  const { data, error, reload } = useLoad<{ mode: "ONLINE" | "OFFLINE"; perSession: number }[]>(`/v1/tutors/${id}/tuition`);
+  if (error) return <ErrorBox error={error} onRetry={() => void reload()} />;
+  return data ? <Facts rows={data.map((t) => [`${MODE_LABEL[t.mode]}, Hạng ${rank}`, `${fmtMoney(t.perSession)} một buổi`])} /> : <Skeleton className="h-10" />;
+}
+
+function Checked({ subject }: { subject: (code: string) => string }) {
+  const { data, error, reload } = useLoad<ProfileExtras>("/v1/tutors/me/extras");
+  const evidence = data?.evidence.filter((e) => e.status === "APPROVED") ?? [];
+  const videos = data?.videos.filter((v) => v.status === "APPROVED") ?? [];
   return (
-    <Card>
-      <CardHeader><CardTitle>Cách dạy</CardTitle></CardHeader>
-      <CardContent className="grid gap-1.5 text-sm">
-        <p>Hình thức: {MODE_LABEL[p.teachingMode]}</p>
-        {p.teachingMode !== "ONLINE" && <p>Địa bàn: {p.areaCodes.map(names.area).join("; ") || "Chưa chọn"}</p>}
-        <p>Ngôn ngữ: {p.languages.map((l) => LANGUAGE_LABEL[l]).join(", ") || "Chưa chọn"}</p>
-        <p className="text-muted-foreground">Sửa được sau khi hồ sơ được duyệt.</p>
-      </CardContent>
-    </Card>
+    <ProfileSection title="Bằng cấp và video đã duyệt">
+      <ErrorBox error={error} onRetry={() => void reload()} />
+      {!data && !error && <Skeleton className="h-16" />}
+      {data && evidence.length + videos.length === 0 && <p className="text-muted-foreground">Chưa có bằng cấp, kinh nghiệm hay video nào được duyệt.</p>}
+      <ul className="grid gap-3 empty:hidden">
+        {evidence.map((e) => (
+          <li key={e.id} className="flex gap-2.5">
+            <BadgeCheck className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
+            <span className="min-w-0 wrap-anywhere"><span className="font-medium">{e.title}</span><span className="block text-[13px] text-muted-foreground">{EVIDENCE_LABEL[e.kind]} · {e.subjectCodes.map(subject).join(", ")}</span></span>
+          </li>
+        ))}
+        {videos.map((v) => (
+          <li key={v.id} className="flex gap-2.5">
+            <CirclePlay className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+            <a href={v.url} target="_blank" rel="noreferrer" className="max-md:tap min-w-0 wrap-anywhere text-primary hover:underline">{v.title ?? "Video dạy minh họa"}</a>
+          </li>
+        ))}
+      </ul>
+      <MoreLink href="/tutor/teaching-profile?muc=minh-chung">Gửi thêm minh chứng hoặc video</MoreLink>
+    </ProfileSection>
   );
 }
 
-function SettingsForm({ profile, names, reload }: { profile: MyTutorProfile; names: ReturnType<typeof useCatalog>; reload: () => Promise<void> }) {
+function SettingsForm({ profile, names, reload, onClose }: { profile: MyTutorProfile; names: ReturnType<typeof useCatalog>; reload: () => Promise<void>; onClose: () => void }) {
   const [form, setForm] = useState(() => settingsOf(profile));
   const { pending, error, run } = useAction();
   const now = useNow();
@@ -61,28 +91,26 @@ function SettingsForm({ profile, names, reload }: { profile: MyTutorProfile; nam
     const { path, body } = settingsRequest(profile, form);
     await api(path, { method: "PUT", body });
     await reload();
+    onClose();
   });
   return (
-    <Card>
-      <CardHeader><CardTitle>Cách dạy</CardTitle></CardHeader>
-      <CardContent>
-        <form className="grid gap-5" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-          <Field label="Hình thức dạy" hint="Kế hoạch đã có giữ nguyên hình thức.">
-            <ModeSelect value={form.teachingMode} onChange={(teachingMode) => setForm({ ...form, teachingMode })} />
-          </Field>
-          {unknown && !plans.error && <Skeleton className="h-10" />}
-          {unknown && plans.error && <ErrorBox error={plans.error} onRetry={() => void plans.reload()} />}
-          {dropped > 0 && (
-            <p role="alert" className="rounded-lg bg-warning-soft px-3 py-2 text-sm text-warning">
-              Bạn có {dropped} lớp đang học {MODE_LABEL[form.teachingMode === "ONLINE" ? "OFFLINE" : "ONLINE"].toLowerCase()}. Các lớp này vẫn học hết kỳ, nhưng học sinh không gia hạn được theo hình thức đó.
-            </p>
-          )}
-          {form.teachingMode !== "ONLINE" && <AreaPicker catalog={names.catalog} value={form.areaCodes} onChange={(areaCodes) => setForm({ ...form, areaCodes })} />}
-          <LanguagePicker value={form.languages} onChange={(languages) => setForm({ ...form, languages })} />
-          <ErrorBox error={error} />
-          <Button type="submit" className="w-fit" disabled={pending || unknown || !dirty}>{pending ? "Đang lưu…" : dropped > 0 ? "Vẫn lưu" : dirty ? "Lưu thay đổi" : "Đã lưu"}</Button>
-        </form>
-      </CardContent>
-    </Card>
+    <form className="grid gap-5" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+      <Field label="Hình thức dạy" hint="Kế hoạch đã có giữ nguyên hình thức.">
+        <ModeSelect value={form.teachingMode} onChange={(teachingMode) => setForm({ ...form, teachingMode })} />
+      </Field>
+      {unknown && !plans.error && <Skeleton className="h-10" />}
+      {unknown && plans.error && <ErrorBox error={plans.error} onRetry={() => void plans.reload()} />}
+      {dropped > 0 && (
+        <p role="alert" className="rounded-lg bg-warning-soft px-3 py-2 text-sm text-warning">
+          Bạn có {dropped} lớp đang học {MODE_LABEL[form.teachingMode === "ONLINE" ? "OFFLINE" : "ONLINE"].toLowerCase()}. Các lớp này vẫn học hết kỳ, nhưng học sinh không gia hạn được theo hình thức đó.
+        </p>
+      )}
+      {form.teachingMode !== "ONLINE" && <AreaPicker catalog={names.catalog} value={form.areaCodes} onChange={(areaCodes) => setForm({ ...form, areaCodes })} />}
+      <ErrorBox error={error} />
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" disabled={pending || unknown || !dirty}>{pending ? "Đang lưu…" : dropped > 0 ? "Vẫn lưu" : "Lưu thay đổi"}</Button>
+        <Button variant="ghost" disabled={pending} onClick={onClose}>Hủy</Button>
+      </div>
+    </form>
   );
 }

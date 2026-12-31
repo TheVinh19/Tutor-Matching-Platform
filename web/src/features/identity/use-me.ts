@@ -15,7 +15,10 @@ const listeners = new Set<() => void>();
 export async function reloadMe() {
   asked = true;
   try {
-    state = { me: await api<Me>("/v1/identity/me"), error: null };
+    const me = await api<Me>("/v1/identity/me");
+    // A tutor's name and picture belong to the reviewed profile. Without them the menu falls back to the email.
+    const card = me.role === "TUTOR" ? await api<Pick<Me, "fullName" | "avatarId">>("/v1/tutors/me/card").catch(() => ({ fullName: null, avatarId: null })) : null;
+    state = { me: { ...me, ...card }, error: null };
   } catch (e) {
     state = { ...state, error: e instanceof ApiError ? e : new ApiError(0, "UNKNOWN", "Có lỗi xảy ra") };
   }
@@ -31,5 +34,5 @@ export function useMe(): State {
 }
 
 /** The id changes with the picture, so the browser never shows an old one. */
-export const avatarOf = (me: Me | null) => (me?.avatarId ? `/bff/v1/identity/me/photos/avatar?v=${me.avatarId}` : null);
+export const avatarOf = (me: Me | null) => (!me?.avatarId ? null : me.role === "TUTOR" ? `/bff/v1/tutors/photos/${me.avatarId}` : `/bff/v1/identity/me/photos/avatar?v=${me.avatarId}`);
 export const coverOf = (me: Me | null) => (me?.coverId ? `/bff/v1/identity/me/photos/cover?v=${me.coverId}` : null);

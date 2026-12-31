@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { BadgeCheck, CirclePlay } from "lucide-react";
 import { Avatar } from "@/components/avatar";
-import { COVERS, TUTOR_COVER } from "@/components/profile-header";
+import { ProfileCover, TUTOR_COVER } from "@/components/profile-cover";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Empty, ErrorBox, Skeleton } from "@/components/common";
@@ -12,7 +12,7 @@ import { fmtDate, mediaSrc } from "@/lib/api";
 import { isoToday, norm, TimeGrid } from "@/components/time-grid";
 import { useCatalog } from "@/features/tutors/catalog";
 import { groupSubjects } from "@/features/tutors/subject-groups";
-import { cn } from "@/lib/utils";
+import { yearsTaught } from "@/features/tutors/profile-parts";
 import { BookingCard, type Account } from "@/features/booking/request/booking-card";
 import type { PublicTutor, Review, WeekWindow } from "@/types/api";
 
@@ -26,7 +26,7 @@ export function TutorDetail({ id, account }: { id: string; account: Account | nu
   if (!tutor) return <p className="text-muted-foreground">Đang tải…</p>;
 
   const videos = tutor.videos ?? [];
-  const cover = mediaSrc(tutor.coverUrl);
+  const years = yearsTaught(tutor.teachingSince, isoToday());
   const groups = groupSubjects(tutor.subjects).map((g) => ({ ...g, credentials: tutor.credentials?.filter((c) => c.subjectCodes.includes(g.subjectCode)) ?? [] }));
 
   // On small screens the booking card comes right after the name, not under the whole profile.
@@ -35,13 +35,18 @@ export function TutorDetail({ id, account }: { id: string; account: Account | nu
       <div className="grid gap-3">
         <Link href="/tutors" className="max-md:tap w-fit text-sm text-muted-foreground hover:text-primary">← Danh sách gia sư</Link>
         <Card className="gap-0 py-0">
-          <div aria-hidden className={cn("h-20 bg-cover bg-center sm:h-32", !cover && COVERS[tutor.coverPreset ?? TUTOR_COVER][1])} style={cover ? { backgroundImage: `url("${cover}")` } : undefined} />
+          <ProfileCover src={mediaSrc(tutor.coverUrl)} preset={tutor.coverPreset ?? TUTOR_COVER} />
           <CardContent className="grid gap-2 pb-5">
-            <Avatar name={tutor.fullName} src={mediaSrc(tutor.avatarUrl)} className="-mt-10 size-20 border-4 border-white text-2xl" />
-            <h1 className="text-2xl font-bold text-heading sm:text-3xl">{tutor.fullName}</h1>
+            <Avatar name={tutor.fullName} src={mediaSrc(tutor.avatarUrl)} className="relative -mt-15 size-26 border-4 border-white text-4xl" />
+            <h1 className="text-2xl font-bold wrap-anywhere text-heading sm:text-3xl">
+              {tutor.fullName}
+              <span title="Hồ sơ đã được Lumi duyệt" className="ml-2 inline-block align-[-0.1em]"><BadgeCheck className="size-6 text-info" aria-hidden /><span className="sr-only">Hồ sơ đã được Lumi duyệt</span></span>
+            </h1>
+            {tutor.headline && <p className="text-base wrap-anywhere">{tutor.headline}</p>}
             <div className="flex flex-wrap gap-1.5">
               <Badge>Hạng {tutor.rank}</Badge>
               <Badge variant="outline">{MODE_LABEL[tutor.teachingMode]}</Badge>
+              {years && <Badge variant="outline">{years} năm kinh nghiệm (gia sư tự khai)</Badge>}
               {tutor.newcomer && <Badge variant="secondary">Mới tham gia</Badge>}
             </div>
             <p className="text-sm text-muted-foreground">{tutor.taughtSessions ?? 0} buổi đã dạy trên Lumi (tất cả các môn) · {reviews?.length ?? 0} nhận xét</p>

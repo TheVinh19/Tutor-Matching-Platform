@@ -10,7 +10,7 @@ const TOMORROW = "2026-12-30";
 const zone = (dayOfWeek: number, startTime: string, endTime: string): Block => ({ dayOfWeek, startTime, endTime });
 const WIDE = [zone(1, "08:00", "13:00"), zone(3, "08:00", "13:00"), zone(5, "17:00", "22:00")];
 const TUTOR = {
-  accountId: "t1", fullName: "Nguyễn Văn An", bio: "", experience: "", teachingMode: "FLEX" as const, rank: 1, areaCodes: ["HN-CG"], avatarUrl: null,
+  accountId: "t1", fullName: "Nguyễn Văn An", bio: "", headline: "", experience: "", teachingMode: "FLEX" as const, rank: 1, areaCodes: ["HN-CG"], avatarUrl: null,
   subjects: [{ subjectCode: "TOAN", levelCode: "THCS" }, { subjectCode: "TOAN", levelCode: "THPT" }],
 };
 const settle = () => new Promise((done) => setImmediate(done));

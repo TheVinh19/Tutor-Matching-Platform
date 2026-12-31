@@ -1,4 +1,5 @@
 import { NativeSelect } from "@/components/common";
+import { Input } from "@/components/ui/input";
 import { LANGUAGE_LABEL, MODE_LABEL } from "@/config/labels";
 import type { Catalog, Language, Mode } from "@/types/api";
 
@@ -40,4 +41,9 @@ function Choices<T extends string>({ legend, hint, options, value, onChange }: {
       </div>
     </fieldset>
   );
+}
+
+/** The year the tutor began to teach: digits only, as a number field also takes "e" and turns with the mouse wheel. */
+export function SinceInput({ value, onChange, ...props }: { value: number | null; onChange: (year: number | null) => void } & Omit<React.ComponentProps<"input">, "value" | "onChange" | "type">) {
+  return <Input {...props} inputMode="numeric" maxLength={4} placeholder="2020" className="max-w-32" value={value ?? ""} onChange={(e) => { const digits = e.target.value.replace(/\D/g, ""); onChange(digits ? Number(digits) : null); }} />;
 }

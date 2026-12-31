@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ErrorBox, Skeleton } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import { MODE_LABEL } from "@/config/labels";
-import { EditProfile, studentLine } from "@/features/identity/learner-about";
+import { EditForRequest, studentLine } from "@/features/identity/learner-edit";
 import { reloadMe } from "@/features/identity/use-me";
 import { useLoad } from "@/hooks/use-load";
 import { useOnReturn } from "@/hooks/use-on-return";
@@ -66,7 +66,7 @@ function TutorSees({ me, info, failed, reload }: ReturnType<typeof useTutorSees>
         <Row label="Mục tiêu">{info.goal ? <span className="wrap-anywhere whitespace-pre-line">{info.goal}</span> : missing}</Row>
         <Row label="Khu vực">{info.area ?? missing}</Row>
       </Group>
-      <EditProfile me={me} info={info} open={editing} onClose={() => setEditing(false)} onSaved={() => Promise.all([reload(), reloadMe()])} />
+      <EditForRequest me={me} info={info} open={editing} onClose={() => setEditing(false)} onSaved={() => Promise.all([reload(), reloadMe()])} />
     </>
   );
 }

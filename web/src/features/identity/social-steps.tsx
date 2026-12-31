@@ -21,15 +21,24 @@ const CONFIRM: Record<NewRole, { what: string; ask: string; other: string; to: N
 /** booking: they come to book a lesson, which only a learner can. */
 export function ConfirmStep({ step: { account, role }, social, booking }: Step<"confirm"> & { booking: boolean }) {
   const text = CONFIRM[role];
+  const [usePicture, setUsePicture] = useState(account.usePicture ?? true);
+  // A tutor's picture is reviewed with the profile, so it is never taken over.
+  const offered = role === "LEARNER" && !!account.person.picture;
   return (
     <div className="grid gap-4 text-center">
       <WhoIsIt person={account.person} />
+      {offered && (
+        <label className="mx-auto flex min-h-9 cursor-pointer items-center gap-2 text-left text-sm">
+          <input type="checkbox" className="size-4 shrink-0 accent-primary" checked={usePicture} disabled={social.busy} onChange={(e) => setUsePicture(e.target.checked)} />
+          <span>Dùng ảnh này làm ảnh đại diện. Gia sư thấy ảnh sau khi chốt kế hoạch.</span>
+        </label>
+      )}
       <div className="grid gap-1 text-sm">
         <p>{text.what}</p>
         <p className="text-muted-foreground">Loại tài khoản không đổi được sau khi tạo.</p>
       </div>
       <ErrorBox error={social.error} />
-      <Button size="lg" disabled={social.busy} onClick={social.create}>{social.busy ? "Đang tạo tài khoản…" : "Tạo tài khoản và tiếp tục"}</Button>
+      <Button size="lg" disabled={social.busy} onClick={() => social.create(offered && usePicture)}>{social.busy ? "Đang tạo tài khoản…" : "Tạo tài khoản và tiếp tục"}</Button>
       <button type="button" className={`${textLink} text-sm`} disabled={social.busy} onClick={social.back}>Sử dụng tài khoản khác</button>
       {!(booking && role === "LEARNER") && <p className="border-t pt-4 text-sm">
         {text.ask} <button type="button" className={textLink} disabled={social.busy} onClick={() => social.choose(text.to)}>{text.other}</button>

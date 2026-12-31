@@ -11,8 +11,9 @@ import { HOME_BY_ROLE, type Session } from "@/lib/session";
 
 const item = "flex cursor-default items-center gap-2 rounded-lg px-3 py-2 text-sm text-heading outline-none data-highlighted:bg-muted";
 
-export function AccountMenu({ accountId, email, role }: Pick<Session, "accountId" | "email" | "role">) {
+export function AccountMenu({ accountId, email: login, role }: Pick<Session, "accountId" | "email" | "role">) {
   const { me } = useMe();
+  const email = me?.email ?? login; // the session carries the login name, which is the username when there is one
   const name = me?.fullName ?? email;
   const trigger = useRef<HTMLButtonElement>(null);
   const { signOut, dialog } = useSignOut(accountId, { focusAfter: () => trigger.current });

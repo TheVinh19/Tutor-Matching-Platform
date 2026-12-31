@@ -71,8 +71,10 @@ export function ProfileReviewDetail({ id }: { id: string }) {
               <CardHeader><CardTitle>Thông tin gia sư tự khai{p.status === "APPROVED" && " (đang công khai)"}</CardTitle></CardHeader>
               <CardContent className="grid gap-2">
                 {(p.avatarId || p.coverId) && <Pictures content={p} />}
+                {p.headline && <p><span className="text-muted-foreground">Tiêu đề:</span> {p.headline}</p>}
                 <p className="whitespace-pre-line"><span className="text-muted-foreground">Giới thiệu:</span> {p.bio || "—"}</p>
                 <p className="whitespace-pre-line"><span className="text-muted-foreground">Kinh nghiệm:</span> {p.experience || "—"}</p>
+                {p.teachingSince && <p><span className="text-muted-foreground">Bắt đầu dạy từ năm:</span> {p.teachingSince}</p>}
                 {p.education && <p className="whitespace-pre-line"><span className="text-muted-foreground">Học vấn:</span> {p.education}</p>}
                 {p.teachingMethod && <p className="whitespace-pre-line"><span className="text-muted-foreground">Phương pháp giảng dạy:</span> {p.teachingMethod}</p>}
                 {p.languages.length > 0 && <p><span className="text-muted-foreground">Ngôn ngữ:</span> {p.languages.map((l) => LANGUAGE_LABEL[l]).join(", ")}</p>}
@@ -110,13 +112,13 @@ export function ProfileReviewDetail({ id }: { id: string }) {
   );
 }
 
-const FIELDS = [["fullName", "Họ tên"], ["bio", "Giới thiệu"], ["education", "Học vấn"], ["experience", "Kinh nghiệm"], ["teachingMethod", "Phương pháp giảng dạy"]] as const;
+const FIELDS = [["fullName", "Họ tên"], ["headline", "Tiêu đề"], ["bio", "Giới thiệu"], ["education", "Học vấn"], ["experience", "Kinh nghiệm"], ["teachingSince", "Bắt đầu dạy từ năm"], ["teachingMethod", "Phương pháp giảng dạy"]] as const;
 
 function Pictures({ content: c }: { content: ProfileContent }) {
   return (
     <div className="flex flex-wrap items-center gap-3">
       {c.avatarId ? <img src={photoSrc(c.avatarId)!} alt="Ảnh đại diện" className="size-20 rounded-full object-cover" /> : <span className="text-sm text-muted-foreground">Không có ảnh đại diện</span>}
-      {c.coverId ? <img src={photoSrc(c.coverId)!} alt="Ảnh bìa" className="aspect-3/1 w-60 max-w-full rounded-lg object-cover" /> : <span className="text-sm text-muted-foreground">Không có ảnh bìa riêng</span>}
+      {c.coverId ? <img src={photoSrc(c.coverId)!} alt="Ảnh bìa" className="aspect-4/1 w-60 max-w-full rounded-lg object-cover" /> : <span className="text-sm text-muted-foreground">Không có ảnh bìa riêng</span>}
     </div>
   );
 }
