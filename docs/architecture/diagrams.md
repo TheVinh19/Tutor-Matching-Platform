@@ -45,6 +45,7 @@ flowchart LR
     M[[Mailpit]]
     B -.-> K
     P -.-> K
+    T -- "REVIEW_DECIDED" --> K
     K -.-> T
     K -.-> F
     F -.-> M
@@ -54,7 +55,8 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    B[booking-service] -->|TutorClient<br/>GET /internal/profiles/id<br/>trạng thái, Hạng, môn/cấp| T[tutor-service]
+    B[booking-service] -->|TutorClient<br/>GET /internal/profiles/id<br/>trạng thái, Hạng, môn/cấp<br/>GET /internal/cards tên| T[tutor-service]
+    B -->|IdentityClient<br/>bản chụp hồ sơ học sinh, ảnh, số điện thoại| I[identity-service]
     B -->|Notifier: tạo thông báo| F[notification-service]
     T -->|BookingClient<br/>GET /internal/availability/tutors<br/>GET /internal/plans/id/review-eligibility| B
     B -.->|giá, kết quả thanh toán| P[payment-service]

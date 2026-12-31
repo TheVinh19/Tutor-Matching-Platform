@@ -1,0 +1,152 @@
+package vn.giasu.identity;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.jayway.jsonpath.JsonPath;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.time.Duration;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import javax.imageio.ImageIO;
+import javax.sql.DataSource;
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import vn.giasu.common.security.JwtIssuer;
+
+/** WS-01: the learner's profile and pictures, and who gets to them. Skipped without Docker. */
+@Testcontainers(disabledWithoutDocker = true)
+@SpringBootTest(properties = {"JWT_SECRET=test-secret-test-secret-test-secret-123", "demo.password=Demo-pass-123"})
+class LearnerProfilePostgresTest {
+    @Container @ServiceConnection
+    static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
+
+    static final String API = "/api/v1/identity";
+    static final UUID TUTOR = UUID.fromString("00000000-0000-0000-0000-000000000002");
+    static final UUID LEARNER = UUID.fromString("00000000-0000-0000-0000-000000000004");
+    static final UUID OTHER = UUID.fromString("00000000-0000-0000-0000-000000000005");
+
+    @Autowired WebApplicationContext context;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired DataSource dataSource;
+    MockMvc mvc;
+
+    @BeforeEach
+    void setUp() {
+        mvc = MockMvcBuilders.webAppContextSetup(context)
+                .addFilters(context.getBean("springSecurityFilterChain", jakarta.servlet.Filter.class)).build();
+        jdbc.update("DELETE FROM learner_profiles");
+        jdbc.update("DELETE FROM account_photos");
+        jdbc.update("UPDATE accounts SET full_name = NULL");
+    }
+
+    ResultActions as(UUID id, String role, MockHttpServletRequestBuilder request) throws Exception {
+        return mvc.perform(request.header("Authorization", bearer(id, role)));
+    }
+    ResultActions learner(MockHttpServletRequestBuilder request) throws Exception { return as(LEARNER, "LEARNER", request); }
+    ResultActions service(String path) throws Exception { return as(UUID.randomUUID(), "SERVICE", get(API + "/internal/accounts" + path)); }
+    String bearer(UUID id, String role) { return "Bearer " + context.getBean(JwtIssuer.class).issue(id, role, "x", Duration.ofHours(1)).getTokenValue(); }
+
+    ResultActions upload(UUID id, String role, String kind, byte[] data) throws Exception {
+        return mvc.perform(multipart(HttpMethod.PUT, API + "/me/photos/" + kind).file(new MockMultipartFile("file", "a.png", "image/png", data)).header("Authorization", bearer(id, role)));
+    }
+    static byte[] png() throws Exception {
+        var out = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(20, 20, BufferedImage.TYPE_INT_RGB), "png", out);
+        return out.toByteArray();
+    }
+    static MockHttpServletRequestBuilder save(String json) { return put(API + "/me/learner-profile").contentType(MediaType.APPLICATION_JSON).content(json); }
+
+    @Test
+    void savesTheProfileAndOffersOnlyWhatATutorMaySeeToBooking() throws Exception {
+        learner(get(API + "/me/learner-profile")).andExpect(status().isOk()).andExpect(jsonPath("$.interests").isEmpty()).andExpect(jsonPath("$.goal").doesNotExist());
+        learner(put(API + "/me/full-name").contentType(MediaType.APPLICATION_JSON).content("{\"fullName\":\"Nguyễn Thị Hoa\"}")).andExpect(status().isOk());
+        learner(save("""
+                {"bio":"  Mẹ của An ","area":"Cầu Giấy, Hà Nội","learnerKind":"CHILD","studentName":"An","grade":8,"goal":"Lấy lại gốc",
+                 "interests":["TOAN","ANH","TOAN"],"preferredMode":"ONLINE","coverPreset":"cover-2"}"""))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.bio").value("Mẹ của An")).andExpect(jsonPath("$.interests.length()").value(2));
+        learner(get(API + "/me")).andExpect(jsonPath("$.coverPreset").value("cover-2")).andExpect(jsonPath("$.avatarId").doesNotExist());
+
+        service("/" + LEARNER + "/learner-snapshot").andExpect(status().isOk())
+                .andExpect(jsonPath("$.fullName").value("Nguyễn Thị Hoa")).andExpect(jsonPath("$.studentName").value("An")).andExpect(jsonPath("$.grade").value(8))
+                .andExpect(jsonPath("$.bio").doesNotExist()).andExpect(jsonPath("$.email").doesNotExist()).andExpect(jsonPath("$.phone").doesNotExist());
+        service("/" + OTHER + "/learner-snapshot").andExpect(status().isOk()).andExpect(jsonPath("$.studentName").doesNotExist());
+        service("/" + TUTOR + "/learner-snapshot").andExpect(status().isNotFound());
+
+        // Studying oneself: the child's name does not stay behind.
+        learner(save("{\"learnerKind\":\"SELF\",\"studentName\":\"An\",\"goal\":\" \"}")).andExpect(jsonPath("$.studentName").doesNotExist()).andExpect(jsonPath("$.goal").doesNotExist());
+    }
+
+    @Test
+    void refusesWrongValues() throws Exception {
+        for (String bad : new String[] {"{\"grade\":13}", "{\"interests\":[\"<b>\"]}", "{\"interests\":[null]}", "{\"coverPreset\":\"url(x)\"}", "{\"goal\":\"" + "a".repeat(501) + "\"}"}) {
+            learner(save(bad)).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+        }
+    }
+
+    @Test
+    void picturesBelongToTheirOwner() throws Exception {
+        String first = JsonPath.read(upload(LEARNER, "LEARNER", "avatar", png()).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.avatarId");
+        String second = JsonPath.read(upload(LEARNER, "LEARNER", "avatar", png()).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.avatarId");
+        assertThat(second).isNotEqualTo(first);
+        learner(get(API + "/me")).andExpect(jsonPath("$.avatarId").value(second));
+        learner(get(API + "/me/photos/avatar")).andExpect(status().isOk()).andExpect(header().string("Content-Type", "image/jpeg"))
+                .andExpect(header().string("Cache-Control", "max-age=300, private"));
+        upload(LEARNER, "LEARNER", "cover", "<html>".getBytes()).andExpect(status().isUnsupportedMediaType()).andExpect(jsonPath("$.code").value("PICTURE_TYPE"));
+        upload(LEARNER, "LEARNER", "banner", png()).andExpect(status().isNotFound());
+
+        as(OTHER, "LEARNER", get(API + "/me/photos/avatar")).andExpect(status().isNotFound());
+        as(TUTOR, "TUTOR", get(API + "/me/learner-profile")).andExpect(status().isForbidden());
+        upload(TUTOR, "TUTOR", "avatar", png()).andExpect(status().isForbidden());
+        for (String path : new String[] {"/" + LEARNER + "/avatar", "/" + LEARNER + "/learner-snapshot", "/avatars?ids=" + LEARNER}) {
+            as(TUTOR, "TUTOR", get(API + "/internal/accounts" + path)).andExpect(status().isForbidden());
+        }
+
+        service("/" + LEARNER + "/avatar").andExpect(status().isOk());
+        service("/" + LEARNER + "/avatar?photo=" + second).andExpect(status().isOk());
+        service("/" + LEARNER + "/avatar?photo=" + first).andExpect(status().isNotFound()); // replaced
+        service("/" + LEARNER + "/learner-snapshot").andExpect(jsonPath("$.avatarId").value(second));
+        service("/avatars?ids=" + LEARNER + "," + OTHER).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$['" + LEARNER + "']").value(second));
+        service("/avatars?ids=" + Stream.generate(() -> UUID.randomUUID().toString()).limit(101).collect(Collectors.joining(","))).andExpect(status().isBadRequest());
+
+        learner(delete(API + "/me/photos/avatar")).andExpect(status().isNoContent());
+        learner(get(API + "/me/photos/avatar")).andExpect(status().isNotFound());
+    }
+
+    /** The upgrade of a database in use: the accounts stay as they are and the new API reads them at once. */
+    @Test
+    void upgradeFromV7KeepsAccounts() {
+        var settings = Flyway.configure().dataSource(dataSource).schemas("upgrade").defaultSchema("upgrade");
+        settings.target("7").load().migrate();
+        UUID id = UUID.randomUUID();
+        jdbc.update("INSERT INTO upgrade.accounts (id, email, password_hash, role, facebook_subject, full_name) VALUES (?, 'old@example.org', 'hash', 'LEARNER', '1:2', 'Hoa')", id);
+        var before = jdbc.queryForMap("SELECT * FROM upgrade.accounts WHERE id = ?", id);
+        settings.target("latest").load().migrate();
+        assertThat(jdbc.queryForMap("SELECT * FROM upgrade.accounts WHERE id = ?", id)).isEqualTo(before);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM upgrade.learner_profiles", Long.class)).isZero();
+    }
+}

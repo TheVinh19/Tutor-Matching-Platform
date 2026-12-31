@@ -31,6 +31,7 @@ import vn.giasu.common.security.JwtIssuer;
 import vn.giasu.common.web.ApiException;
 import vn.giasu.identity.accounts.Account;
 import vn.giasu.identity.accounts.AccountRepository;
+import vn.giasu.identity.accounts.LearnerProfiles;
 import vn.giasu.identity.authentication.EmailCodes.Purpose;
 
 @RestController
@@ -40,7 +41,8 @@ class AuthController {
 
     record LoginRequest(@NotBlank @Size(max = 254) String login, @NotBlank @Size(max = 128) String password, Boolean remember) {}
     record LoginResponse(String accessToken, String tokenType, long expiresIn, Account.Role role, UUID accountId) {}
-    record MeResponse(UUID accountId, String username, String email, String phone, String fullName, Account.Role role, Account.Status status) {}
+    record MeResponse(UUID accountId, String username, String email, String phone, String fullName, Account.Role role, Account.Status status,
+                      UUID avatarId, UUID coverId, String coverPreset) {}
     record PhoneRequest(@NotBlank @Pattern(regexp = "0[0-9]{9}", message = "Số điện thoại gồm 10 chữ số, bắt đầu bằng 0") String phone) {}
     record FullNameRequest(@NotBlank @Size(max = 100) String fullName) {}
     /** For booking-service only: contact shown to the other party of a confirmed plan. */
@@ -61,6 +63,7 @@ class AuthController {
     record GoogleRequest(@NotBlank @Size(max = 8192) String credential, SignUpRole role) {}
 
     private final AccountRepository accounts;
+    private final LearnerProfiles profiles;
     private final PasswordEncoder encoder;
     private final JwtIssuer issuer;
     private final EmailCodes codes;
@@ -70,9 +73,10 @@ class AuthController {
     private final GoogleCredentials google;
     private final String dummyHash;
 
-    AuthController(AccountRepository accounts, PasswordEncoder encoder, JwtIssuer issuer, EmailCodes codes, GoogleCredentials google, FacebookCredentials facebook) {
+    AuthController(AccountRepository accounts, LearnerProfiles profiles, PasswordEncoder encoder, JwtIssuer issuer, EmailCodes codes, GoogleCredentials google, FacebookCredentials facebook) {
         this.facebook = facebook;
         this.accounts = accounts;
+        this.profiles = profiles;
         this.encoder = encoder;
         this.issuer = issuer;
         this.codes = codes;
@@ -232,7 +236,9 @@ class AuthController {
     @GetMapping("/me")
     MeResponse me(@AuthenticationPrincipal Jwt jwt) {
         Account account = current(jwt);
-        return new MeResponse(account.getId(), account.getUsername(), account.getEmail(), account.getPhone(), account.getFullName(), account.getRole(), account.getStatus());
+        var look = profiles.look(account.getId());
+        return new MeResponse(account.getId(), account.getUsername(), account.getEmail(), account.getPhone(), account.getFullName(), account.getRole(), account.getStatus(),
+                look.avatarId(), look.coverId(), look.coverPreset());
     }
 
     @PutMapping("/me/phone")

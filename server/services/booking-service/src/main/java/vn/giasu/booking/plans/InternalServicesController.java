@@ -51,21 +51,18 @@ class InternalServicesController {
 
     @GetMapping("/api/v1/bookings/internal/plans/{id}/summary")
     PlanSummary summary(@PathVariable UUID id) {
-        Plans.Plan p = plans.get(id);
-        return new PlanSummary(p.id(), p.learnerId(), p.tutorId(), p.subjectCode(), p.levelCode(), p.status(), p.renewedFrom());
+        return summaryOf(plans.get(id));
     }
 
     /** The period with every period before and after it by renewal, oldest first. A renewal that was refused is in the list too. */
     @GetMapping("/api/v1/bookings/internal/plans/{id}/chain")
     List<PlanSummary> chain(@PathVariable UUID id) {
         plans.get(id); // 404 for an unknown period
-        return jdbc.sql("""
-                WITH RECURSIVE chain AS (
-                    SELECT id, renewed_from FROM plans WHERE id = ?
-                    UNION
-                    SELECT p.id, p.renewed_from FROM plans p JOIN chain c ON p.id = c.renewed_from OR p.renewed_from = c.id)
-                SELECT p.id, p.learner_id, p.tutor_id, p.subject_code, p.level_code, p.status, p.renewed_from
-                FROM plans p JOIN chain c ON c.id = p.id ORDER BY p.renewed_from IS NOT NULL, p.created_at, p.id""").param(id).query(PlanSummary.class).list();
+        return plans.chain(id).stream().map(InternalServicesController::summaryOf).toList();
+    }
+
+    private static PlanSummary summaryOf(Plans.Plan p) {
+        return new PlanSummary(p.id(), p.learnerId(), p.tutorId(), p.subjectCode(), p.levelCode(), p.status(), p.renewedFrom());
     }
 
     @GetMapping("/api/v1/bookings/internal/plans/{id}/payment-quote")

@@ -24,7 +24,7 @@ export function TutorExam({ id }: { id: string }) {
   const failed = error ?? result.error;
   return (
     <>
-      <Link href="/tutor/exams" className="mb-4 inline-block text-sm text-primary hover:underline">← Khảo thí</Link>
+      <Link href="/tutor/exams" className="max-md:tap mb-4 inline-block text-sm text-primary hover:underline">← Khảo thí</Link>
       {failed ? <ErrorBox error={failed} onRetry={() => void (error ? reload() : result.reload())} />
         : !view || (HANDED_IN.includes(view.state) && !shown) ? <p role="status" className="text-sm text-muted-foreground">Đang tải…</p>
           : shown ? <ResultView result={shown} tutor onGraded={setGraded}><Feedback exam={shown.exam} onChanged={async () => { setGraded(null); await result.reload(); }} /></ResultView>

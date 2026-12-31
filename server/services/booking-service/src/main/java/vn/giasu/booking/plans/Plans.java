@@ -4,6 +4,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -65,6 +66,23 @@ public class Plans {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "PLAN_NOT_FOUND", "Không tìm thấy kế hoạch"));
     }
 
+    /** The period with every period before and after it by renewal, oldest first. A renewal that was refused is in the list too. */
+    List<Plan> chain(UUID id) {
+        return jdbc.sql(PLAN_SELECT + """
+                 WHERE id IN (
+                    WITH RECURSIVE chain AS (
+                        SELECT id, renewed_from FROM plans WHERE id = ?
+                        UNION
+                        SELECT p.id, p.renewed_from FROM plans p JOIN chain c ON p.id = c.renewed_from OR p.renewed_from = c.id)
+                    SELECT id FROM chain)
+                ORDER BY renewed_from IS NOT NULL, created_at, id""").param(id).query(Plan.class).list();
+    }
+
+    /** The picture of the learner when the request was sent; null when there was none or it is not known. */
+    UUID learnerAvatarId(UUID planId) {
+        return jdbc.sql("SELECT learner_avatar_id FROM plans WHERE id = ?").param(planId).query((rs, n) -> Optional.ofNullable(rs.getObject(1, UUID.class))).single().orElse(null);
+    }
+
     public List<Cell> preferredSlots(UUID planId) {
         return jdbc.sql("SELECT day_of_week, start_time FROM plan_preferred_slots WHERE plan_id = ? ORDER BY day_of_week, start_time")
                 .param(planId).query(Cell.class).list();
@@ -117,6 +135,8 @@ public class Plans {
     /** Waiting for a makeup or for the penalty: an obligation only once the period's last day is over. */
     static final Set<String> MAKEUP = Set.of("MAKEUP_PENDING", "LOCKED");
     static final Set<String> CLOSED = Set.of("HOAN_TAT_NGHIA_VU", "KET_THUC_CO_HOAN_MOT_PHAN");
+    /** Paid for, now or before: a period of a course, and the two parties may reach each other (KN01). */
+    static final Set<String> AGREED = Set.of("CONFIRMED", "HOAN_TAT_NGHIA_VU", "KET_THUC_CO_HOAN_MOT_PHAN", "HET_KY_CON_NGHIA_VU");
 
     /** A case about the session is undecided (opened, or appealed): its money and its clocks wait. */
     public boolean underReview(UUID sessionId) {

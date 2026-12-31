@@ -59,6 +59,18 @@
     --color-warning-soft: var(--warning-soft);
     --color-info: var(--info);
     --color-info-soft: var(--info-soft);
+    --color-course-1: var(--course-1);
+    --color-course-1-soft: var(--course-1-soft);
+    --color-course-2: var(--course-2);
+    --color-course-2-soft: var(--course-2-soft);
+    --color-course-3: var(--course-3);
+    --color-course-3-soft: var(--course-3-soft);
+    --color-course-4: var(--course-4);
+    --color-course-4-soft: var(--course-4-soft);
+    --color-course-5: var(--course-5);
+    --color-course-5-soft: var(--course-5-soft);
+    --color-course-6: var(--course-6);
+    --color-course-6-soft: var(--course-6-soft);
 }
 
 :root {
@@ -105,6 +117,19 @@
     --warning-soft: #FEF5E4;
     --info: #066AC9;
     --info-soft: #E6F0FA;
+    /* One pair per course: a strong bar and a soft ground for heading-colored text. Never the only sign of which course it is. */
+    --course-1: #066AC9;
+    --course-1-soft: #E6F0FA;
+    --course-2: #0F7B55;
+    --course-2-soft: #E5F5EC;
+    --course-3: #6D4BC4;
+    --course-3-soft: #F1EEFB;
+    --course-4: #A16207;
+    --course-4-soft: #FEF5E4;
+    --course-5: #0E7490;
+    --course-5-soft: #E3F4F6;
+    --course-6: #BE185D;
+    --course-6-soft: #FCEBF3;
     --sidebar: oklch(0.985 0 0);
     --sidebar-foreground: oklch(0.145 0 0);
     --sidebar-primary: oklch(0.646 0.222 41.116);
@@ -147,6 +172,12 @@
     --sidebar-accent-foreground: oklch(0.985 0 0);
     --sidebar-border: oklch(1 0 0 / 10%);
     --sidebar-ring: oklch(0.556 0 0);
+}
+
+/* 20px text links and disclosure headings on a line of their own: 36px to tap, same look. Used as max-md:tap. */
+@utility tap {
+  position: relative;
+  &::after { content: ""; position: absolute; inset: -8px 0; }
 }
 
 @layer base {

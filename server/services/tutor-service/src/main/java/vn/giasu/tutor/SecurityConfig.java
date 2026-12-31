@@ -12,8 +12,8 @@ class SecurityConfig {
         return ApiSecurity.stateless(http).authorizeHttpRequests(auth -> auth
                 .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                 .requestMatchers("/api/v1/tutors/internal/**").hasRole("SERVICE")
-                // Public: catalog, search, recommendations, approved profile, its tuition, reviews. Roles for the rest via @PreAuthorize.
-                .requestMatchers(HttpMethod.GET, "/api/v1/tutors/catalog", "/api/v1/tutors/search", "/api/v1/tutors/recommendations", "/api/v1/tutors/*", "/api/v1/tutors/*/reviews", "/api/v1/tutors/*/tuition").permitAll()
+                // Public: catalog, search, recommendations, approved profile, its tuition, reviews, pictures (PhotoController hides the ones not public). Roles for the rest via @PreAuthorize.
+                .requestMatchers(HttpMethod.GET, "/api/v1/tutors/catalog", "/api/v1/tutors/search", "/api/v1/tutors/recommendations", "/api/v1/tutors/*", "/api/v1/tutors/*/reviews", "/api/v1/tutors/*/tuition", "/api/v1/tutors/photos/*").permitAll()
                 .requestMatchers("/api/**").authenticated()
                 .anyRequest().denyAll()).build();
     }

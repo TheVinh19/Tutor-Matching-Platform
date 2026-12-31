@@ -1,16 +1,18 @@
 "use client";
 import Link from "next/link";
 import { BadgeCheck, CirclePlay } from "lucide-react";
+import { Avatar } from "@/components/avatar";
+import { COVERS, TUTOR_COVER } from "@/components/profile-header";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Empty, ErrorBox, Skeleton } from "@/components/common";
-import { EVIDENCE_LABEL, fmtRate, MODE_LABEL } from "@/config/labels";
+import { EVIDENCE_LABEL, fmtRate, LANGUAGE_LABEL, MODE_LABEL } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
-import { fmtDate } from "@/lib/api";
+import { fmtDate, mediaSrc } from "@/lib/api";
 import { isoToday, norm, TimeGrid } from "@/components/time-grid";
 import { useCatalog } from "@/features/tutors/catalog";
 import { groupSubjects } from "@/features/tutors/subject-groups";
-import { initials } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 import { BookingCard, type Account } from "@/features/booking/request/booking-card";
 import type { PublicTutor, Review, WeekWindow } from "@/types/api";
 
@@ -24,19 +26,18 @@ export function TutorDetail({ id, account }: { id: string; account: Account | nu
   if (!tutor) return <p className="text-muted-foreground">Đang tải…</p>;
 
   const videos = tutor.videos ?? [];
+  const cover = mediaSrc(tutor.coverUrl);
   const groups = groupSubjects(tutor.subjects).map((g) => ({ ...g, credentials: tutor.credentials?.filter((c) => c.subjectCodes.includes(g.subjectCode)) ?? [] }));
 
   // On small screens the booking card comes right after the name, not under the whole profile.
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:grid-rows-[auto_1fr]">
       <div className="grid gap-3">
-        <Link href="/tutors" className="w-fit text-sm text-muted-foreground hover:text-primary">← Danh sách gia sư</Link>
+        <Link href="/tutors" className="max-md:tap w-fit text-sm text-muted-foreground hover:text-primary">← Danh sách gia sư</Link>
         <Card className="gap-0 py-0">
-          <div className="h-20 bg-navy" aria-hidden />
+          <div aria-hidden className={cn("h-20 bg-cover bg-center sm:h-32", !cover && COVERS[tutor.coverPreset ?? TUTOR_COVER][1])} style={cover ? { backgroundImage: `url("${cover}")` } : undefined} />
           <CardContent className="grid gap-2 pb-5">
-            <span className="-mt-10 flex size-20 items-center justify-center rounded-full border-4 border-white bg-accent text-2xl font-bold text-primary" aria-hidden>
-              {initials(tutor.fullName)}
-            </span>
+            <Avatar name={tutor.fullName} src={mediaSrc(tutor.avatarUrl)} className="-mt-10 size-20 border-4 border-white text-2xl" />
             <h1 className="text-2xl font-bold text-heading sm:text-3xl">{tutor.fullName}</h1>
             <div className="flex flex-wrap gap-1.5">
               <Badge>Hạng {tutor.rank}</Badge>
@@ -77,7 +78,10 @@ export function TutorDetail({ id, account }: { id: string; account: Account | nu
           <CardHeader><CardTitle>Giới thiệu</CardTitle></CardHeader>
           <CardContent className="grid gap-3 text-sm">
             <p className="whitespace-pre-line">{tutor.bio || "Chưa có giới thiệu."}</p>
-            <p><span className="font-medium">Kinh nghiệm (gia sư tự khai):</span> {tutor.experience || "—"}</p>
+            {tutor.education && <p className="whitespace-pre-line"><span className="font-medium">Học vấn (gia sư tự khai):</span> {tutor.education}</p>}
+            <p className="whitespace-pre-line"><span className="font-medium">Kinh nghiệm (gia sư tự khai):</span> {tutor.experience || "—"}</p>
+            {tutor.teachingMethod && <p className="whitespace-pre-line"><span className="font-medium">Phương pháp giảng dạy:</span> {tutor.teachingMethod}</p>}
+            {!!tutor.languages?.length && <p><span className="font-medium">Ngôn ngữ giảng dạy:</span> {tutor.languages.map((l) => LANGUAGE_LABEL[l]).join(", ")}</p>}
             {tutor.areaCodes.length > 0 && <p><span className="font-medium">Khu vực dạy trực tiếp:</span> {tutor.areaCodes.map(area).join("; ")}</p>}
             <p className="text-muted-foreground">
               Trên Lumi, tất cả các môn: {tutor.taughtSessions ?? 0} buổi đã dạy · Tỷ lệ hoàn thành: {fmtRate(tutor.completionRate)}

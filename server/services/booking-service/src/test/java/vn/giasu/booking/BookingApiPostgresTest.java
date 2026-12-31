@@ -85,6 +85,7 @@ class BookingApiPostgresTest {
     void setUp() {
         mvc = MockMvcBuilders.webAppContextSetup(context)
                 .addFilters(context.getBean("springSecurityFilterChain", jakarta.servlet.Filter.class)).build();
+        when(identity.learnerSnapshot(any())).thenReturn(new IdentityClient.LearnerSnapshot(null, null, null, null, null, null, null));
         when(tutors.requireApproved(any())).thenAnswer(inv -> new TutorClient.TutorProfile(inv.getArgument(0), "GS", "APPROVED", "FLEX", 1,
                 List.of(new TutorClient.SubjectLevel("TOAN", "THPT")), false));
     }
@@ -257,6 +258,9 @@ class BookingApiPostgresTest {
         call(post("/api/v1/bookings/plans/" + plan + "/confirm"), learner, "LEARNER", null).andExpect(status().isNotFound());
         call(get("/api/v1/bookings/internal/plans/" + plan + "/payment-quote"), UUID.randomUUID(), "SERVICE", null)
                 .andExpect(jsonPath("$.rank").value(1)).andExpect(jsonPath("$.sessions", hasSize(4)));
+        // Given to one session while the time is held: the payment fills in the link of the plan everywhere else.
+        UUID second = jdbc.sql("SELECT id FROM sessions WHERE plan_id = ? ORDER BY start_at OFFSET 1 LIMIT 1").param(plan).query(UUID.class).single();
+        call(put("/api/v1/bookings/sessions/" + second + "/meet-link"), tutor, "TUTOR", "{\"meetLink\":\"https://meet.google.com/own\"}").andExpect(status().isOk());
         String paid = pay(plan);
         pay(paid); // redelivered event: applied once
         assertEquals(1L, outboxCount(plan, "PlanConfirmed"));
@@ -264,7 +268,8 @@ class BookingApiPostgresTest {
                 .andExpect(jsonPath("$.plan.status").value("CONFIRMED"))
                 .andExpect(jsonPath("$.plan.paymentStatus").value("PAID_HELD"))
                 .andExpect(jsonPath("$.sessions[*].status", everyItem(is("SCHEDULED"))))
-                .andExpect(jsonPath("$.sessions[0].meetLink").value("https://meet.google.com/abc"));
+                .andExpect(jsonPath("$.sessions[0].meetLink").value("https://meet.google.com/abc"))
+                .andExpect(jsonPath("$.sessions[1].meetLink").value("https://meet.google.com/own"));
         when(identity.phone(learner)).thenReturn("0901000004");
         when(identity.phone(tutor)).thenReturn("0901000002");
         call(get(contactUrl), tutor, "TUTOR", null).andExpect(status().isOk())

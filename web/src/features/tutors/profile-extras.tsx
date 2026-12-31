@@ -265,7 +265,7 @@ export function SubjectResults({ extras, status, names, onAddEvidence, reload }:
 }
 
 function DocLink({ href, children }: { href: string; children: React.ReactNode }) {
-  return <a href={href} target="_blank" rel="noreferrer" className="inline-flex w-fit items-center gap-1 text-primary hover:underline">{children} <ExternalLink className="size-3.5" aria-hidden /></a>;
+  return <a href={href} target="_blank" rel="noreferrer" className="max-md:tap inline-flex w-fit items-center gap-1 text-primary hover:underline">{children} <ExternalLink className="size-3.5" aria-hidden /></a>;
 }
 
 /** One reviewed item: what it is, its decision, and when it was sent back the reason with the way to fix it. */

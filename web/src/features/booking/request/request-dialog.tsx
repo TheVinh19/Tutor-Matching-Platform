@@ -3,15 +3,16 @@ import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { Dialog } from "@base-ui/react/dialog";
 import { Check, CircleCheck, X } from "lucide-react";
+import { Avatar } from "@/components/avatar";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { MODE_LABEL } from "@/config/labels";
-import { fmtDate } from "@/lib/api";
-import { cn, initials } from "@/lib/utils";
+import { fmtDate, mediaSrc } from "@/lib/api";
+import { cn } from "@/lib/utils";
 import type { PublicTutor } from "@/types/api";
 import type { Tuition } from "./fee";
 import { byDay, problem, slotText, type RequestFlow, type RequestState, type Step } from "./request-flow";
 import { StepPlan } from "./step-plan";
-import { StepReview } from "./step-review";
+import { StepReview, useTutorSees } from "./step-review";
 import { SlotProgress, StepSlots } from "./step-slots";
 import { StepSubject, type Names } from "./step-subject";
 
@@ -52,6 +53,7 @@ function Content({ tutor, names, tuition, state, flow }: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const done = sent !== null;
+  const sees = useTutorSees(step === 4 && !done);
   // A new step starts at its top, and a screen reader hears its title.
   useEffect(() => {
     body.current?.scrollTo(0, 0);
@@ -63,7 +65,7 @@ function Content({ tutor, names, tuition, state, flow }: Props) {
     <>
       <header className="grid shrink-0 gap-3 border-b px-4 py-3 md:px-6 md:py-4">
         <div className="flex items-center gap-3">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-accent font-bold text-primary" aria-hidden>{initials(tutor.fullName)}</span>
+          <Avatar name={tutor.fullName} src={mediaSrc(tutor.avatarUrl)} />
           <Dialog.Title className="min-w-0 flex-1">
             <span className="block text-xs text-muted-foreground">{text.about}</span>
             <span className="block truncate font-semibold text-heading">{tutor.fullName}</span>
@@ -100,7 +102,7 @@ function Content({ tutor, names, tuition, state, flow }: Props) {
             {step === 1 && <StepSubject tutor={tutor} names={names} tuition={tuition} draft={draft} choose={flow.choose} />}
             {step === 2 && <StepPlan tutor={tutor} names={names} tuition={tuition} state={state} flow={flow} />}
             {step === 3 && <StepSlots state={state} flow={flow} />}
-            {step === 4 && <StepReview tutor={tutor} names={names} tuition={tuition} draft={draft} sending={sending} flow={flow} />}
+            {step === 4 && <StepReview tutor={tutor} names={names} tuition={tuition} draft={draft} sending={sending} flow={flow} sees={sees} />}
           </div>
         )}
       </div>
@@ -116,7 +118,7 @@ function Content({ tutor, names, tuition, state, flow }: Props) {
           <div className="flex justify-between gap-3 max-md:*:flex-1">
             {step > flow.first && <Button variant="outline" size="lg" disabled={sending} onClick={() => flow.go((step - 1) as Step)}>Quay lại</Button>}
             {step < 4 ? <Button size="lg" className="md:ml-auto" onClick={flow.next}>Tiếp tục</Button>
-              : <Button size="lg" className="md:ml-auto" disabled={sending} onClick={() => void flow.submit()}>{sending ? "Đang gửi…" : text.send}</Button>}
+              : <Button size="lg" className="md:ml-auto" disabled={sending || !sees.ready} onClick={() => void flow.submit()}>{sending ? "Đang gửi…" : text.send}</Button>}
           </div>
         )}
       </footer>

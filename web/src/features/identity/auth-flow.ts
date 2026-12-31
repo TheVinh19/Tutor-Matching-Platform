@@ -6,7 +6,7 @@ export type NewRole = "LEARNER" | "TUTOR";
 export type Person = { name?: string; picture?: string; email?: string };
 
 /** Where a new tutor fills in the profile. The only place that names it for this purpose. */
-export const TUTOR_ONBOARDING = "/tutor/profile";
+export const TUTOR_ONBOARDING = "/tutor/teaching-profile";
 
 const HERE = "http://lumi.invalid";
 /** Open to every role. */

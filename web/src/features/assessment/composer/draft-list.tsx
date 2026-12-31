@@ -7,11 +7,12 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Empty, ErrorBox, Field, NativeSelect, Skeleton, useAction } from "@/components/common";
-import { EXAM_KIND, STARTED_PLAN, shortId } from "@/config/labels";
+import { EXAM_KIND, STARTED_PLAN } from "@/config/labels";
 import { useCatalog } from "@/features/tutors/catalog";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtDate, fmtDateTime } from "@/lib/api";
-import type { DraftStatus, DraftSummary, DraftView, ExamKind, Page, Plan } from "@/types/api";
+import { learnerTag } from "@/features/booking/courses";
+import type { DraftStatus, DraftSummary, DraftView, ExamKind, Page, PlanCard } from "@/types/api";
 
 /** Creates a draft and opens it. */
 export function useCreateDraft() {
@@ -87,7 +88,7 @@ export function DraftList() {
 /** A draft belongs to a subject and level: taken from one of my periods, or chosen freely for an exam to give later. */
 function CreateForm() {
   const { catalog, subject, level } = useCatalog();
-  const { data: plans } = useLoad<Plan[]>("/v1/bookings/plans/me");
+  const { data: plans } = useLoad<PlanCard[]>("/v1/bookings/plans/me");
   const started = plans?.filter((p) => STARTED_PLAN.includes(p.status)) ?? [];
   const [kind, setKind] = useState<ExamKind>("PERIODIC");
   const [title, setTitle] = useState("");
@@ -112,7 +113,7 @@ function CreateForm() {
           <Field label="Soạn cho kỳ học" optional>
             <NativeSelect value={planId} onChange={(e) => setPlanId(e.target.value)}>
               <option value="">Chưa chọn kỳ, tự chọn môn và cấp</option>
-              {started.map((p) => <option key={p.id} value={p.id}>{subject(p.subjectCode)} {level(p.levelCode)} · {fmtDate(p.startDate)} → {fmtDate(p.endDate)} · Học sinh #{shortId(p.learnerId)}</option>)}
+              {started.map((p) => <option key={p.id} value={p.id}>{subject(p.subjectCode)} {level(p.levelCode)} · {fmtDate(p.startDate)} → {fmtDate(p.endDate)} · {learnerTag(p)}</option>)}
             </NativeSelect>
           </Field>
           {!planId && (

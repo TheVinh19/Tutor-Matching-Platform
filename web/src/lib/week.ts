@@ -81,6 +81,9 @@ export const dayText = (iso: string) => `${shortDay(weekdayOf(dayOf(iso)))}, ${s
 /** "Thứ 4, 06/01/2027" from an instant. */
 export const longDayText = (iso: string) => `${DAY_LABEL[weekdayOf(dayOf(iso))]}, ${shortDate(dayOf(iso))}/${dayOf(iso).slice(0, 4)}`;
 
+/** "Thứ 4, 06/01/2027" from a date. */
+export const longDate = (date: string) => longDayText(`${date}T00:00:00+07:00`);
+
 /** ISO date helpers in Vietnam time. */
 export const isoToday = () => new Date(appNow()).toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" });
 export const addDays = (iso: string, days: number) => {

@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { Check, MapPin, TriangleAlert } from "lucide-react";
+import { Avatar } from "@/components/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/common";
 import { MODE_LABEL } from "@/config/labels";
-import { initials } from "@/lib/utils";
+import { mediaSrc } from "@/lib/api";
 import type { PublicTutor, Recommendation, SubjectLevel } from "@/types/api";
 
 const MAX_SUBJECTS = 4;
@@ -17,9 +18,7 @@ export function TutorCard({ tutor: t, match, subjectLevel, area }: {
     // The name link stretches over the whole card, so a click anywhere opens the profile (one link for screen readers).
     <article className="group relative flex h-full flex-col rounded-xl border bg-card p-4 transition focus-within:ring-2 focus-within:ring-ring hover:border-primary/40 hover:shadow-md">
       <div className="flex items-start gap-3">
-        <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-accent text-lg font-bold text-primary" aria-hidden>
-          {initials(t.fullName)}
-        </span>
+        <Avatar name={t.fullName} src={mediaSrc(t.avatarUrl)} className="size-12 text-lg" />
         <div className="grid min-w-0 gap-1">
           <h3 className="truncate text-base font-semibold text-heading">
             <Link href={`/tutors/${t.accountId}`} className="outline-none group-hover:text-primary after:absolute after:inset-0 after:rounded-xl">{t.fullName}</Link>

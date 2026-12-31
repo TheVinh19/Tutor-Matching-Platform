@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Bell, Menu, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { AccountMenu } from "@/components/layout/account-menu";
@@ -12,14 +12,31 @@ import { NAV, NOTIFICATIONS_HREF, ROLE_LABEL } from "@/components/layout/nav-con
 import type { Role, Session } from "@/lib/session";
 import { DutyProvider, useDuty } from "@/features/care/duty";
 import { UnreadProvider, useUnread } from "@/features/notifications/unread";
+import { pollUnread } from "@/features/notifications/unread-poll";
 import { AssistantChat } from "@/features/ai/assistant-chat";
+import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
+
+/** Requests to answer or to pay for: asked again every half minute, and at once on another page, where one may just have been answered. */
+function useWaitingRequests(on: boolean, pathname: string) {
+  const [waiting, setWaiting] = useState(0);
+  useEffect(() => {
+    if (!on) return;
+    const poll = pollUnread(async (signal) => (await api<{ waiting: number }>("/v1/bookings/plans/me/waiting-count", { signal })).waiting, setWaiting);
+    return () => poll.stop();
+  }, [on, pathname]);
+  return waiting;
+}
 
 function SideNav({ role, label, onNavigate }: { role: Role; label: string; onNavigate?: () => void }) {
   const groups = NAV[role];
   const { counts, cases } = useDuty();
-  const waiting: Record<string, number> = { "/support/tickets": counts ? counts.queue + counts.mine : 0, "/support/cases": cases ?? 0 };
-  const active = activeHref(usePathname(), groups.flatMap((g) => g.items.map((i) => i.href)));
+  const pathname = usePathname();
+  const requests = useWaitingRequests(role === "LEARNER" || role === "TUTOR", pathname);
+  const waiting: Record<string, number> = {
+    "/support/tickets": counts ? counts.queue + counts.mine : 0, "/support/cases": cases ?? 0, "/learner/requests": requests, "/tutor/requests": requests,
+  };
+  const active = activeHref(pathname, groups.flatMap((g) => g.items.map((i) => i.href)));
   return (
     <nav aria-label={label} className="grid content-start gap-0.5 p-3">
       {groups.map((g) => (

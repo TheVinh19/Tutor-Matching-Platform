@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { firstStep, stepNotes } from "./profile-steps.ts";
 
 const toan = { subjectCode: "TOAN", levelCode: "THCS" };
-const none = { subjects: [], evidence: [], videos: [] };
+const none = { subjects: [], evidence: [], videos: [], pendingRevision: false };
 const rejected = { ...none, subjects: [{ accountId: "t", ...toan, status: "REJECTED" as const, rejectReason: "Thiếu bằng" }] };
 
 test("a new tutor starts with the name, then the subject, then the optional part", () => {

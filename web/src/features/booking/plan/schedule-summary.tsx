@@ -107,7 +107,7 @@ function Exceptions({ items }: { items: Exception[] }) {
           </li>
         ))}
       </ul>
-      {items.length > SHOWN && <button type="button" aria-expanded={all} className="w-fit text-primary hover:underline" onClick={() => setAll(!all)}>{all ? "Thu gọn" : `Xem thêm ${items.length - SHOWN} buổi`}</button>}
+      {items.length > SHOWN && <button type="button" aria-expanded={all} className="max-md:tap w-fit text-primary hover:underline" onClick={() => setAll(!all)}>{all ? "Thu gọn" : `Xem thêm ${items.length - SHOWN} buổi`}</button>}
     </div>
   );
 }

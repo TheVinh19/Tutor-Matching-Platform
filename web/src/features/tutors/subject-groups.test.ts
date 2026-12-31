@@ -24,7 +24,7 @@ const extras = {
     { id: 2, kind: "EXPERIENCE" as const, title: "2 năm", url: "https://x", note: null, status: "APPROVED" as const, rejectReason: null, createdAt: "", subjectCodes: ["LY"] },
     { id: 3, kind: "EXPERIENCE" as const, title: "Văn", url: "https://x", note: null, status: "PENDING" as const, rejectReason: null, createdAt: "", subjectCodes: ["VAN"] },
   ],
-  videos: [],
+  videos: [], pendingRevision: false,
 };
 
 test("shared evidence shows under each subject but is decided under one; evidence of a dropped subject is kept", () => {

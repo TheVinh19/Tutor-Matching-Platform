@@ -104,14 +104,9 @@ class SearchController {
         }
 
         long total = jdbc.sql("SELECT count(*) FROM tutor_profiles p" + where).params(params).query(Long.class).single();
-        List<Profile> rows = jdbc.sql("SELECT p.account_id, p.full_name, p.bio, p.experience, p.teaching_mode, p.rank, p.status,"
-                + " p.reject_reason, p.submitted_at, p.reviewed_at FROM tutor_profiles p LEFT JOIN tutor_stats st ON st.account_id = p.account_id" + where
+        List<Profile> rows = jdbc.sql("SELECT p.* FROM tutor_profiles p LEFT JOIN tutor_stats st ON st.account_id = p.account_id" + where
                 + sort.orderBy + " LIMIT :limit OFFSET :offset")
-                .params(params).param("limit", size).param("offset", (long) page * size)
-                .query((rs, n) -> new Profile(rs.getObject("account_id", UUID.class), rs.getString("full_name"), rs.getString("bio"),
-                        rs.getString("experience"), Mode.valueOf(rs.getString("teaching_mode")), rs.getInt("rank"),
-                        ProfileStore.Status.APPROVED, null, null, null, List.of(), List.of()))
-                .list();
+                .params(params).param("limit", size).param("offset", (long) page * size).query(store::row).list();
         return new Page(store.withDetails(rows).stream().map(SearchItem::of).toList(), page, size, total);
     }
 }

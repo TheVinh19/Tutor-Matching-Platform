@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -83,6 +84,15 @@ class DemoClockPostgresTest {
         call(put("/api/v1/bookings/internal/demo/clock"), "SERVICE", "{\"shiftMillis\":0}").andExpect(status().isOk());
     }
 
+    /** R__demo_courses.sql: three periods in a row and a refused renewal, whichever weekday the demo starts on. */
+    void demoCourse() {
+        assertEquals(List.of("HOAN_TAT_NGHIA_VU 8 0", "HOAN_TAT_NGHIA_VU 8 0", "CONFIRMED 8 0", "REJECTED 0 0"), jdbc.sql("""
+                SELECT p.status || ' ' || count(s.id) || ' ' || count(*) FILTER (WHERE s.start_at < app_now() - interval '3 hours' AND s.status <> 'CONFIRMED')
+                FROM plans p LEFT JOIN sessions s ON s.plan_id = p.id WHERE p.tutor_id = '00000000-0000-0000-0000-000000000103' GROUP BY p.id ORDER BY p.start_date""")
+                .query(String.class).list());
+        assertEquals(3, jdbc.sql("SELECT count(*) FROM plans n JOIN plans o ON o.id = n.renewed_from WHERE n.start_date = o.end_date + 1").query(Integer.class).single());
+    }
+
     @Test
     void resetDeletesNonSeedDataAndGoesBackToRealTime() throws Exception {
         UUID tutor = UUID.randomUUID();
@@ -97,6 +107,7 @@ class DemoClockPostgresTest {
         call(post("/api/v1/bookings/internal/demo/reset"), "SERVICE", null).andExpect(status().isOk()).andExpect(jsonPath("$.shiftSeconds").value(0));
 
         assertEquals(0, jdbc.sql("SELECT count(*) FROM availability_slots WHERE tutor_id = ?").param(tutor).query(Long.class).single());
+        demoCourse();
         assertEquals(0, jdbc.sql("SELECT extract(epoch FROM app_now() - now())::bigint").query(Long.class).single());
     }
 }

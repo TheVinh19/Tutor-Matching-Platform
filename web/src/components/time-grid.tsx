@@ -107,7 +107,9 @@ export function TimeGrid({ label, zones, blocks = [], locked = [], disabledDays 
   };
 
   return (
-    <div className={roomy ? undefined : "overflow-x-auto"}>
+    <div className={roomy ? undefined : "overflow-x-auto"}
+      // What is inside may be for reading only: the keyboard then scrolls the box itself.
+      {...(!roomy && { tabIndex: 0, role: "region", "aria-label": label })}>
       {place && <span className="sr-only" aria-live="polite">{spoken}</span>}
       <div role="group" aria-label={label} className="grid min-w-[520px] grid-cols-[2.75rem_repeat(7,minmax(0,1fr))] gap-x-1 select-none">
         <div />
@@ -185,7 +187,7 @@ export function TimeGrid({ label, zones, blocks = [], locked = [], disabledDays 
                     ))}
                     <button type="button" aria-label={`Xóa khoảng ${DAY_LABEL[d]} ${b.startTime}–${b.endTime}`}
                       onPointerDown={(e) => e.stopPropagation()} onClick={() => onEdit(b, null)}
-                      className="absolute top-2.5 right-1 z-[17] grid size-5 place-items-center rounded-full bg-background/90 text-[11px] text-foreground opacity-0 shadow outline-none group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-3 focus-visible:ring-ring/50">
+                      className="absolute top-2.5 right-1 z-[17] grid size-5 place-items-center rounded-full bg-background/90 text-[11px] text-foreground opacity-0 shadow outline-none max-md:size-9 pointer-coarse:opacity-100 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-3 focus-visible:ring-ring/50">
                       ✕
                     </button>
                   </>

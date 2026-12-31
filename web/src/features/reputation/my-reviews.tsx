@@ -15,6 +15,7 @@ export function MyReviews() {
     <>
       <PageTitle title="Nhận xét về bạn" description="Phản hồi được hiển thị công khai dưới nhận xét và không sửa được. Admin không xóa nhận xét chỉ vì tiêu cực." />
       <ErrorBox error={error} />
+      {!data && !error && <p role="status" className="text-sm text-muted-foreground">Đang tải nhận xét…</p>}
       {data?.length === 0 && <Empty>Chưa có nhận xét.</Empty>}
       <div className="grid gap-3">{data?.map((r) => <ReviewItem key={r.id} review={r} onChange={reload} />)}</div>
     </>

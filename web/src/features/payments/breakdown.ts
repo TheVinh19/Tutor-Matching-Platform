@@ -13,6 +13,9 @@ export function priceLines(items: readonly ChargeItem[], total: number): PriceLi
   return lines.length && lines.reduce((sum, l) => sum + l.amount, 0) === total ? lines : null;
 }
 
+/** The time to pay is over, from the last second on: what became of a payment made just before is for the backend to say. */
+export const timeIsUp = (until: string, now: number) => Date.parse(until) - now < 1000;
+
 /** Where the tuition is, in total: one line per place. Top-ups and penalties are other money and are left out. */
 export function fundTotals(funds: readonly SessionFund[]) {
   const totals = new Map<SessionFund["status"], { count: number; amount: number }>();

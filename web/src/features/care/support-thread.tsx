@@ -21,7 +21,7 @@ export function SupportThread({ id, role }: { id: string; role: "LEARNER" | "TUT
   const [text, setText] = useState("");
   const act = useAction();
   const { view, error, poll } = thread;
-  const back = <Link href={`${base}/support`} className="w-fit text-sm text-muted-foreground hover:text-primary">← Hỗ trợ</Link>;
+  const back = <Link href={`${base}/support`} className="max-md:tap w-fit text-sm text-muted-foreground hover:text-primary">← Hỗ trợ</Link>;
   if (!view) return <div className="grid gap-4">{back}{error ? <ErrorBox error={error} onRetry={() => void poll()} /> : <p role="status" className="text-sm text-muted-foreground">Đang tải hội thoại…</p>}</div>;
   const t = view.ticket;
   const step = (path: string, body?: unknown, method = "POST") => act.run(async () => {

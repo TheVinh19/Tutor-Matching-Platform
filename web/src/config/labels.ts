@@ -1,11 +1,12 @@
 import type { ChargeKind, ChargeStatus, EvidenceKind, FundKind, FundStatus, LedgerState, OrderStatus, PayoutLineResult, PayoutStatus, PracticeMode, PracticeSession, ReceiptStatus, ReconcileKind, ReconcileSource, ReconcileStatus, RecoveryView, Refund, RefundReason, WaitingReceipt,
-  AiCallStatus, AiFeature, AiMinorsRule, AiPrompt, AiProvider, AiTaskKind, AnswerPolicy, CaseInfo, CaseOutcome, Channel, DraftVersion, ExamKind, ExamState, ExpEntry, LearningReport, Mode, PlanStatus, ProfileStatus, QuestionStatus, RankFlag, ReportSection, ReviewStatus, SessionStatus, Strike,
+  AiCallStatus, AiFeature, AiMinorsRule, AiPrompt, AiProvider, AiTaskKind, AnswerPolicy, CaseInfo, CaseOutcome, Channel, DraftVersion, ExamKind, ExamState, ExpEntry, LearningReport, Language, Mode, PlanStatus, ProfileStatus, QuestionStatus, RankFlag, ReportSection, ReviewStatus, SessionStatus, Strike,
   StrikeProposal, FaqStatus, LookupSection, TicketCategory, TicketPriority, TicketStatus, Topic, Trend,
 } from "@/types/api";
 
 export type Tone = "default" | "secondary" | "outline" | "destructive" | "success" | "warning" | "info";
 
 export const MODE_LABEL: Record<Mode, string> = { ONLINE: "Online", OFFLINE: "Trực tiếp", FLEX: "Linh hoạt" };
+export const LANGUAGE_LABEL: Record<Language, string> = { VI: "Tiếng Việt", EN: "Tiếng Anh", ZH: "Tiếng Trung", JA: "Tiếng Nhật", KO: "Tiếng Hàn", FR: "Tiếng Pháp", DE: "Tiếng Đức" };
 export const DAY_LABEL = ["", "Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "Chủ nhật"];
 
 export const PROFILE_STATUS: Record<ProfileStatus, [string, Tone]> = {
@@ -18,6 +19,28 @@ export const PLAN_STATUS: Record<PlanStatus, [string, Tone]> = {
   REJECTED: ["Gia sư từ chối", "destructive"],
   CANCELLED: ["Đã hủy", "outline"], EXPIRED: ["Hết hạn giữ lịch", "outline"],
 };
+/**
+ * A plan as one of its two people sees it. Bright when it waits for them. A hold that is over is not called expired before the backend says so:
+ * a payment made in the last minute is still on its way.
+ */
+export function planLabel(p: { status: PlanStatus; startDate: string | null; holdExpiresAt: string | null }, role: "LEARNER" | "TUTOR", now: number): [string, Tone] {
+  const learner = role === "LEARNER";
+  switch (p.status) {
+    case "REQUESTED": return learner ? ["Chờ gia sư phản hồi", "outline"] : ["Chờ bạn trả lời", "warning"];
+    case "PROPOSED":
+      if (p.holdExpiresAt && Date.parse(p.holdExpiresAt) <= now) return learner ? ["Hết giờ thanh toán, đang cập nhật kết quả", "outline"] : ["Đang chờ kết quả thanh toán", "outline"];
+      return learner ? ["Chờ bạn thanh toán", "warning"] : ["Chờ học sinh thanh toán", "outline"];
+    case "EXPIRED": return ["Hết hạn giữ chỗ", "outline"];
+    case "REJECTED": return learner ? ["Gia sư từ chối", "destructive"] : ["Bạn đã từ chối", "outline"];
+    case "CANCELLED": return learner ? ["Bạn đã hủy", "outline"] : ["Học sinh đã hủy", "outline"];
+    case "CONFIRMED":
+      if (p.startDate && Date.parse(`${p.startDate}T00:00:00+07:00`) > now) return ["Sắp bắt đầu", "secondary"];
+      return [learner ? "Đang học" : "Đang dạy", "info"];
+    case "HET_KY_CON_NGHIA_VU": return ["Còn việc cần xử lý", "warning"];
+    case "HOAN_TAT_NGHIA_VU": return ["Đã hoàn thành", "success"];
+    case "KET_THUC_CO_HOAN_MOT_PHAN": return ["Đã kết thúc, có hoàn tiền", "outline"];
+  }
+}
 /** What the learner sees on the payment status page (spec 2026-12-10, mục 7). */
 export const CHARGE_STATUS: Record<ChargeStatus, [string, Tone]> = {
   PENDING: ["Chờ thanh toán", "warning"], EXPIRED: ["Yêu cầu đã hết hạn", "outline"], FAILED: ["Thanh toán không thành công", "destructive"],
@@ -55,7 +78,7 @@ export const REFUND_REASON: Record<RefundReason, string> = {
   PRICE_DROP: "Đổi sang hình thức học rẻ hơn, phần chênh được trả lại.",
 };
 export const SESSION_STATUS: Record<SessionStatus, [string, Tone]> = {
-  HELD: ["Đang giữ chỗ", "warning"], SCHEDULED: ["Đã chốt", "info"], IN_PROGRESS: ["Đang học", "info"],
+  HELD: ["Đang giữ chỗ", "warning"], SCHEDULED: ["Đã chốt", "info"], IN_PROGRESS: ["Đang diễn ra", "info"],
   CANCEL_REPORTED: ["Báo bận/hủy – chờ xử lý", "destructive"],
   COMPLETED_PENDING_CONFIRM: ["Chờ xác nhận", "warning"], CONFIRMED: ["Đã xác nhận", "success"], DISPUTED: ["Bị phản đối", "destructive"],
   LEARNER_ABSENT_PENDING: ["Gia sư báo học sinh vắng", "destructive"], LEARNER_ABSENT: ["Học sinh vắng", "outline"],

@@ -8,12 +8,24 @@ export type Catalog = {
 };
 
 export type ProfileStatus = "DRAFT" | "PENDING" | "APPROVED" | "REJECTED";
-export type TutorProfile = {
-  accountId: string; fullName: string; bio: string; experience: string; teachingMode: Mode; rank: number;
-  status: ProfileStatus; rejectReason: string | null; submittedAt: string | null; reviewedAt: string | null;
-  subjects: SubjectLevel[]; areaCodes: string[];
+export type Language = "VI" | "EN" | "ZH" | "JA" | "KO" | "FR" | "DE";
+/** The part an admin approves as a whole. */
+export type ProfileContent = {
+  fullName: string; bio: string; experience: string; education: string; teachingMethod: string; avatarId: string | null; coverId: string | null;
 };
+/** The part an approved tutor may change at once. */
+export type TeachingSettings = { teachingMode: Mode; areaCodes: string[]; languages: Language[]; coverPreset: CoverPreset | null };
+export type TutorProfile = ProfileContent & TeachingSettings & {
+  accountId: string; rank: number; status: ProfileStatus; rejectReason: string | null; submittedAt: string | null; reviewedAt: string | null;
+  subjects: SubjectLevel[];
+};
+export type ProfileRevision = { id: number; status: "PENDING" | "REJECTED"; rejectReason: string | null; createdAt: string; reviewedAt: string | null; content: ProfileContent };
+/** publicVisible: learners can open the page. revision: an edit that waits, or the last one if the admin sent it back. */
+export type MyTutorProfile = TutorProfile & { publicVisible: boolean; revision: ProfileRevision | null };
 export type PublicTutor = Pick<TutorProfile, "accountId" | "fullName" | "bio" | "experience" | "teachingMode" | "rank" | "subjects" | "areaCodes"> & {
+  avatarUrl: string | null;
+  /** Only on the profile endpoint, like everything below. */
+  coverUrl?: string | null; coverPreset?: CoverPreset | null; education?: string; teachingMethod?: string; languages?: Language[];
   /** Only on the profile endpoint, not in search results. completionRate null = no data yet. */
   taughtSessions?: number; completionRate?: number | null; tutorFaultFailed?: number;
   /** Approved videos (subject null on old ones) and checked evidence; newcomer = within 30 days of the first approval. */
@@ -115,9 +127,9 @@ export type TutorEvidence = {
 };
 /** itemId: evidence id, video id, or subject code. actorEmail null on decisions made before it was recorded. */
 export type ItemDecision = {
-  itemType: "SUBJECT" | "EVIDENCE" | "VIDEO"; itemId: string; status: "APPROVED" | "REJECTED"; reason: string | null; actorEmail: string | null; createdAt: string;
+  itemType: "SUBJECT" | "EVIDENCE" | "VIDEO" | "REVISION"; itemId: string; status: "APPROVED" | "REJECTED"; reason: string | null; actorEmail: string | null; createdAt: string;
 };
-export type ProfileExtras = { videos: TutorVideo[]; subjects: SubjectItem[]; evidence: TutorEvidence[] };
+export type ProfileExtras = { videos: TutorVideo[]; subjects: SubjectItem[]; evidence: TutorEvidence[]; /** An edit of the profile itself waits too. */ pendingRevision: boolean };
 export type Session = {
   id: string; planId: string; tutorId: string; learnerId: string; startAt: string; endAt: string; status: SessionStatus;
   meetLink: string | null; cancelReason: string | null; cancelledBy: string | null; cancelledAt: string | null;
@@ -148,8 +160,28 @@ export type SessionMove = { sessionId: string; fromStart: string; movedAt: strin
 export type PlanDetail = {
   plan: Plan; sessions: Session[]; preferredSlots: WeekCell[]; pendingSlotChange: SlotChange | null; moves: SessionMove[]; slotChanges: SlotChange[];
 };
+/** Who studies, as the learner's profile said it when the request was sent. goal and area: only on the page of one plan, while the request is alive. */
+export type PlanLearner = { kind: "SELF" | "CHILD" | null; studentName: string | null; grade: number | null; goal: string | null; area: string | null };
+/** The other person of a plan. name: null when it is not known. avatarUrl: an API path. learner: for the tutor only. */
+export type Partner = { id: string; name: string | null; avatarUrl: string | null; learner: PlanLearner | null };
+/** One of my plans. courseId: the first period of the course it belongs to, null while it is only a request. */
+export type PlanCard = Plan & {
+  courseId: string | null; partner: Partner; sessionCounts: Partial<Record<SessionStatus, number>>; weekly: WeekCell[];
+  nextSession: Pick<Session, "id" | "startAt" | "endAt" | "status" | "mode"> | null;
+};
+/** One period of a course, or a renewal that came to nothing. */
+export type Period = { planId: string; renewedFrom: string | null; status: PlanStatus; startDate: string | null; endDate: string | null; holdExpiresAt: string | null; rejectReason: string | null; sessionCounts: Partial<Record<SessionStatus, number>> };
+/** partner: null for an admin. periods: the whole course, oldest first. */
+export type PlanPage = PlanDetail & { partner: Partner | null; periods: Period[] };
 export type PlanContact = { learnerPhone: string | null; tutorPhone: string | null };
-export type Me = { accountId: string; username: string | null; email: string | null; phone: string | null; /** Learners only; empty until they enter it. */ fullName: string | null; role: string; status: string };
+export type Me = { accountId: string; username: string | null; email: string | null; phone: string | null; /** Learners only; empty until they enter it. */ fullName: string | null; role: string; status: string;
+  /** Learners only. An uploaded cover comes before the ready-made one. */ avatarId: string | null; coverId: string | null; coverPreset: CoverPreset | null };
+export type CoverPreset = "cover-1" | "cover-2" | "cover-3" | "cover-4";
+/** Everything is optional. studentName: only when the account holder rents for a child. */
+export type LearnerInfo = {
+  bio: string | null; area: string | null; learnerKind: "SELF" | "CHILD" | null; studentName: string | null; grade: number | null; goal: string | null;
+  interests: string[]; preferredMode: "ONLINE" | "OFFLINE" | null; coverPreset: CoverPreset | null;
+};
 
 export type Notice = { id: string; type: string; title: string; body: string; refType: string | null; refId: string | null; createdAt: string; readAt: string | null };
 

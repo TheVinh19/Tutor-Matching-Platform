@@ -160,10 +160,10 @@ Người dùng mới đăng ký bằng username, email và mật khẩu rồi nh
 | `admin@demo.giasu.vn` | ADMIN | Duyệt hồ sơ |
 | `tutor1@demo.giasu.vn` | TUTOR | Hồ sơ đã duyệt (Toán/Anh, linh hoạt), lịch rảnh T2/T4/T6/T7 08–12, T3/T5 18–22 |
 | `tutor2@demo.giasu.vn` | TUTOR | Hồ sơ chờ duyệt (Văn, online) |
-| `tutor3@` … `tutor17@demo.giasu.vn` | TUTOR | 15 hồ sơ đã duyệt, có video, phủ đủ mọi môn × cấp, hạng 1–3, lịch rảnh sáng/chiều/tối/cuối tuần |
+| `tutor3@` … `tutor17@demo.giasu.vn` | TUTOR | 15 hồ sơ đã duyệt, có video, phủ đủ mọi môn × cấp, hạng 1–3, lịch rảnh sáng/chiều/tối/cuối tuần. tutor4 có một bản sửa hồ sơ đang chờ duyệt |
 | `tutor18@` … `tutor52@demo.giasu.vn` | TUTOR | 35 hồ sơ để thử tìm kiếm: trùng tên, một hoặc nhiều môn, đủ hình thức, khu vực, hạng, EXP. Lịch: kín tuần, một khung, đã hết hạn (`tutor46`), chưa bắt đầu (`tutor51`), không có (`tutor52`) |
 | `tutor53@` … `tutor57@demo.giasu.vn` | TUTOR | 5 hồ sơ không được hiện khi tìm: chờ duyệt, bị từ chối, nháp, chưa có video, video chờ duyệt |
-| `learner1@demo.giasu.vn` | LEARNER | Kế hoạch đã chốt với tutor1, T3/T5 18:00–20:00 |
+| `learner1@demo.giasu.vn` | LEARNER | Kế hoạch đã chốt với tutor1, T3/T5 18:00–20:00. Khóa học ba kỳ với tutor3, T2/T4 19:00–21:00, và một lần gia hạn bị từ chối. Các kỳ mẫu này không có hóa đơn |
 | `learner2@demo.giasu.vn` | LEARNER | Trống, để demo đặt lịch |
 
 ## Kiểm tra

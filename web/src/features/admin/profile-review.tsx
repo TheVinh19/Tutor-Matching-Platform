@@ -14,7 +14,7 @@ import { groupSubjects } from "@/features/tutors/subject-groups";
 import type { ProfileExtras, ProfileStatus, TutorProfile } from "@/types/api";
 
 type Names = ReturnType<typeof useCatalog>;
-/** TODO = everything waiting for a decision. NEW_ITEMS = approved tutors who sent a new subject, evidence or video. */
+/** TODO = everything waiting for a decision. NEW_ITEMS = approved tutors who sent an edit of the profile, a new subject, evidence or video. */
 const VIEWS = {
   TODO: "Cần xử lý", PENDING: "Hồ sơ chờ duyệt", NEW_ITEMS: "Đã duyệt, có mục mới", APPROVED: "Đã duyệt (tất cả)", REJECTED: "Bị từ chối", DRAFT: "Nháp",
 } as const;
@@ -118,6 +118,7 @@ function NewItems({ id, names }: { id: string; names: Names }) {
   if (!data) return null;
   const waiting = (items: { status: string }[]) => items.filter((i) => i.status === "PENDING").length;
   const parts = [
+    data.pendingRevision && "bản sửa hồ sơ",
     ...groupSubjects(data.subjects).filter((g) => g.first.status === "PENDING").map((g) => `môn ${names.subject(g.subjectCode)} · ${names.levels(g.levelCodes)}`),
     waiting(data.evidence) > 0 && `${waiting(data.evidence)} minh chứng`,
     waiting(data.videos) > 0 && `${waiting(data.videos)} video`,

@@ -13,12 +13,11 @@ import { dayOf, longDayText } from "@/lib/week";
 import type { Obligation, PlanDetail, Session, SessionMove, SlotChange } from "@/types/api";
 import { movedFrom } from "./schedule";
 import { SessionActions } from "./session-actions";
-import { nextSession, opensText, progressOf, todoOf, whenText, type Role, type Todo } from "./session-state";
+import { nextSession, opensText, progressOf, todoOf, whenText, type Progress, type Role, type Todo } from "./session-state";
 import { askedByMe, OpenSlotChange } from "./slot-change";
 
 /** Learned sessions against all of them. Bar and legend say the same, so the colours are not needed to read it. */
-export function PlanProgress({ sessions }: { sessions: Session[] }) {
-  const p = progressOf(sessions);
+export function PlanProgress({ progress: p }: { progress: Progress }) {
   if (!p.total) return null;
   const parts = [
     { count: p.taught, label: "đã học", color: "bg-success" }, { count: p.waiting, label: "chờ xác nhận", color: "bg-warning" },
@@ -82,7 +81,7 @@ function Rows({ first, rows }: { first: React.ReactNode; rows: React.ReactNode[]
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
       <ul className="divide-y">{first}{all ? rows : rows.slice(0, SHOWN)}</ul>
-      {rows.length > SHOWN && <button type="button" aria-expanded={all} className="w-fit text-sm text-primary hover:underline" onClick={() => setAll(!all)}>{all ? "Thu gọn" : `Xem thêm ${rows.length - SHOWN} việc`}</button>}
+      {rows.length > SHOWN && <button type="button" aria-expanded={all} className="max-md:tap w-fit text-sm text-primary hover:underline" onClick={() => setAll(!all)}>{all ? "Thu gọn" : `Xem thêm ${rows.length - SHOWN} việc`}</button>}
     </div>
   );
 }
@@ -113,7 +112,7 @@ export function PendingActions({ sessions, role, now, detail, nameOf, onShow, on
       </div>
       <div className="flex flex-wrap items-start gap-2">
         {(todo.mine || todo.warn) && <SessionActions bare session={session} role={role} now={now} onChange={onChange} />}
-        <button type="button" className="min-h-8 text-primary hover:underline" onClick={() => onShow(session.id)}>Xem buổi</button>
+        <button type="button" className="min-h-8 max-md:min-h-9 text-primary hover:underline" onClick={() => onShow(session.id)}>Xem buổi</button>
       </div>
     </li>
   );

@@ -181,7 +181,7 @@ function MeetLink({ session: s, onDone, onClose }: { session: Session; onDone: (
 }
 
 /** Everything on record about one session. */
-function SessionInfo({ session: s, role, now, moves, changes }: { session: Session; role: Role; now: number; moves: SessionMove[]; changes: SlotChange[] }) {
+export function SessionInfo({ session: s, role, now, moves, changes }: { session: Session; role: Role; now: number; moves: SessionMove[]; changes: SlotChange[] }) {
   const waiting = UNSETTLED.includes(s.status); // the time on record no longer stands
   const earlier = earlierTimes(s.id, moves);
   const change = pendingChangeOf(s, changes, now);

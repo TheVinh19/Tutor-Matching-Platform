@@ -1,8 +1,8 @@
 import { UNSETTLED, todoOf, type Role } from "../booking/plan/session-state.ts";
-import type { MyTicket, Notice, Plan, Session, SessionStatus, SlotChange } from "@/types/api";
+import type { ExamView, MyTicket, Notice, Plan, Session, SessionStatus, SlotChange } from "@/types/api";
 
 /** How things stand now, whatever an old notice says. */
-export type Live = { plans: Plan[]; sessions: Session[]; changes: SlotChange[]; tickets: MyTicket[] };
+export type Live = { plans: Plan[]; sessions: Session[]; changes: SlotChange[]; tickets: MyTicket[]; /** Of a learner all of them, of a tutor those with essays to grade. */ exams?: ExamView[] };
 export type Link = { href: string; label: string };
 /** after: what happens when the deadline passes. */
 export type LiveTodo = Link & { key: string; text: string; deadline: string | null; after?: string };
@@ -46,6 +46,12 @@ export function liveTodos(live: Live, role: Role, now: number, name: (p: Plan) =
   for (const t of live.tickets) {
     if (t.status === "WAITING_USER") todos.push({ key: `TICKET:${t.id}`, text: `Trả lời yêu cầu hỗ trợ ${t.code}: ${t.subject}`, deadline: null, href: `${base}/support/${t.id}`, label: "Trả lời" });
   }
+  for (const { exam, attempt, state } of live.exams ?? []) {
+    const todo = { key: `EXAM:${exam.id}`, href: `${base}/exams/${exam.id}` };
+    if (role === "TUTOR") { if (state === "GRADING") todos.push({ ...todo, text: `Chấm bài "${exam.title}"`, deadline: null, label: "Chấm bài" }); }
+    else if (state === "IN_PROGRESS") todos.push({ ...todo, text: `Làm tiếp bài "${exam.title}"`, deadline: attempt?.deadlineAt ?? null, after: "Hết giờ bài tự nộp.", label: "Làm tiếp" });
+    else if (state === "OPEN") todos.push({ ...todo, text: `Làm bài "${exam.title}"`, deadline: exam.dueAt, label: "Làm bài" });
+  }
   const at = (t: LiveTodo) => (t.deadline ? Date.parse(t.deadline) : Infinity);
   return todos.sort((a, b) => (at(a) === at(b) ? 0 : at(a) - at(b)));
 }
@@ -56,7 +62,10 @@ export function linkOf(n: Notice, role: Role, now: number, live: Live | null): (
   const see = (href: string, label: string) => ({ href, label, act: false });
   const id = n.refId;
   if (n.refType === "INCOME") return role === "TUTOR" ? see("/tutor/income", "Xem thu nhập") : null;
-  if (n.refType === "PROFILE") return see(`${base}/profile`, "Xem hồ sơ");
+  if (n.refType === "PROFILE") return see(role === "TUTOR" ? "/tutor/profile?tab=nhan-tien" : "/learner/profile?tab=thanh-toan", "Xem tài khoản nhận tiền");
+  // What an admin decided about a tutor: an edit shows on the profile page, everything else is reviewed on the teaching page.
+  if (n.refType === "TUTOR_PROFILE") return role === "TUTOR" ? see("/tutor/profile", "Xem hồ sơ") : null;
+  if (n.refType === "TEACHING_PROFILE") return role === "TUTOR" ? see("/tutor/teaching-profile", "Xem hồ sơ giảng dạy") : null;
   if (!id) return null;
   switch (n.refType) {
     case "PLAN": {

@@ -27,6 +27,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 import vn.giasu.identity.accounts.Account;
 import vn.giasu.identity.accounts.AccountRepository;
+import vn.giasu.identity.accounts.LearnerProfiles;
 import vn.giasu.identity.authentication.EmailCodes;
 
 /** Login, /me, role checks and error format without a database (repository mocked). */
@@ -42,6 +43,7 @@ class AuthApiTest {
     @Autowired WebApplicationContext context;
     @Autowired PasswordEncoder encoder;
     @MockitoBean AccountRepository accounts;
+    @MockitoBean LearnerProfiles profiles;
     @MockitoBean EmailCodes codes;
     MockMvc mvc;
 
@@ -51,6 +53,7 @@ class AuthApiTest {
                 .addFilters(context.getBean("springSecurityFilterChain", jakarta.servlet.Filter.class)).build();
         Account admin = new Account(ADMIN_ID, "admin@demo.giasu.vn", encoder.encode(PASSWORD), Account.Role.ADMIN);
         Account learner = new Account(LEARNER_ID, "learner1@demo.giasu.vn", encoder.encode(PASSWORD), Account.Role.LEARNER);
+        when(profiles.look(any())).thenReturn(new LearnerProfiles.Look(null, null, null));
         admin.verifyEmail();
         learner.verifyEmail();
         when(accounts.findByEmail(anyString())).thenReturn(Optional.empty());

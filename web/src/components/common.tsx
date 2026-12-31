@@ -9,7 +9,7 @@ import type { Tone } from "@/config/labels";
 import { ApiError, fmtDateTime } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
-export function PageTitle({ title, description, children }: { title: string; description?: string; children?: React.ReactNode }) {
+export function PageTitle({ title, description, children }: { title: React.ReactNode; description?: string; children?: React.ReactNode }) {
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
       <div>

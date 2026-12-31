@@ -49,7 +49,7 @@ export function TakeExam({ id, accountId }: { id: string; accountId: string }) {
   const resuming = view?.state === "IN_PROGRESS";
   useEffect(() => { if (resuming) void begin(); }, [resuming, begin]);
 
-  const back = <Link href="/learner/exams" className="mb-4 inline-block text-sm text-primary hover:underline">← Bài kiểm tra</Link>;
+  const back = <Link href="/learner/exams" className="max-md:tap mb-4 inline-block text-sm text-primary hover:underline">← Bài kiểm tra</Link>;
   const shown = result ?? loaded.data;
   if (shown) return <>{back}<ResultView result={shown} /></>;
   if (view && attempt) return <>{back}<AttemptForm accountId={accountId} exam={view.exam} attempt={attempt} onDone={setResult} /></>;

@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { Fragment, useEffect } from "react";
+import { Fragment, useEffect, useEffectEvent } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Empty, ErrorBox, StatusBadge, useAction } from "@/components/common";
@@ -10,9 +10,11 @@ import { useCatalog } from "@/features/tutors/catalog";
 import { useCountdown } from "@/hooks/use-countdown";
 import { useLoad } from "@/hooks/use-load";
 import { api, ApiError, fmtDateTime, fmtMoney } from "@/lib/api";
+import { appNow } from "@/lib/app-time";
 import { fmtShift } from "@/lib/demo-time";
+import { cn } from "@/lib/utils";
 import type { Charge, ChargeItem, PaymentQuote, PlanDetail, PublicTutor, Refund, SessionFund } from "@/types/api";
-import { fundTotals, priceLines } from "./breakdown";
+import { fundTotals, priceLines, timeIsUp } from "./breakdown";
 
 /** Phone: what to pay first. From 1024px it stands on the right. */
 const COLUMNS = "grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px] lg:[&>*:first-child]:order-last";
@@ -53,16 +55,29 @@ function Prices({ items, total }: { items: ChargeItem[]; total: number }) {
   );
 }
 
-/** On a proposed plan: the amount per session, then "Thanh toán" (or "Thử lại" after a failure). The plan is confirmed once the money is held. */
-export function PayCard({ planId, label = "Thanh toán" }: { planId: string; label?: string }) {
+const TIME_UP = "Đã hết giờ thanh toán, đang cập nhật kết quả.";
+
+/**
+ * On a proposed plan: the amount per session, then "Thanh toán" (or "Thử lại" after a failure). The plan is confirmed once the money is held.
+ * onOver: asks for the plan again; called until this card is gone, as the backend waits a little for a payment made at the last moment.
+ */
+export function PayCard({ planId, label = "Thanh toán", onOver }: { planId: string; label?: string; onOver: () => Promise<unknown> }) {
   const { data: quote, error } = useLoad<PaymentQuote>(`/v1/payments/plans/${planId}/quote`);
   const action = useAction();
   const left = useCountdown(quote?.holdExpiresAt);
+  const over = quote ? left === 0 && timeIsUp(quote.holdExpiresAt, appNow()) : error?.code === "HOLD_EXPIRED";
+  const ask = useEffectEvent(onOver);
+  useEffect(() => {
+    if (!over) return;
+    void ask();
+    const timer = setInterval(() => void ask(), 5000);
+    return () => clearInterval(timer);
+  }, [over]);
   return (
     <Card className="ring-primary/40">
       <CardHeader><CardTitle><h2>Học phí</h2></CardTitle></CardHeader>
       <CardContent className="grid gap-3 text-sm">
-        <ErrorBox error={error ?? action.error} />
+        <ErrorBox error={over ? null : error ?? action.error} />
         {quote && (
           <>
             <Prices items={quote.items} total={quote.amount} />
@@ -70,8 +85,9 @@ export function PayCard({ planId, label = "Thanh toán" }: { planId: string; lab
             <p className="text-muted-foreground">Lumi giữ tiền và trả cho gia sư theo từng buổi đã học. Lịch được chốt ngay sau khi nhận đủ tiền.</p>
           </>
         )}
-        {!error && (
-          <Button size="lg" disabled={action.pending || !quote} onClick={() => action.run(() => payNow(planId))}>
+        {over && <p role="status" className="font-medium text-warning">{TIME_UP}</p>}
+        {(!error || over) && (
+          <Button size="lg" disabled={action.pending || !quote || over} onClick={() => action.run(() => payNow(planId))}>
             {action.pending ? "Đang tạo hóa đơn…" : label}
           </Button>
         )}
@@ -82,13 +98,15 @@ export function PayCard({ planId, label = "Thanh toán" }: { planId: string; lab
 
 /**
  * Payment status page, reopenable from the plan at any time: what was received, and whether the schedule was confirmed or the
- * money is being refunded. "Kiểm tra trạng thái" asks the gateway instead of waiting for its webhook.
+ * money is being refunded. "Kiểm tra trạng thái" asks the gateway instead of waiting for its webhook. within: the plan whose page
+ * shows this in a tab, so without a title and without what that page already says.
  */
-export function PaymentStatus({ planId }: { planId: string }) {
+export function PaymentStatus({ planId, within }: { planId: string; within?: PlanDetail }) {
   const { data: charge, error, reload } = useLoad<Charge>(`/v1/payments/plans/${planId}/charge`);
-  const { data: detail, error: detailError, reload: reloadDetail } = useLoad<PlanDetail>(`/v1/bookings/plans/${planId}`);
+  const { data: loaded, error: detailError, reload: reloadDetail } = useLoad<PlanDetail>(within ? null : `/v1/bookings/plans/${planId}`);
+  const detail = within ?? loaded;
   const { data: funds, reload: reloadFunds } = useLoad<SessionFund[]>(`/v1/payments/plans/${planId}/funds`);
-  const { data: tutor } = useLoad<PublicTutor>(detail ? `/v1/tutors/${detail.plan.tutorId}` : null);
+  const { data: tutor } = useLoad<PublicTutor>(loaded ? `/v1/tutors/${loaded.plan.tutorId}` : null);
   const { subject, level } = useCatalog();
   const action = useAction();
   const left = useCountdown(charge?.status === "PENDING" ? charge.expiresAt : null);
@@ -102,8 +120,9 @@ export function PaymentStatus({ planId }: { planId: string }) {
     return () => clearInterval(timer);
   }, [waiting, reload, reloadFunds]);
 
-  const back = <Link href={`/learner/plans/${planId}`} className="text-sm text-muted-foreground hover:text-primary">← Kế hoạch học</Link>;
+  const back = <Link href={`/learner/plans/${planId}`} className="max-md:tap text-sm text-muted-foreground hover:text-primary">← Kế hoạch học</Link>;
   if (error instanceof ApiError && error.code === "NO_CHARGE") {
+    if (within) return <Empty>Kỳ học này không có giao dịch thanh toán.</Empty>;
     if (!detail) return detailError ? <ErrorBox error={detailError} onRetry={reloadDetail} /> : <p className="text-muted-foreground">Đang tải…</p>;
     return (
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
@@ -113,7 +132,7 @@ export function PaymentStatus({ planId }: { planId: string }) {
           <p className="mt-1 text-sm text-muted-foreground">{subject(detail.plan.subjectCode)} {level(detail.plan.levelCode)}{tutor && ` · Gia sư ${tutor.fullName}`}</p>
         </div>
         {detail.plan.status !== "PROPOSED" ? <Empty>Kế hoạch chưa có giao dịch thanh toán.</Empty> : (
-          <div className={COLUMNS}><PayCard planId={planId} /><PlanCard detail={detail} /></div>
+          <div className={COLUMNS}><PayCard planId={planId} onOver={reloadDetail} /><PlanCard detail={detail} /></div>
         )}
       </div>
     );
@@ -125,6 +144,7 @@ export function PaymentStatus({ planId }: { planId: string }) {
   const confirmed = charge.status === "PAID" && charge.planConfirmedAt;
   const [label, tone] = confirmed ? ["Đã chốt lịch học", "success" as const] : CHARGE_STATUS[charge.status];
   const paid = charge.paidAmount !== null;
+  const over = charge.status === "PENDING" && left === 0 && timeIsUp(charge.expiresAt, appNow());
   const showFunds = !!funds?.length;
   // A session moved to another time keeps its invoice line; show when it really is.
   const starts = new Map(detail?.sessions.map((s) => [s.id, s.startAt]));
@@ -132,14 +152,14 @@ export function PaymentStatus({ planId }: { planId: string }) {
   return (
     <div className="grid gap-6">
       <div>
-        {back}
-        <div className="mt-2 flex flex-wrap items-center gap-3">
-          <h1 className="text-2xl font-semibold">Thanh toán kỳ học</h1>
+        {!within && back}
+        <div className={cn("flex flex-wrap items-center gap-3", !within && "mt-2")}>
+          {!within && <h1 className="text-2xl font-semibold">Thanh toán kỳ học</h1>}
           <StatusBadge value={[label, tone]} />
         </div>
         <p className="mt-1 text-sm text-muted-foreground">
           Hóa đơn <span className="font-mono">{charge.code}</span>
-          {detail && ` · ${subject(detail.plan.subjectCode)} ${level(detail.plan.levelCode)}`}{tutor && ` · Gia sư ${tutor.fullName}`}
+          {!within && detail && ` · ${subject(detail.plan.subjectCode)} ${level(detail.plan.levelCode)}`}{tutor && ` · Gia sư ${tutor.fullName}`}
         </p>
       </div>
 
@@ -150,7 +170,7 @@ export function PaymentStatus({ planId }: { planId: string }) {
               {charge.status === "PENDING" && (
                 <>
                   <p className="flex items-baseline justify-between gap-4"><span className="font-medium">Cần thanh toán</span><span className="text-xl font-bold text-heading tabular-nums">{fmtMoney(charge.amount)}</span></p>
-                  <p>Còn <span className="font-semibold tabular-nums">{Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}</span> để thanh toán (hạn {fmtDateTime(charge.expiresAt)}).</p>
+                  {over ? <p role="status" className="font-medium text-warning">{TIME_UP}</p> : <p>Còn <span className="font-semibold tabular-nums">{Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}</span> để thanh toán (hạn {fmtDateTime(charge.expiresAt)}).</p>}
                   <p className="text-muted-foreground">Đã trả nhưng trang chưa cập nhật? Bấm "Kiểm tra trạng thái".</p>
                 </>
               )}
@@ -170,18 +190,18 @@ export function PaymentStatus({ planId }: { planId: string }) {
             </CardContent>
           </Card>
 
-          {charge.transfer && <TransferCard transfer={charge.transfer} amount={charge.amount} />}
+          {charge.transfer && !over && <TransferCard transfer={charge.transfer} amount={charge.amount} />}
           <Refunds items={charge.refunds} />
           <ErrorBox error={action.error} />
-          {charge.payUrl && <a href={charge.payUrl} className={buttonVariants()}>Mở trang thanh toán</a>}
-          {(charge.status === "EXPIRED" || charge.status === "FAILED") && (
-            <PayCard planId={planId} label={charge.status === "FAILED" ? "Thử lại" : "Thanh toán"} />
+          {charge.payUrl && !over && <a href={charge.payUrl} className={buttonVariants()}>Mở trang thanh toán</a>}
+          {(charge.status === "EXPIRED" || charge.status === "FAILED") && detail?.plan.status === "PROPOSED" && (
+            <PayCard planId={planId} onOver={() => Promise.all([reload(), reloadDetail()])} label={charge.status === "FAILED" ? "Thử lại" : "Thanh toán"} />
           )}
           {/* SePay: the same QR can be paid twice, so a paid invoice can still be checked for a second transfer. */}
           {(charge.status === "PENDING" || charge.status === "EXPIRED" || refunding || (paid && charge.provider === "SEPAY_SANDBOX")) && (
             <Button variant="outline" disabled={action.pending} onClick={check}>{action.pending ? "Đang kiểm tra…" : "Kiểm tra trạng thái"}</Button>
           )}
-          {confirmed && <Link href={`/learner/plans/${planId}`} className={buttonVariants()}>Xem lịch học</Link>}
+          {confirmed && !within && <Link href={`/learner/plans/${planId}`} className={buttonVariants()}>Xem lịch học</Link>}
         </div>
         <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
           <Card>
@@ -190,7 +210,7 @@ export function PaymentStatus({ planId }: { planId: string }) {
               <Prices items={charge.items} total={charge.amount} />
               {showFunds && <FundSummary funds={funds} />}
               <Expand label={`Đối chiếu từng buổi (${charge.items.length})`} openLabel="Thu gọn đối chiếu">
-                <div className="overflow-x-auto">
+                <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Đối chiếu từng buổi">
                   <table className="w-full text-sm">
                     <thead className="text-left text-muted-foreground">
                       <tr>
@@ -231,7 +251,7 @@ export function PaymentStatus({ planId }: { planId: string }) {
               </Expand>
             </CardContent>
           </Card>
-          {detail && <PlanCard detail={detail} />}
+          {!within && detail && <PlanCard detail={detail} />}
         </div>
       </div>
     </div>

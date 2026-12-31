@@ -24,6 +24,8 @@ import vn.giasu.tutor.profiles.ProfileStore;
 import vn.giasu.tutor.profiles.ProfileStore.HistoryEntry;
 import vn.giasu.tutor.profiles.ProfileStore.Profile;
 import vn.giasu.tutor.profiles.ProfileStore.Status;
+import vn.giasu.tutor.profiles.Revisions;
+import vn.giasu.tutor.profiles.Revisions.Revision;
 
 @RestController
 @RequestMapping("/api/v1/tutors/admin/profiles")
@@ -32,16 +34,19 @@ class AdminProfileController {
     record RejectRequest(@NotBlank @Size(max = 1000) String reason) {}
     /** entryRank2: P09 entry exception, the admin places the tutor at rank 2 with 1,200 starting EXP (evidence checked by the admin). */
     record ApproveRequest(@Size(max = 1000) String note, Boolean entryRank2) {}
-    record ProfileDetail(Profile profile, List<HistoryEntry> history) {}
+    /** revision: the edit waiting for a decision, next to the profile as it is public now. */
+    record ProfileDetail(Profile profile, List<HistoryEntry> history, Revision revision) {}
 
     private final ProfileStore store;
     private final JdbcClient jdbc;
     private final ExpLedger ledger;
+    private final Revisions revisions;
 
-    AdminProfileController(ProfileStore store, JdbcClient jdbc, ExpLedger ledger) {
+    AdminProfileController(ProfileStore store, JdbcClient jdbc, ExpLedger ledger, Revisions revisions) {
         this.store = store;
         this.jdbc = jdbc;
         this.ledger = ledger;
+        this.revisions = revisions;
     }
 
     @GetMapping
@@ -53,7 +58,7 @@ class AdminProfileController {
     ProfileDetail detail(@PathVariable UUID accountId) {
         Profile profile = store.find(accountId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "PROFILE_NOT_FOUND", "Không tìm thấy hồ sơ"));
-        return new ProfileDetail(profile, store.history(accountId));
+        return new ProfileDetail(profile, store.history(accountId), revisions.open(accountId).filter(r -> "PENDING".equals(r.status())).orElse(null));
     }
 
     @PostMapping("/{accountId}/approve")
@@ -88,6 +93,7 @@ class AdminProfileController {
         if (!store.transition(accountId, List.of(Status.PENDING), to, UUID.fromString(jwt.getSubject()), reason)) {
             throw new ApiException(HttpStatus.CONFLICT, "INVALID_STATUS", "Chỉ duyệt/từ chối được hồ sơ đang chờ duyệt");
         }
+        store.announce(accountId, "PROFILE", null, to.name(), reason);
         return detail(accountId);
     }
 }

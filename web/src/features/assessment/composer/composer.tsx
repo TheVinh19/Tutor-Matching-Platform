@@ -25,7 +25,7 @@ export function Composer({ id, accountId }: { id: string; accountId: string }) {
   const store = useDraft(id, accountId);
   return (
     <>
-      <Link href="/tutor/exams?tab=drafts" className="mb-4 inline-block text-sm text-primary hover:underline">← Đề của tôi</Link>
+      <Link href="/tutor/exams?tab=drafts" className="max-md:tap mb-4 inline-block text-sm text-primary hover:underline">← Đề của tôi</Link>
       {store.draft && store.questions
         ? <Workbench store={store} draft={store.draft} questions={store.questions} />
         : store.loadError

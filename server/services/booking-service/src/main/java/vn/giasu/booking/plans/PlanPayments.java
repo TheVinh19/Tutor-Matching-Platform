@@ -74,7 +74,8 @@ public class PlanPayments {
                     "Khoản thanh toán không dùng để chốt lịch được; tiền đã thu sẽ được hoàn lại cho bạn.", "PLAN", plan.id());
             return;
         }
-        jdbc.sql("UPDATE sessions SET status = 'SCHEDULED', meet_link = ?, price = ?, updated_at = app_now() WHERE plan_id = ? AND status = 'HELD'")
+        // coalesce: the tutor can already have given one session its own link while the time was held.
+        jdbc.sql("UPDATE sessions SET status = 'SCHEDULED', meet_link = coalesce(meet_link, ?), price = ?, updated_at = app_now() WHERE plan_id = ? AND status = 'HELD'")
                 .params(plan.meetLink(), p.amount() / p.sessionIds().size(), plan.id()).update(); // every session of a period has the same price
         jdbc.sql("UPDATE plans SET status = 'CONFIRMED', payment_status = 'PAID_HELD', confirmed_at = app_now(), updated_at = app_now() WHERE id = ?")
                 .param(plan.id()).update();
