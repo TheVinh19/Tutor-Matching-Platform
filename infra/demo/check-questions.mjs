@@ -35,7 +35,8 @@ for (const file of files) {
     counts.topics.get(topic)[difficulty - 1]++;
     const options = [ok, w1, w2, w3];
     if (options.some((o) => !o)) bad("thiếu phương án");
-    if (new Set(options.map(plain)).size < 4) bad("hai phương án trùng nhau");
+    if (new Set(subject === "SINH" ? options : options.map(plain)).size < 4) // AA and aa are two genotypes
+      bad("hai phương án trùng nhau");
     if (!explanation || explanation.length < 15) bad("thiếu lời giải");
     if (/(đáp án|phương án|chọn) [ABCD](?!\p{L})/iu.test(explanation)) bad("lời giải nhắc chữ cái, mà đề thi xáo phương án");
     if (/(cả|tất cả)[^.]{0,20}(đều đúng|trên|đều sai)/iu.test(options.join(" "))) bad("phương án phụ thuộc thứ tự");
