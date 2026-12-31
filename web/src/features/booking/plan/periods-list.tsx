@@ -20,7 +20,7 @@ export function PeriodsList({ periods, planId, role, now }: { periods: Period[];
               <span className="font-semibold text-heading">{no ? `Kỳ ${no}` : "Gia hạn"}</span>
               <StatusBadge value={planLabel(p, role, now)} />
               {p.planId === planId ? <span className="ml-auto text-muted-foreground">Đang xem</span>
-                : <Link href={`/${role === "TUTOR" ? "tutor" : "learner"}/plans/${p.planId}`} className="ml-auto font-medium text-primary hover:underline" aria-label={`Xem ${no ? `kỳ ${no}` : `gia hạn từ ${fmtDate(p.startDate)}`}`}>Xem</Link>}
+                : <Link href={`/${role === "TUTOR" ? "tutor" : "learner"}/plans/${p.planId}`} className="max-md:tap max-md:min-w-9 ml-auto font-medium text-primary hover:underline" aria-label={`Xem ${no ? `kỳ ${no}` : `gia hạn từ ${fmtDate(p.startDate)}`}`}>Xem</Link>}
             </div>
             {p.startDate && p.endDate && <p className="text-muted-foreground tabular-nums">{fmtDate(p.startDate)} – {fmtDate(p.endDate)}</p>}
             {p.rejectReason && <p className="wrap-anywhere">Lý do: {p.rejectReason}</p>}
