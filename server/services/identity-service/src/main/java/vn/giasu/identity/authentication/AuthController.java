@@ -268,8 +268,8 @@ class AuthController {
             if (fullName == null && account.getFullName() != null) throw invalid("fullName", "Hãy nhập họ và tên");
             account.setFullName(fullName);
             profiles.saveTop(account.getId(), headline, area);
-        } else if (fullName != null || headline != null || area != null) {
-            throw invalid(fullName != null ? "fullName" : headline != null ? "headline" : "area", "Phần này của gia sư nằm trong hồ sơ được duyệt");
+        } else if (request.fullName() != null || request.headline() != null || request.area() != null) { // as sent: blank is refused too
+            throw invalid(request.fullName() != null ? "fullName" : request.headline() != null ? "headline" : "area", "Phần này của gia sư nằm trong hồ sơ được duyệt");
         }
         account.setPhone(request.phone());
         account.setBirthDate(request.birthDate());

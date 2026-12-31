@@ -161,12 +161,28 @@ class LearnerProfilePostgresTest {
         learner(get(API + "/me")).andExpect(jsonPath("$.fullName").value("Nguyễn Văn An")).andExpect(jsonPath("$.phone").value("0911111111"));
     }
 
+    /** The profile row is written first; the account then fails in the database itself. */
+    @Test
+    void theTopIsSavedAsAWholeOrNotAtAll() throws Exception {
+        learner(basics("{\"fullName\":\"An\",\"headline\":\"Cũ\",\"phone\":\"0911111111\",\"area\":\"Hà Nội\"}")).andExpect(status().isOk());
+        jdbc.execute("ALTER TABLE accounts ADD CONSTRAINT refuse_for_test CHECK (phone <> '0999999999') NOT VALID");
+        try {
+            learner(basics("{\"fullName\":\"Bình\",\"headline\":\"Mới\",\"phone\":\"0999999999\",\"area\":\"Huế\"}")).andExpect(status().is5xxServerError());
+        } finally {
+            jdbc.execute("ALTER TABLE accounts DROP CONSTRAINT refuse_for_test");
+        }
+        learner(get(API + "/me/learner-profile")).andExpect(jsonPath("$.headline").value("Cũ")).andExpect(jsonPath("$.area").value("Hà Nội"));
+        learner(get(API + "/me")).andExpect(jsonPath("$.fullName").value("An")).andExpect(jsonPath("$.phone").value("0911111111"));
+    }
+
     @Test
     void aTutorSavesOnlyWhatIsNotReviewed() throws Exception {
         as(TUTOR, "TUTOR", basics("{\"phone\":\"0933333333\",\"birthDate\":\"1998-06-21\"}")).andExpect(status().isOk()).andExpect(jsonPath("$.birthDate").value("1998-06-21"));
         for (String reviewed : new String[] {"fullName", "headline", "area"}) {
-            as(TUTOR, "TUTOR", basics("{\"phone\":\"0944444444\",\"" + reviewed + "\":\"x\"}")).andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.details[0].field").value(reviewed));
+            for (String value : new String[] {"x", "", "   "}) {
+                as(TUTOR, "TUTOR", basics("{\"phone\":\"0944444444\",\"" + reviewed + "\":\"" + value + "\"}")).andExpect(status().isBadRequest())
+                        .andExpect(jsonPath("$.details[0].field").value(reviewed));
+            }
         }
         as(TUTOR, "TUTOR", get(API + "/me")).andExpect(jsonPath("$.phone").value("0933333333")).andExpect(jsonPath("$.fullName").doesNotExist());
         as(UUID.fromString("00000000-0000-0000-0000-000000000001"), "ADMIN", basics("{}")).andExpect(status().isForbidden());
