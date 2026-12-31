@@ -1,7 +1,9 @@
 import { DAY_LABEL } from "../../../config/labels.ts";
 import { ApiError, fmtDate } from "../../../lib/api.ts";
 import { keepBooking, keptBooking } from "../../../lib/keep.ts";
+import { inBounds, whole } from "../../places/place.ts";
 import { addDays, block, cellOf, DAY_END, DAY_START, inside, isoToday, norm, sameBlock, SESSION, STEP, toMin, toTime, type Block } from "../../../lib/week.ts";
+import type { Place } from "@/features/places/place";
 import type { Plan, PlanDetail, PublicTutor, SubjectLevel, WeekWindow } from "@/types/api";
 
 export const PER_WEEK = [1, 2, 3, 4, 5, 6, 7];
@@ -9,7 +11,7 @@ export const WEEKS = [4, 8, 12];
 
 export type Step = 1 | 2 | 3 | 4;
 export type StudyMode = Plan["mode"];
-export type Draft = { subject: SubjectLevel | null; mode: StudyMode | null; perWeek: number; startDate: string; weeks: number; picked: Block[] };
+export type Draft = { subject: SubjectLevel | null; mode: StudyMode | null; perWeek: number; startDate: string; weeks: number; picked: Block[]; /** In person only. */ place: Place | null };
 /** The tutor's free time for exactly the date, weeks and mode of the draft. */
 export type Free = { kind: "none" | "loading" | "failed" } | { kind: "ready"; zones: Block[] };
 export type RequestState = {
@@ -23,7 +25,7 @@ export type RequestState = {
   sent: { planId: string; draft: Draft; seen: boolean } | null;
 };
 /** The period to continue and its weekly sessions. */
-export type Renewal = { plan: Plan; slots: Block[] };
+export type Renewal = { plan: Plan; slots: Block[]; /** Where it is studied now. */ place?: Place | null };
 
 export const freePath = (tutorId: string, startDate: string, weeks: number, mode: StudyMode) =>
   `/v1/bookings/availability/tutors/${tutorId}/free?fromDate=${startDate}&weeks=${weeks}&mode=${mode}`;
@@ -83,8 +85,10 @@ const validDate = (iso: string, earliest: string) => /^\d{4}-\d\d-\d\d$/.test(is
 export function problem(step: Step, { draft, free }: Pick<RequestState, "draft" | "free">, earliest: string): string | null {
   if (step === 1) {
     if (!draft.subject) return "Hãy chọn môn và cấp học bạn muốn học.";
-    return draft.mode ? null : "Hãy chọn hình thức học.";
+    if (!draft.mode) return "Hãy chọn hình thức học.";
   }
+  // On the first step there is: a renewal starts with the second.
+  if (step <= 2 && draft.mode === "OFFLINE" && !draft.place) return "Hãy chọn địa điểm học trực tiếp.";
   if (step === 2) {
     if (!draft.startDate) return "Hãy chọn ngày bắt đầu.";
     if (!validDate(draft.startDate, earliest)) return `Ngày bắt đầu phải từ ${fmtDate(earliest)} trở đi.`;
@@ -105,10 +109,12 @@ export function problem(step: Step, { draft, free }: Pick<RequestState, "draft" 
 
 /** Refusals the learner can do something about, and the step where. The backend message is written for people. */
 const FIX_AT: Record<string, Step> = {
-  SUBJECT_NOT_OFFERED: 1, MODE_NOT_OFFERED: 1, INVALID_DATE_RANGE: 2, INCOMPLETE_PREFERENCES: 2,
+  PLACE_REQUIRED: 1, OUT_OF_TRAVEL_RANGE: 1, TRAVEL_RANGE_NOT_SET: 1, SUBJECT_NOT_OFFERED: 1, MODE_NOT_OFFERED: 1, INVALID_DATE_RANGE: 2, INCOMPLETE_PREFERENCES: 2,
   WRONG_SLOT_COUNT: 3, ONE_SLOT_PER_DAY: 3, OUTSIDE_AVAILABILITY: 3, SCHEDULE_CONFLICT: 3,
   LEARNER_RESTRICTED: 4, RENEWAL_EXISTS: 4, INVALID_STATUS: 4, TUTOR_NOT_APPROVED: 4, RANK_UNDER_REVIEW: 4, TUTOR_SERVICE_UNAVAILABLE: 4,
 };
+/** The steps of a renewal ask for the place too, so these are never the end of it. */
+const ABOUT_PLACE = ["PLACE_REQUIRED", "OUT_OF_TRAVEL_RANGE", "TRAVEL_RANGE_NOT_SET"];
 const SLOT_GONE = "Gia sư không còn trống một số giờ bạn đã chọn. Hãy chọn giờ khác.";
 
 /** Names the refused weekly sessions, each at the first date it clashes on. details: what comes with SCHEDULE_CONFLICT. */
@@ -142,7 +148,7 @@ function restored(stored: unknown, fresh: Position, tutor: PublicTutor, earliest
   // A choice the tutor has dropped is asked again, never swapped for the one that is left.
   const dropped = renew ? [] : [old.subject && !subject && "môn và cấp học", old.mode && !mode && "hình thức học"].filter(Boolean);
   const draft: Draft = {
-    perWeek: old.perWeek, weeks: old.weeks, startDate: old.startDate, picked: old.picked,
+    perWeek: old.perWeek, weeks: old.weeks, startDate: old.startDate, picked: old.picked, place: old.place && inBounds(old.place) && whole(old.place) ? old.place : null,
     ...(renew ? { subject: fresh.draft.subject, mode: fresh.draft.mode }
       : { subject: old.subject ? subject : fresh.draft.subject, mode: old.mode ? mode : fresh.draft.mode }),
   };
@@ -173,10 +179,10 @@ export function requestFlow({ tutor, call, today = isoToday, renew, draftKey }: 
     step: first, reached: first, free: { kind: "none" }, warned: false, note: null, error: null,
     draft: renew ? {
       subject: { subjectCode: renew.plan.subjectCode, levelCode: renew.plan.levelCode }, mode: renew.plan.mode, perWeek: old.length || 2,
-      startDate: earliest(), weeks: WEEKS.find((n) => n === renew.plan.weeks) ?? WEEKS[0], picked: old,
+      startDate: earliest(), weeks: WEEKS.find((n) => n === renew.plan.weeks) ?? WEEKS[0], picked: old, place: null,
     } : {
       subject: tutor.subjects.length === 1 ? tutor.subjects[0] : null, mode: modes.length === 1 ? modes[0] : null,
-      perWeek: 2, startDate: firstStart(today()), weeks: WEEKS[0], picked: [],
+      perWeek: 2, startDate: firstStart(today()), weeks: WEEKS[0], picked: [], place: null,
     },
   });
   const start = fresh();
@@ -259,6 +265,7 @@ export function requestFlow({ tutor, call, today = isoToday, renew, draftKey }: 
     const wanted = {
       sessionsPerWeek: draft.perWeek, startDate: draft.startDate, weeks: draft.weeks,
       preferredSlots: draft.picked.map((p) => ({ dayOfWeek: p.dayOfWeek, startTime: p.startTime })),
+      ...(draft.mode === "OFFLINE" && { place: draft.place }),
     };
     try {
       const { plan } = await (renew
@@ -272,8 +279,8 @@ export function requestFlow({ tutor, call, today = isoToday, renew, draftKey }: 
     } catch (e) {
       const fix = e instanceof ApiError ? FIX_AT[e.code] : undefined;
       if (fix) {
-        const step = fix < first ? 4 : fix;
         const { code, message, details } = e as ApiError;
+        const step = fix >= first ? fix : ABOUT_PLACE.includes(code) ? first : 4;
         set({ sending: false, step, error: code === "SCHEDULE_CONFLICT" ? conflictText(details) : step === 3 ? SLOT_GONE : message });
         // The backend has the last word on the time; the calendar shows what is left, and the picks that still fit stay.
         if (step === 3) void load();

@@ -86,7 +86,8 @@ export function todoOf(s: Session, role: Role, now: number, which = `buổi ${da
     case "DISPUTED":
     case "TUTOR_ABSENT_REPORTED":
       return learner ? { text: `Vụ việc về ${which} đang chờ kết luận`, mine: false, deadline: null }
-        : { text: `${s.status === "DISPUTED" ? "Học sinh phản đối" : "Học sinh báo bạn không dạy"} ${which}, hãy nộp bằng chứng`, mine: true, deadline: null };
+        // Without the learner's objection the tutor or support opened it.
+        : { text: `${s.status !== "DISPUTED" ? `Học sinh báo bạn không dạy ${which}` : s.disputeReason ? `Học sinh phản đối ${which}` : `Vụ việc về ${which} đang mở`}, hãy nộp bằng chứng`, mine: true, deadline: null };
     case "IN_PROGRESS":
       if (now < at(s.endAt)) return null;
       return learner ? { text: `Chờ gia sư kết thúc ${which}`, mine: false, deadline: null } : { text: `Kết thúc ${which}: đã hết giờ học`, mine: true, deadline: null };
@@ -100,7 +101,7 @@ export function todoOf(s: Session, role: Role, now: number, which = `buổi ${da
 }
 
 export type SessionAction = "join" | "start" | "end" | "confirm" | "agreeAbsent" | "dispute" | "reportLearner" | "reportTutor" | "arrange" | "case"
-  | "link" | "cancel" | "detail" | "support";
+  | "placeProblem" | "link" | "cancel" | "detail" | "support";
 
 type Timed = Pick<Session, "status" | "mode" | "meetLink" | "startAt" | "endAt">;
 const hasRoom = (s: Timed) => s.mode === "ONLINE" && /^https:\/\/\S+$/.test(s.meetLink ?? "");
@@ -138,6 +139,7 @@ export function actionsOf(s: Session, role: Role, now: number): { main: SessionA
   else if (["FAILED_TUTOR", "FORFEITED", "CANCELLED", "LOCKED", "MAKEUP_PENDING"].includes(s.status) || s.disputeReason !== null
     || (s.absentNote !== null && s.status !== "LEARNER_ABSENT_PENDING" && s.status !== "LEARNER_ABSENT")) more.push("case");
   more.push("detail");
+  if (!learner && s.mode === "OFFLINE" && (s.status === "IN_PROGRESS" || (s.status === "SCHEDULED" && !neverBegun))) more.push("placeProblem");
   if (!learner && s.mode === "ONLINE" && ["SCHEDULED", "HELD"].includes(s.status)) more.push("link");
   if (s.status === "SCHEDULED" && now < start) more.push("cancel");
   (neverBegun ? main : more).push("support");

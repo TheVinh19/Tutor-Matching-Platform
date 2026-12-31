@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { UrlTabs } from "@/components/url-tabs";
 import { MODE_LABEL, planLabel } from "@/config/labels";
+import { placeArea } from "@/features/places/place";
 import { useCatalog } from "@/features/tutors/catalog";
 import { useLoad } from "@/hooks/use-load";
 import { useNow } from "@/hooks/use-now";
@@ -69,6 +70,7 @@ function RequestCard({ plan: p, role, now }: { plan: PlanCard; role: Role; now: 
       <div className="grid gap-1 text-sm">
         {wants && <p>{wants}</p>}
         {p.weekly.length > 0 && <p>{p.status === "REQUESTED" ? "Muốn học" : "Lịch"}: <span className="tabular-nums">{weekText(p.weekly)}</span></p>}
+        {p.place && <p>Học tại: {placeArea(p.place)}</p>}
         {p.note && <p className="line-clamp-3 text-muted-foreground wrap-anywhere">“{p.note}”</p>}
         {held && <p className="font-medium text-warning">Giữ chỗ {holdText(p, now)}</p>}
         {late && <p className="font-medium text-warning">Ngày bắt đầu mong muốn đã qua.{!tutor && " Bạn có thể hủy và gửi yêu cầu mới."}</p>}

@@ -137,9 +137,9 @@ function PlaceForm({ need, start, submit = "Chọn vị trí này", radiusKm, na
           <Words {...field("province")} label="Tỉnh, thành phố" max={100} />
         </div>
       )}
-      <ErrorBox error={error} />
-      <div className="sticky -bottom-1 -mb-1 flex justify-end gap-2 border-t bg-white pt-3 pb-1">
-        <Button type="submit" disabled={pending}>{pending ? "Đang lưu…" : submit}</Button>
+      <div className="sticky -bottom-1 -mb-1 grid gap-2 border-t bg-white pt-3 pb-1">
+        <ErrorBox error={error} />
+        <Button type="submit" className="justify-self-end" disabled={pending}>{pending ? "Đang lưu…" : submit}</Button>
       </div>
     </form>
   );

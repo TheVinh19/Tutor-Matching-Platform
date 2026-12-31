@@ -50,6 +50,8 @@ test("groups: one change of the weekly times is not another", () => {
   const parts = (list: Notice[]) => groupNotices(list).map((g) => g.notices.map((n) => n.id).join());
   assert.deepEqual(parts([slot("5", "REQUESTED"), slot("4", "ACCEPTED"), slot("3", "PAYMENT"), slot("2", "REQUESTED"), slot("1", "DECLINED")]), ["5", "4,3,2", "1"]);
   assert.deepEqual(parts([slot("2", "REQUESTED"), slot("1", "REQUESTED")]), ["2", "1"]);
+  const place = (id: string, what: string) => notice(id, `PLACE_CHANGE_${what}`, "PLAN", "p");
+  assert.deepEqual(parts([place("4", "REQUESTED"), slot("3", "REQUESTED"), place("2", "EXPIRED"), place("1", "REQUESTED")]), ["4", "3", "2,1"]);
 });
 
 test("pages are put together without doubles", () => {

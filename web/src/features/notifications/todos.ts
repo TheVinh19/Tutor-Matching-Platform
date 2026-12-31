@@ -1,8 +1,8 @@
 import { UNSETTLED, todoOf, type Role } from "../booking/plan/session-state.ts";
-import type { ExamView, MyTicket, Notice, Plan, Session, SessionStatus, SlotChange } from "@/types/api";
+import type { ExamView, MyTicket, Notice, PlaceChange, Plan, Session, SessionStatus, SlotChange } from "@/types/api";
 
 /** How things stand now, whatever an old notice says. */
-export type Live = { plans: Plan[]; sessions: Session[]; changes: SlotChange[]; tickets: MyTicket[]; /** Of a learner all of them, of a tutor those with essays to grade. */ exams?: ExamView[] };
+export type Live = { plans: Plan[]; sessions: Session[]; changes: SlotChange[]; moves?: PlaceChange[]; tickets: MyTicket[]; /** Of a learner all of them, of a tutor those with essays to grade. */ exams?: ExamView[] };
 export type Link = { href: string; label: string };
 /** after: what happens when the deadline passes. */
 export type LiveTodo = Link & { key: string; text: string; deadline: string | null; after?: string };
@@ -18,6 +18,9 @@ const changeLink = (c: SlotChange, plan: Plan | undefined, role: Role, now: numb
   if (c.status === "AWAITING_PAYMENT") return role === "LEARNER" ? { href: `/learner/plans/${c.planId}/slot-changes/${c.id}`, label: "Đóng phần chênh" } : null;
   return c.status === "PENDING" && plan && asked(c, plan) !== role ? { href: `${baseOf(role)}/plans/${c.planId}`, label: "Trả lời đề nghị" } : null;
 };
+/** Only the learner asks for another place, so only the tutor answers. */
+const moveLink = (c: PlaceChange, role: Role, now: number): Link | null =>
+  role === "TUTOR" && c.status === "PENDING" && Date.parse(c.expiresAt) > now ? { href: `/tutor/plans/${c.planId}`, label: "Trả lời đề nghị" } : null;
 const planLink = (p: Plan, role: Role, now: number): Link | null =>
   role === "LEARNER" && p.status === "PROPOSED" && p.holdExpiresAt && Date.parse(p.holdExpiresAt) > now ? { href: `/learner/plans/${p.id}/payment`, label: "Thanh toán ngay" }
     : role === "TUTOR" && p.status === "REQUESTED" ? { href: `/tutor/plans/${p.id}`, label: "Trả lời yêu cầu" } : null;
@@ -38,6 +41,11 @@ export function liveTodos(live: Live, role: Role, now: number, name: (p: Plan) =
     const plan = planOf(c.planId);
     const link = changeLink(c, plan, role, now);
     if (link) todos.push({ ...link, key: `SLOT:${c.id}`, text: `${c.status === "PENDING" ? "Trả lời đề nghị đổi giờ học" : "Đóng phần chênh để đổi giờ học"}${plan ? ` ${name(plan)}` : ""}`, deadline: c.expiresAt, after: "Quá hạn thì giữ lịch cũ." });
+  }
+  for (const c of live.moves ?? []) {
+    const plan = planOf(c.planId);
+    const link = moveLink(c, role, now);
+    if (link) todos.push({ ...link, key: `PLACE:${c.id}`, text: `Trả lời đề nghị đổi địa điểm học${plan ? ` ${name(plan)}` : ""}`, deadline: c.expiresAt, after: "Quá hạn thì học ở nơi cũ." });
   }
   for (const s of live.sessions) {
     const todo = todoOf(s, role, now);
@@ -72,7 +80,8 @@ export function linkOf(n: Notice, role: Role, now: number, live: Live | null): (
       if (role === "LEARNER" && /^(PAYMENT|REFUND)_/.test(n.type)) return see(`/learner/plans/${id}/payment`, "Xem thanh toán");
       const plan = live?.plans.find((p) => p.id === id);
       const change = n.type.startsWith("SLOT_CHANGE_") ? live?.changes.find((c) => c.planId === id) : undefined;
-      const link = change ? changeLink(change, plan, role, now) : plan && n.type.startsWith("PLAN_") ? planLink(plan, role, now) : null;
+      const move = n.type.startsWith("PLACE_CHANGE_") ? live?.moves?.find((c) => c.planId === id) : undefined;
+      const link = change ? changeLink(change, plan, role, now) : move ? moveLink(move, role, now) : plan && n.type.startsWith("PLAN_") ? planLink(plan, role, now) : null;
       return link ? { ...link, act: true } : see(`${base}/plans/${id}`, "Xem kế hoạch");
     }
     case "SESSION": {

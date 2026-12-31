@@ -13,7 +13,7 @@ function session(date: string, time = "11:00", status: SessionStatus = "SCHEDULE
     id: `s${String(++serial).padStart(4, "0")}`, planId: "p", tutorId: "t", learnerId: "l", startAt: startAt.toISOString(), endAt: new Date(startAt.getTime() + 7_200_000).toISOString(), status,
     meetLink: "https://meet.example/x", cancelReason: null, cancelledBy: null, cancelledAt: null, completedAt: null, confirmDeadline: null, confirmedAt: null, autoConfirmed: false,
     disputeReason: null, offerFrom: null, offerTo: null, mode: "ONLINE", startedAt: null, lateMinutes: null, earlyEndBy: null, earlyEndNote: null, absentNote: null, absentDeadline: null,
-    cancelDeadline: null, price: null, ...more,
+    cancelDeadline: null, price: null, placeId: null, ...more,
   };
 }
 /** dates: of the first week. */
@@ -206,7 +206,7 @@ test("earlier times of a session, and a change that is only asked for", () => {
   assert.deepEqual(weeksOf([s]).map((w) => [w.monday, w.sessions.length]), [["2027-02-01", 1]]); // once, where it is now
 
   const change: SlotChange = { id: "c", planId: "p", requestedBy: "t", fromDay: 3, fromTime: "14:00:00", toDay: 4, toTime: "09:00:00", toMode: null, amount: 0, effectiveFrom: "2027-02-03", status: "PENDING",
-    declineReason: null, expiresAt: "2027-01-02T00:00:00Z", createdAt: "2027-01-01T00:00:00Z", decidedAt: null };
+    declineReason: null, expiresAt: "2027-01-02T00:00:00Z", createdAt: "2027-01-01T00:00:00Z", decidedAt: null, toPlaceId: null };
   const now = at("2027-01-01T12:00");
   assert.equal(pendingChangeOf(s, [change], now), change);
   assert.equal(pendingChangeOf(s, [{ ...change, status: "AWAITING_PAYMENT" }], now)?.id, "c");
@@ -242,4 +242,14 @@ test("weeks open at first", () => {
   for (const s of all) s.status = "CONFIRMED";
   assert.deepEqual(open("2027-01-11T10:00"), []);
   assert.deepEqual(open("2027-01-11T10:00", all[1].id), ["2027-01-11"]);
+});
+
+test("only the tutor reports a problem with the place, and only of a lesson in person that is not over", () => {
+  const s = session("2027-01-06", "11:00", "SCHEDULED", { mode: "OFFLINE" });
+  const can = (role: "LEARNER" | "TUTOR", time: string, of: Partial<Session> = {}) => actionsOf({ ...s, ...of }, role, at(`2027-01-06T${time}`)).more.includes("placeProblem");
+  assert.deepEqual([can("TUTOR", "09:00"), can("TUTOR", "11:30"), can("TUTOR", "13:30", { status: "IN_PROGRESS" })], [true, true, true]);
+  assert.deepEqual([can("LEARNER", "11:30"), can("TUTOR", "13:30"), can("TUTOR", "11:30", { mode: "ONLINE" }), can("TUTOR", "11:30", { status: "DISPUTED" })], [false, false, false, false]);
+  const told = (more: Partial<Session>) => todoOf({ ...s, status: "DISPUTED", ...more }, "TUTOR", at("2027-01-06T12:00"))!.text;
+  assert.match(told({ disputeReason: "x" }), /Học sinh phản đối/);
+  assert.doesNotMatch(told({}), /Học sinh/);
 });

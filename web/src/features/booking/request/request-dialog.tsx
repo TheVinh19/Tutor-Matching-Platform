@@ -99,7 +99,7 @@ function Content({ tutor, names, tuition, state, flow }: Props) {
           <div key={step} className="animate-in duration-200 fade-in slide-in-from-right-2 motion-reduce:animate-none">
             {/* The calendar needs the height, and the count above it already says what to do. */}
             <h2 ref={heading} tabIndex={-1} className={step === 3 ? "sr-only" : "mb-4 text-xl font-semibold text-heading outline-none"}>{text.steps[step][1]}</h2>
-            {step === 1 && <StepSubject tutor={tutor} names={names} tuition={tuition} draft={draft} choose={flow.choose} />}
+            {step === 1 && <StepSubject tutor={tutor} names={names} tuition={tuition} draft={draft} warned={state.warned} choose={flow.choose} />}
             {step === 2 && <StepPlan tutor={tutor} names={names} tuition={tuition} state={state} flow={flow} />}
             {step === 3 && <StepSlots state={state} flow={flow} />}
             {step === 4 && <StepReview tutor={tutor} names={names} tuition={tuition} draft={draft} sending={sending} flow={flow} sees={sees} />}

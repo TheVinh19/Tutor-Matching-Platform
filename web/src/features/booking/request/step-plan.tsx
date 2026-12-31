@@ -8,6 +8,7 @@ import type { PublicTutor } from "@/types/api";
 import { FeeEstimate, type Tuition } from "./fee";
 import { Lost } from "./lost";
 import { Options } from "./options";
+import { PlaceField } from "./place-field";
 import { endOf, maxPerWeek, PER_WEEK, problem, WEEKS, type RequestFlow, type RequestState } from "./request-flow";
 import type { Names } from "./step-subject";
 
@@ -26,6 +27,7 @@ export function StepPlan({ tutor, names, tuition, state, flow }: { tutor: Public
           {renewed.endDate && <> Kỳ hiện tại kết thúc ngày {fmtDate(renewed.endDate)}, kỳ mới bắt đầu sau đó.</>}
         </p>
       )}
+      {renewed && draft.mode === "OFFLINE" && <PlaceField tutorId={tutor.accountId} place={draft.place} before={flow.renew?.place} missing={state.warned} choose={flow.choose} />}
       <div className="grid gap-2">
         <Options legend="Số buổi mỗi tuần" name="request-per-week" className="grid-cols-4 sm:grid-cols-7" value={draft.perWeek} onChange={(perWeek) => flow.choose({ perWeek })}
           options={PER_WEEK.map((n) => ({ value: n, label: `${n} buổi`, disabled: n > max }))} />

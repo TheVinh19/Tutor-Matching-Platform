@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
-  Bell, CalendarClock, CalendarDays, CalendarX, CheckCheck, ChevronDown, ClipboardList, GraduationCap, LifeBuoy, ReceiptText, Repeat, Scale, UserRound, type LucideIcon,
+  Bell, CalendarClock, CalendarDays, CalendarX, CheckCheck, ChevronDown, ClipboardList, GraduationCap, LifeBuoy, MapPin, ReceiptText, Repeat, Scale, UserRound, type LucideIcon,
 } from "lucide-react";
 import { Empty, ErrorBox, PageTitle, Skeleton, TabBar, useAction } from "@/components/common";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -25,6 +25,7 @@ type Tab = "ALL" | "UNREAD" | "TODO";
 /** What a notice is about, by its type first and what it points at second. */
 function iconOf(n: Notice): LucideIcon {
   if (/^(PAYMENT|REFUND|PAYOUT|PENALTY)_|_PAYMENT$/.test(n.type)) return ReceiptText;
+  if (n.type.startsWith("PLACE_CHANGE_")) return MapPin;
   if (n.type.startsWith("SLOT_CHANGE_") || n.type.startsWith("SESSION_RESCHEDULE")) return Repeat;
   if (/REMINDER$/.test(n.type)) return CalendarClock;
   if (n.refType === "TUTOR_PROFILE" || n.refType === "TEACHING_PROFILE") return UserRound;

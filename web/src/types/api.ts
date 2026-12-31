@@ -84,6 +84,8 @@ export type Plan = {
   sessionsPerWeek: number | null; weeks: number | null;
   /** Renewal: the period this one continues; renewalQualifiedAt is set once the old period completed and this one is paid. */
   renewedFrom: string | null; renewalQualifiedAt: string | null;
+  /** Where its lessons in person are from now on, one of the places of the plan; null online and on old plans. */
+  placeId: string | null;
 };
 export type SessionStatus = "HELD" | "SCHEDULED" | "IN_PROGRESS" | "CANCEL_REPORTED" | "COMPLETED_PENDING_CONFIRM" | "CONFIRMED" | "DISPUTED"
   | "LEARNER_ABSENT_PENDING" | "LEARNER_ABSENT" | "TUTOR_ABSENT_REPORTED" | "FAILED_TUTOR" | "CANCELLED" | "RELEASED"
@@ -103,7 +105,7 @@ export type Obligation = {
 
 export type CaseOutcome = "TUTOR_FAULT" | "LEARNER_WRONG" | "NO_FAULT";
 export type CaseInfo = {
-  id: string; sessionId: string; planId: string; learnerId: string; tutorId: string; kind: "DISPUTE" | "TUTOR_ABSENT" | "MAKEUP";
+  id: string; sessionId: string; planId: string; learnerId: string; tutorId: string; kind: "DISPUTE" | "TUTOR_ABSENT" | "MAKEUP" | "PLACE";
   status: "OPEN" | "DECIDED" | "APPEALED"; reason: string; evidenceDeadline: string; outcome: CaseOutcome | null;
   decisionReason: string | null; decidedBy: string | null; decidedAt: string | null; createdAt: string; updatedAt: string;
   /** Staff and admin only: the two parties never get what CSKH proposed. */
@@ -115,6 +117,7 @@ export type Channel = "PHONE" | "MESSAGE" | "EMAIL" | "OTHER";
 export type CaseContact = { id: number; actorId: string; party: "LEARNER" | "TUTOR"; channel: Channel; reached: boolean; note: string; createdAt: string };
 export type CaseDetail = {
   caseInfo: CaseInfo; session: Session; evidence: CaseEvidence[]; events: CaseEvent[]; suggestedOutcome: CaseOutcome | null; contacts?: CaseContact[];
+  /** Staff and admin only. */ places?: StudyPlace[];
 };
 export type Strike = {
   id: number; kind: "SELF_CANCEL" | "NO_SHOW" | "FALSE_COMPLAINT"; caseId: string | null; sessionId: string | null; reason: string;
@@ -152,6 +155,7 @@ export type Session = {
   absentNote: string | null; absentDeadline: string | null; cancelDeadline: string | null;
   /** Fixed when the period was paid; null on sample data. */
   price: number | null;
+  placeId: string | null;
 };
 export type WeekCell = { dayOfWeek: number; startTime: string };
 export type WeekWindow = { dayOfWeek: number; startTime: string; endTime: string };
@@ -160,13 +164,21 @@ export type SlotChange = {
   /** toMode: null keeps the mode. amount: what all sessions cost more (above 0) or less (below 0) after the change. */
   toMode: "ONLINE" | "OFFLINE" | null; amount: number;
   effectiveFrom: string; status: "PENDING" | "AWAITING_PAYMENT" | "ACCEPTED" | "DECLINED" | "EXPIRED" | "CANCELLED"; declineReason: string | null;
-  expiresAt: string; createdAt: string; decidedAt: string | null;
+  expiresAt: string; createdAt: string; decidedAt: string | null; toPlaceId: string | null;
+};
+/** A copy kept with the period, never changed. km: in a straight line when it was sent; null when the tutor had set no range. address: null for whoever may not read it. */
+export type StudyPlace = { id: string; ward: string; province: string; km: number | null; within: boolean | null; createdAt: string; address: Place | null };
+/** The learner asks to study somewhere else; toPlaceId is one of the places of the plan. */
+export type PlaceChange = {
+  id: string; planId: string; requestedBy: string; toPlaceId: string; effectiveFrom: string; status: "PENDING" | "ACCEPTED" | "DECLINED" | "EXPIRED" | "CANCELLED";
+  declineReason: string | null; expiresAt: string; createdAt: string; decidedAt: string | null;
 };
 /** One session moved on its own, and where it was before. A session moved twice is listed twice, oldest first. */
 export type SessionMove = { sessionId: string; fromStart: string; movedAt: string };
 /** slotChanges: the weekly changes in force, oldest first. */
 export type PlanDetail = {
   plan: Plan; sessions: Session[]; preferredSlots: WeekCell[]; pendingSlotChange: SlotChange | null; moves: SessionMove[]; slotChanges: SlotChange[];
+  places: StudyPlace[]; pendingPlaceChange: PlaceChange | null;
 };
 /** Who studies, as the learner's profile said it when the request was sent. goal and area: only on the page of one plan, while the request is alive. */
 export type PlanLearner = { kind: "SELF" | "CHILD" | null; studentName: string | null; grade: number | null; goal: string | null; area: string | null };
@@ -176,6 +188,7 @@ export type Partner = { id: string; name: string | null; avatarUrl: string | nul
 export type PlanCard = Plan & {
   courseId: string | null; partner: Partner; sessionCounts: Partial<Record<SessionStatus, number>>; weekly: WeekCell[];
   nextSession: Pick<Session, "id" | "startAt" | "endAt" | "status" | "mode"> | null;
+  /** Never with the address. */ place: StudyPlace | null;
 };
 /** One period of a course, or a renewal that came to nothing. */
 export type Period = { planId: string; renewedFrom: string | null; status: PlanStatus; startDate: string | null; endDate: string | null; holdExpiresAt: string | null; rejectReason: string | null; sessionCounts: Partial<Record<SessionStatus, number>> };

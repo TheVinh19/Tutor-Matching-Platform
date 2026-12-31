@@ -56,10 +56,14 @@ export function checkPlace(point: Point | null, words: Omit<Place, "lat" | "lng"
   return errors;
 }
 
+/** With a street address, not only a pin. */
+export const whole = (p: Place) => !!(p.line && p.ward && p.province);
 /** The place in one line: the street if it has one, else the ward; one that was only pinned has no name. */
 export const placeName = (p: Pick<Place, "line" | "ward" | "province">) => [p.line, p.ward, p.province].filter(Boolean).join(", ") || "Vị trí đã ghim trên bản đồ";
 /** Straight line, rounded by the server. */
 export const fmtKm = (km: number) => (km < 1 ? "Cách dưới 1 km" : `Cách khoảng ${km} km`);
+/** The ward and how far it is, for a list. */
+export const placeArea = (p: { ward: string; province: string; km: number | null }) => [`${p.ward}, ${p.province}`, p.km !== null && fmtKm(p.km).toLowerCase()].filter(Boolean).join(", ");
 /** Where a tutor teaches in person; null for one who only teaches online or has not said. */
 export const teachesAt = (t: { teachingMode: string; ward: string | null; province: string | null }) => (t.teachingMode !== "ONLINE" && t.ward ? `${t.ward}, ${t.province}` : null);
 

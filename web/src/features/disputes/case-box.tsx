@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { ErrorBox, NativeSelect, ReasonAction, StatusBadge, useAction } from "@/components/common";
 import { CASE_KIND, CASE_STATUS, CHANNEL_LABEL, OUTCOME_LABEL, PARTY_LABEL } from "@/config/labels";
+import { PlaceText } from "@/features/booking/plan/session-place";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtDateTime } from "@/lib/api";
 import type { CaseDetail, CaseInfo, CaseOutcome, Channel } from "@/types/api";
@@ -12,8 +13,8 @@ import { appNow } from "@/lib/app-time";
 /** Booking writes proposals as "TUTOR_FAULT: reason"; show the outcome label instead of the code. */
 const eventNote = (note: string) => note.replace(/^(TUTOR_FAULT|LEARNER_WRONG|NO_FAULT):/, (_, code: CaseOutcome) => `${OUTCOME_LABEL[code]}:`);
 
-/** In a makeup case the learner complained about nothing: the question is whose fault it is that no new time was found. */
-const outcomeLabel = (kind: CaseInfo["kind"], o: CaseOutcome) => (kind === "MAKEUP" && o === "LEARNER_WRONG" ? "Lỗi học viên (mất buổi)" : OUTCOME_LABEL[o]);
+/** In these cases the learner complained about nothing: the question is whose fault it is that there was no lesson. */
+const outcomeLabel = (kind: CaseInfo["kind"], o: CaseOutcome) => ((kind === "MAKEUP" || kind === "PLACE") && o === "LEARNER_WRONG" ? "Lỗi học viên (mất buổi)" : OUTCOME_LABEL[o]);
 
 type Viewer = "LEARNER" | "TUTOR" | "ADMIN" | "SUPPORT";
 const EVENT_LABEL = { OPENED: "Mở vụ việc", DECIDED: "Kết luận", APPEALED: "Kháng nghị", PROPOSED: "CSKH đề xuất", TICKET: "CSKH gắn yêu cầu hỗ trợ" } as const;
@@ -42,6 +43,7 @@ export function CaseBox({ path, viewer, onChange }: { path: string; viewer: View
   const pastDeadline = new Date(c.evidenceDeadline).getTime() < appNow();
   const party = viewer === "LEARNER" || viewer === "TUTOR";
   const canAddEvidence = party && c.status !== "DECIDED" && !(viewer === "TUTOR" && c.status === "OPEN" && pastDeadline);
+  const place = data.places?.find((p) => p.id === data.session.placeId);
   const chosen = outcome ?? data.suggestedOutcome;
 
   return (
@@ -51,6 +53,7 @@ export function CaseBox({ path, viewer, onChange }: { path: string; viewer: View
         <StatusBadge value={CASE_STATUS[c.status]} />
       </div>
       <p><span className="font-medium">Nội dung:</span> {c.reason}</p>
+      {!party && place && <div className="grid gap-0.5"><span className="font-medium">Địa điểm buổi học</span><PlaceText place={place} /></div>}
       {c.status === "OPEN" && <p className="text-muted-foreground">Hạn gia sư nộp bằng chứng: {fmtDateTime(c.evidenceDeadline)}{pastDeadline && " (đã quá hạn)"}</p>}
       {c.outcome && <p><span className="font-medium">Kết luận:</span> {outcomeLabel(c.kind, c.outcome)} · {c.decisionReason}</p>}
       {!party && c.proposedOutcome && c.status !== "DECIDED" && (

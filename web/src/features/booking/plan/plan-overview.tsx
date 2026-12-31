@@ -11,8 +11,10 @@ import { fmtShift } from "@/lib/demo-time";
 import { cn } from "@/lib/utils";
 import { dayOf, longDayText } from "@/lib/week";
 import type { Obligation, PlanDetail, Session, SessionMove, SlotChange } from "@/types/api";
+import { OpenPlaceChange } from "./place-change";
 import { movedFrom } from "./schedule";
 import { SessionActions } from "./session-actions";
+import { PlaceIcon, SessionPlace } from "./session-place";
 import { nextSession, opensText, progressOf, todoOf, whenText, type Progress, type Role, type Todo } from "./session-state";
 import { askedByMe, OpenSlotChange } from "./slot-change";
 
@@ -64,6 +66,7 @@ export function NextSessionCard({ sessions, role, now, moves = [], changes, name
               </p>
               {left > 0 && dayOf(s.startAt) === dayOf(new Date(now).toISOString()) && <p className="text-sm text-muted-foreground">Bắt đầu sau {fmtShift(left)}</p>}
               {s.mode === "ONLINE" && !s.meetLink && <p className="text-sm text-warning">{role === "TUTOR" ? "Chưa có link học. Thêm link trong menu của buổi." : "Gia sư chưa thêm link học."}</p>}
+              {s.mode === "OFFLINE" && <div className="flex gap-2 text-sm"><PlaceIcon /><SessionPlace session={s} /></div>}
               {opens && <p className="text-sm text-muted-foreground">{opens}</p>}
             </div>
             <SessionActions session={s} role={role} now={now} moves={moves} changes={changes} onChange={onChange} />
@@ -88,7 +91,7 @@ function Rows({ first, rows }: { first: React.ReactNode; rows: React.ReactNode[]
 
 type Item = { session: Session; todo: Todo };
 
-/** What waits for this person, then what waits for others. detail: also the open change of the weekly time of that plan. */
+/** What waits for this person, then what waits for others. detail: also the open change of the weekly time or the place of that plan. */
 export function PendingActions({ sessions, role, now, detail, nameOf, onShow, onChange }: {
   sessions: Session[]; role: Role; now: number; detail?: PlanDetail; nameOf?: (s: Session) => string; onShow: (id: string) => void; onChange: () => void;
 }) {
@@ -97,11 +100,19 @@ export function PendingActions({ sessions, role, now, detail, nameOf, onShow, on
   const at = ({ todo, session }: Item) => new Date(todo.deadline ?? session.startAt).getTime();
   const mine = items.filter((i) => i.todo.mine).sort((a, b) => Number(!a.todo.deadline) - Number(!b.todo.deadline) || at(a) - at(b));
   const others = items.filter((i) => !i.todo.mine);
+  // Of the weekly time or of the place, one at a time.
   const change = detail?.pendingSlotChange;
-  const myChange = !!change && !!detail && (change.status === "AWAITING_PAYMENT" ? role === "LEARNER" : !askedByMe(change, detail.plan, role));
+  const move = detail?.pendingPlaceChange;
+  const asked = !!change || !!move;
+  const myChange = !!detail && (change ? (change.status === "AWAITING_PAYMENT" ? role === "LEARNER" : !askedByMe(change, detail.plan, role)) : !!move && role === "TUTOR");
   const count = mine.length + Number(myChange);
-  if (!count && !others.length && !change) return null;
-  const slot = change && detail && <li className="py-3 first:pt-0 last:pb-0"><OpenSlotChange change={change} plan={detail.plan} role={role} onDone={onChange} /></li>;
+  if (!count && !others.length && !asked) return null;
+  const slot = detail && asked && (
+    <li className="py-3 first:pt-0 last:pb-0">
+      {change ? <OpenSlotChange change={change} plan={detail.plan} role={role} onDone={onChange} />
+        : <OpenPlaceChange change={move!} place={detail.places.find((p) => p.id === move!.toPlaceId)} role={role} onDone={onChange} />}
+    </li>
+  );
   const row = ({ session, todo }: Item) => (
     <li key={session.id} className="grid gap-2 py-3 text-sm first:pt-0 last:pb-0">
       <div className="grid gap-0.5">
@@ -121,7 +132,7 @@ export function PendingActions({ sessions, role, now, detail, nameOf, onShow, on
       <CardHeader><CardTitle><h2>{count ? `Cần xử lý (${count})` : "Đang theo dõi"}</h2></CardTitle></CardHeader>
       <CardContent className="grid gap-4">
         {count > 0 && <Rows first={myChange && slot} rows={mine.map(row)} />}
-        {(others.length > 0 || (change && !myChange)) && (
+        {(others.length > 0 || (asked && !myChange)) && (
           <div className="grid gap-2">
             {count > 0 && <h3 className="text-sm font-medium text-muted-foreground">Đang theo dõi</h3>}
             <Rows first={!myChange && slot} rows={others.map(row)} />

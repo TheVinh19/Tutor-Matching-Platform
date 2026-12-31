@@ -9,9 +9,8 @@ import { useSignOut } from "@/components/layout/sign-out";
 import { MODE_LABEL } from "@/config/labels";
 import { authLink, bookingPath } from "@/features/identity/auth-flow";
 import { fmtKm, teachesAt } from "@/features/places/place";
+import { useReach } from "@/features/places/reach";
 import { useStudyPlace } from "@/features/places/study-place";
-import { request } from "@/features/tutors/search-params";
-import { useLoad } from "@/hooks/use-load";
 import { api } from "@/lib/api";
 import { bookingKey } from "@/lib/keep";
 import type { Session } from "@/lib/session";
@@ -64,8 +63,7 @@ export function BookingCard({ tutor, names, account, calendarId }: { tutor: Publ
 /** The ward of the tutor and, for a learner who chose where to study, whether the tutor comes there. */
 function Reach({ tutor }: { tutor: PublicTutor }) {
   const place = useStudyPlace();
-  const { path, form } = request(`/v1/tutors/${tutor.accountId}/travel`, "", place);
-  const { data } = useLoad<{ set: boolean; within: boolean | null; km: number | null }>(place ? path : null, form); // failing only leaves the line out
+  const data = useReach(tutor.accountId, place); // failing only leaves the line out
   return (
     <>
       {teachesAt(tutor)}

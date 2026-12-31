@@ -6,6 +6,8 @@ import { addDays, block, inside, isoToday, norm, SESSION, TimeGrid, toMin, type 
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { placeName, type Place } from "@/features/places/place";
+import { PlaceDialog } from "@/features/places/place-dialog";
 import { DAY_LABEL, MODE_LABEL } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { api, ApiError, fmtDate, fmtDateTime, fmtMoney, fmtTime } from "@/lib/api";
@@ -73,8 +75,10 @@ export const askedByMe = (change: SlotChange, plan: Plan, role: Role) => (change
  * accepts or declines; unanswered requests expire after 24h (or at the first affected session) and the old schedule stays. A dearer
  * mode is paid by the learner before the sessions move (G06). session: the one whose weekly slot is chosen first.
  */
-export function SlotChangeForm({ detail, session, onDone, onClose }: { detail: PlanDetail; session?: Session; onDone: () => void; onClose: () => void }) {
+export function SlotChangeForm({ detail, role, session, onDone, onClose }: { detail: PlanDetail; role: Role; session?: Session; onDone: () => void; onClose: () => void }) {
   const { plan, sessions } = detail;
+  const [at, setAt] = useState<Place | null>(null);
+  const [choosing, setChoosing] = useState(false);
   const [effectiveFrom, setEffectiveFrom] = useState(addDays(isoToday(), 1));
   const [target, setTarget] = useState<Block | null>(null);
   const [mode, setMode] = useState<StudyMode | null>(null);
@@ -101,13 +105,16 @@ export function SlotChangeForm({ detail, session, onDone, onClose }: { detail: P
   };
   const valid = target && free.some((z) => inside(z, target)) ? target : null;
   const modeOnly = !valid && toMode !== nowMode; // same time, other mode
+  // Only the learner can say where; a period that has a place keeps it.
+  const placeless = toMode === "OFFLINE" && nowMode !== "OFFLINE" && !plan.placeId;
+  const stuck = placeless && !at;
   const send = (expectedAmount: number | null) => run(async () => {
     const to = valid ?? old;
     try {
       await api(`/v1/bookings/plans/${plan.id}/slot-changes`, {
         method: "POST",
         body: { fromDay: old.dayOfWeek, fromTime: old.startTime, toDay: to.dayOfWeek, toTime: to.startTime, effectiveFrom,
-          toMode: toMode === nowMode ? null : toMode, expectedAmount },
+          toMode: toMode === nowMode ? null : toMode, expectedAmount, place: placeless ? at : null },
       });
     } catch (e) {
       // The price follows the mode: show the difference, and send again only once the requester has seen it.
@@ -123,7 +130,7 @@ export function SlotChangeForm({ detail, session, onDone, onClose }: { detail: P
   return (
     <form className="grid grid-cols-[minmax(0,1fr)] gap-3" onSubmit={(e) => {
       e.preventDefault();
-      if (valid || modeOnly) void send(null);
+      if ((valid || modeOnly) && !stuck) void send(null);
     }}>
       <div className="grid gap-1.5" role="group" aria-label="Ca muốn đổi">
         <span className="text-sm font-medium">Ca muốn đổi</span>
@@ -146,6 +153,14 @@ export function SlotChangeForm({ detail, session, onDone, onClose }: { detail: P
           ))}
         </div>
       </div>
+      {placeless && (role === "LEARNER" ? (
+        <div className="grid gap-1.5 text-sm">
+          <span className="font-medium">Địa điểm học</span>
+          {at && <p className="wrap-anywhere">{placeName(at)}</p>}
+          <Button variant="outline" className="w-fit" onClick={() => setChoosing(true)}>{at ? "Chọn nơi khác" : "Chọn địa điểm học"}</Button>
+          <PlaceDialog title="Địa điểm học" open={choosing} onClose={() => setChoosing(false)} need="address" saved start={at} onPick={setAt} />
+        </div>
+      ) : <p className="text-sm text-warning">Kỳ học chưa có địa điểm. Hãy nhờ học viên gửi đề nghị học trực tiếp kèm địa điểm.</p>)}
       <div className="grid gap-1.5">
         <Label htmlFor="sc-from">Áp dụng từ ngày</Label>
         <Input id="sc-from" type="date" required min={addDays(isoToday(), 1)} max={plan.endDate ?? undefined} value={effectiveFrom}
@@ -166,7 +181,7 @@ export function SlotChangeForm({ detail, session, onDone, onClose }: { detail: P
       )}
       <ErrorBox error={error} />
       <div className="flex gap-2">
-        <Button type="submit" disabled={(!valid && !modeOnly) || pending || quoted !== null}>Gửi đề nghị</Button>
+        <Button type="submit" disabled={(!valid && !modeOnly) || stuck || pending || quoted !== null}>Gửi đề nghị</Button>
         <Button type="button" variant="ghost" onClick={onClose}>Đóng</Button>
       </div>
       <p className="text-xs text-muted-foreground">Bên kia cần đồng ý trong 24 giờ. Mọi buổi còn lại của ca này từ ngày áp dụng sẽ chuyển sang giờ mới.</p>

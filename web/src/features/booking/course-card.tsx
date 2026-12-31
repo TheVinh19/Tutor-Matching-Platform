@@ -4,6 +4,7 @@ import { Avatar } from "@/components/avatar";
 import { StatusBadge } from "@/components/common";
 import { buttonVariants } from "@/components/ui/button";
 import { MODE_LABEL, planLabel } from "@/config/labels";
+import { placeArea } from "@/features/places/place";
 import { useCatalog } from "@/features/tutors/catalog";
 import { fmtClock, fmtDate, fmtDateTime, mediaSrc } from "@/lib/api";
 import { fmtShift } from "@/lib/demo-time";
@@ -47,6 +48,7 @@ export function CourseCard({ course, role, now }: { course: Course; role: Role; 
       <dl className="grid gap-1 text-sm">
         {p.weekly.length > 0 && <Line name="Lịch học">{weekText(p.weekly)}</Line>}
         {p.startDate && p.endDate && <Line name="Thời gian">{fmtDate(p.startDate)} – {fmtDate(p.endDate)}</Line>}
+        {p.place && <Line name="Địa điểm">{placeArea(p.place)}</Line>}
         {next && <Line name="Buổi tới">{whenText(next.startAt, now)}, {shortDate(dayOf(next.startAt))} lúc {fmtClock(next.startAt)}</Line>}
       </dl>
       {progress.total > 0 && (
