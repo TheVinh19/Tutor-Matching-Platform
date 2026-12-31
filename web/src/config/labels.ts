@@ -78,7 +78,7 @@ export const REFUND_REASON: Record<RefundReason, string> = {
   PRICE_DROP: "Đổi sang hình thức học rẻ hơn, phần chênh được trả lại.",
 };
 export const SESSION_STATUS: Record<SessionStatus, [string, Tone]> = {
-  HELD: ["Đang giữ chỗ", "warning"], SCHEDULED: ["Đã chốt", "info"], IN_PROGRESS: ["Đang học", "info"],
+  HELD: ["Đang giữ chỗ", "warning"], SCHEDULED: ["Đã chốt", "info"], IN_PROGRESS: ["Đang diễn ra", "info"],
   CANCEL_REPORTED: ["Báo bận/hủy – chờ xử lý", "destructive"],
   COMPLETED_PENDING_CONFIRM: ["Chờ xác nhận", "warning"], CONFIRMED: ["Đã xác nhận", "success"], DISPUTED: ["Bị phản đối", "destructive"],
   LEARNER_ABSENT_PENDING: ["Gia sư báo học sinh vắng", "destructive"], LEARNER_ABSENT: ["Học sinh vắng", "outline"],

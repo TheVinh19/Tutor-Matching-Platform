@@ -157,7 +157,8 @@ Mỗi service là chủ database riêng. Không giả định transaction chung 
 | Tài khoản | `/login`, `/register`, `/verify-email`, `/forgot-password`, `/reset-password` | Đăng ký và khôi phục mật khẩu qua mã email. Đăng nhập bằng username/email, hoặc Google và Facebook khi có cấu hình. `next` giữ trang đang xem qua mọi bước; vai trò tài khoản mới lấy từ `/register?role=TUTOR`, còn lại là người thuê. |
 | Người thuê | `/learner`, `/learner/profile` | Tổng quan và thông tin tài khoản đứng tên đơn. |
 | Người thuê | `/learner/connections`, `/learner/connections/[id]` | Yêu cầu kết nối và trao đổi với gia sư. |
-| Người thuê | `/learner/plans`, `/learner/plans/[id]` | Xem phiên bản kế hoạch, xác nhận và thanh toán. |
+| Người thuê | `/learner/courses`, `/learner/requests` | Khóa học đã chốt, mỗi khóa một thẻ gồm mọi kỳ gia hạn; yêu cầu đang chờ và lịch sử yêu cầu không thành. |
+| Người thuê | `/learner/plans/[id]` (`?tab=`), `/learner/plans/[id]/payment` | Chi tiết một kỳ của khóa học hoặc một yêu cầu: tổng quan, lịch, bài kiểm tra, học phí, các kỳ; thanh toán. |
 | Người thuê | `/learner/periods`, `/learner/periods/[id]` | Theo dõi nghĩa vụ, gia hạn, đóng kỳ và nhận xét đủ điều kiện. |
 | Người thuê | `/learner/schedule`, `/learner/sessions/[id]` | Thời khóa biểu theo tuần, ngày hoặc danh sách; Meet/liên hệ, yêu cầu đổi lịch, xác nhận/phản đối và báo sự cố. |
 | Người thuê | `/learner/payments`, `/learner/payments/[id]` | Giao dịch, QR cố định số tiền và theo dõi hoàn. |
@@ -167,7 +168,7 @@ Mỗi service là chủ database riêng. Không giả định transaction chung 
 | Gia sư | `/tutor/teaching-profile` (`?muc=thong-tin\|mon-day\|minh-chung\|kiem-tra`) | Hồ sơ giảng dạy: môn/cấp học, minh chứng và video cần xét duyệt. |
 | Gia sư | `/tutor/availability` | Khai/sửa phần lịch còn trống. |
 | Gia sư | `/tutor/connections`, `/tutor/connections/[id]` | Kết nối và trao đổi. |
-| Gia sư | `/tutor/plans`, `/tutor/plans/[id]`, `/tutor/periods`, `/tutor/periods/[id]` | Lập/gửi kế hoạch, gia hạn và theo dõi nghĩa vụ. |
+| Gia sư | `/tutor/courses`, `/tutor/requests`, `/tutor/plans/[id]` | Lớp học đã chốt, yêu cầu cần trả lời; lập kế hoạch hoặc từ chối, theo dõi từng kỳ. |
 | Gia sư | `/tutor/schedule`, `/tutor/sessions/[id]` | Thời khóa biểu theo tuần, ngày hoặc danh sách, kèm lịch rảnh chỉ xem; đổi lịch, Meet, giờ thực tế, báo cáo và cam kết bù. |
 | Gia sư | `/tutor/cases`, `/tutor/cases/[id]` | Báo sự cố, giải trình, bằng chứng và kháng nghị. |
 | Gia sư | `/tutor/earnings`, `/tutor/rank`, `/tutor/reviews`, `/tutor/notifications` | Hai loại khoản hưởng, đối soát, EXP/Hạng, phản hồi nhận xét và thông báo. |
