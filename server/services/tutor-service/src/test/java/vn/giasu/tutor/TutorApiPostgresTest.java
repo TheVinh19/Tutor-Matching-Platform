@@ -1013,6 +1013,56 @@ class TutorApiPostgresTest {
         call(put("/api/v1/tutors/me/teaching-settings"), tutor, "LEARNER", "{\"teachingMode\":\"OFFLINE\",\"areaCodes\":[],\"languages\":[]}").andExpect(status().isForbidden());
     }
 
+    /** A tab that has not noticed: what was refused or replaced meanwhile must not be sent along. */
+    @Test
+    void anEditStartsFromWhatTheTutorSaw() throws Exception {
+        UUID tutor = approvedTutor("FLEX", "{\"subjectCode\":\"SINH\",\"levelCode\":\"THPT\"}", "\"HN-CG\"");
+        String none = version(tutor);
+        call(put(REVISION + "?version=" + none), tutor, "TUTOR", revisionJson("Bản một", null)).andExpect(status().isNoContent());
+        String first = version(tutor);
+        call(put(REVISION + "?version=" + none), tutor, "TUTOR", revisionJson("Tab khác", null)).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("REVISION_CHANGED"));
+        int second = sendRevision(tutor, "Bản hai", photo(tutor, "AVATAR"));
+        call(delete(REVISION + "?version=" + first), tutor, "TUTOR", null).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("REVISION_CHANGED"));
+
+        String waiting = version(tutor);
+        decideRevision(second, false).andExpect(status().isNoContent());
+        call(put(REVISION + "?version=" + waiting), tutor, "TUTOR", revisionJson("Vẫn kèm ảnh bị từ chối", null)).andExpect(status().isConflict());
+        call(get("/api/v1/tutors/me/profile"), tutor, "TUTOR", null).andExpect(jsonPath("$.revision.status").value("REJECTED")).andExpect(jsonPath("$.revision.content.bio").value("Bản hai"));
+        call(put(REVISION + "?version=" + version(tutor)), tutor, "TUTOR", revisionJson("Bản ba", null)).andExpect(status().isNoContent());
+        call(delete(REVISION + "?version=" + version(tutor)), tutor, "TUTOR", null).andExpect(status().isNoContent());
+    }
+
+    String version(UUID tutor) throws Exception {
+        return JsonPath.read(call(get("/api/v1/tutors/me/profile"), tutor, "TUTOR", null).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.contentVersion");
+    }
+
+    /** An edit sent before the headline and the year existed still waits after the upgrade, and approving it works and changes nothing else. */
+    @Test
+    void anEditFromBeforeTheHeadlineCanStillBeApproved() throws Exception {
+        var settings = org.flywaydb.core.Flyway.configure().dataSource(dataSource).schemas("upgrade11").defaultSchema("upgrade11").locations("classpath:db/migration");
+        settings.target("11").load().migrate();
+        UUID tutor = UUID.randomUUID();
+        jdbc.sql("INSERT INTO upgrade11.tutor_profiles (account_id, full_name, bio, experience, teaching_mode, rank, status, reviewed_at) VALUES (?, 'Cũ', 'Bản cũ', '2 năm', 'FLEX', 3, 'APPROVED', now())")
+                .param(tutor).update();
+        jdbc.sql("""
+                INSERT INTO upgrade11.profile_revisions (id, account_id, full_name, bio, experience, education, teaching_method)
+                VALUES (900001, ?, 'Tên mới', 'Bản mới', '3 năm', 'ĐH Sư phạm', 'Qua bài tập')""").param(tutor).update();
+        settings.target("latest").load().migrate();
+
+        // The API reads the main schema: carry the upgraded rows over as they are.
+        for (String table : List.of("tutor_profiles", "profile_revisions")) {
+            String columns = jdbc.sql("SELECT string_agg(quote_ident(column_name), ', ') FROM information_schema.columns WHERE table_schema = 'upgrade11' AND table_name = ?")
+                    .param(table).query(String.class).single();
+            jdbc.sql("INSERT INTO " + table + " (" + columns + ") SELECT " + columns + " FROM upgrade11." + table + " WHERE account_id = ?").param(tutor).update();
+        }
+        call(get("/api/v1/tutors/me/profile"), tutor, "TUTOR", null).andExpect(jsonPath("$.bio").value("Bản cũ")).andExpect(jsonPath("$.revision.status").value("PENDING"));
+        decideRevision(900001, true).andExpect(status().isNoContent());
+        call(get("/api/v1/tutors/me/profile"), tutor, "TUTOR", null).andExpect(jsonPath("$.status").value("APPROVED")).andExpect(jsonPath("$.rank").value(3))
+                .andExpect(jsonPath("$.fullName").value("Tên mới")).andExpect(jsonPath("$.bio").value("Bản mới")).andExpect(jsonPath("$.experience").value("3 năm"))
+                .andExpect(jsonPath("$.education").value("ĐH Sư phạm")).andExpect(jsonPath("$.teachingMethod").value("Qua bài tập"))
+                .andExpect(jsonPath("$.headline").value("")).andExpect(jsonPath("$.teachingSince").doesNotExist()).andExpect(jsonPath("$.revision").doesNotExist());
+    }
+
     @Autowired javax.sql.DataSource dataSource;
 
     /** The upgrade of a database in use: approval, subjects, evidence and what search finds stay as they are. */

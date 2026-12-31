@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import vn.giasu.tutor.profiles.ProfileStore.Content;
@@ -36,13 +37,15 @@ class RevisionController {
 
     @PutMapping("/api/v1/tutors/me/profile/revision")
     @PreAuthorize("hasRole('TUTOR')")
-    void send(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody RevisionRequest request) {
-        revisions.send(TutorProfileController.id(jwt), request.content());
+    void send(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody RevisionRequest request, @RequestParam(required = false) String version) {
+        revisions.send(TutorProfileController.id(jwt), request.content(), version);
     }
 
     @DeleteMapping("/api/v1/tutors/me/profile/revision")
     @PreAuthorize("hasRole('TUTOR')")
-    void withdraw(@AuthenticationPrincipal Jwt jwt) { revisions.withdraw(TutorProfileController.id(jwt)); }
+    void withdraw(@AuthenticationPrincipal Jwt jwt, @RequestParam(required = false) String version) {
+        revisions.withdraw(TutorProfileController.id(jwt), version);
+    }
 
     /** Takes the picture off the public page at once: showing less needs no review. */
     @DeleteMapping("/api/v1/tutors/me/profile/photos/{kind:avatar|cover}")

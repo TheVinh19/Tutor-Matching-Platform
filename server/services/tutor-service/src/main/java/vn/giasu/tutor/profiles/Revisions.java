@@ -38,12 +38,29 @@ public class Revisions {
                 .filter(r -> "PENDING".equals(r.status()) || "REJECTED".equals(r.status()));
     }
 
-    /** Replaces the one waiting, under a new id: an admin who is reading the old one cannot approve what they have not seen. */
+    /** Which edit was the last and what became of it; changes whenever one is sent, replaced, withdrawn or decided. */
+    public String version(UUID accountId) {
+        return jdbc.sql("SELECT id || '-' || status FROM profile_revisions WHERE account_id = ? ORDER BY id DESC LIMIT 1").param(accountId)
+                .query(String.class).optional().orElse("0");
+    }
+
+    /** What the tutor changes starts from what they saw. If that is no longer so, a refused picture or the other tab's text would be sent unseen. */
+    private void requireSeen(UUID accountId, String seen) {
+        if (seen != null && !seen.equals(version(accountId))) {
+            throw new ApiException(HttpStatus.CONFLICT, "REVISION_CHANGED", "Bản sửa vừa được thay, thu hồi hoặc xử lý ở nơi khác. Hãy xem lại nội dung mới nhất");
+        }
+    }
+
+    /**
+     * Replaces the one waiting, under a new id: an admin who is reading the old one cannot approve what they have not seen.
+     * seen: the version the tutor started from; null is not checked.
+     */
     @Transactional
-    void send(UUID accountId, Content c) {
+    void send(UUID accountId, Content c, String seen) {
         if (store.lock(accountId) != Status.APPROVED) {
             throw new ApiException(HttpStatus.CONFLICT, "PROFILE_NOT_APPROVED", "Hồ sơ chưa được duyệt: sửa trực tiếp trong hồ sơ giảng dạy");
         }
+        requireSeen(accountId, seen);
         photos.requireOwn(accountId, c.avatarId(), c.coverId());
         if (c.equals(store.find(accountId).orElseThrow().content())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "NO_CHANGES", "Nội dung giống bản đang công khai");
@@ -58,8 +75,9 @@ public class Revisions {
     }
 
     @Transactional
-    void withdraw(UUID accountId) {
+    void withdraw(UUID accountId, String seen) {
         store.lock(accountId);
+        requireSeen(accountId, seen);
         if (close(accountId) == 0) throw new ApiException(HttpStatus.CONFLICT, "INVALID_STATUS", "Không có bản sửa nào đang chờ duyệt");
         photos.deleteUnused(accountId);
     }
