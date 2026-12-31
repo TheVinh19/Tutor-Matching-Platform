@@ -7,12 +7,13 @@ import { ChevronDown, ChevronLeft, ExternalLink, X } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Empty, ErrorBox, PageTitle, ReasonAction, Skeleton, StatusBadge, useAction } from "@/components/common";
-import { EVIDENCE_LABEL, MODE_LABEL, PROFILE_STATUS, REVIEW_STATUS } from "@/config/labels";
+import { EVIDENCE_LABEL, LANGUAGE_LABEL, MODE_LABEL, PROFILE_STATUS, REVIEW_STATUS } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtDateTime } from "@/lib/api";
 import { useCatalog } from "@/features/tutors/catalog";
+import { photoSrc } from "@/features/tutors/profile-parts";
 import { groupSubjects, rank2Gaps, reviewBySubject } from "@/features/tutors/subject-groups";
-import type { EvidenceKind, HistoryEntry, ItemDecision, ProfileExtras, ReviewStatus, TutorProfile, TutorVideo } from "@/types/api";
+import type { EvidenceKind, HistoryEntry, ItemDecision, ProfileContent, ProfileExtras, ProfileRevision, ReviewStatus, TutorProfile, TutorVideo } from "@/types/api";
 
 type Names = ReturnType<typeof useCatalog>;
 type Post = (path: string, body?: unknown) => Promise<void>;
@@ -36,9 +37,10 @@ function jump(id: string) {
 /** /admin/profiles/[id]: one tutor, reviewed subject by subject; the decision on the whole profile comes last. */
 export function ProfileReviewDetail({ id }: { id: string }) {
   const back = useSearchParams().toString();
-  const detail = useLoad<{ profile: TutorProfile; history: HistoryEntry[] }>(`/v1/tutors/admin/profiles/${id}`);
+  const detail = useLoad<{ profile: TutorProfile; history: HistoryEntry[]; revision: ProfileRevision | null }>(`/v1/tutors/admin/profiles/${id}`);
   const extras = useLoad<ProfileExtras>(`/v1/tutors/admin/profiles/${id}/extras`);
   const names = useCatalog();
+  const approving = useAction();
   const reload = async () => { await Promise.all([detail.reload(), extras.reload()]); };
   // Reloads after a refusal too: it usually means someone changed the item meanwhile.
   const post: Post = async (path, body) => {
@@ -62,13 +64,21 @@ export function ProfileReviewDetail({ id }: { id: string }) {
         <>
           <PageTitle title={p.fullName} description={`${MODE_LABEL[p.teachingMode]} · Hạng ${p.rank} · gửi hồ sơ ${fmtDateTime(p.submittedAt)}`}><StatusBadge value={PROFILE_STATUS[p.status]} /></PageTitle>
           <div className="grid gap-6">
+            {detail.data!.revision && <RevisionReview now={p} revision={detail.data!.revision} post={post} approving={approving} />}
+            {/* Outside the card: it goes away when the tutor has withdrawn the edit meanwhile. */}
+            {approving.error && <ErrorBox error={approving.error} />}
             <Card>
-              <CardHeader><CardTitle>Thông tin gia sư tự khai</CardTitle></CardHeader>
+              <CardHeader><CardTitle>Thông tin gia sư tự khai{p.status === "APPROVED" && " (đang công khai)"}</CardTitle></CardHeader>
               <CardContent className="grid gap-2">
+                {(p.avatarId || p.coverId) && <Pictures content={p} />}
                 <p className="whitespace-pre-line"><span className="text-muted-foreground">Giới thiệu:</span> {p.bio || "—"}</p>
                 <p className="whitespace-pre-line"><span className="text-muted-foreground">Kinh nghiệm:</span> {p.experience || "—"}</p>
+                {p.education && <p className="whitespace-pre-line"><span className="text-muted-foreground">Học vấn:</span> {p.education}</p>}
+                {p.teachingMethod && <p className="whitespace-pre-line"><span className="text-muted-foreground">Phương pháp giảng dạy:</span> {p.teachingMethod}</p>}
+                {p.languages.length > 0 && <p><span className="text-muted-foreground">Ngôn ngữ:</span> {p.languages.map((l) => LANGUAGE_LABEL[l]).join(", ")}</p>}
                 {p.areaCodes.length > 0 && <p><span className="text-muted-foreground">Địa bàn:</span> {p.areaCodes.map(names.area).join("; ")}</p>}
                 {p.rejectReason && <p><span className="text-muted-foreground">Lý do từ chối:</span> {p.rejectReason}</p>}
+                <ItemHistory accountId={p.accountId} type="REVISION" label="Lịch sử bản sửa" />
               </CardContent>
             </Card>
 
@@ -97,6 +107,49 @@ export function ProfileReviewDetail({ id }: { id: string }) {
         </>
       )}
     </>
+  );
+}
+
+const FIELDS = [["fullName", "Họ tên"], ["bio", "Giới thiệu"], ["education", "Học vấn"], ["experience", "Kinh nghiệm"], ["teachingMethod", "Phương pháp giảng dạy"]] as const;
+
+function Pictures({ content: c }: { content: ProfileContent }) {
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      {c.avatarId ? <img src={photoSrc(c.avatarId)!} alt="Ảnh đại diện" className="size-20 rounded-full object-cover" /> : <span className="text-sm text-muted-foreground">Không có ảnh đại diện</span>}
+      {c.coverId ? <img src={photoSrc(c.coverId)!} alt="Ảnh bìa" className="aspect-3/1 w-60 max-w-full rounded-lg object-cover" /> : <span className="text-sm text-muted-foreground">Không có ảnh bìa riêng</span>}
+    </div>
+  );
+}
+
+/** An edit of an approved profile, next to what is public now: only what differs. The decision names this very edit, so one sent meanwhile is not approved unseen. */
+function RevisionReview({ now, revision: { id, createdAt, content }, post, approving: { pending, run } }: { now: TutorProfile; revision: ProfileRevision; post: Post; approving: ReturnType<typeof useAction> }) {
+  const changed = FIELDS.filter(([key]) => now[key] !== content[key]);
+  const pictures = now.avatarId !== content.avatarId || now.coverId !== content.coverId;
+  const side = (title: string, body: React.ReactNode, isNew?: boolean) => (
+    <div className={isNew ? "grid min-w-0 content-start gap-1 rounded-lg bg-success-soft p-3" : "grid min-w-0 content-start gap-1 rounded-lg bg-muted p-3"}>
+      <p className="text-xs font-semibold text-muted-foreground">{title}</p>
+      <div className="wrap-anywhere whitespace-pre-line">{body}</div>
+    </div>
+  );
+  const row = (label: string, before: React.ReactNode, after: React.ReactNode) => (
+    <section key={label} className="grid gap-1.5">
+      <h3 className="font-medium text-heading">{label}</h3>
+      <div className="grid gap-2 md:grid-cols-2">{side("Đang công khai", before)}{side("Bản sửa", after, true)}</div>
+    </section>
+  );
+  return (
+    <Card className="ring-warning/50">
+      <CardHeader><CardTitle><h2 className="text-xl font-semibold text-heading">Bản sửa hồ sơ chờ duyệt</h2></CardTitle></CardHeader>
+      <CardContent className="grid gap-4 text-sm">
+        <p className="text-muted-foreground">Gửi {fmtDateTime(createdAt)}. Chỉ hiện các phần thay đổi. Trang công khai giữ bản cũ tới khi duyệt.</p>
+        {pictures && row("Ảnh", <Pictures content={now} />, <Pictures content={content} />)}
+        {changed.map(([key, label]) => row(label, now[key] || "Để trống", content[key] || "Để trống"))}
+        <div className="flex flex-wrap items-center gap-2">
+          <Button disabled={pending} onClick={() => void run(() => post(`revisions/${id}/approve`))}>{pending ? "Đang duyệt…" : "Duyệt bản sửa"}</Button>
+          <ReasonAction label="Từ chối bản sửa" variant="destructive" placeholder="Cần sửa gì (gia sư sẽ thấy)" onSubmit={(reason) => post(`revisions/${id}/reject`, { reason })} />
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -292,14 +345,14 @@ function PreviewDialog({ preview: { label, title, url, video }, what, blocked, a
   );
 }
 
-/** Past decisions on one item: who, when and why. Loaded when opened. */
-function ItemHistory({ accountId, type, id }: { accountId: string; type: ItemDecision["itemType"]; id: string }) {
+/** Past decisions on one item, or without an id on all of a type: who, when and why. Loaded when opened. */
+function ItemHistory({ accountId, type, id, label = "Lịch sử mục này" }: { accountId: string; type: ItemDecision["itemType"]; id?: string; label?: string }) {
   const [show, setShow] = useState(false);
   const { data, error } = useLoad<ItemDecision[]>(show ? `/v1/tutors/admin/profiles/${accountId}/decisions` : null);
-  const own = data?.filter((d) => d.itemType === type && d.itemId === id);
+  const own = data?.filter((d) => d.itemType === type && (id === undefined || d.itemId === id));
   return (
     <div className="grid gap-1 text-xs text-muted-foreground">
-      <button type="button" aria-expanded={show} className="w-fit hover:text-primary hover:underline" onClick={() => setShow(!show)}>{show ? "Ẩn lịch sử mục" : "Lịch sử mục này"}</button>
+      <button type="button" aria-expanded={show} className="w-fit hover:text-primary hover:underline" onClick={() => setShow(!show)}>{show ? "Ẩn lịch sử" : label}</button>
       {show && (
         <>
           <ErrorBox error={error} />

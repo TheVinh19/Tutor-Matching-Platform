@@ -162,8 +162,9 @@ Mỗi service là chủ database riêng. Không giả định transaction chung 
 | Người thuê | `/learner/schedule`, `/learner/sessions/[id]` | Thời khóa biểu theo tuần, ngày hoặc danh sách; Meet/liên hệ, yêu cầu đổi lịch, xác nhận/phản đối và báo sự cố. |
 | Người thuê | `/learner/payments`, `/learner/payments/[id]` | Giao dịch, QR cố định số tiền và theo dõi hoàn. |
 | Người thuê | `/learner/cases`, `/learner/cases/[id]`, `/learner/notifications` | Vụ việc, bằng chứng, kháng nghị, quyết định và thông báo liên quan. |
-| Gia sư | `/tutor`, `/tutor/profile` | Tổng quan và khai/cập nhật hồ sơ. |
-| Gia sư | `/tutor/profile/subjects`, `/tutor/profile/evidence`, `/tutor/profile/videos` | Môn/cấp học, minh chứng và video cần xét duyệt. |
+| Gia sư | `/tutor` | Tổng quan. |
+| Gia sư | `/tutor/profile`, `/tutor/profile/edit` | Hồ sơ cá nhân: xem, sửa cách dạy (có hiệu lực ngay), tài khoản, nhận tiền. Tên, giới thiệu, học vấn, phương pháp và ảnh sửa ở trang `edit`; hồ sơ đã duyệt thì bản sửa chờ admin duyệt. |
+| Gia sư | `/tutor/teaching-profile` (`?muc=thong-tin\|mon-day\|minh-chung\|kiem-tra`) | Hồ sơ giảng dạy: môn/cấp học, minh chứng và video cần xét duyệt. |
 | Gia sư | `/tutor/availability` | Khai/sửa phần lịch còn trống. |
 | Gia sư | `/tutor/connections`, `/tutor/connections/[id]` | Kết nối và trao đổi. |
 | Gia sư | `/tutor/plans`, `/tutor/plans/[id]`, `/tutor/periods`, `/tutor/periods/[id]` | Lập/gửi kế hoạch, gia hạn và theo dõi nghĩa vụ. |

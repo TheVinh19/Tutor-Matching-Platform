@@ -5,7 +5,7 @@ import { StatusBadge } from "@/components/common";
 import { buttonVariants } from "@/components/ui/button";
 import { MODE_LABEL, planLabel } from "@/config/labels";
 import { useCatalog } from "@/features/tutors/catalog";
-import { fmtClock, fmtDate, fmtDateTime } from "@/lib/api";
+import { fmtClock, fmtDate, fmtDateTime, mediaSrc } from "@/lib/api";
 import { fmtShift } from "@/lib/demo-time";
 import { cn } from "@/lib/utils";
 import { dayOf, shortDate } from "@/lib/week";
@@ -18,7 +18,7 @@ export const COURSE_COLOR: Record<number, { bar: string; soft: string }> = {
   1: { bar: "bg-course-1", soft: "bg-course-1-soft" }, 2: { bar: "bg-course-2", soft: "bg-course-2-soft" }, 3: { bar: "bg-course-3", soft: "bg-course-3-soft" },
   4: { bar: "bg-course-4", soft: "bg-course-4-soft" }, 5: { bar: "bg-course-5", soft: "bg-course-5-soft" }, 6: { bar: "bg-course-6", soft: "bg-course-6-soft" },
 };
-export const avatarSrc = (p: PlanCard) => (p.partner.avatarUrl ? `/bff${p.partner.avatarUrl}` : null);
+export const avatarSrc = (p: PlanCard) => mediaSrc(p.partner.avatarUrl);
 const baseOf = (role: Role) => (role === "TUTOR" ? "/tutor" : "/learner");
 
 /** One course at its current period. The button leads to that period, where everything can be done. */

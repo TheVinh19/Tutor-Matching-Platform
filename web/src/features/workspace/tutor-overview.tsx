@@ -80,7 +80,7 @@ function ProfileCard({ status, reason }: { status: ProfileStatus | "NONE"; reaso
       <CardContent className="grid justify-items-start gap-3 text-sm">
         <p>{PROFILE_TEXT[status]}</p>
         {status === "REJECTED" && reason && <p>Lý do: {reason}</p>}
-        <Link href="/tutor/profile" className={buttonVariants({ size: "sm" })}>{status === "NONE" ? "Tạo hồ sơ" : status === "PENDING" ? "Xem hồ sơ" : "Sửa hồ sơ"}</Link>
+        <Link href="/tutor/teaching-profile" className={buttonVariants({ size: "sm" })}>{status === "NONE" ? "Tạo hồ sơ" : status === "PENDING" ? "Xem hồ sơ" : "Sửa hồ sơ"}</Link>
       </CardContent>
     </Card>
   );

@@ -1,23 +1,21 @@
 "use client";
 import { useState } from "react";
-import Link from "next/link";
 import { Camera, ImageIcon } from "lucide-react";
-import { ErrorBox, Skeleton, useAction } from "@/components/common";
+import { ErrorBox, Skeleton } from "@/components/common";
+import { CoverChoice } from "@/components/cover-choice";
 import { PhotoPicker } from "@/components/photo-picker";
-import { COVERS, ProfileHeader } from "@/components/profile-header";
-import { Button, buttonVariants } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ProfileHeader } from "@/components/profile-header";
+import { Button } from "@/components/ui/button";
 import { UrlTabs } from "@/components/url-tabs";
 import { AiConsentCard } from "@/features/ai/ai-consent";
-import { AccountInfo } from "@/features/identity/account-info";
+import { AccountInfo, PasswordCard } from "@/features/identity/account-info";
 import { EditProfile, LearnerAbout } from "@/features/identity/learner-about";
 import { LearnerStudy } from "@/features/identity/learner-study";
 import { avatarOf, coverOf, reloadMe, useMe } from "@/features/identity/use-me";
 import { RefundAccount } from "@/features/payments/refund-account";
 import { useLoad } from "@/hooks/use-load";
 import { api, upload } from "@/lib/api";
-import { cn } from "@/lib/utils";
-import type { CoverPreset, LearnerInfo, Me } from "@/types/api";
+import type { LearnerInfo, Me } from "@/types/api";
 
 /** /learner/profile: the account holder, who may be a parent renting a tutor for a child. To read first; editing opens a dialog. */
 export function LearnerProfile() {
@@ -65,7 +63,7 @@ function Profile({ me, info, reload }: { me: Me; info: LearnerInfo; reload: () =
       <PhotoPicker title="Ảnh đại diện" width={512} height={512} round open={open === "avatar"} onClose={close}
         onSave={savePhoto("avatar")} onRemove={me.avatarId ? removePhoto("avatar") : undefined} />
       <PhotoPicker title="Ảnh bìa" width={1500} height={500} open={open === "cover"} onClose={close} onSave={savePhoto("cover")} onRemove={me.coverId ? removePhoto("cover") : undefined}>
-        <Covers me={me} choose={async (coverPreset) => {
+        <CoverChoice current={me.coverId ? null : me.coverPreset ?? "cover-1"} title="Hoặc chọn một mẫu có sẵn" choose={async (coverPreset) => {
           await api("/v1/identity/me/learner-profile", { method: "PUT", body: { ...info, coverPreset } });
           if (me.coverId) await removePhoto("cover")();
           await reload();
@@ -73,35 +71,5 @@ function Profile({ me, info, reload }: { me: Me; info: LearnerInfo; reload: () =
         }} />
       </PhotoPicker>
     </div>
-  );
-}
-
-function Covers({ me, choose }: { me: Me; choose: (preset: CoverPreset) => Promise<void> }) {
-  const { pending, error, run } = useAction();
-  const current = me.coverId ? null : me.coverPreset ?? "cover-1";
-  return (
-    <div className="grid gap-2">
-      <p className="text-sm font-medium">Hoặc chọn một mẫu có sẵn</p>
-      <div className="grid grid-cols-2 gap-2">
-        {(Object.keys(COVERS) as CoverPreset[]).map((id) => (
-          <button key={id} type="button" disabled={pending} aria-label={`Mẫu ${COVERS[id][0]}`} aria-pressed={id === current} onClick={() => void run(() => choose(id))}
-            className={cn("h-16 rounded-lg ring-1 ring-border outline-none hover:ring-primary/50 focus-visible:ring-3 focus-visible:ring-ring aria-pressed:ring-2 aria-pressed:ring-primary", COVERS[id][1])} />
-        ))}
-      </div>
-      <ErrorBox error={error} />
-    </div>
-  );
-}
-
-/** There is no way to change it while signed in yet, so this leads to the code by email. */
-function PasswordCard() {
-  return (
-    <Card>
-      <CardHeader><CardTitle>Mật khẩu</CardTitle></CardHeader>
-      <CardContent className="grid gap-3">
-        <p className="text-sm text-muted-foreground">Lumi gửi mã đến email của bạn để đặt mật khẩu mới.</p>
-        <Link href="/forgot-password" className={buttonVariants({ variant: "outline", className: "w-fit" })}>Đổi mật khẩu</Link>
-      </CardContent>
-    </Card>
   );
 }

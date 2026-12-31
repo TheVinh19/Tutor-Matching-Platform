@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
+import Link from "next/link";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { ErrorBox, Field, useAction } from "@/components/common";
@@ -41,6 +42,19 @@ export function AccountInfo({ me, reload }: { me: Me; reload: () => Promise<void
           <dd className="break-all">{me.email ?? "Chưa có"}</dd>
           <dd className="text-xs text-muted-foreground">Dùng để đăng nhập và nhận mã xác minh nên chưa đổi được.</dd>
         </dl>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** There is no way to change it while signed in yet, so this leads to the code by email. */
+export function PasswordCard() {
+  return (
+    <Card>
+      <CardHeader><CardTitle>Mật khẩu</CardTitle></CardHeader>
+      <CardContent className="grid gap-3">
+        <p className="text-sm text-muted-foreground">Lumi gửi mã đến email của bạn để đặt mật khẩu mới.</p>
+        <Link href="/forgot-password" className={buttonVariants({ variant: "outline", className: "w-fit" })}>Đổi mật khẩu</Link>
       </CardContent>
     </Card>
   );

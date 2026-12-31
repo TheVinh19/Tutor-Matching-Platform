@@ -50,7 +50,8 @@ class ProfileExtrasController {
 
     record Video(UUID id, UUID accountId, String url, String title, String subjectCode, String levelCode, String status, String rejectReason, OffsetDateTime reviewedAt, OffsetDateTime createdAt) {}
     record SubjectItem(UUID accountId, String subjectCode, String levelCode, String status, String rejectReason) {}
-    record Extras(List<Video> videos, List<SubjectItem> subjects, List<Evidence> evidence) {}
+    /** pendingRevision: an edit of the profile itself waits too, see {@link Revisions}. */
+    record Extras(List<Video> videos, List<SubjectItem> subjects, List<Evidence> evidence, boolean pendingRevision) {}
     /** itemId: evidence id, video id, or subject code. */
     record ItemDecision(String itemType, String itemId, String status, String reason, String actorEmail, OffsetDateTime createdAt) {}
     record ReviewState(String status, boolean entryRank2) {}
@@ -270,7 +271,8 @@ class ProfileExtrasController {
     private Extras extras(UUID accountId) {
         return new Extras(jdbc.sql(VIDEO + " WHERE account_id = ? ORDER BY created_at").param(accountId).query(Video.class).list(),
                 jdbc.sql(SUBJECT + " WHERE account_id = ? ORDER BY subject_code, level_code").param(accountId).query(SubjectItem.class).list(),
-                store.evidence(accountId));
+                store.evidence(accountId),
+                jdbc.sql("SELECT EXISTS (SELECT 1 FROM profile_revisions WHERE account_id = ? AND status = 'PENDING')").param(accountId).query(Boolean.class).single());
     }
 
     /** replaced: the video being replaced, null when adding. */

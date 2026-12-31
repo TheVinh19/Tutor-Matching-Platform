@@ -78,7 +78,7 @@ Identity gửi thư sau khi giao dịch đã commit qua `POST /api/v1/notificati
 | GET | `/api/v1/tutors/internal/profiles/{id}` | SERVICE | trạng thái duyệt, hình thức, Hạng, môn/cấp |
 | GET | `/api/v1/tutors/internal/cards?ids=` | SERVICE | `[{accountId,fullName,rank,avatarUrl}]` để booking hiện tên và ảnh trong danh sách (`avatarUrl` chỉ khi hồ sơ APPROVED), kể cả hồ sơ chưa hoặc không còn được duyệt; bỏ id không có; tối đa 100 id (`400 TOO_MANY_IDS`) |
 
-| GET | `/api/v1/tutors/me/extras` | TUTOR | `{videos,subjects,evidence}`, mỗi mục có `status` và `rejectReason` (giữ lý do lần trước khi gửi lại) (admin: `/admin/profiles/{id}/extras`) |
+| GET | `/api/v1/tutors/me/extras` | TUTOR | `{videos,subjects,evidence,pendingRevision}`, mỗi mục có `status` và `rejectReason` (giữ lý do lần trước khi gửi lại) (admin: `/admin/profiles/{id}/extras`) |
 | POST | `/api/v1/tutors/me/videos` | TUTOR | `{url,title,subjectCode,levelCode}` link YouTube; môn/cấp phải đã khai (`400 SUBJECT_NOT_DECLARED`); tối đa 3 chưa bị từ chối (`409 VIDEO_LIMIT`). `PUT .../{id}` sửa hoặc thay video, luôn về chờ duyệt (`409 INVALID_STATUS` nếu video đang được admin duyệt) |
 | POST | `/api/v1/tutors/me/subjects` | TUTOR (hồ sơ APPROVED) | `{subjectCode,levelCode}` → chờ duyệt riêng; được duyệt ngay nếu đã có cấp cao hơn của môn (`409 SUBJECT_EXISTS`) |
 | POST | `/api/v1/tutors/me/evidence` | TUTOR | `{kind: DEGREE\|EXPERIENCE, title, url, note?, subjectCodes[]}`; chỉ `title` được công khai. `PUT .../{id}` gửi lại minh chứng bị yêu cầu sửa |

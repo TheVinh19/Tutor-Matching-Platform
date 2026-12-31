@@ -11,6 +11,9 @@ export const COVERS: Record<CoverPreset, [label: string, className: string]> = {
   "cover-4": ["Xanh đậm", "bg-linear-to-r from-navy to-info"],
 };
 
+/** What a tutor who chose none has, on their own page and on the public one. */
+export const TUTOR_COVER: CoverPreset = "cover-4";
+
 /**
  * Top of a person's own profile page: who it is, then badges. The name is the page's h1; title stands in while there is no name.
  * cover: shows the band above, an uploaded picture before a ready-made one. avatarAction, coverAction, action: the buttons to change them.

@@ -8,12 +8,24 @@ export type Catalog = {
 };
 
 export type ProfileStatus = "DRAFT" | "PENDING" | "APPROVED" | "REJECTED";
-export type TutorProfile = {
-  accountId: string; fullName: string; bio: string; experience: string; teachingMode: Mode; rank: number;
-  status: ProfileStatus; rejectReason: string | null; submittedAt: string | null; reviewedAt: string | null;
-  subjects: SubjectLevel[]; areaCodes: string[];
+export type Language = "VI" | "EN" | "ZH" | "JA" | "KO" | "FR" | "DE";
+/** The part an admin approves as a whole. */
+export type ProfileContent = {
+  fullName: string; bio: string; experience: string; education: string; teachingMethod: string; avatarId: string | null; coverId: string | null;
 };
+/** The part an approved tutor may change at once. */
+export type TeachingSettings = { teachingMode: Mode; areaCodes: string[]; languages: Language[]; coverPreset: CoverPreset | null };
+export type TutorProfile = ProfileContent & TeachingSettings & {
+  accountId: string; rank: number; status: ProfileStatus; rejectReason: string | null; submittedAt: string | null; reviewedAt: string | null;
+  subjects: SubjectLevel[];
+};
+export type ProfileRevision = { id: number; status: "PENDING" | "REJECTED"; rejectReason: string | null; createdAt: string; reviewedAt: string | null; content: ProfileContent };
+/** publicVisible: learners can open the page. revision: an edit that waits, or the last one if the admin sent it back. */
+export type MyTutorProfile = TutorProfile & { publicVisible: boolean; revision: ProfileRevision | null };
 export type PublicTutor = Pick<TutorProfile, "accountId" | "fullName" | "bio" | "experience" | "teachingMode" | "rank" | "subjects" | "areaCodes"> & {
+  avatarUrl: string | null;
+  /** Only on the profile endpoint, like everything below. */
+  coverUrl?: string | null; coverPreset?: CoverPreset | null; education?: string; teachingMethod?: string; languages?: Language[];
   /** Only on the profile endpoint, not in search results. completionRate null = no data yet. */
   taughtSessions?: number; completionRate?: number | null; tutorFaultFailed?: number;
   /** Approved videos (subject null on old ones) and checked evidence; newcomer = within 30 days of the first approval. */
@@ -115,9 +127,9 @@ export type TutorEvidence = {
 };
 /** itemId: evidence id, video id, or subject code. actorEmail null on decisions made before it was recorded. */
 export type ItemDecision = {
-  itemType: "SUBJECT" | "EVIDENCE" | "VIDEO"; itemId: string; status: "APPROVED" | "REJECTED"; reason: string | null; actorEmail: string | null; createdAt: string;
+  itemType: "SUBJECT" | "EVIDENCE" | "VIDEO" | "REVISION"; itemId: string; status: "APPROVED" | "REJECTED"; reason: string | null; actorEmail: string | null; createdAt: string;
 };
-export type ProfileExtras = { videos: TutorVideo[]; subjects: SubjectItem[]; evidence: TutorEvidence[] };
+export type ProfileExtras = { videos: TutorVideo[]; subjects: SubjectItem[]; evidence: TutorEvidence[]; /** An edit of the profile itself waits too. */ pendingRevision: boolean };
 export type Session = {
   id: string; planId: string; tutorId: string; learnerId: string; startAt: string; endAt: string; status: SessionStatus;
   meetLink: string | null; cancelReason: string | null; cancelledBy: string | null; cancelledAt: string | null;

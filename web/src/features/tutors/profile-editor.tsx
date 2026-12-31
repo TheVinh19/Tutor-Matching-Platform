@@ -1,108 +1,62 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Tabs } from "@base-ui/react/tabs";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { ErrorBox, Field, NativeSelect, Skeleton, StatusBadge, useAction } from "@/components/common";
-import { ProfileHeader } from "@/components/profile-header";
-import { MODE_LABEL, PROFILE_STATUS, RANK_LABEL, REVIEW_STATUS } from "@/config/labels";
+import { ErrorBox, Field, NativeSelect, PageTitle, Skeleton, StatusBadge, useAction } from "@/components/common";
+import { LANGUAGE_LABEL, MODE_LABEL, PROFILE_STATUS, RANK_LABEL, REVIEW_STATUS } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { api } from "@/lib/api";
-import { AiConsentCard } from "@/features/ai/ai-consent";
-import { AccountInfo } from "@/features/identity/account-info";
-import { PayoutAccount } from "@/features/payments/payout-account";
 import { useCatalog } from "@/features/tutors/catalog";
 import { EvidenceSection, SubjectResults, VideoSection } from "@/features/tutors/profile-extras";
 import { firstStep, isLocked, STEPS, stepNotes, type StepId, type StepNote } from "@/features/tutors/profile-steps";
 import { groupSubjects, subjectKey as key } from "@/features/tutors/subject-groups";
+import { AreaPicker, LanguagePicker, ModeSelect } from "@/features/tutors/teaching-fields";
 import { cn } from "@/lib/utils";
-import type { Income, Me, Mode, ProfileExtras, SubjectLevel, TutorProfile } from "@/types/api";
+import type { Mode, MyTutorProfile, ProfileExtras, SubjectLevel, TutorProfile } from "@/types/api";
 
-const NO_EXTRAS: ProfileExtras = { videos: [], subjects: [], evidence: [] };
+const NO_EXTRAS: ProfileExtras = { videos: [], subjects: [], evidence: [], pendingRevision: false };
 const TONE: Record<StepNote["tone"], string> = { fix: "text-destructive", todo: "text-warning", optional: "text-muted-foreground", done: "text-success" };
 
 const toForm = (p: TutorProfile | null) => ({
-  fullName: p?.fullName ?? "", bio: p?.bio ?? "", experience: p?.experience ?? "", teachingMode: p?.teachingMode ?? ("ONLINE" as Mode),
-  subjects: p?.subjects ?? [], areaCodes: p?.areaCodes ?? [],
+  fullName: p?.fullName ?? "", bio: p?.bio ?? "", experience: p?.experience ?? "", education: p?.education ?? "", teachingMethod: p?.teachingMethod ?? "",
+  teachingMode: p?.teachingMode ?? ("ONLINE" as Mode), subjects: p?.subjects ?? [], areaCodes: p?.areaCodes ?? [], languages: p?.languages ?? [],
+  // Chosen on the personal page; sent along, because saving replaces the whole profile.
+  avatarId: p?.avatarId ?? null, coverId: p?.coverId ?? null, coverPreset: p?.coverPreset ?? null,
 });
 type Form = ReturnType<typeof toForm>;
 const subjectSet = (subjects: SubjectLevel[]) => subjects.map(key).sort().join();
 /** Same string = nothing to save. The server trims texts and reorders the lists. */
-const snapshot = (f: Form) => JSON.stringify([f.fullName.trim(), f.bio.trim(), f.experience.trim(), f.teachingMode, subjectSet(f.subjects), [...f.areaCodes].sort()]);
+const snapshot = (f: Form) => JSON.stringify([f.fullName.trim(), f.bio.trim(), f.experience.trim(), f.education.trim(), f.teachingMethod.trim(), f.teachingMode, subjectSet(f.subjects),
+  [...f.areaCodes].sort(), [...f.languages].sort()]);
 
-const TABS = [{ id: "day-hoc", title: "Hồ sơ dạy học" }, { id: "lien-he", title: "Liên hệ" }, { id: "nhan-tien", title: "Nhận tiền" }] as const;
-type TabId = (typeof TABS)[number]["id"];
-
-/** /tutor/profile. The tab is in the URL (?tab=...). A tab loads when first opened, then stays mounted, so nothing typed is lost. */
+/** /tutor/teaching-profile: what a tutor declares to be allowed to teach, and how the review of it goes. */
 export function ProfileEditor() {
-  const profile = useLoad<TutorProfile>("/v1/tutors/me/profile");
+  const profile = useLoad<MyTutorProfile>("/v1/tutors/me/profile");
   const extras = useLoad<ProfileExtras>("/v1/tutors/me/extras");
   // 404 just means "no profile yet": start with an empty form.
   const failure = [profile.error, extras.error].find((e) => e && e.code !== "PROFILE_NOT_FOUND") ?? null;
   const reload = async () => { await Promise.all([profile.reload(), extras.reload()]); };
   const ready = [profile, extras].every((x) => x.data || x.error?.code === "PROFILE_NOT_FOUND");
-
-  const params = useSearchParams();
-  const wanted = params.get("tab");
-  const tab: TabId = TABS.find((t) => t.id === wanted)?.id ?? "day-hoc";
-  const [opened, setOpened] = useState<TabId[]>([tab]);
-  if (!opened.includes(tab)) setOpened([...opened, tab]);
-  // Keeps ?muc, so coming back shows the same section.
-  const openTab = (id: TabId) => {
-    const next = new URLSearchParams(params);
-    next.set("tab", id);
-    window.history.pushState(null, "", `?${next}`);
-  };
-
   return (
-    <Tabs.Root value={tab} onValueChange={(id) => openTab(id as TabId)} className="grid gap-4">
-      <ProfileHeader name={profile.data?.fullName} title="Hồ sơ gia sư" description={profile.data?.status === "APPROVED" ? "Hồ sơ gia sư" : "Admin duyệt hồ sơ trước khi bạn xuất hiện trong tìm kiếm và nhận học viên."}>
+    <>
+      <PageTitle title="Hồ sơ giảng dạy" description="Môn dạy, minh chứng và video. Admin duyệt trước khi bạn xuất hiện trong tìm kiếm và nhận học viên.">
         {profile.data && (
           <>
             <StatusBadge value={PROFILE_STATUS[profile.data.status]} />
             {profile.data.status === "APPROVED" && <Badge variant="outline">{RANK_LABEL[profile.data.rank]}</Badge>}
           </>
         )}
-      </ProfileHeader>
-      <Tabs.List className="flex gap-1 overflow-x-auto border-b">
-        {TABS.map((t) => (
-          <Tabs.Tab key={t.id} value={t.id}
-            className="-mb-px h-10 shrink-0 border-b-2 border-transparent px-3 text-sm font-medium text-muted-foreground outline-none hover:text-heading focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-active:border-primary data-active:text-primary">
-            {t.title}
-          </Tabs.Tab>
-        ))}
-      </Tabs.List>
-      <Tabs.Panel value="day-hoc" keepMounted className="outline-none">
-        {failure && <div className="mb-4"><ErrorBox error={failure} onRetry={() => void reload()} /></div>}
-        {ready ? <ProfileSections profile={profile.data} extras={extras.data ?? NO_EXTRAS} reload={reload} /> : !failure && <Loading />}
-      </Tabs.Panel>
-      <Tabs.Panel value="lien-he" keepMounted className="outline-none">{opened.includes("lien-he") && <ContactTab />}</Tabs.Panel>
-      <Tabs.Panel value="nhan-tien" keepMounted className="outline-none">{opened.includes("nhan-tien") && <PayoutTab />}</Tabs.Panel>
-    </Tabs.Root>
-  );
-}
-
-function Loading() {
-  return <div role="status"><span className="sr-only">Đang tải…</span><Skeleton className="h-60" /></div>;
-}
-
-function ContactTab() {
-  const { data, error, reload } = useLoad<Me>("/v1/identity/me");
-  return <div className="grid gap-4"><ErrorBox error={error} onRetry={() => void reload()} />{data ? <><AccountInfo me={data} reload={reload} /><AiConsentCard role="TUTOR" /></> : !error && <Loading />}</div>;
-}
-
-function PayoutTab() {
-  const { data, error, reload } = useLoad<Income>("/v1/payments/tutor/income");
-  return (
-    <div className="grid gap-4">
-      <ErrorBox error={error} onRetry={() => void reload()} />
-      {data ? <PayoutAccount account={data.account} paypal={data.paypal} onSaved={reload} /> : !error && <Loading />}
-    </div>
+      </PageTitle>
+      {failure && <div className="mb-4"><ErrorBox error={failure} onRetry={() => void reload()} /></div>}
+      {ready ? <ProfileSections profile={profile.data} extras={extras.data ?? NO_EXTRAS} reload={reload} />
+        : !failure && <div role="status"><span className="sr-only">Đang tải…</span><Skeleton className="h-60" /></div>}
+    </>
   );
 }
 
@@ -152,7 +106,6 @@ function ProfileSections({ profile, extras, reload }: { profile: TutorProfile | 
 
   const set = (patch: Partial<Form>) => setForm({ ...form, ...patch });
   const toggleSubject = (s: SubjectLevel) => set({ subjects: form.subjects.some((x) => key(x) === key(s)) ? form.subjects.filter((x) => key(x) !== key(s)) : [...form.subjects, s] });
-  const toggleArea = (code: string) => set({ areaCodes: form.areaCodes.includes(code) ? form.areaCodes.filter((c) => c !== code) : [...form.areaCodes, code] });
   const putForm = async () => setForm(toForm(await api<TutorProfile>("/v1/tutors/me/profile", { method: "PUT", body: form })));
   /** Saves every profile field, then opens the given section. */
   const saveDraft = async (then?: StepId) => {
@@ -214,18 +167,21 @@ function ProfileSections({ profile, extras, reload }: { profile: TutorProfile | 
           </div>
         )}
         {profile?.status === "PENDING" && <p className="rounded-lg bg-accent p-3 text-sm">Hồ sơ đang chờ duyệt nên thông tin và môn tạm khóa. Bạn vẫn gửi thêm được minh chứng và video.</p>}
-        {profile?.status === "APPROVED" && <p className="rounded-lg bg-accent p-3 text-sm">Hồ sơ đã được duyệt nên thông tin cá nhân đã khóa. Bạn vẫn gửi thêm được môn, minh chứng và video.</p>}
+        {profile?.status === "APPROVED" && <p className="rounded-lg bg-accent p-3 text-sm">Hồ sơ đã được duyệt. Bạn vẫn gửi thêm được môn, minh chứng và video. Tên, giới thiệu, ảnh, hình thức và địa bàn sửa ở <Link href="/tutor/profile" className="font-medium text-primary hover:underline">Hồ sơ cá nhân</Link>.</p>}
 
-        {locked && (
+        {profile?.status === "PENDING" && (
           <Card>
             <CardHeader><CardTitle>Thông tin cá nhân</CardTitle></CardHeader>
             <CardContent>
               <dl className="grid gap-2">
                 <Row label="Họ tên">{form.fullName}</Row>
                 <Row label="Giới thiệu">{form.bio || "Chưa nhập"}</Row>
+                <Row label="Học vấn">{form.education || "Chưa nhập"}</Row>
                 <Row label="Kinh nghiệm">{form.experience || "Chưa nhập"}</Row>
+                <Row label="Phương pháp">{form.teachingMethod || "Chưa nhập"}</Row>
                 <Row label="Hình thức dạy">{MODE_LABEL[form.teachingMode]}</Row>
                 {form.teachingMode !== "ONLINE" && <Row label="Địa bàn">{form.areaCodes.map(names.area).join("; ") || "Chưa chọn"}</Row>}
+                <Row label="Ngôn ngữ">{form.languages.map((l) => LANGUAGE_LABEL[l]).join(", ") || "Chưa chọn"}</Row>
               </dl>
             </CardContent>
           </Card>
@@ -241,9 +197,16 @@ function ProfileSections({ profile, extras, reload }: { profile: TutorProfile | 
                 <Field label="Giới thiệu" optional hint="Học sinh đọc phần này đầu tiên: bạn dạy thế nào, hợp với ai.">
                   <Textarea maxLength={2000} value={form.bio} onChange={(e) => set({ bio: e.target.value })} />
                 </Field>
+                <Field label="Học vấn" optional hint="Trường, ngành, năm học hoặc năm tốt nghiệp.">
+                  <Textarea maxLength={1000} value={form.education} onChange={(e) => set({ education: e.target.value })} />
+                </Field>
                 <Field label="Kinh nghiệm" optional hint="Tự khai. Giấy tờ chứng minh gửi ở mục Minh chứng và video.">
                   <Textarea maxLength={2000} value={form.experience} onChange={(e) => set({ experience: e.target.value })} />
                 </Field>
+                <Field label="Phương pháp giảng dạy" optional hint="Một buổi học của bạn diễn ra thế nào.">
+                  <Textarea maxLength={2000} value={form.teachingMethod} onChange={(e) => set({ teachingMethod: e.target.value })} />
+                </Field>
+                <p className="text-xs text-muted-foreground">Ảnh đại diện và ảnh bìa thêm ở <Link href="/tutor/profile" className="font-medium text-primary hover:underline">Hồ sơ cá nhân</Link>, sau khi lưu nháp lần đầu.</p>
               </CardContent>
             </Card>
           </fieldset>
@@ -298,24 +261,10 @@ function ProfileSections({ profile, extras, reload }: { profile: TutorProfile | 
               <Card>
                 <CardContent className="grid gap-4">
                   <Field label="Hình thức dạy">
-                    <NativeSelect value={form.teachingMode} onChange={(e) => set({ teachingMode: e.target.value as Mode })}>
-                      {(Object.keys(MODE_LABEL) as Mode[]).map((m) => <option key={m} value={m}>{MODE_LABEL[m]}</option>)}
-                    </NativeSelect>
+                    <ModeSelect value={form.teachingMode} onChange={(teachingMode) => set({ teachingMode })} />
                   </Field>
-                  {form.teachingMode !== "ONLINE" && (
-                    <fieldset>
-                      <legend className="mb-1.5 text-sm font-medium">Địa bàn dạy trực tiếp <span className="font-normal text-muted-foreground">(tùy chọn)</span></legend>
-                      <p className="mb-2 text-xs text-muted-foreground">Nên chọn: học sinh lọc theo khu vực chỉ thấy gia sư có địa bàn đó.</p>
-                      <div className="grid gap-2 text-sm sm:grid-cols-2">
-                        {catalog?.areas.map((a) => (
-                          <label key={a.code} className="flex items-center gap-2">
-                            <input type="checkbox" className="size-4 accent-primary" checked={form.areaCodes.includes(a.code)} onChange={() => toggleArea(a.code)} />
-                            {a.name}, {a.province}
-                          </label>
-                        ))}
-                      </div>
-                    </fieldset>
-                  )}
+                  {form.teachingMode !== "ONLINE" && <AreaPicker catalog={catalog} value={form.areaCodes} onChange={(areaCodes) => set({ areaCodes })} />}
+                  <LanguagePicker value={form.languages} onChange={(languages) => set({ languages })} />
                 </CardContent>
               </Card>
             </fieldset>
@@ -397,7 +346,9 @@ function Summary({ form, extras, names, go }: {
           <dl className="grid gap-2">
             <Row label="Họ tên">{form.fullName.trim() || <Missing>Chưa nhập (bắt buộc)</Missing>}</Row>
             <Row label="Giới thiệu">{form.bio || "Chưa nhập"}</Row>
+            <Row label="Học vấn">{form.education || "Chưa nhập"}</Row>
             <Row label="Kinh nghiệm">{form.experience || "Chưa nhập"}</Row>
+            <Row label="Phương pháp">{form.teachingMethod || "Chưa nhập"}</Row>
           </dl>
         </CardContent>
       </Card>
@@ -412,6 +363,7 @@ function Summary({ form, extras, names, go }: {
             </Row>
             <Row label="Hình thức">{MODE_LABEL[form.teachingMode]}</Row>
             {form.teachingMode !== "ONLINE" && <Row label="Địa bàn">{form.areaCodes.map(names.area).join("; ") || "Chưa chọn"}</Row>}
+                <Row label="Ngôn ngữ">{form.languages.map((l) => LANGUAGE_LABEL[l]).join(", ") || "Chưa chọn"}</Row>
           </dl>
         </CardContent>
       </Card>

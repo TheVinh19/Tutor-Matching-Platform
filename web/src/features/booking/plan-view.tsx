@@ -13,7 +13,7 @@ import { UrlTabs } from "@/components/url-tabs";
 import { CLOSED_PLAN, planLabel, STARTED_PLAN } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { useNow } from "@/hooks/use-now";
-import { api, fmtDate } from "@/lib/api";
+import { api, fmtDate, mediaSrc } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { NextSessionCard, PendingActions, PlanProgress } from "@/features/booking/plan/plan-overview";
 import { PeriodsList } from "@/features/booking/plan/periods-list";
@@ -68,7 +68,7 @@ function Header({ data: { plan, partner, periods, sessions }, role, started }: {
           ← {started ? (role === "TUTOR" ? "Lớp học của tôi" : "Khóa học của tôi") : "Yêu cầu"}
         </Link>
         <div className="mt-2 flex items-start gap-3">
-          <Avatar name={partner?.learner?.studentName ?? partner?.name} src={partner?.avatarUrl && `/bff${partner.avatarUrl}`} className="size-12" />
+          <Avatar name={partner?.learner?.studentName ?? partner?.name} src={mediaSrc(partner?.avatarUrl)} className="size-12" />
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <h1 className="text-2xl font-semibold wrap-anywhere">{subjectLevel(plan)}</h1>

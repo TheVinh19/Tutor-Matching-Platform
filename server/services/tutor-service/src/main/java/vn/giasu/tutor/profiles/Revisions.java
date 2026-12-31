@@ -78,7 +78,7 @@ public class Revisions {
                 UPDATE profile_revisions SET status = ?, reject_reason = ?, reviewed_by = ?, reviewed_at = app_now()
                 WHERE id = ? AND status = 'PENDING' RETURNING *""")
                 .params(to, reason, TutorProfileController.id(admin), id).query(Revisions::row).optional()
-                .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "REVISION_CHANGED", "Bản sửa này đã được thay, thu hồi hoặc xử lý. Hãy tải lại để xem bản mới nhất"))
+                .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "REVISION_CHANGED", "Bản sửa này đã được thay, thu hồi hoặc xử lý. Hãy xem lại nội dung mới nhất"))
                 .content();
         if (reason == null) store.saveContent(accountId, content);
         photos.deleteUnused(accountId);

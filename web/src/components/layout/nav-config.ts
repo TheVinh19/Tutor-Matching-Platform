@@ -35,11 +35,12 @@ export const NAV: Record<Role, NavGroup[]> = {
       { href: "/tutor/income", label: "Thu nhập", icon: Banknote },
     ] },
     { title: "Phát triển", items: [
-      { href: "/tutor/profile", label: "Hồ sơ", icon: UserRound },
+      { href: "/tutor/teaching-profile", label: "Hồ sơ giảng dạy", icon: BadgeCheck },
       { href: "/tutor/rank", label: "EXP & Hạng", icon: Trophy },
       { href: "/tutor/reviews", label: "Nhận xét", icon: MessageSquareText },
     ] },
     { title: "Tài khoản", items: [
+      { href: "/tutor/profile", label: "Hồ sơ cá nhân", icon: UserRound },
       { href: "/tutor/notifications", label: "Thông báo", icon: Bell },
       { href: "/tutor/support", label: "Hỗ trợ", icon: LifeBuoy },
     ] },

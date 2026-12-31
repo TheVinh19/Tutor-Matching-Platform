@@ -3,10 +3,11 @@ import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { Dialog } from "@base-ui/react/dialog";
 import { Check, CircleCheck, X } from "lucide-react";
+import { Avatar } from "@/components/avatar";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { MODE_LABEL } from "@/config/labels";
-import { fmtDate } from "@/lib/api";
-import { cn, initials } from "@/lib/utils";
+import { fmtDate, mediaSrc } from "@/lib/api";
+import { cn } from "@/lib/utils";
 import type { PublicTutor } from "@/types/api";
 import type { Tuition } from "./fee";
 import { byDay, problem, slotText, type RequestFlow, type RequestState, type Step } from "./request-flow";
@@ -63,7 +64,7 @@ function Content({ tutor, names, tuition, state, flow }: Props) {
     <>
       <header className="grid shrink-0 gap-3 border-b px-4 py-3 md:px-6 md:py-4">
         <div className="flex items-center gap-3">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-accent font-bold text-primary" aria-hidden>{initials(tutor.fullName)}</span>
+          <Avatar name={tutor.fullName} src={mediaSrc(tutor.avatarUrl)} />
           <Dialog.Title className="min-w-0 flex-1">
             <span className="block text-xs text-muted-foreground">{text.about}</span>
             <span className="block truncate font-semibold text-heading">{tutor.fullName}</span>
