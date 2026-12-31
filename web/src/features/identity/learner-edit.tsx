@@ -4,7 +4,7 @@ import { EditDialog, EditField, type Editing } from "@/components/edit-dialog";
 import { MODE_LABEL } from "@/config/labels";
 import { basicsWrong } from "@/features/identity/basics";
 import { useCatalog } from "@/features/tutors/catalog";
-import { api } from "@/lib/api";
+import { api, partlySaved } from "@/lib/api";
 import { isoToday } from "@/lib/week";
 import type { LearnerInfo, Me } from "@/types/api";
 
@@ -132,8 +132,15 @@ export function EditForRequest({ me, info, open, onClose, onSaved }: Props) {
     <EditDialog title="Gia sư sẽ thấy về bạn" open={open} onClose={onClose} start={{ fullName: top.fullName, area: top.area, goal: info.goal ?? "", ...student }}
       check={(f) => basicsWrong({ ...top, ...f }, me, isoToday())}
       save={async ({ fullName, area, goal, ...f }) => {
-        await putTop({ ...top, fullName, area });
-        await putInfo(info, { area, goal, ...studentBody({ ...f, school }) });
+        const moved = fullName.trim() !== top.fullName || area.trim() !== top.area;
+        if (moved) await putTop({ ...top, fullName, area });
+        try {
+          await putInfo(info, { area, goal, ...studentBody({ ...f, school }) });
+        } catch (e) {
+          if (!moved) throw e;
+          await onSaved(); // the step behind shows what the tutor gets now, and the next try sends only the rest
+          throw partlySaved("Đã lưu họ tên và khu vực. Phần còn lại chưa lưu được: ", e);
+        }
         await onSaved();
       }}>
       {(e) => (

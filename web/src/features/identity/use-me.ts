@@ -7,7 +7,7 @@ type State = { me: Me | null; error: ApiError | null };
 const NOTHING: State = { me: null, error: null };
 
 // One copy for the whole page: the menu, the greeting and the profile show the same name, also right after it changes.
-// Signing in or out loads a new page, so it never outlives the account.
+// Signing in or out loads a new page. When another tab does it, the next request from here loads this page again (see setPageAccount).
 let state = NOTHING;
 let asked = false;
 const listeners = new Set<() => void>();

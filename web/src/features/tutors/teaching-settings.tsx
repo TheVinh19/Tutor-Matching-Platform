@@ -9,6 +9,7 @@ import { useCatalog } from "@/features/tutors/catalog";
 import { classesDropped, settingsOf, settingsRequest } from "@/features/tutors/profile-parts";
 import { groupSubjects } from "@/features/tutors/subject-groups";
 import { AreaPicker, ModeSelect } from "@/features/tutors/teaching-fields";
+import { useDraft } from "@/hooks/use-draft";
 import { useLoad } from "@/hooks/use-load";
 import { useNow } from "@/hooks/use-now";
 import { api, fmtMoney } from "@/lib/api";
@@ -77,7 +78,8 @@ function Checked({ subject }: { subject: (code: string) => string }) {
 }
 
 function SettingsForm({ profile, names, reload, onClose }: { profile: MyTutorProfile; names: ReturnType<typeof useCatalog>; reload: () => Promise<void>; onClose: () => void }) {
-  const [form, setForm] = useState(() => settingsOf(profile));
+  // Only what this form shows: the languages and the cover may be changed elsewhere on the page while it is open.
+  const [form, setForm] = useDraft({ teachingMode: profile.teachingMode, areaCodes: profile.areaCodes });
   const { pending, error, run } = useAction();
   const now = useNow();
   const changesMode = form.teachingMode !== profile.teachingMode;
@@ -86,9 +88,9 @@ function SettingsForm({ profile, names, reload, onClose }: { profile: MyTutorPro
   // Not known yet, or not to be had: the tutor must see the number before saving.
   const unknown = changesMode && form.teachingMode !== "FLEX" && !plans.data;
   const dropped = changesMode && plans.data ? classesDropped(plans.data, form.teachingMode, now) : 0;
-  const dirty = JSON.stringify(form) !== JSON.stringify(settingsOf(profile));
+  const dirty = JSON.stringify(form) !== JSON.stringify({ teachingMode: profile.teachingMode, areaCodes: profile.areaCodes });
   const save = () => run(async () => {
-    const { path, body } = settingsRequest(profile, form);
+    const { path, body } = settingsRequest(profile, { ...settingsOf(profile), ...form });
     await api(path, { method: "PUT", body });
     await reload();
     onClose();

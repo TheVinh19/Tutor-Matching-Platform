@@ -21,8 +21,8 @@ export type TutorProfile = ProfileContent & TeachingSettings & {
   subjects: SubjectLevel[];
 };
 export type ProfileRevision = { id: number; status: "PENDING" | "REJECTED"; rejectReason: string | null; createdAt: string; reviewedAt: string | null; content: ProfileContent };
-/** publicVisible: learners can open the page. revision: an edit that waits, or the last one if the admin sent it back. */
-export type MyTutorProfile = TutorProfile & { publicVisible: boolean; revision: ProfileRevision | null; stats: { taughtSessions: number; distinctLearners: number; reviewCount: number } };
+/** publicVisible: learners can open the page. revision: an edit that waits, or the last one if the admin sent it back. contentVersion: goes back with an edit, so the server notices one started from old content. */
+export type MyTutorProfile = TutorProfile & { publicVisible: boolean; revision: ProfileRevision | null; contentVersion: string; stats: { taughtSessions: number; distinctLearners: number; reviewCount: number } };
 export type PublicTutor = Pick<TutorProfile, "accountId" | "fullName" | "bio" | "experience" | "teachingMode" | "rank" | "subjects" | "areaCodes" | "headline"> & {
   avatarUrl: string | null;
   /** Only on the profile endpoint, like everything below. */

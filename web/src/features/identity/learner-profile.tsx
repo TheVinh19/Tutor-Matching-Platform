@@ -6,7 +6,7 @@ import { ErrorBox, Skeleton } from "@/components/common";
 import { CoverChoice } from "@/components/cover-choice";
 import { PhotoPicker } from "@/components/photo-picker";
 import { CameraButton, CoverButton, ProfileHeader, ProfileTag } from "@/components/profile-header";
-import { AddPrompt, Facts, PrivacyNote, ProfilePanel, ProfileSection, Prose } from "@/components/profile-section";
+import { AddPrompt, Facts, Locked, PrivacyNote, ProfilePanel, ProfileSection, Prose, StaleNotice } from "@/components/profile-section";
 import { useToast } from "@/components/toast";
 import { Button } from "@/components/ui/button";
 import { UrlTabs } from "@/components/url-tabs";
@@ -27,7 +27,7 @@ export function LearnerProfile() {
   const info = useLoad<LearnerInfo>("/v1/identity/me/learner-profile");
   const failed = error ?? info.error;
   const reload = async () => { await Promise.all([reloadMe(), info.reload()]); };
-  if (me && info.data) return <Profile me={me} info={info.data} reload={reload} />;
+  if (me && info.data) return <Profile me={me} info={info.data} reload={reload} stale={!!failed} />;
   const heading = <h1 className="sr-only">Hồ sơ cá nhân</h1>;
   return failed ? <>{heading}<ErrorBox error={failed} onRetry={() => void reload()} /></>
     : <div className="grid gap-4">{heading}<span role="status" className="sr-only">Đang tải hồ sơ…</span><Skeleton className="h-96" /><Skeleton className="h-60" /></div>;
@@ -46,7 +46,7 @@ const removePhoto = (kind: "avatar" | "cover") => async () => {
 
 type Dialog = "top" | "about" | "student" | "needs" | "avatar" | "cover";
 
-function Profile({ me, info, reload }: { me: Me; info: LearnerInfo; reload: () => Promise<void> }) {
+function Profile({ me, info, reload, stale }: { me: Me; info: LearnerInfo; reload: () => Promise<void>; stale: boolean }) {
   const [open, setOpen] = useState<Dialog | null>(null);
   const { toast, say } = useToast();
   const close = () => setOpen(null);
@@ -57,34 +57,37 @@ function Profile({ me, info, reload }: { me: Me; info: LearnerInfo; reload: () =
   const then = <A extends unknown[]>(action: (...a: A) => Promise<unknown>, words: string) => async (...a: A) => { await action(...a); say(words); };
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
-      <ProfileHeader name={me.fullName} title={<button type="button" className="text-left text-primary hover:underline" onClick={() => setOpen("top")}>Thêm họ tên của bạn</button>}
-        headline={info.headline ?? <AddPrompt onClick={() => setOpen("top")}>Thêm tiêu đề hồ sơ</AddPrompt>}
-        avatar={avatarOf(me)} cover={{ src: coverOf(me), preset: me.coverPreset ?? "cover-1" }}
-        avatarAction={<CameraButton onClick={() => setOpen("avatar")} />}
-        coverAction={<CoverButton onClick={() => setOpen("cover")} />}
-        action={<Button onClick={() => setOpen("top")}><Pencil aria-hidden /> <span>Sửa<span className="max-md:sr-only"> thông tin</span></span></Button>}
-        tags={
-          <>
-            <ProfileTag tone="role">{parent ? "Phụ huynh" : info.learnerKind ? "Học sinh" : "Tài khoản học sinh"}</ProfileTag>
-            {/* The class and the school are the child's: next to a parent's name they would be read as the parent's. */}
-            {!parent && info.grade && <ProfileTag>Lớp {info.grade}</ProfileTag>}
-            {!parent && info.school && <ProfileTag>{info.school}</ProfileTag>}
-          </>
-        }
-        facts={[
-          { icon: Mail, label: "Email", value: me.email }, { icon: Phone, label: "Điện thoại", value: me.phone },
-          { icon: CalendarDays, label: "Ngày sinh", value: me.birthDate && fmtDate(me.birthDate) }, { icon: MapPin, label: "Khu vực", value: info.area },
-        ]}>
-        {parent && (
-          <p className="mt-3.5 flex items-start gap-2 wrap-anywhere">
-            <GraduationCap className="mt-0.5 size-4.5 shrink-0 text-primary" aria-hidden />
-            <span>Người học: <b>{info.studentName ?? "Con của bạn"}</b>{info.grade && ` · Lớp ${info.grade}`}{info.school && ` · ${info.school}`}</span>
-          </p>
-        )}
-      </ProfileHeader>
+      {stale && <StaleNotice onRetry={() => void reload()} />}
+      <Locked when={stale}>
+        <ProfileHeader name={me.fullName} title={<button type="button" className="text-left text-primary hover:underline disabled:opacity-50" onClick={() => setOpen("top")}>Thêm họ tên của bạn</button>}
+          headline={info.headline ?? <AddPrompt onClick={() => setOpen("top")}>Thêm tiêu đề hồ sơ</AddPrompt>}
+          avatar={avatarOf(me)} cover={{ src: coverOf(me), preset: me.coverPreset ?? "cover-1" }}
+          avatarAction={<CameraButton onClick={() => setOpen("avatar")} />}
+          coverAction={<CoverButton onClick={() => setOpen("cover")} />}
+          action={<Button onClick={() => setOpen("top")}><Pencil aria-hidden /> <span>Sửa<span className="max-md:sr-only"> thông tin</span></span></Button>}
+          tags={
+            <>
+              <ProfileTag tone="role">{parent ? "Phụ huynh" : info.learnerKind ? "Học sinh" : "Tài khoản học sinh"}</ProfileTag>
+              {/* The class and the school are the child's: next to a parent's name they would be read as the parent's. */}
+              {!parent && info.grade && <ProfileTag>Lớp {info.grade}</ProfileTag>}
+              {!parent && info.school && <ProfileTag>{info.school}</ProfileTag>}
+            </>
+          }
+          facts={[
+            { icon: Mail, label: "Email", value: me.email }, { icon: Phone, label: "Điện thoại", value: me.phone },
+            { icon: CalendarDays, label: "Ngày sinh", value: me.birthDate && fmtDate(me.birthDate) }, { icon: MapPin, label: "Khu vực", value: info.area },
+          ]}>
+          {parent && (
+            <p className="mt-3.5 flex items-start gap-2 wrap-anywhere">
+              <GraduationCap className="mt-0.5 size-4.5 shrink-0 text-primary" aria-hidden />
+              <span>Người học: <b>{info.studentName ?? "Con của bạn"}</b>{info.grade && ` · Lớp ${info.grade}`}{info.school && ` · ${info.school}`}</span>
+            </p>
+          )}
+        </ProfileHeader>
+      </Locked>
       <UrlTabs label="Hồ sơ cá nhân" tabs={[
-        { id: "gioi-thieu", title: "Giới thiệu", content: <About info={info} edit={setOpen} /> },
-        { id: "hoc-tap", title: "Học tập", content: <LearnerStudy info={info} onEdit={() => setOpen("needs")} /> },
+        { id: "gioi-thieu", title: "Giới thiệu", content: <Locked when={stale}><About info={info} edit={setOpen} /></Locked> },
+        { id: "hoc-tap", title: "Học tập", content: <Locked when={stale}><LearnerStudy info={info} onEdit={() => setOpen("needs")} /></Locked> },
         { id: "tai-khoan", title: "Tài khoản & bảo mật", content: <div className="grid gap-4"><AccountInfo me={me} /><AiConsentCard role="LEARNER" /></div> },
         { id: "thanh-toan", title: "Thanh toán", content: <RefundAccount /> },
       ]} />

@@ -6,6 +6,7 @@ import { Modal } from "@/components/modal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { useDraft } from "@/hooks/use-draft";
 import { ApiError } from "@/lib/api";
 
 /** A Modal that asks before it closes on unsaved changes. The content tells it with useUnsaved(setDirty, ...); onClose itself never asks. */
@@ -46,7 +47,7 @@ type Errors<T> = Partial<Record<keyof T, string>>;
 export type Editing<T> = { form: T; set: (patch: Partial<T>) => void; errors: Errors<T> };
 
 /**
- * A form in a dialog. start: what is saved now; it may change while the dialog is open, and only what differs from it counts as unsaved.
+ * A form in a dialog. start: what is saved now; it may change while the dialog is open: fields not touched follow it, and only what differs counts as unsaved.
  * check: what is wrong before anything is sent. save: throws when it fails, and the dialog stays open with what was typed; an error that names
  * a field stands under that field. children: the fields.
  */
@@ -65,7 +66,7 @@ export function EditDialog<T extends object>({ title, open, onClose, start, chec
 function EditForm<T extends object>({ ref, start, check, save, submit, setDirty, onClose, children }: Pick<React.ComponentProps<typeof EditDialog<T>>, "start" | "check" | "save" | "submit" | "onClose" | "children"> & {
   ref: React.RefObject<HTMLFormElement | null>; setDirty: (dirty: boolean) => void;
 }) {
-  const [form, setForm] = useState(start);
+  const [form, setForm] = useDraft(start);
   const [errors, setErrors] = useState<Errors<T>>({});
   const { pending, error, run } = useAction();
   const dirty = JSON.stringify(form) !== JSON.stringify(start);

@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-import { GATEWAY_URL, SESSION_COOKIE } from "@/lib/session";
+import { decodeSession, GATEWAY_URL, SESSION_COOKIE } from "@/lib/session";
 
 /**
  * Backend-for-frontend: browser calls /bff/v1/..., this adds the Bearer token from the httpOnly cookie
@@ -11,6 +11,12 @@ async function forward(request: Request, { params }: { params: Promise<{ path: s
   const target = `${GATEWAY_URL}/api/${path.map(encodeURIComponent).join("/")}${url.search}`;
   const store = await cookies();
   const token = store.get(SESSION_COOKIE)?.value;
+  // Another tab signed in as someone else: this page shows, and would save, what belongs to the account before.
+  const page = request.headers.get("x-page-account");
+  const session = decodeSession(token);
+  if (page && session && session.accountId !== page) {
+    return Response.json({ code: "ACCOUNT_CHANGED", message: "Trình duyệt này vừa đăng nhập tài khoản khác. Trang sẽ được tải lại" }, { status: 409 });
+  }
   const headers: Record<string, string> = { Accept: "application/json" };
   if (token) headers.Authorization = `Bearer ${token}`;
   const hasBody = !["GET", "HEAD"].includes(request.method);

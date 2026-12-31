@@ -8,7 +8,7 @@ import { CoverChoice } from "@/components/cover-choice";
 import { PhotoPicker } from "@/components/photo-picker";
 import { TUTOR_COVER } from "@/components/profile-cover";
 import { CameraButton, CoverButton, ProfileHeader, ProfileTag } from "@/components/profile-header";
-import { AddPrompt } from "@/components/profile-section";
+import { AddPrompt, Locked, StaleNotice } from "@/components/profile-section";
 import { useToast } from "@/components/toast";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { UrlTabs } from "@/components/url-tabs";
@@ -19,7 +19,7 @@ import { reloadMe, useMe } from "@/features/identity/use-me";
 import { PayoutAccount } from "@/features/payments/payout-account";
 import { useCatalog } from "@/features/tutors/catalog";
 import { uploadPhoto } from "@/features/tutors/photos";
-import { editBase, photoSrc, settingsOf, settingsRequest, waitingParts, yearsTaught } from "@/features/tutors/profile-parts";
+import { editBase, photoSrc, revisionPath, settingsOf, settingsRequest, waitingParts, yearsTaught } from "@/features/tutors/profile-parts";
 import { TeachingTab } from "@/features/tutors/teaching-settings";
 import { TutorAbout, TutorResults } from "@/features/tutors/tutor-about";
 import { EditLanguages, EditText, EditTutorTop, SENT, SAVED, sendContent, type TutorPart } from "@/features/tutors/tutor-edit";
@@ -40,7 +40,7 @@ export function TutorProfilePage() {
   if (!p && !error) return <div className="grid gap-4"><h1 className="sr-only">Hồ sơ cá nhân</h1><span role="status" className="sr-only">Đang tải hồ sơ…</span><Skeleton className="h-96" /><Skeleton className="h-60" /></div>;
   // The menu shows the name and the picture too.
   const reload = async () => { await Promise.all([reloadProfile(), reloadMe()]); };
-  const dialog = (id: typeof open) => ({ open: open === id, onClose: () => setOpen(null), onSaved: async (words: string) => { await reload(); say(words); } });
+  const dialog = (id: typeof open) => ({ open: open === id, onClose: () => setOpen(null), reload, onSaved: async (words: string) => { await reload(); say(words); } });
   const create = (
     <div className="grid justify-items-start gap-3 rounded-xl border border-dashed bg-white p-5 text-sm">
       <p>Bạn chưa có hồ sơ gia sư. Khai môn dạy và gửi duyệt để học sinh tìm thấy bạn.</p>
@@ -49,14 +49,18 @@ export function TutorProfilePage() {
   );
   // The account and the money do not depend on the profile: they stay within reach while there is none, or it does not load.
   const missing = isNew ? create : <ErrorBox error={error} onRetry={() => void reload()} />;
+  const stale = !!(p && error) || !!(account.me && account.error);
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
-      <Header p={p} me={account.me} open={setOpen} />
-      {p && !p.publicVisible && <NotPublic p={p} />}
-      {p?.revision && <RevisionNotice p={p} revision={p.revision} reload={reload} />}
+      {stale && <StaleNotice onRetry={() => void reload()} />}
+      <Locked when={stale}>
+        <Header p={p} me={account.me} open={setOpen} />
+        {p && !p.publicVisible && <NotPublic p={p} />}
+        {p?.revision && <RevisionNotice p={p} revision={p.revision} reload={reload} />}
+      </Locked>
       <UrlTabs label="Hồ sơ cá nhân" tabs={[
-        { id: "gioi-thieu", title: "Giới thiệu", content: p ? <TutorAbout profile={p} edit={setOpen} /> : missing },
-        { id: "giang-day", title: "Chuyên môn", content: p ? <TeachingTab profile={p} reload={reload} /> : missing },
+        { id: "gioi-thieu", title: "Giới thiệu", content: p ? <Locked when={stale}><TutorAbout profile={p} edit={setOpen} /></Locked> : missing },
+        { id: "giang-day", title: "Chuyên môn", content: p ? <Locked when={stale}><TeachingTab profile={p} reload={reload} /></Locked> : missing },
         { id: "thanh-tich", title: "Thành tích", content: p ? <TutorResults profile={p} /> : missing },
         { id: "tai-khoan", title: "Tài khoản & bảo mật", content: <AccountTab {...account} /> },
         { id: "nhan-tien", title: "Nhận tiền", content: <PayoutTab /> },
@@ -121,19 +125,19 @@ function Header({ p, me, open }: { p: MyTutorProfile | null; me: Me | null; open
 }
 
 /** A new picture waits for an admin like the texts; a ready-made cover counts at once, and so does taking a picture away. */
-function Photo({ kind, p, open, onClose, onSaved }: { kind: "avatar" | "cover"; p: MyTutorProfile; open: boolean; onClose: () => void; onSaved: (words: string) => Promise<unknown> }) {
+function Photo({ kind, p, open, onClose, reload, onSaved }: { kind: "avatar" | "cover"; p: MyTutorProfile; open: boolean; onClose: () => void; reload: () => Promise<unknown>; onSaved: (words: string) => Promise<unknown> }) {
   const key = `${kind}Id` as const;
   const waiting = editBase(p)[key];
   const approved = p.status === "APPROVED";
   const remove = async () => {
     if (p[key]) await api(`/v1/tutors/me/profile/photos/${kind}`, { method: "DELETE" });
-    else await sendContent(p, { [key]: null });
+    else await sendContent(p, { [key]: null }, reload);
   };
   return (
     <PhotoPicker kind={kind} open={open} onClose={onClose} saveLabel={approved ? "Gửi duyệt" : undefined}
       removeLabel={p[key] ? "Gỡ ảnh đang dùng" : "Bỏ ảnh đang chờ duyệt"}
       note={approved ? "Ảnh mới hiện công khai sau khi admin duyệt. Gỡ ảnh thì có hiệu lực ngay." : undefined}
-      onSave={async (picture) => { await sendContent(p, { [key]: await uploadPhoto(kind, picture) }); await onSaved(approved ? SENT : SAVED); }}
+      onSave={async (picture) => { await sendContent(p, { [key]: await uploadPhoto(kind, picture) }, reload); await onSaved(approved ? SENT : SAVED); }}
       onRemove={p[key] || waiting ? async () => { await remove(); await onSaved("Đã gỡ ảnh."); } : undefined}>
       {kind === "avatar" ? <Avatar name={p.fullName} src={photoSrc(p.avatarId)} className="mx-auto size-40 text-5xl" /> : (
         <CoverChoice title="Mẫu có sẵn của Lumi, có hiệu lực ngay" current={p.coverId ? null : p.coverPreset ?? TUTOR_COVER} choose={async (coverPreset) => {
@@ -172,7 +176,7 @@ function RevisionNotice({ p, revision: r, reload }: { p: MyTutorProfile; revisio
           <>
             <Button size="sm" variant="destructive" autoFocus disabled={pending} onClick={() => void run(async () => {
               // Refused when an admin decided meanwhile: the page then shows what came of it.
-              try { await api("/v1/tutors/me/profile/revision", { method: "DELETE" }); } finally { await reload(); }
+              try { await api(revisionPath(p), { method: "DELETE" }); } finally { await reload(); }
             })}>{pending ? "Đang thu hồi…" : "Thu hồi bản sửa"}</Button>
             <Button size="sm" variant="outline" onClick={() => setAsking(false)}>Giữ lại</Button>
           </>

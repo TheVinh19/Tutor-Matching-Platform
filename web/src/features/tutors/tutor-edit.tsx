@@ -4,18 +4,26 @@ import { basicsWrong } from "@/features/identity/basics";
 import { reloadMe } from "@/features/identity/use-me";
 import { editBase, partRequest, settingsOf, settingsRequest } from "@/features/tutors/profile-parts";
 import { LanguagePicker, SinceInput } from "@/features/tutors/teaching-fields";
-import { api, ApiError } from "@/lib/api";
+import { api, ApiError, partlySaved } from "@/lib/api";
 import { isoToday } from "@/lib/week";
 import type { Me, MyTutorProfile, ProfileContent } from "@/types/api";
 
 export type TutorPart = "top" | "bio" | "education" | "experience" | "teachingMethod" | "languages";
 const NO_CONTACT = "Đừng ghi số điện thoại hay email.";
 
-/** Sends what changed: to an admin once the profile is approved, else into the draft. */
-export async function sendContent(p: MyTutorProfile, change: Partial<ProfileContent>) {
+/** Sends what changed: to an admin once the profile is approved, else into the draft. reload: shows what is there now if this page was behind. */
+export async function sendContent(p: MyTutorProfile, change: Partial<ProfileContent>, reload: () => Promise<unknown>) {
   const request = partRequest(p, change);
-  if (request) await api(request.path, request);
+  if (!request) return;
+  try {
+    await api(request.path, request);
+  } catch (e) {
+    if (!(e instanceof ApiError) || e.code !== "REVISION_CHANGED") throw e;
+    await reload();
+    throw new ApiError(e.status, e.code, CHANGED);
+  }
 }
+export const CHANGED = "Bản sửa trước vừa được xử lý hoặc thay ở nơi khác. Lumi đã tải lại nội dung mới nhất và giữ phần bạn vừa sửa. Hãy xem lại rồi gửi lần nữa.";
 
 /** What an admin will look at first, said before it is sent. */
 const Waits = ({ profile: p }: { profile: MyTutorProfile }) => p.status === "APPROVED"
@@ -26,7 +34,7 @@ const sinceWrong = (year: number | null) => {
   return year !== null && (year < 1970 || year > now) ? { teachingSince: `Nhập năm từ 1970 đến ${now}.` } : {};
 };
 
-type Dialog = { open: boolean; onClose: () => void; onSaved: (words: string) => Promise<unknown> };
+type Dialog = { open: boolean; onClose: () => void; reload: () => Promise<unknown>; onSaved: (words: string) => Promise<unknown> };
 
 const TEXTS = {
   bio: { title: "Giới thiệu", max: 2000, hint: `Học sinh đọc phần này đầu tiên: bạn dạy thế nào, hợp với ai. ${NO_CONTACT}` },
@@ -36,13 +44,13 @@ const TEXTS = {
 } as const;
 
 /** One dialog per text; the year goes with the experience. */
-export function EditText({ part, profile: p, onSaved, ...dialog }: Dialog & { part: keyof typeof TEXTS; profile: MyTutorProfile }) {
+export function EditText({ part, profile: p, onSaved, reload, ...dialog }: Dialog & { part: keyof typeof TEXTS; profile: MyTutorProfile }) {
   const { title, max, hint } = TEXTS[part];
   const base = editBase(p);
   const approved = p.status === "APPROVED";
   return (
     <EditDialog title={title} {...dialog} submit={approved ? "Gửi duyệt" : undefined} start={{ [part]: base[part], teachingSince: base.teachingSince } as Pick<ProfileContent, "teachingSince"> & Partial<ProfileContent>}
-      check={(f) => sinceWrong(f.teachingSince)} save={async (f) => { await sendContent(p, f); await onSaved(approved ? SENT : SAVED); }}>
+      check={(f) => sinceWrong(f.teachingSince)} save={async (f) => { await sendContent(p, f, reload); await onSaved(approved ? SENT : SAVED); }}>
       {(e) => (
         <>
           <Waits profile={p} />
@@ -60,7 +68,7 @@ export function EditText({ part, profile: p, onSaved, ...dialog }: Dialog & { pa
 export const SAVED = "Đã lưu thay đổi.";
 export const SENT = "Đã gửi duyệt. Học sinh vẫn thấy bản hiện tại.";
 
-export function EditLanguages({ profile: p, onSaved, ...dialog }: Dialog & { profile: MyTutorProfile }) {
+export function EditLanguages({ profile: p, onSaved, reload: _, ...dialog }: Dialog & { profile: MyTutorProfile }) {
   return (
     <EditDialog title="Ngôn ngữ dạy" {...dialog} start={{ languages: p.languages }} save={async ({ languages }) => {
       const { path, body } = settingsRequest(p, { ...settingsOf(p), languages });
@@ -77,7 +85,7 @@ export function EditLanguages({ profile: p, onSaved, ...dialog }: Dialog & { pro
  * requests, and pressing save again after the second one failed sends only that one, because the first is no difference any more.
  * profile: null while there is none, or while the first review locks it.
  */
-export function EditTutorTop({ me, profile: p, onSaved, ...dialog }: Dialog & { me: Me; profile: MyTutorProfile | null }) {
+export function EditTutorTop({ me, profile: p, onSaved, reload, ...dialog }: Dialog & { me: Me; profile: MyTutorProfile | null }) {
   const base = p && editBase(p);
   const start = { fullName: base?.fullName ?? "", headline: base?.headline ?? "", phone: me.phone ?? "", birthDate: me.birthDate ?? "" };
   const save = async (f: typeof start) => {
@@ -89,11 +97,9 @@ export function EditTutorTop({ me, profile: p, onSaved, ...dialog }: Dialog & { 
     }
     if (p && shown) {
       try {
-        await sendContent(p, { fullName: f.fullName, headline: f.headline });
+        await sendContent(p, { fullName: f.fullName, headline: f.headline }, reload);
       } catch (e) {
-        if (!own) throw e;
-        const said = "Đã lưu thông tin riêng. Phần hiện công khai chưa gửi được: ";
-        throw e instanceof ApiError ? new ApiError(e.status, e.code, said + e.message, e.details) : new Error(`${said}mất kết nối tới Lumi.`);
+        throw own ? partlySaved("Đã lưu thông tin riêng. Phần hiện công khai chưa gửi được: ", e) : e;
       }
     }
     const waits = shown && p?.status === "APPROVED";

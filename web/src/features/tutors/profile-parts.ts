@@ -16,12 +16,15 @@ export const sameContent = (a: ProfileContent, b: ProfileContent) => {
   return text(a) === text(b);
 };
 
+/** Names what the change started from: refused with REVISION_CHANGED when that was decided or replaced meanwhile. */
+export const revisionPath = (p: MyTutorProfile) => `/v1/tutors/me/profile/revision?version=${p.contentVersion}`;
+
 /**
  * Where a change of the profile goes. Once approved, the content waits for an admin and the settings count at once; before that one request
  * saves the whole profile. A profile waiting for its first review is locked, and the server refuses both.
  */
-export const contentRequest = (p: TutorProfile, content: ProfileContent) => (p.status === "APPROVED"
-  ? { path: "/v1/tutors/me/profile/revision", body: content }
+export const contentRequest = (p: MyTutorProfile, content: ProfileContent) => (p.status === "APPROVED"
+  ? { path: revisionPath(p), body: content }
   : { path: "/v1/tutors/me/profile", body: { ...settingsOf(p), subjects: p.subjects, ...content } });
 export const settingsRequest = (p: TutorProfile, settings: TeachingSettings) => (p.status === "APPROVED"
   ? { path: "/v1/tutors/me/teaching-settings", body: settings }
@@ -33,7 +36,7 @@ export const editBase = (p: MyTutorProfile): ProfileContent => contentOf(p.revis
 /** The request for a change of some parts of the content; null when there is nothing to send. Back to what is public means the waiting edit has no purpose left. */
 export function partRequest(p: MyTutorProfile, change: Partial<ProfileContent>): { path: string; method: "PUT" | "DELETE"; body?: object } | null {
   const next = { ...editBase(p), ...change };
-  if (p.status === "APPROVED" && sameContent(next, p)) return p.revision?.status === "PENDING" ? { path: "/v1/tutors/me/profile/revision", method: "DELETE" } : null;
+  if (p.status === "APPROVED" && sameContent(next, p)) return p.revision?.status === "PENDING" ? { path: revisionPath(p), method: "DELETE" } : null;
   return { ...contentRequest(p, next), method: "PUT" };
 }
 

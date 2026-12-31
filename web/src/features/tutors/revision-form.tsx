@@ -12,8 +12,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { uploadPhoto } from "@/features/tutors/photos";
 import { contentOf, contentRequest, photoSrc, sameContent } from "@/features/tutors/profile-parts";
 import { SinceInput } from "@/features/tutors/teaching-fields";
+import { CHANGED } from "@/features/tutors/tutor-edit";
+import { useDraft } from "@/hooks/use-draft";
 import { useLoad } from "@/hooks/use-load";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import type { MyTutorProfile } from "@/types/api";
 
 /** /tutor/profile/edit: the part of the profile an admin approves. Before the first approval it is saved with the rest of the draft. */
@@ -24,10 +26,10 @@ export function EditTutorProfile() {
       <Link href="/tutor/profile" className="max-md:tap mb-3 inline-block text-sm font-medium text-primary hover:underline">← Hồ sơ cá nhân</Link>
       <PageTitle title="Chỉnh sửa hồ sơ" description={p?.status === "APPROVED" ? "Nội dung mới hiện công khai sau khi admin duyệt. Trong lúc chờ, người học vẫn thấy bản hiện tại." : undefined} />
       {error?.code === "PROFILE_NOT_FOUND" ? <Blocked>Bạn chưa có hồ sơ gia sư. Hãy khai môn dạy trước.</Blocked>
-        : error ? <ErrorBox error={error} onRetry={() => void reload()} />
+        : error && !p ? <ErrorBox error={error} onRetry={() => void reload()} />
         : !p ? <div role="status"><span className="sr-only">Đang tải hồ sơ…</span><Skeleton className="h-96" /></div>
         : p.status === "PENDING" ? <Blocked>Hồ sơ đang chờ duyệt lần đầu nên chưa sửa được.</Blocked>
-        : <Form profile={p} />}
+        : <Form profile={p} reload={reload} />}
     </>
   );
 }
@@ -36,12 +38,12 @@ function Blocked({ children }: { children: React.ReactNode }) {
   return <div className="grid justify-items-start gap-3 rounded-xl border border-dashed bg-white p-5 text-sm"><p>{children}</p><Link href="/tutor/teaching-profile" className={buttonVariants()}>Mở hồ sơ giảng dạy</Link></div>;
 }
 
-function Form({ profile: p }: { profile: MyTutorProfile }) {
+function Form({ profile: p, reload }: { profile: MyTutorProfile; reload: () => Promise<void> }) {
   const router = useRouter();
   const approved = p.status === "APPROVED";
   // Goes on from what was sent last, whether it still waits or came back.
   const start = contentOf(p.revision?.content ?? p);
-  const [form, setForm] = useState(start);
+  const [form, setForm] = useDraft(start);
   const [picker, setPicker] = useState<"avatar" | "cover" | null>(null);
   const { pending, error, run } = useAction();
   const set = (patch: Partial<typeof form>) => setForm((f) => ({ ...f, ...patch }));
@@ -62,7 +64,13 @@ function Form({ profile: p }: { profile: MyTutorProfile }) {
   const savePhoto = (kind: "avatar" | "cover") => async (picture: Blob) => set({ [`${kind}Id`]: await uploadPhoto(kind, picture) });
   const save = () => run(async () => {
     const { path, body } = contentRequest(p, form);
-    await api(path, { method: "PUT", body });
+    try {
+      await api(path, { method: "PUT", body });
+    } catch (e) {
+      if (!(e instanceof ApiError) || e.code !== "REVISION_CHANGED") throw e;
+      await reload();
+      throw new Error(CHANGED);
+    }
     router.push("/tutor/profile");
   });
   const cover = photoSrc(form.coverId);

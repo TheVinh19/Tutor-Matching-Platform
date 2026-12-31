@@ -1,7 +1,13 @@
 import Link from "next/link";
 import { Lock, Pencil, Plus } from "lucide-react";
+import { ErrorBox } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+
+/** Every part is saved together with the ones around it, so nothing can be edited from content that may be old: its buttons stop working. */
+export const Locked = ({ when, children }: { when: boolean; children: React.ReactNode }) => <fieldset disabled={when} className="contents">{children}</fieldset>;
+const OLD = new Error("Chưa tải lại được hồ sơ nên thông tin bên dưới có thể đã cũ. Những gì đã báo lưu vẫn còn. Hãy tải lại để sửa tiếp.");
+export const StaleNotice = ({ onRetry }: { onRetry: () => void }) => <ErrorBox error={OLD} onRetry={onRetry} />;
 
 /** Holds the ProfileSections of one tab, with a line between them. */
 export function ProfilePanel({ children }: { children: React.ReactNode }) {
@@ -44,7 +50,7 @@ export function Facts({ rows }: { rows: [label: string, value: React.ReactNode][
 
 /** Stands where a part is still empty and leads to filling it in. */
 export function AddPrompt({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
-  return <button type="button" onClick={onClick} className="flex min-h-9 w-fit md:-my-1.5 items-center gap-1.5 rounded-lg text-left text-sm font-medium text-primary outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"><Plus className="size-4 shrink-0" aria-hidden />{children}</button>;
+  return <button type="button" onClick={onClick} className="disabled:opacity-50 flex min-h-9 w-fit md:-my-1.5 items-center gap-1.5 rounded-lg text-left text-sm font-medium text-primary outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"><Plus className="size-4 shrink-0" aria-hidden />{children}</button>;
 }
 
 export const Prose = ({ children }: { children: string }) => <p className="max-w-[70ch] wrap-anywhere whitespace-pre-line">{children}</p>;
