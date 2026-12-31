@@ -167,7 +167,7 @@ class AvailabilityController {
     }
 
     /**
-     * For tutor-service search: tutors whose window covers [from, to] on that weekday for the whole date range.
+     * For tutor-service search: tutors whose window covers [from, to] on that weekday for the whole date range, in that study mode.
      * Information at query time only; booking re-checks when the plan is proposed.
      */
     @GetMapping("/api/v1/bookings/internal/availability/tutors")
@@ -175,12 +175,14 @@ class AvailabilityController {
                         @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.TIME) LocalTime from,
                         @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.TIME) LocalTime to,
                         @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
-                        @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate) {
+                        @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+                        @RequestParam(required = false) Mode mode) {
         return jdbc.sql("""
                 SELECT DISTINCT tutor_id FROM availability_slots
                 WHERE day_of_week = :day AND start_time <= :from AND end_time >= :to
-                  AND effective_from <= :fromDate AND (effective_to IS NULL OR effective_to >= :toDate)""")
-                .param("day", day).param("from", from).param("to", to).param("fromDate", fromDate).param("toDate", toDate)
+                  AND effective_from <= :fromDate AND (effective_to IS NULL OR effective_to >= :toDate)
+                  AND (:mode::varchar IS NULL OR mode IN (:mode, 'FLEX'))""")
+                .param("mode", mode == null || mode == Mode.FLEX ? null : mode.name()).param("day", day).param("from", from).param("to", to).param("fromDate", fromDate).param("toDate", toDate)
                 .query(UUID.class).list();
     }
 

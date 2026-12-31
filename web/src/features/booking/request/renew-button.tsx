@@ -34,6 +34,6 @@ export function RenewButton({ renewal }: { renewal: Renewal }) {
 function Renew({ tutor, flow, opener }: { tutor: PublicTutor; flow: RequestFlow; opener: React.RefObject<HTMLButtonElement | null> }) {
   const state = useSyncExternalStore(flow.subscribe, flow.state, flow.state);
   const tuition = useTuition(tutor.accountId);
-  const { subject, level, area } = useCatalog();
-  return <RequestDialog tutor={tutor} names={{ subject, level, area }} tuition={tuition} state={state} flow={flow} opener={opener} />;
+  const { subject, level } = useCatalog();
+  return <RequestDialog tutor={tutor} names={{ subject, level }} tuition={tuition} state={state} flow={flow} opener={opener} />;
 }

@@ -36,10 +36,11 @@ final class Recommender {
 
     /** One weekly session of 120 minutes. */
     record Slot(int day, LocalTime from) {}
-    /** mode, area and budget are null and slots empty when not given; subjects hold no duplicate. */
-    record Need(List<String> subjects, String level, Mode mode, boolean modeFlexible, String area, List<Slot> slots, Long budget) {}
-    /** subjects: those asked for and approved at that level; videoSubjects: those of them with a public video at that level. */
-    record Tutor(UUID id, Mode teachingMode, int rank, Set<String> subjects, Set<String> videoSubjects, Set<String> areas,
+    /** mode and budget are null and slots empty when not given; subjects hold no duplicate. */
+    record Need(List<String> subjects, String level, Mode mode, boolean modeFlexible, List<Slot> slots, Long budget) {}
+    /** subjects: those asked for and approved at that level; videoSubjects: those of them with a public video at that level.
+     * inReach: comes to the place of the learner; true when no place was named. */
+    record Tutor(UUID id, Mode teachingMode, int rank, Set<String> subjects, Set<String> videoSubjects, boolean inReach,
                  int taught, int failed, int learners, int renewals, Integer daysSinceApproval) {}
     record Option(UUID tutorId, Mode mode) {}
     record Price(int rank, Mode mode) {}
@@ -88,7 +89,7 @@ final class Recommender {
     private static Match match(Need need, Tutor t, Mode mode, Map<Price, Long> prices, Map<Option, Set<Slot>> free, double[] weights) {
         if (t.teachingMode() != Mode.FLEX && t.teachingMode() != mode) return null;
         if (need.mode() != null && need.mode() != mode && !need.modeFlexible()) return null;
-        if (mode == Mode.OFFLINE && need.area() != null && !t.areas().contains(need.area())) return null;
+        if (mode == Mode.OFFLINE && !t.inReach()) return null;
         Set<Slot> open = free.getOrDefault(new Option(t.id(), mode), Set.of());
         List<Slot> possible = need.slots().stream().filter(open::contains).toList();
         if (possible.size() * 2 < need.slots().size()) return null;

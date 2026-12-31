@@ -70,7 +70,8 @@ function PlaceForm({ need, start, submit = "Chọn vị trí này", radiusKm, on
     const wrong = checkPlace(point, words, need);
     setErrors(wrong);
     if (!point || Object.keys(wrong).length > 0) return;
-    const { line, detail, ward, province } = words;
+    // The words are not on screen then, so they may not go with another point.
+    const { line, detail, ward, province } = need === "pin" && moved ? NO_WORDS : words;
     if (await run(async () => onPick({ ...point, line: line.trim(), detail: detail.trim(), ward: ward.trim(), province: province.trim() }, radius))) {
       setDirty(false);
       onClose();
@@ -87,7 +88,7 @@ function PlaceForm({ need, start, submit = "Chọn vị trí này", radiusKm, on
         {!failed && CITIES.map(({ name, point: center }) => (
           <Button key={name} variant="ghost" size="sm" onClick={() => {
             setView({ center, zoom: 12 });
-            setWords((w) => (w.province ? w : { ...w, province: name }));
+            if (need !== "pin") setWords((w) => (w.province ? w : { ...w, province: name }));
           }}>{name}</Button>
         ))}
       </div>

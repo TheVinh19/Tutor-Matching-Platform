@@ -8,6 +8,10 @@ import { ROLE_WORD } from "@/components/layout/nav-config";
 import { useSignOut } from "@/components/layout/sign-out";
 import { MODE_LABEL } from "@/config/labels";
 import { authLink, bookingPath } from "@/features/identity/auth-flow";
+import { fmtKm, teachesAt } from "@/features/places/place";
+import { useStudyPlace } from "@/features/places/study-place";
+import { request } from "@/features/tutors/search-params";
+import { useLoad } from "@/hooks/use-load";
 import { api } from "@/lib/api";
 import { bookingKey } from "@/lib/keep";
 import type { Session } from "@/lib/session";
@@ -29,7 +33,7 @@ export function BookingCard({ tutor, names, account, calendarId }: { tutor: Publ
     [Wallet, "Học phí dự kiến", <PriceSummary key="price" tuition={tuition} />],
     [Clock, "Thời lượng", `${SESSION / 60} tiếng mỗi buổi`],
     [Monitor, "Hình thức", modes.map((m) => MODE_LABEL[m]).join(", ")],
-    ...(modes.includes("OFFLINE") && tutor.areaCodes.length > 0 ? [[MapPin, "Khu vực", tutor.areaCodes.map(names.area).join("; ")] as const] : []),
+    ...(teachesAt(tutor) ? [[MapPin, "Khu vực dạy trực tiếp", <Reach key="reach" tutor={tutor} />] as const] : []),
   ] as const;
   return (
     <Card>
@@ -54,6 +58,23 @@ export function BookingCard({ tutor, names, account, calendarId }: { tutor: Publ
         </p>
       </CardContent>
     </Card>
+  );
+}
+
+/** The ward of the tutor and, for a learner who chose where to study, whether the tutor comes there. */
+function Reach({ tutor }: { tutor: PublicTutor }) {
+  const place = useStudyPlace();
+  const { path, form } = request(`/v1/tutors/${tutor.accountId}/travel`, "", place);
+  const { data } = useLoad<{ set: boolean; within: boolean | null; km: number | null }>(place ? path : null, form); // failing only leaves the line out
+  return (
+    <>
+      {teachesAt(tutor)}
+      {place && data?.set && (
+        <span className={cn("block text-sm font-normal", data.within ? "text-success" : "text-warning")}>
+          {fmtKm(data.km!)} (đường thẳng) từ nơi học bạn chọn, {data.within ? "gia sư nhận dạy tới đó" : "ngoài phạm vi gia sư nhận dạy"}
+        </span>
+      )}
+    </>
   );
 }
 

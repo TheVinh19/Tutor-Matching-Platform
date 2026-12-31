@@ -9,8 +9,7 @@ import org.springframework.web.bind.annotation.RestController;
 class CatalogController {
     record Item(String code, String name) {}
     record Subject(String code, String name, boolean primarySchool) {}
-    record Area(String code, String province, String name) {}
-    record Catalog(List<Subject> subjects, List<Item> levels, List<Area> areas) {}
+    record Catalog(List<Subject> subjects, List<Item> levels) {}
 
     private final JdbcClient jdbc;
 
@@ -20,7 +19,6 @@ class CatalogController {
     Catalog catalog() {
         return new Catalog(
                 jdbc.sql("SELECT code, name, primary_school FROM subjects ORDER BY name").query(Subject.class).list(),
-                jdbc.sql("SELECT code, name FROM levels ORDER BY sort_order").query(Item.class).list(),
-                jdbc.sql("SELECT code, province, name FROM areas ORDER BY province, name").query(Area.class).list());
+                jdbc.sql("SELECT code, name FROM levels ORDER BY sort_order").query(Item.class).list());
     }
 }

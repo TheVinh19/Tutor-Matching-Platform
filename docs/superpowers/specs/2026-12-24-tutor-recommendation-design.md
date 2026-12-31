@@ -55,7 +55,7 @@ Trong báo cáo cần ghi rõ: "đánh giá" là điểm uy tín R, không phả
 | `level` | Có | Một cấp học |
 | `mode` | Không | `ONLINE` hoặc `OFFLINE` |
 | `modeFlexible` | Không | `true`: hình thức kia cũng được. Mặc định `false` |
-| `area` | Không | Dùng cho học trực tiếp |
+| `lat`, `lng` | Không | Địa điểm học trực tiếp, gửi bằng POST (từ 2027-01-01, thay `area`) |
 | `ranks` | Không | Như tìm kiếm |
 | `day` + `from` | Không | Lặp theo cặp, tối đa 7 buổi. Mỗi ngày một buổi 120 phút, trong 08:00–22:00 |
 | `budget` | Không | Số nguyên VND cho một buổi 120 phút |
@@ -66,7 +66,7 @@ Quy tắc đầu vào:
 - Mã môn, cấp hoặc địa bàn không có trong danh mục: 400.
 - `modeFlexible=true` mà thiếu `mode`: 400.
 - Thiếu `mode`: xét cả hai hình thức, không tính tiêu chí hình thức.
-- Thiếu `area`: không lọc địa bàn, kể cả phương án trực tiếp.
+- Thiếu địa điểm: không xét khoảng cách, kể cả phương án trực tiếp.
 
 ## Bước 1: lọc bắt buộc
 
@@ -84,7 +84,7 @@ Gia sư bị loại nếu vi phạm bất kỳ điều kiện nào:
 Mỗi gia sư còn lại có một hoặc hai **phương án**, mỗi phương án là một hình thức: `ONLINE`, `OFFLINE`, hoặc cả hai nếu gia sư dạy `FLEX`. Giá, lịch, địa bàn và lý do luôn thuộc cùng một phương án, vì một kế hoạch học chỉ có một hình thức. Phương án bị loại nếu:
 
 5. Khác `mode` khi `modeFlexible=false`.
-6. Là `OFFLINE` nhưng gia sư không dạy ở `area` đã chọn. Phương án `ONLINE` không xét địa bàn.
+6. Là `OFFLINE` nhưng địa điểm học nằm ngoài bán kính của gia sư. Phương án `ONLINE` không xét khoảng cách.
 7. Rảnh dưới 50% số buổi muốn học, nếu có nhập lịch.
 
 Gia sư không còn phương án nào thì bị loại.

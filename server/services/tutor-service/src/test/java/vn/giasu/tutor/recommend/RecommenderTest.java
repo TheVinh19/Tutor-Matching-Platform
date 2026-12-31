@@ -37,15 +37,15 @@ class RecommenderTest {
 
     static UUID id(int n) { return new UUID(0, n); }
 
-    static Need need(List<String> subjects, Mode mode, boolean flexible, String area, List<Slot> slots, Long budget) {
-        return new Need(subjects, "THPT", mode, flexible, area, slots, budget);
+    static Need need(List<String> subjects, Mode mode, boolean flexible, List<Slot> slots, Long budget) {
+        return new Need(subjects, "THPT", mode, flexible, slots, budget);
     }
 
     /** Only the subject and the level given. */
-    static Need simple() { return need(List.of("TOAN"), null, false, null, List.of(), null); }
+    static Need simple() { return need(List.of("TOAN"), null, false, List.of(), null); }
 
     static Tutor tutor(int n, Mode mode, int rank, Set<String> subjects, Set<String> videos, int taught, int failed, int learners, int renewals, Integer days) {
-        return new Tutor(id(n), mode, rank, subjects, videos, Set.of("HN-CG"), taught, failed, learners, renewals, days);
+        return new Tutor(id(n), mode, rank, subjects, videos, true, taught, failed, learners, renewals, days);
     }
 
     /** Teaches Toán online with a matching video: only the history differs. */
@@ -70,7 +70,7 @@ class RecommenderTest {
 
     @Test
     void workedExampleAndItsReasons() {
-        Need need = need(List.of("TOAN"), Mode.ONLINE, false, null, List.of(MON, THU), 300_000L);
+        Need need = need(List.of("TOAN"), Mode.ONLINE, false, List.of(MON, THU), 300_000L);
         Tutor a = tutor(1, Mode.ONLINE, 2, Set.of("TOAN"), Set.of(), 0, 0, 0, 0, 10);
         Tutor b = tutor(2, Mode.ONLINE, 3, Set.of("TOAN"), Set.of("TOAN"), 200, 2, 12, 15, 900);
         List<Match> ranked = rank(need, List.of(b, a), Map.of(
@@ -97,29 +97,29 @@ class RecommenderTest {
     @Test
     void feeFallsToZeroAndNeverRemovesATutor() {
         for (var c : Map.of(200_000L, 1.0, 160_000L, 0.5, 133_333L, 0.0, 1L, 0.0).entrySet()) { // price 200 000
-            Match m = rank(need(List.of("TOAN"), null, false, null, List.of(), c.getKey()), List.of(fresh(1)), Map.of()).getFirst();
+            Match m = rank(need(List.of("TOAN"), null, false, List.of(), c.getKey()), List.of(fresh(1)), Map.of()).getFirst();
             assertEquals(c.getValue(), m.parts()[Recommender.Criterion.FEE.ordinal()], 0.0001, "budget " + c.getKey());
         }
     }
 
-    /** Every tutor mode, wanted mode, flexible or not, inside or outside the area: which study mode is offered, null when none. */
+    /** Every tutor mode, wanted mode, flexible or not, inside or outside the range of the tutor: which study mode is offered, null when none. */
     @Test
-    void optionsByModeAndArea() {
+    void optionsByModeAndReach() {
         for (Mode teaches : Mode.values()) for (Mode wants : new Mode[] {null, Mode.ONLINE, Mode.OFFLINE}) for (boolean flexible : new boolean[] {false, true})
-            for (String area : new String[] {null, "HN-CG", "HN-DD"}) {
+            for (boolean inReach : new boolean[] {true, false}) {
                 if (wants == null && flexible) continue; // refused by the API
                 boolean online = teaches != Mode.OFFLINE && (wants != Mode.OFFLINE || flexible);
-                boolean offline = teaches != Mode.ONLINE && (wants != Mode.ONLINE || flexible) && !"HN-DD".equals(area);
+                boolean offline = teaches != Mode.ONLINE && (wants != Mode.ONLINE || flexible) && inReach;
                 Mode expected = online && offline ? (wants == Mode.OFFLINE ? Mode.OFFLINE : Mode.ONLINE) : online ? Mode.ONLINE : offline ? Mode.OFFLINE : null;
-                List<Match> found = rank(need(List.of("TOAN"), wants, flexible, area, List.of(), null),
-                        List.of(tutor(1, teaches, 1, Set.of("TOAN"), Set.of(), 0, 0, 0, 0, 10)), Map.of());
-                assertEquals(expected, found.isEmpty() ? null : found.getFirst().mode(), teaches + " for " + wants + " flexible=" + flexible + " area=" + area);
+                List<Match> found = rank(need(List.of("TOAN"), wants, flexible, List.of(), null),
+                        List.of(new Tutor(id(1), teaches, 1, Set.of("TOAN"), Set.of(), inReach, 0, 0, 0, 0, 10)), Map.of());
+                assertEquals(expected, found.isEmpty() ? null : found.getFirst().mode(), teaches + " for " + wants + " flexible=" + flexible + " inReach=" + inReach);
             }
     }
 
     @Test
     void theOtherModeIsNoted() {
-        Need need = need(List.of("TOAN"), Mode.ONLINE, true, null, List.of(), null);
+        Need need = need(List.of("TOAN"), Mode.ONLINE, true, List.of(), null);
         Match other = rank(need, List.of(tutor(1, Mode.OFFLINE, 1, Set.of("TOAN"), Set.of("TOAN"), 0, 0, 0, 0, 10)), Map.of()).getFirst();
         assertEquals(List.of("Chỉ phù hợp học trực tiếp"), Reasons.notes(other, need, NAMES));
         Match wanted = rank(need, List.of(fresh(1)), Map.of()).getFirst();
@@ -128,7 +128,7 @@ class RecommenderTest {
 
     @Test
     void sessionsInTwoModesAreNeverAddedUp() {
-        Need need = need(List.of("TOAN"), null, false, null, List.of(MON, WED), null);
+        Need need = need(List.of("TOAN"), null, false, List.of(MON, WED), null);
         Tutor flex = tutor(1, Mode.FLEX, 1, Set.of("TOAN"), Set.of(), 0, 0, 0, 0, 10);
         Match m = rank(need, List.of(flex), Map.of(new Option(flex.id(), Mode.ONLINE), Set.of(MON), new Option(flex.id(), Mode.OFFLINE), Set.of(WED))).getFirst();
         assertEquals(List.of(MON), m.free());
@@ -140,9 +140,9 @@ class RecommenderTest {
     void atLeastHalfTheSessionsMustBeFree() {
         Tutor t = fresh(1);
         Map<Option, Set<Slot>> monday = Map.of(new Option(t.id(), Mode.ONLINE), Set.of(MON));
-        assertEquals(1, rank(need(List.of("TOAN"), null, false, null, List.of(MON, WED), null), List.of(t), monday).size());
-        assertEquals(0, rank(need(List.of("TOAN"), null, false, null, List.of(MON, WED, THU), null), List.of(t), monday).size());
-        assertEquals(0, rank(need(List.of("TOAN"), null, false, null, List.of(MON), null), List.of(t), Map.of()).size());
+        assertEquals(1, rank(need(List.of("TOAN"), null, false, List.of(MON, WED), null), List.of(t), monday).size());
+        assertEquals(0, rank(need(List.of("TOAN"), null, false, List.of(MON, WED, THU), null), List.of(t), monday).size());
+        assertEquals(0, rank(need(List.of("TOAN"), null, false, List.of(MON), null), List.of(t), Map.of()).size());
     }
 
     @Test
@@ -155,7 +155,7 @@ class RecommenderTest {
 
     @Test
     void subjectsNotTaughtAreNoted() {
-        Need need = need(List.of("TOAN", "VAN"), null, false, null, List.of(), null);
+        Need need = need(List.of("TOAN", "VAN"), null, false, List.of(), null);
         Match m = rank(need, List.of(fresh(1)), Map.of()).getFirst();
         assertEquals(List.of("Dạy Toán cấp THPT"), Reasons.reasons(m, need, Recommender.WEIGHTS, NAMES)); // one of two videos: no video reason
         assertEquals(List.of("Chưa dạy Ngữ văn cấp THPT"), Reasons.notes(m, need, NAMES));
@@ -175,7 +175,7 @@ class RecommenderTest {
     void teachingOneMoreRequestedSubjectNeverLowersTheScore() {
         List<double[]> grid = grid();
         assertEquals(11_628, grid.size());
-        Need need = need(List.of("TOAN", "VAN"), null, false, null, List.of(), null);
+        Need need = need(List.of("TOAN", "VAN"), null, false, List.of(), null);
         Tutor one = fresh(1);
         Tutor two = tutor(1, Mode.ONLINE, 1, Set.of("TOAN", "VAN"), Set.of("TOAN"), 0, 0, 0, 0, 10); // no video for the second
         for (double[] w : grid) {

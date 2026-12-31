@@ -10,6 +10,7 @@ import { EVIDENCE_LABEL, fmtRate, LANGUAGE_LABEL, MODE_LABEL } from "@/config/la
 import { useLoad } from "@/hooks/use-load";
 import { fmtDate, mediaSrc } from "@/lib/api";
 import { isoToday, norm, TimeGrid } from "@/components/time-grid";
+import { teachesAt } from "@/features/places/place";
 import { useCatalog } from "@/features/tutors/catalog";
 import { groupSubjects } from "@/features/tutors/subject-groups";
 import { yearsTaught } from "@/features/tutors/profile-parts";
@@ -20,7 +21,7 @@ export function TutorDetail({ id, account }: { id: string; account: Account | nu
   const { data: tutor, error } = useLoad<PublicTutor>(`/v1/tutors/${id}`);
   const { data: free, error: freeError, reload: reloadFree } = useLoad<WeekWindow[]>(`/v1/bookings/availability/tutors/${id}/free?fromDate=${isoToday()}&weeks=4`);
   const { data: reviews } = useLoad<Review[]>(`/v1/tutors/${id}/reviews`);
-  const { subject, level, levels, area } = useCatalog();
+  const { subject, level, levels } = useCatalog();
 
   if (error) return <ErrorBox error={error} />;
   if (!tutor) return <p className="text-muted-foreground">Đang tải…</p>;
@@ -54,7 +55,7 @@ export function TutorDetail({ id, account }: { id: string; account: Account | nu
         </Card>
       </div>
       <aside className="lg:sticky lg:top-20 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-start">
-        <BookingCard tutor={tutor} names={{ subject, level, area }} account={account} calendarId="lich-trong" />
+        <BookingCard tutor={tutor} names={{ subject, level }} account={account} calendarId="lich-trong" />
       </aside>
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-6">
         <Card>
@@ -87,7 +88,7 @@ export function TutorDetail({ id, account }: { id: string; account: Account | nu
             <p className="whitespace-pre-line"><span className="font-medium">Kinh nghiệm (gia sư tự khai):</span> {tutor.experience || "—"}</p>
             {tutor.teachingMethod && <p className="whitespace-pre-line"><span className="font-medium">Phương pháp giảng dạy:</span> {tutor.teachingMethod}</p>}
             {!!tutor.languages?.length && <p><span className="font-medium">Ngôn ngữ giảng dạy:</span> {tutor.languages.map((l) => LANGUAGE_LABEL[l]).join(", ")}</p>}
-            {tutor.areaCodes.length > 0 && <p><span className="font-medium">Khu vực dạy trực tiếp:</span> {tutor.areaCodes.map(area).join("; ")}</p>}
+            {teachesAt(tutor) && <p><span className="font-medium">Khu vực dạy trực tiếp:</span> {teachesAt(tutor)}</p>}
             <p className="text-muted-foreground">
               Trên Lumi, tất cả các môn: {tutor.taughtSessions ?? 0} buổi đã dạy · Tỷ lệ hoàn thành: {fmtRate(tutor.completionRate)}
               {(tutor.tutorFaultFailed ?? 0) > 0 && <> · {tutor.tutorFaultFailed} buổi thất bại do gia sư</>}

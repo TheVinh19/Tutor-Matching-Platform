@@ -8,7 +8,7 @@ export const photoSrc = (id: string | null) => (id ? `/bff/v1/tutors/photos/${id
 export const contentOf = ({ fullName, bio, experience, education, teachingMethod, avatarId, coverId, headline, teachingSince }: ProfileContent): ProfileContent =>
   ({ fullName, bio, experience, education, teachingMethod, avatarId, coverId, headline, teachingSince });
 /** What an approved tutor may change at once. */
-export const settingsOf = ({ teachingMode, areaCodes, languages, coverPreset }: TeachingSettings): TeachingSettings => ({ teachingMode, areaCodes, languages, coverPreset });
+export const settingsOf = ({ teachingMode, languages, coverPreset }: TeachingSettings): TeachingSettings => ({ teachingMode, languages, coverPreset });
 
 /** The server trims texts, so spaces at the ends are no change. */
 export const sameContent = (a: ProfileContent, b: ProfileContent) => {

@@ -433,7 +433,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"fullName\": \"Gia sư Postman\",\n  \"bio\": \"Dạy Toán THPT\",\n  \"experience\": \"3 năm\",\n  \"teachingMode\": \"FLEX\",\n  \"subjects\": [\n    {\n      \"subjectCode\": \"TOAN\",\n      \"levelCode\": \"THPT\"\n    }\n  ],\n  \"areaCodes\": []\n}",
+              "raw": "{\n  \"fullName\": \"Gia sư Postman\",\n  \"bio\": \"Dạy Toán THPT\",\n  \"experience\": \"3 năm\",\n  \"teachingMode\": \"FLEX\",\n  \"subjects\": [\n    {\n      \"subjectCode\": \"TOAN\",\n      \"levelCode\": \"THPT\"\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"

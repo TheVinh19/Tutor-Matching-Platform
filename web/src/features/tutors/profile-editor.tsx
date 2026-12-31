@@ -14,18 +14,18 @@ import { useLoad } from "@/hooks/use-load";
 import { api } from "@/lib/api";
 import { useCatalog } from "@/features/tutors/catalog";
 import { EvidenceSection, SubjectResults, VideoSection } from "@/features/tutors/profile-extras";
-import { firstStep, isLocked, STEPS, stepNotes, type StepId, type StepNote } from "@/features/tutors/profile-steps";
+import { firstStep, isLocked, needsRange, STEPS, stepNotes, type StepId, type StepNote } from "@/features/tutors/profile-steps";
 import { groupSubjects, subjectKey as key } from "@/features/tutors/subject-groups";
-import { AreaPicker, LanguagePicker, ModeSelect, SinceInput } from "@/features/tutors/teaching-fields";
+import { LanguagePicker, ModeSelect, rangeText, SinceInput, TravelRangeField } from "@/features/tutors/teaching-fields";
 import { cn } from "@/lib/utils";
-import type { Mode, MyTutorProfile, ProfileExtras, SubjectLevel, TutorProfile } from "@/types/api";
+import type { Mode, MyTutorProfile, ProfileExtras, SubjectLevel } from "@/types/api";
 
 const NO_EXTRAS: ProfileExtras = { videos: [], subjects: [], evidence: [], pendingRevision: false };
 const TONE: Record<StepNote["tone"], string> = { fix: "text-destructive", todo: "text-warning", optional: "text-muted-foreground", done: "text-success" };
 
-const toForm = (p: TutorProfile | null) => ({
+const toForm = (p: MyTutorProfile | null) => ({
   fullName: p?.fullName ?? "", bio: p?.bio ?? "", experience: p?.experience ?? "", education: p?.education ?? "", teachingMethod: p?.teachingMethod ?? "",
-  teachingMode: p?.teachingMode ?? ("ONLINE" as Mode), subjects: p?.subjects ?? [], areaCodes: p?.areaCodes ?? [], languages: p?.languages ?? [],
+  teachingMode: p?.teachingMode ?? ("ONLINE" as Mode), subjects: p?.subjects ?? [], travelRange: p?.travelRange ?? null, languages: p?.languages ?? [],
   // Chosen on the personal page; sent along, because saving replaces the whole profile.
   avatarId: p?.avatarId ?? null, coverId: p?.coverId ?? null, coverPreset: p?.coverPreset ?? null,
   headline: p?.headline ?? "", teachingSince: p?.teachingSince ?? null,
@@ -34,7 +34,7 @@ type Form = ReturnType<typeof toForm>;
 const subjectSet = (subjects: SubjectLevel[]) => subjects.map(key).sort().join();
 /** Same string = nothing to save. The server trims texts and reorders the lists. */
 const snapshot = (f: Form) => JSON.stringify([f.fullName.trim(), f.bio.trim(), f.experience.trim(), f.education.trim(), f.teachingMethod.trim(), f.headline.trim(), f.teachingSince, f.teachingMode, subjectSet(f.subjects),
-  [...f.areaCodes].sort(), [...f.languages].sort()]);
+  f.travelRange && Object.values(f.travelRange), [...f.languages].sort()]);
 
 /** /tutor/teaching-profile: what a tutor declares to be allowed to teach, and how the review of it goes. */
 export function ProfileEditor() {
@@ -66,7 +66,7 @@ export function ProfileEditor() {
  * Profile fields are saved together; evidence and videos are sent one by one and need the saved subjects.
  * Once submitted or approved it is no longer a form in steps: every section shows at once, read-only except what may still be added.
  */
-function ProfileSections({ profile, extras, reload }: { profile: TutorProfile | null; extras: ProfileExtras; reload: () => Promise<void> }) {
+function ProfileSections({ profile, extras, reload }: { profile: MyTutorProfile | null; extras: ProfileExtras; reload: () => Promise<void> }) {
   const names = useCatalog();
   const { catalog } = names;
   const [form, setForm] = useState(() => toForm(profile));
@@ -81,7 +81,7 @@ function ProfileSections({ profile, extras, reload }: { profile: TutorProfile | 
   const dirty = !locked && snapshot(form) !== snapshot(toForm(profile));
   const unsavedSubjects = !locked && subjectSet(form.subjects) !== subjectSet(profile?.subjects ?? []);
   const notes = stepNotes(form, extras, profile?.status);
-  const hasRequired = form.fullName.trim() !== "" && form.subjects.length > 0;
+  const hasRequired = form.fullName.trim() !== "" && form.subjects.length > 0 && !needsRange(form);
   const dropped = locked ? [] : extras.videos.filter((v) => v.subjectCode && v.levelCode
     && !form.subjects.some((s) => s.subjectCode === v.subjectCode && s.levelCode === v.levelCode));
   const forms = { open: openForms, toggle: (k: string) => setOpenForms((o) => (o.includes(k) ? o.filter((x) => x !== k) : [...o, k])) };
@@ -107,7 +107,7 @@ function ProfileSections({ profile, extras, reload }: { profile: TutorProfile | 
 
   const set = (patch: Partial<Form>) => setForm({ ...form, ...patch });
   const toggleSubject = (s: SubjectLevel) => set({ subjects: form.subjects.some((x) => key(x) === key(s)) ? form.subjects.filter((x) => key(x) !== key(s)) : [...form.subjects, s] });
-  const putForm = async () => setForm(toForm(await api<TutorProfile>("/v1/tutors/me/profile", { method: "PUT", body: form })));
+  const putForm = async () => setForm(toForm(await api<MyTutorProfile>("/v1/tutors/me/profile", { method: "PUT", body: form })));
   /** Saves every profile field, then opens the given section. */
   const saveDraft = async (then?: StepId) => {
     if (!form.fullName.trim()) {
@@ -168,7 +168,7 @@ function ProfileSections({ profile, extras, reload }: { profile: TutorProfile | 
           </div>
         )}
         {profile?.status === "PENDING" && <p className="rounded-lg bg-accent p-3 text-sm">Hồ sơ đang chờ duyệt nên thông tin và môn tạm khóa. Bạn vẫn gửi thêm được minh chứng và video.</p>}
-        {profile?.status === "APPROVED" && <p className="rounded-lg bg-accent p-3 text-sm">Hồ sơ đã được duyệt. Bạn vẫn gửi thêm được môn, minh chứng và video. Tên, giới thiệu, ảnh, hình thức và địa bàn sửa ở <Link href="/tutor/profile" className="font-medium text-primary hover:underline">Hồ sơ cá nhân</Link>.</p>}
+        {profile?.status === "APPROVED" && <p className="rounded-lg bg-accent p-3 text-sm">Hồ sơ đã được duyệt. Bạn vẫn gửi thêm được môn, minh chứng và video. Tên, giới thiệu, ảnh, hình thức và phạm vi dạy sửa ở <Link href="/tutor/profile" className="font-medium text-primary hover:underline">Hồ sơ cá nhân</Link>.</p>}
 
         {profile?.status === "PENDING" && (
           <Card>
@@ -183,7 +183,7 @@ function ProfileSections({ profile, extras, reload }: { profile: TutorProfile | 
                 <Row label="Bắt đầu dạy từ năm">{form.teachingSince ?? "Chưa nhập"}</Row>
                 <Row label="Phương pháp">{form.teachingMethod || "Chưa nhập"}</Row>
                 <Row label="Hình thức dạy">{MODE_LABEL[form.teachingMode]}</Row>
-                {form.teachingMode !== "ONLINE" && <Row label="Địa bàn">{form.areaCodes.map(names.area).join("; ") || "Chưa chọn"}</Row>}
+                {form.teachingMode !== "ONLINE" && <Row label="Phạm vi">{form.travelRange ? rangeText(form.travelRange) : "Chưa chọn"}</Row>}
                 <Row label="Ngôn ngữ">{form.languages.map((l) => LANGUAGE_LABEL[l]).join(", ") || "Chưa chọn"}</Row>
               </dl>
             </CardContent>
@@ -272,7 +272,7 @@ function ProfileSections({ profile, extras, reload }: { profile: TutorProfile | 
                   <Field label="Hình thức dạy">
                     <ModeSelect value={form.teachingMode} onChange={(teachingMode) => set({ teachingMode })} />
                   </Field>
-                  {form.teachingMode !== "ONLINE" && <AreaPicker catalog={catalog} value={form.areaCodes} onChange={(areaCodes) => set({ areaCodes })} />}
+                  {form.teachingMode !== "ONLINE" && <TravelRangeField value={form.travelRange} onChange={(travelRange) => set({ travelRange })} />}
                   <LanguagePicker value={form.languages} onChange={(languages) => set({ languages })} />
                 </CardContent>
               </Card>
@@ -371,7 +371,7 @@ function Summary({ form, extras, names, go }: {
               )}
             </Row>
             <Row label="Hình thức">{MODE_LABEL[form.teachingMode]}</Row>
-            {form.teachingMode !== "ONLINE" && <Row label="Địa bàn">{form.areaCodes.map(names.area).join("; ") || "Chưa chọn"}</Row>}
+            {form.teachingMode !== "ONLINE" && <Row label="Phạm vi">{form.travelRange ? rangeText(form.travelRange) : <Missing>Chưa chọn (bắt buộc)</Missing>}</Row>}
                 <Row label="Ngôn ngữ">{form.languages.map((l) => LANGUAGE_LABEL[l]).join(", ") || "Chưa chọn"}</Row>
           </dl>
         </CardContent>

@@ -1,5 +1,5 @@
 "use client";
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, type LucideIcon } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, MapPin, type LucideIcon } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger } from "@/components/ui/select";
 import type { Sort } from "@/features/tutors/search-params";
 
@@ -14,10 +14,11 @@ const GROUPS: { value: Sort; label: string; icon?: LucideIcon }[][] = [
     { value: "RANK_DESC", label: "Hạng cao đến thấp", icon: ArrowDown },
     { value: "RANK_ASC", label: "Hạng thấp đến cao", icon: ArrowUp },
   ],
+  [{ value: "NEAREST", label: "Gần nhất", icon: MapPin }],
 ];
 
-/** Order of the tutor list: the button shows the current one, picking another applies at once. */
-export function SortControl({ sort, onChange }: { sort: Sort; onChange: (sort: Sort) => void }) {
+/** Order of the tutor list: the button shows the current one, picking another applies at once. byDistance: there is a place to measure from. */
+export function SortControl({ sort, byDistance, onChange }: { sort: Sort; byDistance: boolean; onChange: (sort: Sort) => void }) {
   return (
     <Select value={sort} onValueChange={(v) => v && onChange(v)} modal={false}>
       <SelectTrigger aria-label="Sắp xếp theo"
@@ -27,7 +28,7 @@ export function SortControl({ sort, onChange }: { sort: Sort; onChange: (sort: S
         <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform duration-150 group-data-popup-open:rotate-180" aria-hidden />
       </SelectTrigger>
       <SelectContent align="end" sideOffset={6} className="rounded-xl">
-        {GROUPS.map((group, i) => [
+        {GROUPS.filter(([first]) => byDistance || first.value !== "NEAREST").map((group, i) => [
           i > 0 && <SelectSeparator key={i} />,
           ...group.map(({ value, label, icon: Icon }) => (
             <SelectItem key={value} value={value} className="aria-selected:bg-accent aria-selected:data-highlighted:bg-accent"

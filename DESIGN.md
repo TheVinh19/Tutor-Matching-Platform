@@ -4,7 +4,7 @@
 
 ## 1. Nguyên tắc
 
-1. **Thông tin giúp quyết định đi trước trang trí.** Với phụ huynh, thứ tự là: môn và cấp học, hình thức, địa bàn, lịch rảnh, tín hiệu tin cậy (đã duyệt, số buổi dạy, nhận xét).
+1. **Thông tin giúp quyết định đi trước trang trí.** Với phụ huynh, thứ tự là: môn và cấp học, hình thức, khoảng cách khi học trực tiếp, lịch rảnh, tín hiệu tin cậy (đã duyệt, số buổi dạy, nhận xét).
 2. **Mỗi vùng có một hành động chính**, nhãn nói rõ kết quả: "Tìm gia sư", "Gửi yêu cầu học", "Lưu thay đổi".
 3. **Màu có mục đích.** Cam là màu thương hiệu, dùng cho CTA, link và mục đang chọn. Trạng thái nghiệp vụ dùng màu ngữ nghĩa.
 4. **Không có số liệu giả.** Con số lấy từ API. Hình minh hoạ có dữ liệu bịa phải ghi "Ví dụ".
@@ -75,6 +75,8 @@ Breakpoint: dưới 768px một cột, `px-4`; từ 768px `px-6`; từ 1024px hi
 | `TabBar` | `components/common.tsx` | Hàng tab trong một trang; tab đang chọn là nút đặc. Nơi dùng tự dựng phần nội dung. |
 | `Modal` | `components/modal.tsx` | Hộp thoại có tiêu đề, nội dung cuộn bên trong, `wide` cho danh sách dài, `full` để chiếm cả màn hình điện thoại. Nội dung chỉ được dựng khi mở. Đóng thì trả focus về nút đã mở, hoặc về phần tử `focusAfter` chỉ ra. |
 | `PlaceDialog` | `features/places/place-dialog.tsx` | Chọn một chỗ: ghim đứng yên ở giữa, kéo bản đồ hoặc dùng phím mũi tên, `+`, `-`; nút tới nhanh ba thành phố và nút vị trí hiện tại. Chỉ nhận ghim khi đã phóng to thấy tên đường. `need` quyết định phần phải gõ: chỉ ghim khi tìm kiếm, thêm phường và tỉnh, hoặc thêm số nhà. `radiusKm` thêm vòng tròn và thanh chọn bán kính cho gia sư. Bản đồ lỗi vẫn dùng được vị trí hiện tại. Nhãn bản đồ luôn ép `name:vi` và vùng xem bị giới hạn, vì ngoài vùng đó biển đảo Việt Nam bị ghi tên nước ngoài; đổi nhà cung cấp bản đồ chỉ sửa `STYLE` trong `place-map.tsx` rồi kiểm tra lại điểm này. |
+| `StudyPlaceButton` | `features/places/study-place-button.tsx` | Nút chọn hoặc đổi địa điểm học đang nhớ trong tab. `primary` chỉ dùng ở chỗ việc chọn địa điểm là bước kế tiếp duy nhất. |
+| `TravelRangeField` | `features/tutors/teaching-fields.tsx` | Phạm vi dạy trực tiếp của gia sư: hiện phường, tỉnh và bán kính, bấm mở `PlaceDialog` có vòng tròn. Luôn nói rõ học sinh không thấy điểm đã ghim. |
 | `MathText` | `components/math-text.tsx` | Mọi chỗ hiện nội dung câu hỏi, phương án, lời giải. Vẽ công thức giữa hai dấu `$`, giữ xuống dòng; công thức dài cuộn trong khung của nó, không kéo rộng trang. Không tự dựng HTML từ nội dung. |
 | `QuestionText` | `features/assessment/composer/question-text.tsx` | Một câu hỏi với bốn phương án; `answers` thêm dấu đáp án đúng và lời giải, chỉ dùng cho gia sư và quản trị. Phương án xếp hai cột theo bề rộng của khung chứa, không theo màn hình. |
 | `Compare` | `features/assessment/composer/compare.tsx` | Câu hiện tại cạnh bản AI đề xuất, đặt ngay trong thẻ câu; khung hẹp thì xếp dọc. Phần giữ nguyên chỉ hiện một lần. Chữ bỏ đi có nền đỏ nhạt và gạch ngang, chữ mới có nền xanh dương nhạt và gạch chân, kèm nhãn "Bỏ", "Mới" cho trình đọc màn hình; xanh lá chỉ dành cho đáp án đúng. |
@@ -91,9 +93,9 @@ Breakpoint: dưới 768px một cột, `px-4`; từ 768px `px-6`; từ 1024px hi
 | `Skeleton` | `components/common.tsx` | Khung chờ; đi kèm một chữ `role="status"` cho trình đọc màn hình. |
 | `Empty` | `components/common.tsx` | Trạng thái rỗng: nêu lý do và việc nên làm tiếp. |
 | `Select`, `SelectContent`, `SelectItem` | `components/ui/select.tsx` | Danh sách chọn có kiểu riêng, chọn một hoặc nhiều; nơi dùng tự làm nút mở. Form nhập liệu thường vẫn dùng `NativeSelect`. |
-| `SearchForm` | `features/tutors/search-form.tsx` | Thanh tìm kiếm một khối, trường không viền, ngăn bằng đường kẻ. Chip và bộ lọc chỉ áp dụng khi bấm "Tìm gia sư" hoặc "Áp dụng". |
-| `SortControl` | `features/tutors/sort-control.tsx` | Nút dropdown cùng hàng với số kết quả, giống nhau ở mọi kích thước màn hình. Chỉ hiện cách xếp đang chọn; đổi là áp dụng ngay và về trang đầu. Không đưa vào cách xếp chưa có chức năng. |
-| `TutorCard` / `TutorCardSkeleton` | `features/tutors/tutor-card.tsx` | Chỉ dùng trường API tìm kiếm trả về. Có `match` thì thay môn dạy, địa bàn và giới thiệu bằng lý do (dấu tích, `success`) và lưu ý (tam giác, `warning`). |
+| `SearchForm` | `features/tutors/search-form.tsx` | Thanh tìm kiếm một khối, trường không viền, ngăn bằng đường kẻ. Chip và bộ lọc chỉ áp dụng khi bấm "Tìm gia sư" hoặc "Áp dụng". Chọn "Trực tiếp" thì hiện thêm dòng "Địa điểm học" (`StudyPlaceButton`); chọn xong địa điểm là áp dụng luôn cả thanh. |
+| `SortControl` | `features/tutors/sort-control.tsx` | Nút dropdown cùng hàng với số kết quả, giống nhau ở mọi kích thước màn hình. Chỉ hiện cách xếp đang chọn; đổi là áp dụng ngay và về trang đầu. Không đưa vào cách xếp chưa có chức năng; "Gần nhất" chỉ hiện khi học trực tiếp và đã có địa điểm. |
+| `TutorCard` / `TutorCardSkeleton` | `features/tutors/tutor-card.tsx` | Chỉ dùng trường API tìm kiếm trả về. Có `match` thì thay môn dạy và giới thiệu bằng lý do (dấu tích, `success`) và lưu ý (tam giác, `warning`). |
 | `Recommendations` | `features/tutors/recommendations.tsx` | Khối "Phù hợp nhất với bạn" trên danh sách, chỉ ở trang đầu và khi đã chọn môn, cấp học. Tải và báo lỗi riêng. Không hiện điểm số. |
 | `BookingCard`, `RequestDialog` | `features/booking/request/` | Đặt lịch học: thẻ tóm tắt ở trang gia sư mở một hộp thoại bốn bước. Gia hạn kỳ học (`RenewButton`) dùng chính hộp thoại này với ba bước, bỏ bước môn học vì giữ môn, cấp và hình thức của kỳ cũ; chữ khác nhau giữa hai luồng nằm trong hai bảng `NEW` và `RENEW`. Học phí luôn ghi "dự kiến"; khi chưa tải được thì hiện chỗ chờ hoặc nút "Thử lại", không hiện 0đ và không chặn đặt lịch. Đầu và chân hộp thoại đứng yên, phần giữa cuộn; dưới 768px chiếm cả màn hình; bước chọn lịch rộng 1080px, các bước khác `max-w-2xl`. Nút "Tiếp tục" không bị khóa: bấm khi còn thiếu thì nêu lý do ngay trên nút. Đóng hộp thoại vẫn giữ bản nháp; hết phiên hoặc tải lại trang cũng vậy, vì bản nháp nằm trong `sessionStorage` theo tài khoản, gia sư và thao tác tới khi gửi xong. Khách bấm "Đặt lịch học" thì đăng nhập rồi quay lại với `?book=1`, hộp thoại tự mở. Tài khoản không phải học sinh thấy lý do và nút đổi tài khoản. Mọi quy tắc nằm trong `request-flow.ts`, component chỉ vẽ. |
 | `LearnerOverview`, `TutorOverview` | `features/workspace/` | Trang chủ của hai vai trò: buổi tiếp theo hoặc lịch dạy hôm nay, tối đa 5 việc cần xử lý, tối đa 3 khóa học. Điện thoại đưa việc cần xử lý lên đầu. Khối thu nhập tải và báo lỗi riêng. Việc cần xử lý dùng chung `useLive` và `TodoList` của trang Thông báo nên hai nơi luôn khớp nhau. |
@@ -117,7 +119,9 @@ Breakpoint: dưới 768px một cột, `px-4`; từ 768px `px-6`; từ 1024px hi
 | Rỗng | `Empty` kèm hành động, ví dụ "Xóa bộ lọc". |
 | Đang gửi | Nút đổi nhãn ("Đang đăng nhập…") và bị khoá để không gửi trùng. |
 
-Danh sách có bộ lọc phải hiện các điều kiện đang áp dụng ngay cạnh hoặc ngay dưới số kết quả. Trên `/tutors`, bộ lọc, cách sắp xếp và số trang nằm trong URL.
+Danh sách có bộ lọc phải hiện các điều kiện đang áp dụng ngay cạnh hoặc ngay dưới số kết quả. Trên `/tutors`, bộ lọc, cách sắp xếp và số trang nằm trong URL. Ngoại lệ là địa điểm học: chỉ giữ trong tab đang mở (`useStudyPlace`), gửi bằng POST, xóa khi đăng xuất. Chọn học trực tiếp mà chưa có địa điểm thì mời chọn, chưa liệt kê ai.
+
+Khoảng cách luôn ghi "Cách khoảng 3 km (đường thẳng)" bằng `fmtKm`, số do máy chủ làm tròn.
 
 Chip chọn được: chưa chọn nền `muted`, đã chọn nền `accent` chữ `primary`, không viền. Chip chỉ để đọc luôn dùng nền `muted`.
 

@@ -4,7 +4,7 @@ import { classesDropped, contentRequest, movedProfile, partRequest, sameContent,
 import type { MyTutorProfile, PlanCard } from "@/types/api";
 
 const content = { fullName: "An", bio: "Chào", experience: "", education: "", teachingMethod: "", avatarId: null, coverId: null, headline: "Gia sư Toán", teachingSince: 2023 };
-const settings = { teachingMode: "FLEX" as const, areaCodes: ["HN-CG"], languages: [], coverPreset: null };
+const settings = { teachingMode: "FLEX" as const, languages: [], coverPreset: null };
 const profile = (status: string) => ({ ...content, ...settings, subjects: [{ subjectCode: "TOAN", levelCode: "THCS" }], status, contentVersion: "7-PENDING" }) as unknown as MyTutorProfile;
 
 test("old addresses of the profile lead to the page that has the content now", () => {

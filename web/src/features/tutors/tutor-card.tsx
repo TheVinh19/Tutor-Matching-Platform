@@ -4,15 +4,17 @@ import { Avatar } from "@/components/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/common";
 import { MODE_LABEL } from "@/config/labels";
+import { fmtKm, teachesAt } from "@/features/places/place";
 import { mediaSrc } from "@/lib/api";
 import type { PublicTutor, Recommendation, SubjectLevel } from "@/types/api";
 
 const MAX_SUBJECTS = 4;
 
 /** Search result card: only fields the search API returns (no price, rating or session count). With match: why this tutor is recommended instead. */
-export function TutorCard({ tutor: t, match, subjectLevel, area }: {
-  tutor: PublicTutor; match?: Recommendation; subjectLevel: (s: SubjectLevel) => string; area: (code: string) => string;
+export function TutorCard({ tutor: t, match, subjectLevel }: {
+  tutor: PublicTutor; match?: Recommendation; subjectLevel: (s: SubjectLevel) => string;
 }) {
+  const where = teachesAt(t);
   const more = t.subjects.length - MAX_SUBJECTS;
   return (
     // The name link stretches over the whole card, so a click anywhere opens the profile (one link for screen readers).
@@ -30,6 +32,12 @@ export function TutorCard({ tutor: t, match, subjectLevel, area }: {
           </div>
         </div>
       </div>
+      {where && match?.mode !== "ONLINE" && (
+        <p className="mt-3 flex items-start gap-1.5 text-sm text-muted-foreground">
+          <MapPin className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <span className="line-clamp-2">{where}{typeof t.distanceKm === "number" && <span className="font-medium text-heading"> · {fmtKm(t.distanceKm)} (đường thẳng)</span>}</span>
+        </p>
+      )}
       {match ? (
         <ul aria-label="Vì sao phù hợp" className="mt-3 grid gap-1.5 text-sm text-heading">
           {match.reasons.map((r) => <li key={r} className="flex items-start gap-1.5"><Check className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />{r}</li>)}
@@ -47,11 +55,6 @@ export function TutorCard({ tutor: t, match, subjectLevel, area }: {
             ))}
             {more > 0 && <li className="rounded-md px-1 py-0.5 text-xs text-muted-foreground">+{more} môn</li>}
           </ul>
-          {t.areaCodes.length > 0 && (
-            <p className="mt-2 flex items-start gap-1.5 text-sm text-muted-foreground">
-              <MapPin className="mt-0.5 size-4 shrink-0" aria-hidden /><span className="line-clamp-2">{t.areaCodes.map(area).join("; ")}</span>
-            </p>
-          )}
           <p className="mt-2 line-clamp-2 text-sm text-muted-foreground">{t.headline || t.bio || "Chưa có giới thiệu."}</p>
         </>
       )}

@@ -1,5 +1,6 @@
 import { MapPin } from "lucide-react";
 import { MODE_LABEL } from "@/config/labels";
+import { teachesAt } from "@/features/places/place";
 import type { useCatalog } from "@/features/tutors/catalog";
 import { fmtMoney } from "@/lib/api";
 import type { PublicTutor } from "@/types/api";
@@ -8,7 +9,7 @@ import { Options } from "./options";
 import { modesOf, type Draft, type RequestFlow } from "./request-flow";
 
 /** Code-to-name helpers of the catalog, loaded once by the tutor page. */
-export type Names = Pick<ReturnType<typeof useCatalog>, "subject" | "level" | "area">;
+export type Names = Pick<ReturnType<typeof useCatalog>, "subject" | "level">;
 
 export function StepSubject({ tutor, names, tuition, draft, choose }: { tutor: PublicTutor; names: Names; tuition: Tuition; draft: Draft; choose: RequestFlow["choose"] }) {
   const modes = modesOf(tutor);
@@ -25,10 +26,10 @@ export function StepSubject({ tutor, names, tuition, draft, choose }: { tutor: P
       <Options legend="Hình thức học" name="request-mode" className="sm:grid-cols-2" value={draft.mode} onChange={(mode) => choose({ mode })}
         options={modes.map((m) => ({ value: m, label: MODE_LABEL[m], detail: <>{price(m)}<br />{m === "ONLINE" ? "Học qua link phòng học của gia sư" : "Học tại khu vực gia sư nhận dạy"}</> }))} />
       <div className="grid gap-2 text-sm text-muted-foreground">
-        {draft.mode === "OFFLINE" && tutor.areaCodes.length > 0 && (
+        {draft.mode === "OFFLINE" && teachesAt(tutor) && (
           <p className="flex gap-2">
             <MapPin className="mt-0.5 size-4 shrink-0" aria-hidden />
-            <span>Khu vực gia sư nhận dạy trực tiếp: <span className="text-foreground">{tutor.areaCodes.map(names.area).join("; ")}</span>.</span>
+            <span>Khu vực gia sư nhận dạy trực tiếp: <span className="text-foreground">{teachesAt(tutor)}</span>.</span>
           </p>
         )}
         {tuition.data || tuition.loading ? <p>Học phí dự kiến theo Hạng hiện tại của gia sư (Hạng {tutor.rank}) và hình thức học.</p> : <NoPrices tuition={tuition} />}

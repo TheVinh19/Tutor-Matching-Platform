@@ -56,6 +56,13 @@ export function checkPlace(point: Point | null, words: Omit<Place, "lat" | "lng"
   return errors;
 }
 
+/** The place in one line: the street if it has one, else the ward; one that was only pinned has no name. */
+export const placeName = (p: Pick<Place, "line" | "ward" | "province">) => [p.line, p.ward, p.province].filter(Boolean).join(", ") || "Vị trí đã ghim trên bản đồ";
+/** Straight line, rounded by the server. */
+export const fmtKm = (km: number) => (km < 1 ? "Cách dưới 1 km" : `Cách khoảng ${km} km`);
+/** Where a tutor teaches in person; null for one who only teaches online or has not said. */
+export const teachesAt = (t: { teachingMode: string; ward: string | null; province: string | null }) => (t.teachingMode !== "ONLINE" && t.ward ? `${t.ward}, ${t.province}` : null);
+
 /** Why the browser gave no position, by GeolocationPositionError.code. */
 export const gpsProblem = (code?: number) => code === 1 ? "Trình duyệt chưa được phép lấy vị trí. Bạn vẫn ghim được trên bản đồ." : "Chưa lấy được vị trí hiện tại. Bạn vẫn ghim được trên bản đồ.";
 

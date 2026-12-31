@@ -78,7 +78,7 @@ export function ProfileReviewDetail({ id }: { id: string }) {
                 {p.education && <p className="whitespace-pre-line"><span className="text-muted-foreground">Học vấn:</span> {p.education}</p>}
                 {p.teachingMethod && <p className="whitespace-pre-line"><span className="text-muted-foreground">Phương pháp giảng dạy:</span> {p.teachingMethod}</p>}
                 {p.languages.length > 0 && <p><span className="text-muted-foreground">Ngôn ngữ:</span> {p.languages.map((l) => LANGUAGE_LABEL[l]).join(", ")}</p>}
-                {p.areaCodes.length > 0 && <p><span className="text-muted-foreground">Địa bàn:</span> {p.areaCodes.map(names.area).join("; ")}</p>}
+                {p.teachingMode !== "ONLINE" && <p><span className="text-muted-foreground">Phạm vi dạy trực tiếp:</span> {p.reach ? `${p.reach.ward}, ${p.reach.province}, bán kính ${p.reach.radiusKm} km` : "Chưa khai"}</p>}
                 {p.rejectReason && <p><span className="text-muted-foreground">Lý do từ chối:</span> {p.rejectReason}</p>}
                 <ItemHistory accountId={p.accountId} type="REVISION" label="Lịch sử bản sửa" />
               </CardContent>

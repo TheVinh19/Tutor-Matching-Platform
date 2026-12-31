@@ -167,6 +167,11 @@ class BookingApiPostgresTest {
         String internal = "/api/v1/bookings/internal/availability/tutors?day=1&from=09:00&to=11:00&fromDate=" + monday + "&toDate=" + monday.plusWeeks(3);
         call(get(internal), UUID.randomUUID(), "LEARNER", null).andExpect(status().isForbidden());
         call(get(internal), UUID.randomUUID(), "SERVICE", null).andExpect(status().isOk()).andExpect(jsonPath("$", hasItem(tutor.toString())));
+        // Windows for the other study mode only do not count.
+        jdbc.sql("UPDATE availability_slots SET mode = 'ONLINE' WHERE tutor_id = ?").param(tutor).update();
+        call(get(internal + "&mode=ONLINE"), UUID.randomUUID(), "SERVICE", null).andExpect(jsonPath("$", hasItem(tutor.toString())));
+        call(get(internal + "&mode=OFFLINE"), UUID.randomUUID(), "SERVICE", null).andExpect(jsonPath("$", org.hamcrest.Matchers.not(hasItem(tutor.toString()))));
+        call(get(internal + "&mode=FLEX"), UUID.randomUUID(), "SERVICE", null).andExpect(jsonPath("$", hasItem(tutor.toString())));
 
         String slotId = JsonPath.read(call(get("/api/v1/bookings/availability/me"), tutor, "TUTOR", null).andReturn().getResponse().getContentAsString(), "$[0].id");
         call(delete("/api/v1/bookings/availability/" + slotId), UUID.randomUUID(), "TUTOR", null).andExpect(status().isNotFound());

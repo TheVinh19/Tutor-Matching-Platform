@@ -4,7 +4,6 @@ export type SubjectLevel = { subjectCode: string; levelCode: string };
 export type Catalog = {
   subjects: { code: string; name: string; primarySchool: boolean }[];
   levels: { code: string; name: string }[];
-  areas: { code: string; province: string; name: string }[];
 };
 
 export type ProfileStatus = "DRAFT" | "PENDING" | "APPROVED" | "REJECTED";
@@ -15,16 +14,22 @@ export type ProfileContent = {
   headline: string; /** A year, as the tutor says. */ teachingSince: number | null;
 };
 /** The part an approved tutor may change at once. */
-export type TeachingSettings = { teachingMode: Mode; areaCodes: string[]; languages: Language[]; coverPreset: CoverPreset | null };
+export type TeachingSettings = { teachingMode: Mode; languages: Language[]; coverPreset: CoverPreset | null };
 export type TutorProfile = ProfileContent & TeachingSettings & {
   accountId: string; rank: number; status: ProfileStatus; rejectReason: string | null; submittedAt: string | null; reviewedAt: string | null;
   subjects: SubjectLevel[];
+  /** Where lessons in person are taught; null until the tutor says so. */
+  reach: { ward: string; province: string; radiusKm: number } | null;
 };
+/** Only the tutor gets the point they set out from. */
+export type TravelRange = { lat: number; lng: number; ward: string; province: string; radiusKm: number };
 export type ProfileRevision = { id: number; status: "PENDING" | "REJECTED"; rejectReason: string | null; createdAt: string; reviewedAt: string | null; content: ProfileContent };
 /** publicVisible: learners can open the page. revision: an edit that waits, or the last one if the admin sent it back. contentVersion: goes back with an edit, so the server notices one started from old content. */
-export type MyTutorProfile = TutorProfile & { publicVisible: boolean; revision: ProfileRevision | null; contentVersion: string; stats: { taughtSessions: number; distinctLearners: number; reviewCount: number } };
-export type PublicTutor = Pick<TutorProfile, "accountId" | "fullName" | "bio" | "experience" | "teachingMode" | "rank" | "subjects" | "areaCodes" | "headline"> & {
-  avatarUrl: string | null;
+export type MyTutorProfile = TutorProfile & { publicVisible: boolean; revision: ProfileRevision | null; contentVersion: string; travelRange: TravelRange | null; stats: { taughtSessions: number; distinctLearners: number; reviewCount: number } };
+export type PublicTutor = Pick<TutorProfile, "accountId" | "fullName" | "bio" | "experience" | "teachingMode" | "rank" | "subjects" | "headline"> & {
+  avatarUrl: string | null; ward: string | null; province: string | null;
+  /** In search results and recommendations, for lessons in person at a place the learner chose. */
+  distanceKm?: number | null;
   /** Only on the profile endpoint, like everything below. */
   coverUrl?: string | null; coverPreset?: CoverPreset | null; education?: string; teachingMethod?: string; languages?: Language[]; teachingSince?: number | null;
   /** Only on the profile endpoint, not in search results. completionRate null = no data yet. */

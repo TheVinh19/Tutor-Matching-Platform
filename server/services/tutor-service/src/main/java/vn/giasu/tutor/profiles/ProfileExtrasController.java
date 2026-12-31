@@ -115,7 +115,7 @@ class ProfileExtrasController {
             throw new ApiException(HttpStatus.CONFLICT, "PROFILE_NOT_APPROVED", "Hồ sơ chưa duyệt: thêm môn trong phần hồ sơ");
         }
         List<SubjectLevel> subject = List.of(new SubjectLevel(r.subjectCode(), r.levelCode()));
-        if (!store.unknownCodes(subject, List.of()).isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "UNKNOWN_CATALOG_CODE", "Mã danh mục không tồn tại");
+        if (!store.unknownCodes(subject).isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "UNKNOWN_CATALOG_CODE", "Mã danh mục không tồn tại");
         if (!store.notPrimarySchool(subject).isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "LEVEL_NOT_ALLOWED", "Tiểu học chỉ nhận Toán, Ngữ văn, Tiếng Anh");
         }

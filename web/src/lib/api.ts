@@ -20,20 +20,20 @@ let pageAccount: string | null = null;
 export const setPageAccount = (accountId: string) => { pageAccount = accountId; };
 const whose = (): Record<string, string> => (pageAccount ? { "X-Page-Account": pageAccount } : {});
 
-/** Calls the gateway through the /bff proxy. path starts with /v1/... */
+/** Calls the gateway through the /bff proxy. path starts with /v1/... A body of URLSearchParams goes as a form, for a search with a place that must stay out of the URL. */
 export async function api<T = unknown>(path: string, init?: { method?: string; body?: unknown; signal?: AbortSignal }): Promise<T> {
   return answer<T>(await fetch(`/bff${path}`, {
     method: init?.method ?? "GET",
     signal: init?.signal,
-    headers: { ...whose(), ...(init?.body !== undefined && { "Content-Type": "application/json" }) },
-    body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
+    headers: { ...whose(), ...(init?.body !== undefined && !(init.body instanceof URLSearchParams) && { "Content-Type": "application/json" }) },
+    body: init?.body === undefined || init.body instanceof URLSearchParams ? init?.body : JSON.stringify(init.body),
   }));
 }
 
-/** Like api(), for a form with a file: the browser writes the Content-Type, with the boundary. */
 /** Where the browser loads a picture the API named, such as a tutor's avatarUrl. */
 export const mediaSrc = (url?: string | null) => (url ? `/bff${url}` : null);
 
+/** Like api(), for a form with a file: the browser writes the Content-Type, with the boundary. */
 export async function upload<T = unknown>(path: string, form: FormData, method: "POST" | "PUT" = "POST"): Promise<T> {
   return answer<T>(await fetch(`/bff${path}`, { method, body: form, headers: whose() }));
 }

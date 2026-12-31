@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, Skeleton, StatCard } from "@/components/common";
 import { useLoad } from "@/hooks/use-load";
+import { RADIUS } from "@/features/places/place";
 import { useCatalog } from "@/features/tutors/catalog";
 import { TutorCard, TutorCardSkeleton } from "@/features/tutors/tutor-card";
 import { HeroArt } from "@/features/home/hero-art";
@@ -24,7 +25,7 @@ const TILE = ["bg-pastel-1", "bg-pastel-2", "bg-pastel-3", "bg-pastel-4"];
 
 /** Hero, search box, live numbers, subjects and a few tutors. One catalog and one search request feed all of it. */
 export function HomeTop() {
-  const { catalog, subjectLevel, area, loading: catalogLoading, error: catalogError, reload: reloadCatalog } = useCatalog();
+  const { catalog, subjectLevel, loading: catalogLoading, error: catalogError, reload: reloadCatalog } = useCatalog();
   const { data: search, error, loading, reload } = useLoad<SearchPage>("/v1/tutors/search?page=0&size=4");
   const tutors = !error && search?.items.length ? search.items : null;
   const failed = !!error || !!catalogError;
@@ -81,7 +82,7 @@ export function HomeTop() {
       <section aria-label="Số liệu" className="relative mx-auto grid max-w-6xl grid-cols-2 gap-3 px-4 lg:-mt-6 lg:grid-cols-4">
         <StatCard tone={1} icon={UserRound} value={num(search?.total, loading)} label="Gia sư đã duyệt" />
         <StatCard tone={2} icon={BookOpen} value={num(catalog?.subjects.length, catalogLoading)} label="Môn học" />
-        <StatCard tone={3} icon={MapPin} value={num(catalog?.areas.length, catalogLoading)} label="Khu vực học trực tiếp" />
+        <StatCard tone={3} icon={MapPin} value={`${RADIUS.min}–${RADIUS.max} km`} label="Bán kính gia sư tới dạy trực tiếp" />
         <StatCard tone={4} icon={Clock} value="120 phút" label="Mỗi ca học, giữ chỗ 24 giờ" />
       </section>
 
@@ -132,7 +133,7 @@ export function HomeTop() {
           <div className="mt-10 flex flex-wrap justify-center gap-4">
             {tutors.map((t) => (
               <div key={t.accountId} className="w-full sm:w-[calc(50%-0.5rem)] lg:w-[calc(25%-0.75rem)]">
-                <TutorCard tutor={t} subjectLevel={subjectLevel} area={area} />
+                <TutorCard tutor={t} subjectLevel={subjectLevel} />
               </div>
             ))}
           </div>

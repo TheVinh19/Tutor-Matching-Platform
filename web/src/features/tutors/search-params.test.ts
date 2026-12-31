@@ -1,12 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_SORT, listQuery, NO_FILTERS, parseSearch, recommendQuery, searchQuery, type SearchState } from "./search-params.ts";
+import { DEFAULT_SORT, listQuery, NO_FILTERS, parseSearch, recommendQuery, request, searchQuery, sortOf, type SearchState } from "./search-params.ts";
 
+const HERE = { lat: 21.03, lng: 105.79 };
 const parse = (q: string) => parseSearch(new URLSearchParams(q));
 
 test("everything survives a trip through the URL", () => {
   const state: SearchState = {
-    filters: { subjects: ["TOAN", "ANH"], level: "THPT", ranks: ["2", "3"], mode: "ONLINE", area: "HN-CG", slots: [{ day: "2", from: "18:00" }, { day: "4", from: "08:30" }], budget: "300000", modeFlexible: true },
+    filters: { subjects: ["TOAN", "ANH"], level: "THPT", ranks: ["2", "3"], mode: "ONLINE", slots: [{ day: "2", from: "18:00" }, { day: "4", from: "08:30" }], budget: "300000", modeFlexible: true },
     sort: "RANK_ASC", page: 2,
   };
   assert.deepEqual(parse(searchQuery(state).toString()), state);
@@ -31,11 +32,26 @@ test("accepting the other mode means nothing without a mode", () => {
   assert.equal(searchQuery({ ...parse(""), filters: { ...NO_FILTERS, modeFlexible: true } }).toString(), "");
 });
 test("recommendations need a subject, a level and the first page", () => {
-  for (const q of ["", "subjects=TOAN", "level=THPT", "subjects=TOAN&level=THPT&page=2"]) assert.equal(recommendQuery(parse(q)), null);
-  assert.equal(recommendQuery(parse("subjects=TOAN&level=THPT&mode=ONLINE&day=2&from=18:00&budget=300000&modeFlexible=true&sort=NEWEST")),
+  for (const q of ["", "subjects=TOAN", "level=THPT", "subjects=TOAN&level=THPT&page=2"]) assert.equal(recommendQuery(parse(q), HERE), null);
+  assert.equal(recommendQuery(parse("subjects=TOAN&level=THPT&mode=ONLINE&day=2&from=18:00&budget=300000&modeFlexible=true&sort=NEWEST"), HERE),
     "subjects=TOAN&level=THPT&mode=ONLINE&day=2&from=18%3A00&budget=300000&modeFlexible=true");
 });
 test("the result list does not depend on what only the recommendations use", () => {
   const q = "subjects=TOAN&level=THPT&mode=ONLINE&sort=NEWEST&page=2";
   assert.equal(listQuery(parse(`${q}&budget=300000&modeFlexible=true`)).toString(), listQuery(parse(q)).toString());
+});
+test("in person nothing is recommended before there is a place, and the other mode is left out until then", () => {
+  const q = "subjects=TOAN&level=THPT&modeFlexible=true&mode=";
+  assert.equal(recommendQuery(parse(`${q}OFFLINE`), null), null);
+  assert.equal(recommendQuery(parse(`${q}ONLINE`), null), "subjects=TOAN&level=THPT&mode=ONLINE");
+  assert.equal(recommendQuery(parse(`${q}ONLINE`), HERE), "subjects=TOAN&level=THPT&mode=ONLINE&modeFlexible=true");
+});
+test("a place never gets into the URL", () => {
+  assert.deepEqual(request("/x", "mode=OFFLINE", HERE), { path: "/x", form: "mode=OFFLINE&lat=21.03&lng=105.79" });
+  assert.deepEqual(request("/x", "mode=ONLINE", null), { path: "/x?mode=ONLINE" });
+});
+test("nearest needs lessons in person at a known place", () => {
+  assert.equal(sortOf(parse("mode=OFFLINE&sort=NEAREST"), HERE), "NEAREST");
+  assert.equal(sortOf(parse("mode=OFFLINE&sort=NEAREST"), null), DEFAULT_SORT);
+  assert.equal(sortOf(parse("mode=ONLINE&sort=NEAREST"), HERE), DEFAULT_SORT);
 });

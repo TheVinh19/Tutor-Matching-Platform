@@ -45,12 +45,12 @@ public class BookingClient {
         this.client = clients.create(baseUrl);
     }
 
-    /** Tutors whose weekly availability covers the weekday/time window for the whole date range. */
-    public List<UUID> tutorsAvailable(int dayOfWeek, LocalTime from, LocalTime to, LocalDate fromDate, LocalDate toDate) {
+    /** Tutors whose weekly availability covers the weekday/time window for the whole date range. mode: null for any study mode. */
+    public List<UUID> tutorsAvailable(int dayOfWeek, LocalTime from, LocalTime to, LocalDate fromDate, LocalDate toDate, Mode mode) {
         try {
             return client.get().uri(u -> u.path("/api/v1/bookings/internal/availability/tutors")
                             .queryParam("day", dayOfWeek).queryParam("from", from).queryParam("to", to)
-                            .queryParam("fromDate", fromDate).queryParam("toDate", toDate).build())
+                            .queryParam("fromDate", fromDate).queryParam("toDate", toDate).queryParamIfPresent("mode", Optional.ofNullable(mode)).build())
                     .retrieve().body(new ParameterizedTypeReference<List<UUID>>() {});
         } catch (RestClientException e) {
             throw unavailable();

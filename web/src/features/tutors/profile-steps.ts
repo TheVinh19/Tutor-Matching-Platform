@@ -1,4 +1,4 @@
-import type { ProfileExtras, ProfileStatus, SubjectLevel } from "@/types/api";
+import type { Mode, ProfileExtras, ProfileStatus, SubjectLevel } from "@/types/api";
 
 export const STEPS = [
   { id: "thong-tin", title: "Thông tin cá nhân" },
@@ -13,8 +13,11 @@ export type StepNote = { text: string; tone: "fix" | "todo" | "optional" | "done
 /** A submitted or approved profile cannot be edited (the backend answers PROFILE_LOCKED). */
 export const isLocked = (status?: ProfileStatus) => status === "PENDING" || status === "APPROVED";
 
-/** What each section still needs. Submitting requires a name and one subject; evidence and videos are optional. */
-export function stepNotes(form: { fullName: string; subjects: SubjectLevel[] }, extras: ProfileExtras | null, status?: ProfileStatus): Record<StepId, StepNote> {
+/** Lessons in person need to say how far the tutor goes. */
+export const needsRange = (form: { teachingMode: Mode; travelRange: object | null }) => form.teachingMode !== "ONLINE" && !form.travelRange;
+
+/** What each section still needs. Submitting requires a name, one subject and, in person, the travel range; evidence and videos are optional. */
+export function stepNotes(form: { fullName: string; subjects: SubjectLevel[]; teachingMode: Mode; travelRange: object | null }, extras: ProfileExtras | null, status?: ProfileStatus): Record<StepId, StepNote> {
   const locked = isLocked(status);
   // While editing, a sent-back subject stops counting as soon as it is unticked.
   const kept = new Set(form.subjects.map((s) => s.subjectCode));
@@ -24,7 +27,9 @@ export function stepNotes(form: { fullName: string; subjects: SubjectLevel[] }, 
 
   const info: StepNote = form.fullName.trim() ? { text: "Đã đủ", tone: "done" } : { text: "Cần nhập họ tên", tone: "todo" };
   const teaching: StepNote = badSubjects ? { text: `${badSubjects} môn cần sửa`, tone: "fix" }
-    : form.subjects.length || locked ? { text: "Đã đủ", tone: "done" } : { text: "Cần chọn ít nhất một môn", tone: "todo" };
+    : locked ? { text: "Đã đủ", tone: "done" }
+    : !form.subjects.length ? { text: "Cần chọn ít nhất một môn", tone: "todo" }
+    : needsRange(form) ? { text: "Cần chọn phạm vi dạy trực tiếp", tone: "todo" } : { text: "Đã đủ", tone: "done" };
   const proof: StepNote = badItems ? { text: `${badItems} mục cần sửa`, tone: "fix" }
     : extras?.videos.length ? { text: `Đã gửi ${items.length} mục`, tone: "done" }
     : { text: "Tùy chọn · chưa có video", tone: "optional" };

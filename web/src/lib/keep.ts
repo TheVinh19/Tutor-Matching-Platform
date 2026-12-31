@@ -22,12 +22,15 @@ function keysOf(accountId: string): string[] {
     return [];
   }
 }
+/** Where the learner studies (features/places/study-place.ts): one for the tab, whoever chose it. */
+export const STUDY_PLACE = "study-place";
+
 export const unsaved = (accountId: string) => keysOf(accountId).length > 0;
 export function forget(accountId: string) {
   keysOf(accountId).forEach((k) => localStorage.removeItem(k));
   try {
     const own = Array.from({ length: sessionStorage.length }, (_, i) => sessionStorage.key(i) ?? "").filter((k) => k.startsWith(`${BOOKING}:${accountId}:`));
-    own.forEach((k) => sessionStorage.removeItem(k));
+    [...own, STUDY_PLACE].forEach((k) => sessionStorage.removeItem(k));
   } catch { /* a browser that stores nothing has nothing to remove */ }
 }
 

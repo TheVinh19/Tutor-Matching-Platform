@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkPlace, inBounds, matchPoint, pinned, ring, vietnamese, zoomFor } from "./place.ts";
+import { checkPlace, fmtKm, inBounds, matchPoint, pinned, placeName, ring, teachesAt, vietnamese, zoomFor } from "./place.ts";
 
 const words = { line: "", detail: "", ward: "", province: "" };
 
@@ -57,4 +57,13 @@ test("a pin needs the streets in view, and zooming out around it keeps it", () =
 test("every radius fits on the map at a zoom it allows", () => {
   for (const km of [2, 5, 20]) assert.ok(zoomFor(km, 10.8) >= 9 && zoomFor(km, 10.8) < 15, `${km} km`);
   assert.ok(zoomFor(20, 21) < zoomFor(5, 21));
+});
+
+test("a place and a tutor's area read as people say them", () => {
+  assert.equal(placeName({ line: "12 Xuân Thủy", ward: "Cầu Giấy", province: "Hà Nội" }), "12 Xuân Thủy, Cầu Giấy, Hà Nội");
+  assert.equal(placeName({ line: "", ward: "", province: "" }), "Vị trí đã ghim trên bản đồ");
+  assert.deepEqual([fmtKm(0), fmtKm(3)], ["Cách dưới 1 km", "Cách khoảng 3 km"]);
+  assert.equal(teachesAt({ teachingMode: "FLEX", ward: "Cầu Giấy", province: "Hà Nội" }), "Cầu Giấy, Hà Nội");
+  assert.equal(teachesAt({ teachingMode: "ONLINE", ward: "Cầu Giấy", province: "Hà Nội" }), null);
+  assert.equal(teachesAt({ teachingMode: "OFFLINE", ward: null, province: null }), null);
 });

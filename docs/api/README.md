@@ -51,8 +51,8 @@ Mỗi quyết định duyệt ghi một sự kiện `REVIEW_DECIDED {tutorId,ite
 | Method | Path | Quyền | Ghi chú |
 |---|---|---|---|
 | GET | `/api/v1/tutors/catalog` | công khai | môn, cấp học, địa bàn |
-| GET | `/api/v1/tutors/search` | công khai | `subjects=TOAN,ANH` (khớp ≥1 môn, mỗi gia sư 1 lần), `level`, `ranks=1,2`, `mode` (ONLINE/OFFLINE/FLEX), `area`, `day`(1–7)+`from`+`to` (HH:mm) [+`fromDate`,`toDate`], lặp bộ ba tối đa 7 lần (`day=2&from=08:00&to=10:00&day=3&from=...`) để lọc gia sư rảnh trọn mọi buổi, `sort` (xem dưới), `page`, `size`≤50. Không lọc giá |
-| GET | `/api/v1/tutors/recommendations` | công khai | tối đa 5 gia sư phù hợp nhất, kèm lý do (xem [Gợi ý gia sư](#gợi-ý-gia-sư)) |
+| GET, POST | `/api/v1/tutors/search` | công khai | `subjects=TOAN,ANH` (khớp ≥1 môn, mỗi gia sư 1 lần), `level`, `ranks=1,2`, `mode` (ONLINE/OFFLINE/FLEX), `lat`+`lng` (xem [Địa điểm học](#địa-điểm-học-khi-tìm-gia-sư)), `day`(1–7)+`from`+`to` (HH:mm) [+`fromDate`,`toDate`], lặp bộ ba tối đa 7 lần (`day=2&from=08:00&to=10:00&day=3&from=...`) để lọc gia sư rảnh trọn mọi buổi theo đúng `mode`, `sort` (xem dưới), `page`, `size`≤50. Không lọc giá |
+| GET, POST | `/api/v1/tutors/recommendations` | công khai | tối đa 5 gia sư phù hợp nhất, kèm lý do (xem [Gợi ý gia sư](#gợi-ý-gia-sư)) |
 | GET | `/api/v1/tutors/{accountId}` | công khai | chỉ hồ sơ APPROVED có video đã duyệt. Có `education`, `teachingMethod`, `languages` (VI, EN, ZH, JA, KO, FR, DE), `avatarUrl`, `coverUrl`, `coverPreset` (dùng khi không có `coverUrl`). Có `teachingSince` (năm, gia sư tự khai). Kết quả tìm kiếm và gợi ý cũng có `avatarUrl`, `headline` |
 | GET | `/api/v1/tutors/{accountId}/tuition` | công khai | Học phí dự kiến: `[{mode: ONLINE\|OFFLINE, perSession}]`, VND cho một buổi 120 phút, chỉ gồm hình thức gia sư dạy. Hạng lấy từ hồ sơ hiện tại, không nhận tham số Hạng; giá lấy từ bảng giá của payment. Chỉ hồ sơ công khai (khác → `404 TUTOR_NOT_FOUND`); payment lỗi hoặc thiếu giá → `503 PAYMENT_SERVICE_UNAVAILABLE`. Đây không phải số tiền phải đóng: học phí chính thức chốt theo Hạng lúc gia sư nhận yêu cầu |
 | GET | `/api/v1/tutors/{accountId}/reviews` | công khai | 50 nhận xét mới nhất, không lộ người viết |
@@ -60,11 +60,14 @@ Mỗi quyết định duyệt ghi một sự kiện `REVIEW_DECIDED {tutorId,ite
 | GET | `/api/v1/tutors/me/card` | TUTOR | `{fullName,avatarId}` đang dùng, cho menu tài khoản. Chưa có hồ sơ thì cả hai rỗng, không trả 404 |
 | DELETE | `/api/v1/tutors/me/profile/photos/{avatar\|cover}` | TUTOR | Gỡ ảnh khỏi hồ sơ, có hiệu lực ngay, không cần duyệt. Bản sửa đang dùng đúng ảnh đó cũng bỏ ảnh; bản sửa dùng ảnh khác giữ nguyên. Đang chờ duyệt lần đầu → `409 PROFILE_LOCKED` |
 | PUT/DELETE | `/api/v1/tutors/me/profile/revision` | TUTOR, hồ sơ APPROVED | Gửi bản sửa chờ duyệt / thu hồi. `{fullName,headline,bio,experience,teachingSince,education,teachingMethod,avatarId,coverId}`, thay toàn bộ; `avatarId` rỗng là bỏ ảnh. Bản công khai, tìm kiếm và Hạng giữ nguyên trong lúc chờ. Mỗi gia sư một bản chờ: gửi lại thì thay bản cũ, id mới. `?version=` là `contentVersion` lúc bắt đầu sửa; bản sửa đã được thay, thu hồi hoặc xử lý từ lúc đó → `409 REVISION_CHANGED`, không ghi gì; không gửi thì không kiểm tra. `409 PROFILE_NOT_APPROVED`, `400 NO_CHANGES`, `400 PHOTO_NOT_FOUND`; thu hồi khi không có bản chờ → `409 INVALID_STATUS` |
-| PUT | `/api/v1/tutors/me/teaching-settings` | TUTOR, hồ sơ APPROVED | `{teachingMode,areaCodes,languages,coverPreset}`, có hiệu lực ngay, không đổi kế hoạch đã có. Duyệt bản sửa không ghi đè các trường này |
+| PUT | `/api/v1/tutors/me/teaching-settings` | TUTOR, hồ sơ APPROVED | `{teachingMode,languages,coverPreset}`, có hiệu lực ngay, không đổi kế hoạch đã có. Duyệt bản sửa không ghi đè các trường này |
+| PUT | `/api/v1/tutors/me/travel-range` | TUTOR đã có hồ sơ, mọi trạng thái | `{lat,lng,ward,province,radiusKm 2–20}`: nơi xuất phát và bán kính nhận dạy trực tiếp, có hiệu lực ngay. Trả về hồ sơ như `GET /me/profile`, trong đó `travelRange` (chỉ chính gia sư thấy tọa độ) và `reach {ward,province,radiusKm}`. Cũng gửi được trong `PUT /me/profile`; không gửi thì giữ nguyên |
+| POST | `/api/v1/tutors/{id}/travel` | công khai, gia sư đang hiện công khai | Form `lat`, `lng`. Trả `{set,within,km}`: gia sư đã khai phạm vi chưa, có nhận dạy tới đó không, cách bao nhiêu km (làm tròn). `within`, `km` là `null` khi chưa khai |
+| POST | `/api/v1/tutors/internal/{id}/travel` | SERVICE | JSON `{lat,lng}`; như trên, thêm `radiusKm`. Không trả vị trí gia sư |
 | POST/DELETE | `/api/v1/tutors/me/photos?kind=AVATAR\|COVER`, `/me/photos/{id}` | TUTOR | Tải ảnh (multipart `file`, JPG/PNG ≤2 MB, ≤4096 px, mã hóa lại) → `{id}`. Tải lên chưa làm gì công khai và không đụng ảnh đang dùng. Xóa ảnh đang dùng → `409 PHOTO_IN_USE` |
 | GET | `/api/v1/tutors/photos/{id}` | công khai nếu hồ sơ APPROVED đang dùng | Ảnh khác chỉ chủ ảnh và ADMIN xem được, người khác nhận 404 |
 | POST | `/api/v1/tutors/admin/revisions/{id}/approve` · `/reject` | ADMIN | reject cần `{reason}`. Duyệt đúng bản đã đọc: bản đã bị thay, thu hồi hoặc xử lý → `409 REVISION_CHANGED` |
-| POST | `/api/v1/tutors/me/profile/submit` | TUTOR | DRAFT/REJECTED → PENDING; cần ≥1 môn và địa bàn nếu không chỉ online |
+| POST | `/api/v1/tutors/me/profile/submit` | TUTOR | DRAFT/REJECTED → PENDING; cần ≥1 môn (`400 PROFILE_INCOMPLETE`) và phạm vi dạy nếu không chỉ online (`400 TRAVEL_RANGE_NOT_SET`) |
 | GET | `/api/v1/tutors/admin/profiles?status=PENDING` | ADMIN | |
 | GET | `/api/v1/tutors/admin/profiles/{id}` | ADMIN | `{profile,history,revision}`: hồ sơ đang công khai, lịch sử duyệt, bản sửa đang chờ (nếu có) |
 | POST | `/api/v1/tutors/admin/profiles/{id}/approve` | ADMIN | body tùy chọn `{note}`; chỉ PENDING |
@@ -110,16 +113,24 @@ Mỗi quyết định duyệt ghi một sự kiện `REVIEW_DECIDED {tutorId,ite
 
 Trang `/tutors` luôn gửi `sort`, mặc định `POPULAR`. URL có giá trị lạ được đưa về `POPULAR`. Không có sắp xếp theo độ phù hợp: việc đó thuộc API gợi ý bên dưới.
 
+#### Địa điểm học khi tìm gia sư
+
+Địa điểm học không được nằm trên URL vì URL đi vào log và lịch sử trình duyệt. Có `lat`, `lng` thì gửi **POST dạng form** (`application/x-www-form-urlencoded`) với đúng các tham số của GET. Đặt trên URL → `400 LOCATION_IN_URL`; thiếu một trong hai hoặc ngoài khu vực hỗ trợ (vĩ độ 8–23,5, kinh độ 102–109,6) → `400 INVALID_LOCATION`.
+
+- Tìm kiếm chỉ xét địa điểm khi `mode=OFFLINE`: chỉ còn gia sư có khoảng cách đường thẳng không vượt bán kính của họ. Gia sư chưa khai phạm vi bị loại. Mỗi mục có `distanceKm` (làm tròn 1 km), ngoài ra là `null`.
+- `sort=NEAREST` cần `mode=OFFLINE` và địa điểm, không thì `400 LOCATION_REQUIRED`.
+- Khoảng cách tính từ điểm đã làm tròn theo lưới 0,002 độ, nên dò nhiều lần cũng chỉ ra một ô khoảng 220 m. API công khai chỉ có `ward`, `province`.
+
 #### Gợi ý gia sư
 
-`GET /api/v1/tutors/recommendations`. Cách chấm điểm: [thiết kế](../superpowers/specs/2026-12-24-tutor-recommendation-design.md).
+`GET` hoặc `POST /api/v1/tutors/recommendations`. Cách chấm điểm: [thiết kế](../superpowers/specs/2026-12-24-tutor-recommendation-design.md).
 
 | Tham số | Bắt buộc | Ghi chú |
 |---|---|---|
 | `subjects`, `level` | Có | Môn trùng được gộp |
 | `mode` | Không | `ONLINE` hoặc `OFFLINE` |
 | `modeFlexible` | Không | `true`: hình thức kia cũng được, cần có `mode` |
-| `area`, `ranks` | Không | `area` chỉ xét khi học trực tiếp |
+| `lat`+`lng`, `ranks` | Không | Địa điểm học, chỉ xét cho hình thức trực tiếp: gia sư linh hoạt ở xa vẫn được gợi ý học online |
 | `day`+`from` | Không | Lặp theo cặp, mỗi ngày một buổi 120 phút trong 08:00–22:00, giờ không có giây. Cần rảnh ít nhất một nửa số buổi trong 4 tuần từ ngày mai |
 | `budget` | Không | VND cho một buổi, > 0. Chỉ ảnh hưởng điểm, không loại gia sư |
 

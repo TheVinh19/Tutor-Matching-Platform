@@ -8,7 +8,7 @@ import { EVIDENCE_LABEL, MODE_LABEL } from "@/config/labels";
 import { useCatalog } from "@/features/tutors/catalog";
 import { classesDropped, settingsOf, settingsRequest } from "@/features/tutors/profile-parts";
 import { groupSubjects } from "@/features/tutors/subject-groups";
-import { AreaPicker, ModeSelect } from "@/features/tutors/teaching-fields";
+import { ModeSelect, TravelRangeField } from "@/features/tutors/teaching-fields";
 import { useDraft } from "@/hooks/use-draft";
 import { useLoad } from "@/hooks/use-load";
 import { useNow } from "@/hooks/use-now";
@@ -27,12 +27,13 @@ export function TeachingTab({ profile: p, reload }: { profile: MyTutorProfile; r
         <MoreLink href="/tutor/teaching-profile?muc=mon-day">Thêm môn ở Hồ sơ giảng dạy</MoreLink>
       </ProfileSection>
       <ProfileSection title="Cách dạy" onEdit={p.status === "PENDING" || editing ? undefined : () => setEditing(true)}>
-        {editing ? <SettingsForm profile={p} names={names} onClose={() => setEditing(false)} reload={reload} /> : (
+        {editing ? <SettingsForm profile={p} onClose={() => setEditing(false)} reload={reload} /> : (
           <>
-            <Facts rows={[["Hình thức", MODE_LABEL[p.teachingMode]], ["Khu vực dạy trực tiếp", p.teachingMode !== "ONLINE" && (p.areaCodes.map(names.area).join("; ") || "Chưa chọn")]]} />
+            <Facts rows={[["Hình thức", MODE_LABEL[p.teachingMode]]]} />
             {p.status === "PENDING" && <p className="text-muted-foreground">Sửa được sau khi hồ sơ được duyệt.</p>}
           </>
         )}
+        {p.teachingMode !== "ONLINE" && <TravelRangeField value={p.travelRange} onChange={async (range) => { await api("/v1/tutors/me/travel-range", { method: "PUT", body: range }); await reload(); }} />}
       </ProfileSection>
       <ProfileSection title="Học phí">
         <p>Theo Hạng do Lumi quy định, gia sư không tự đặt giá.</p>
@@ -77,9 +78,9 @@ function Checked({ subject }: { subject: (code: string) => string }) {
   );
 }
 
-function SettingsForm({ profile, names, reload, onClose }: { profile: MyTutorProfile; names: ReturnType<typeof useCatalog>; reload: () => Promise<void>; onClose: () => void }) {
+function SettingsForm({ profile, reload, onClose }: { profile: MyTutorProfile; reload: () => Promise<void>; onClose: () => void }) {
   // Only what this form shows: the languages and the cover may be changed elsewhere on the page while it is open.
-  const [form, setForm] = useDraft({ teachingMode: profile.teachingMode, areaCodes: profile.areaCodes });
+  const [form, setForm] = useDraft({ teachingMode: profile.teachingMode });
   const { pending, error, run } = useAction();
   const now = useNow();
   const changesMode = form.teachingMode !== profile.teachingMode;
@@ -88,7 +89,7 @@ function SettingsForm({ profile, names, reload, onClose }: { profile: MyTutorPro
   // Not known yet, or not to be had: the tutor must see the number before saving.
   const unknown = changesMode && form.teachingMode !== "FLEX" && !plans.data;
   const dropped = changesMode && plans.data ? classesDropped(plans.data, form.teachingMode, now) : 0;
-  const dirty = JSON.stringify(form) !== JSON.stringify({ teachingMode: profile.teachingMode, areaCodes: profile.areaCodes });
+  const dirty = changesMode;
   const save = () => run(async () => {
     const { path, body } = settingsRequest(profile, { ...settingsOf(profile), ...form });
     await api(path, { method: "PUT", body });
@@ -98,7 +99,7 @@ function SettingsForm({ profile, names, reload, onClose }: { profile: MyTutorPro
   return (
     <form className="grid gap-5" onSubmit={(e) => { e.preventDefault(); void save(); }}>
       <Field label="Hình thức dạy" hint="Kế hoạch đã có giữ nguyên hình thức.">
-        <ModeSelect value={form.teachingMode} onChange={(teachingMode) => setForm({ ...form, teachingMode })} />
+        <ModeSelect value={form.teachingMode} onChange={(teachingMode) => setForm({ teachingMode })} />
       </Field>
       {unknown && !plans.error && <Skeleton className="h-10" />}
       {unknown && plans.error && <ErrorBox error={plans.error} onRetry={() => void plans.reload()} />}
@@ -107,7 +108,7 @@ function SettingsForm({ profile, names, reload, onClose }: { profile: MyTutorPro
           Bạn có {dropped} lớp đang học {MODE_LABEL[form.teachingMode === "ONLINE" ? "OFFLINE" : "ONLINE"].toLowerCase()}. Các lớp này vẫn học hết kỳ, nhưng học sinh không gia hạn được theo hình thức đó.
         </p>
       )}
-      {form.teachingMode !== "ONLINE" && <AreaPicker catalog={names.catalog} value={form.areaCodes} onChange={(areaCodes) => setForm({ ...form, areaCodes })} />}
+      {profile.teachingMode === "ONLINE" && changesMode && !profile.travelRange && <p className="text-sm text-muted-foreground">Lưu xong, hãy chọn phạm vi dạy trực tiếp để học sinh tìm thấy bạn.</p>}
       <ErrorBox error={error} />
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={pending || unknown || !dirty}>{pending ? "Đang lưu…" : dropped > 0 ? "Vẫn lưu" : "Lưu thay đổi"}</Button>

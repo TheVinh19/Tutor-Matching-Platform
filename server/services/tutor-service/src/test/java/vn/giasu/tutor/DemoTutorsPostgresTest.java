@@ -47,13 +47,14 @@ class DemoTutorsPostgresTest {
     void everySubjectAndLevelIsTaughtEverywhere() {
         List<String> missing = jdbc.sql("""
                 SELECT s.code || ' ' || l.code || ' ' || w.place
-                FROM subjects s CROSS JOIN levels l CROSS JOIN (VALUES ('ONLINE'), ('HN'), ('HCM')) w (place)
+                FROM subjects s CROSS JOIN levels l CROSS JOIN (VALUES ('ONLINE'), ('Hà Nội'), ('TP. Hồ Chí Minh')) w (place)
                 WHERE (s.primary_school OR l.code <> 'TIEU_HOC') AND NOT EXISTS (
                     SELECT 1 FROM tutor_subjects t JOIN tutor_profiles p USING (account_id)
                     WHERE t.subject_code = s.code AND t.level_code = l.code AND t.status = 'APPROVED' AND p.status = 'APPROVED'
                       AND CASE w.place WHEN 'ONLINE' THEN p.teaching_mode <> 'OFFLINE'
-                          ELSE p.teaching_mode <> 'ONLINE' AND EXISTS (SELECT 1 FROM tutor_areas a WHERE a.account_id = p.account_id AND a.area_code LIKE w.place || '-%') END)
+                          ELSE p.teaching_mode <> 'ONLINE' AND p.origin_province = w.place END)
                 ORDER BY 1""").query(String.class).list();
         assertEquals(List.of(), missing);
+        assertEquals(0, jdbc.sql("SELECT count(*) FROM tutor_profiles WHERE teaching_mode <> 'ONLINE' AND travel_radius_km IS NULL").query(Integer.class).single());
     }
 }
