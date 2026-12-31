@@ -19,7 +19,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /** The demo seed is good enough to try search on: every filter value finds someone, and nobody hidden is found. Skipped without Docker. */
 @Testcontainers(disabledWithoutDocker = true)
-@SpringBootTest(classes = TutorApplication.class, properties = {"JWT_SECRET=test-secret-test-secret-test-secret-123", "tutor.exp.sync-delay=3600000",
+@SpringBootTest(classes = TutorApplication.class, properties = {"JWT_SECRET=test-secret-test-secret-test-secret-123", "tutor.exp.sync-delay=3600000", "events.relay.enabled=false",
         // Not the demo profile: its clock is static and would outlive this context.
         "spring.flyway.locations=classpath:db/migration,classpath:db/demo"})
 class DemoTutorsPostgresTest {

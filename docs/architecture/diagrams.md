@@ -45,6 +45,7 @@ flowchart LR
     M[[Mailpit]]
     B -.-> K
     P -.-> K
+    T -- "REVIEW_DECIDED" --> K
     K -.-> T
     K -.-> F
     F -.-> M

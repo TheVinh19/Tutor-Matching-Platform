@@ -91,12 +91,15 @@ services:
       IDENTITY_SERVICE_URL: http://identity-service:8081
       BOOKING_SERVICE_URL: http://booking-service:8083
       PAYMENT_SERVICE_URL: http://payment-service:8084
+      KAFKA_BOOTSTRAP_SERVERS: kafka:19092
       DB_URL: jdbc:postgresql://postgres:5432/tutor_db
       DB_USERNAME: tutor_app
       DB_PASSWORD: ${TUTOR_DB_PASSWORD:?Required}
     depends_on:
       postgres:
         condition: service_healthy
+      kafka:
+        condition: service_started
 
   booking-service:
     profiles: [app]

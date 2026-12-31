@@ -3,6 +3,7 @@ package vn.giasu.tutor.profiles;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import java.time.Instant;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -12,6 +13,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Repository;
+import vn.giasu.common.events.Outbox;
 import vn.giasu.common.web.ApiException;
 
 /** Read/write of tutor_profiles + subjects + areas. Plain SQL: the search needs dynamic EXISTS filters anyway. */
@@ -57,8 +59,12 @@ public class ProfileStore {
     private static final String SELECT = "SELECT * FROM tutor_profiles";
 
     private final JdbcClient jdbc;
+    private final Outbox outbox;
 
-    public ProfileStore(JdbcClient jdbc) { this.jdbc = jdbc; }
+    public ProfileStore(JdbcClient jdbc, Outbox outbox) {
+        this.jdbc = jdbc;
+        this.outbox = outbox;
+    }
 
     public Optional<Profile> find(UUID accountId) {
         return jdbc.sql(SELECT + " WHERE account_id = ?").param(accountId).query(this::row).optional()
@@ -158,9 +164,19 @@ public class ProfileStore {
                 + PUBLIC_VIDEO + ")").param(accountId).query(Boolean.class).single();
     }
 
-    void logDecision(Jwt admin, UUID accountId, String type, String itemId, String status, String reason) {
+    /** title: what the tutor calls the item, null when its type says enough. */
+    void logDecision(Jwt admin, UUID accountId, String type, String itemId, String title, String status, String reason) {
         jdbc.sql("INSERT INTO item_decisions (account_id, item_type, item_id, status, reason, actor_id, actor_email) VALUES (?, ?, ?, ?, ?, ?, ?)")
                 .params(accountId, type, itemId, status, reason, UUID.fromString(admin.getSubject()), admin.getClaimAsString("email")).update();
+        announce(accountId, type, title, status, reason);
+    }
+
+    /** Tells the tutor about a decision, in the transaction that makes it. reason: only of a refusal, a note on an approval stays with the admins. */
+    public void announce(UUID accountId, String item, String title, String status, String reason) {
+        Map<String, Object> payload = new HashMap<>(Map.of("tutorId", accountId, "item", item, "status", status));
+        if (title != null && !title.isBlank()) payload.put("title", title);
+        if (reason != null && "REJECTED".equals(status)) payload.put("reason", reason);
+        outbox.add("tutor.events", accountId.toString(), "REVIEW_DECIDED", payload);
     }
 
     /** Address of a picture as the web asks for it; null when there is none. */

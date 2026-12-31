@@ -93,6 +93,7 @@ class AdminProfileController {
         if (!store.transition(accountId, List.of(Status.PENDING), to, UUID.fromString(jwt.getSubject()), reason)) {
             throw new ApiException(HttpStatus.CONFLICT, "INVALID_STATUS", "Chỉ duyệt/từ chối được hồ sơ đang chờ duyệt");
         }
+        store.announce(accountId, "PROFILE", null, to.name(), reason);
         return detail(accountId);
     }
 }

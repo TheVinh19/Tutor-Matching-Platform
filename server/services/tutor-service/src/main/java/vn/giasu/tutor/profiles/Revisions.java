@@ -82,7 +82,7 @@ public class Revisions {
                 .content();
         if (reason == null) store.saveContent(accountId, content);
         photos.deleteUnused(accountId);
-        store.logDecision(admin, accountId, "REVISION", String.valueOf(id), to, reason);
+        store.logDecision(admin, accountId, "REVISION", String.valueOf(id), null, to, reason);
     }
 
     private static Revision row(ResultSet rs, int n) throws SQLException {

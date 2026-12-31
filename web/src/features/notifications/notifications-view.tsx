@@ -27,6 +27,7 @@ function iconOf(n: Notice): LucideIcon {
   if (/^(PAYMENT|REFUND|PAYOUT|PENALTY)_|_PAYMENT$/.test(n.type)) return ReceiptText;
   if (n.type.startsWith("SLOT_CHANGE_") || n.type.startsWith("SESSION_RESCHEDULE")) return Repeat;
   if (/REMINDER$/.test(n.type)) return CalendarClock;
+  if (n.refType === "TUTOR_PROFILE" || n.refType === "TEACHING_PROFILE") return UserRound;
   if (/_(CANCELLED|CANCEL_REPORTED|FORFEITED|LOCKED|REJECTED|ABSENT)$/.test(n.type)) return CalendarX;
   switch (n.refType) {
     case "PLAN": case "PROGRESS": return GraduationCap;

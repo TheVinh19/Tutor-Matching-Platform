@@ -63,6 +63,9 @@ export function linkOf(n: Notice, role: Role, now: number, live: Live | null): (
   const id = n.refId;
   if (n.refType === "INCOME") return role === "TUTOR" ? see("/tutor/income", "Xem thu nhập") : null;
   if (n.refType === "PROFILE") return see(role === "TUTOR" ? "/tutor/profile?tab=nhan-tien" : "/learner/profile?tab=thanh-toan", "Xem tài khoản nhận tiền");
+  // What an admin decided about a tutor: an edit shows on the profile page, everything else is reviewed on the teaching page.
+  if (n.refType === "TUTOR_PROFILE") return role === "TUTOR" ? see("/tutor/profile", "Xem hồ sơ") : null;
+  if (n.refType === "TEACHING_PROFILE") return role === "TUTOR" ? see("/tutor/teaching-profile", "Xem hồ sơ giảng dạy") : null;
   if (!id) return null;
   switch (n.refType) {
     case "PLAN": {

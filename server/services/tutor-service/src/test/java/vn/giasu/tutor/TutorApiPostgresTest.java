@@ -10,6 +10,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -34,6 +35,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -45,6 +47,7 @@ import org.springframework.web.context.WebApplicationContext;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import vn.giasu.common.events.OutboxRelay;
 import vn.giasu.common.security.JwtIssuer;
 import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
@@ -53,7 +56,7 @@ import vn.giasu.tutor.ranks.RankFlags;
 
 /** Profiles, approval, search filters and reviews against real PostgreSQL. booking-service is mocked. Skipped without Docker. */
 @Testcontainers(disabledWithoutDocker = true)
-@SpringBootTest(classes = TutorApplication.class, properties = {"JWT_SECRET=test-secret-test-secret-test-secret-123", "tutor.exp.sync-delay=3600000"})
+@SpringBootTest(classes = TutorApplication.class, properties = {"JWT_SECRET=test-secret-test-secret-test-secret-123", "tutor.exp.sync-delay=3600000", "events.relay.enabled=false"})
 class TutorApiPostgresTest {
     @Container @ServiceConnection
     static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
@@ -864,6 +867,32 @@ class TutorApiPostgresTest {
         call(get("/api/v1/tutors/admin/profiles/" + tutor), admin, "ADMIN", null).andExpect(jsonPath("$.revision").doesNotExist()).andExpect(jsonPath("$.history.length()").value(2));
         call(get("/api/v1/tutors/admin/profiles/" + tutor + "/decisions"), admin, "ADMIN", null).andExpect(jsonPath("$[0].itemType").value("REVISION"));
         call(put(REVISION), tutor, "TUTOR", revisionJson("Bản hai", null)).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("NO_CHANGES"));
+    }
+
+    /** A decision is saved with its event, which waits in the outbox until Kafka takes it. */
+    @Test
+    void everyDecisionIsSavedWithTheNewsOfItForTheTutor() throws Exception {
+        String subject = "{\"subjectCode\":\"SINH\",\"levelCode\":\"THPT\"}";
+        UUID tutor = approvedTutor("ONLINE", subject, "");
+        int evidence = addEvidence(tutor, "DEGREE", "Bằng cử nhân", subject);
+        call(post("/api/v1/tutors/admin/evidence/" + evidence + "/reject"), admin, "ADMIN", "{\"reason\":\"Ảnh mờ\"}").andExpect(status().isOk());
+        int revision = sendRevision(tutor, "Bản sửa", null);
+        decideRevision(revision, true).andExpect(status().isNoContent());
+        decideRevision(revision, true).andExpect(status().isConflict()); // decided already: no second event
+        assertEquals(List.of("SUBJECT|APPROVED|Sinh học THPT|", "PROFILE|APPROVED||", "VIDEO|APPROVED|Bài giảng mẫu|", "EVIDENCE|REJECTED|Bằng cử nhân|Ảnh mờ", "REVISION|APPROVED||"),
+                jdbc.sql("""
+                        SELECT concat_ws('|', p ->> 'item', p ->> 'status', coalesce(p ->> 'title', ''), coalesce(p ->> 'reason', ''))
+                        FROM (SELECT body::jsonb -> 'payload' AS p, created_at FROM outbox WHERE topic = 'tutor.events' AND event_key = ? AND sent_at IS NULL) e ORDER BY created_at""")
+                        .param(tutor.toString()).query(String.class).list());
+
+        // Kafka is down, then back: the news is late, not lost.
+        String unsent = "SELECT count(*) FROM outbox WHERE sent_at IS NULL AND event_key = '" + tutor + "'";
+        KafkaTemplate<String, String> kafka = mock();
+        when(kafka.send(any(), any(), any())).thenReturn(CompletableFuture.failedFuture(new IllegalStateException("down")));
+        new OutboxRelay(jdbc, kafka).relay();
+        assertEquals(5, jdbc.sql(unsent).query(Integer.class).single());
+        when(kafka.send(any(), any(), any())).thenReturn(CompletableFuture.completedFuture(null));
+        while (jdbc.sql(unsent).query(Integer.class).single() > 0) new OutboxRelay(jdbc, kafka).relay(); // 100 at a time, other tests' first
     }
 
     @Test

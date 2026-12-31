@@ -44,6 +44,8 @@ Identity gửi thư sau khi giao dịch đã commit qua `POST /api/v1/notificati
 
 ## Tutor
 
+Mỗi quyết định duyệt ghi một sự kiện `REVIEW_DECIDED {tutorId,item: PROFILE|REVISION|SUBJECT|EVIDENCE|VIDEO,status: APPROVED|REJECTED,title?,reason?}` vào topic Kafka `tutor.events`, qua `outbox` trong transaction của quyết định. `reason` chỉ có khi từ chối; ghi chú lúc duyệt không gửi đi. notification-service tạo thông báo trên web cho gia sư, `refType` là `TUTOR_PROFILE` với bản sửa và `TEACHING_PROFILE` với các mục còn lại, không có `refId`. Kafka dừng thì việc duyệt vẫn xong, thông báo tới khi Kafka chạy lại.
+
 | Method | Path | Quyền | Ghi chú |
 |---|---|---|---|
 | GET | `/api/v1/tutors/catalog` | công khai | môn, cấp học, địa bàn |
