@@ -33,6 +33,9 @@ export function useMe(): State {
   return useSyncExternalStore(subscribe, () => state, () => NOTHING);
 }
 
+/** The same without asking the server: null for a guest, and until something else on the page has asked. */
+export const useKnownMe = (): Me | null => useSyncExternalStore(subscribe, () => state, () => NOTHING).me;
+
 /** The id changes with the picture, so the browser never shows an old one. */
 export const avatarOf = (me: Me | null) => (!me?.avatarId ? null : me.role === "TUTOR" ? `/bff/v1/tutors/photos/${me.avatarId}` : `/bff/v1/identity/me/photos/avatar?v=${me.avatarId}`);
 export const coverOf = (me: Me | null) => (me?.coverId ? `/bff/v1/identity/me/photos/cover?v=${me.coverId}` : null);

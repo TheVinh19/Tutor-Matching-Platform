@@ -1,4 +1,6 @@
 // Response shapes of the backend (see docs/api/README.md).
+import type { Place } from "@/features/places/place";
+
 export type Mode = "ONLINE" | "OFFLINE" | "FLEX";
 export type SubjectLevel = { subjectCode: string; levelCode: string };
 export type Catalog = {
@@ -190,6 +192,9 @@ export type LearnerInfo = {
   interests: string[]; preferredMode: "ONLINE" | "OFFLINE" | null; coverPreset: CoverPreset | null;
   /** headline is changed through /me/basics only. */ headline: string | null; hobbies: string | null; school: string | null;
 };
+
+/** One entry of the learner's own address book; no one else reads it. */
+export type SavedAddress = { id: string; name: string; place: Place; isDefault: boolean };
 
 export type Notice = { id: string; type: string; title: string; body: string; refType: string | null; refId: string | null; createdAt: string; readAt: string | null };
 

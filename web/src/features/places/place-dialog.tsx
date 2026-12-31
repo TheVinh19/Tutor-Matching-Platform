@@ -5,6 +5,7 @@ import { ErrorBox, useAction } from "@/components/common";
 import { GuardedModal, useUnsaved } from "@/components/edit-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SavedAddresses } from "@/features/places/saved-addresses";
 import { PlaceMap } from "@/features/places/place-map";
 import { checkPlace, CITIES, gpsProblem, inBounds, pinned, RADIUS, tidy, zoomFor, type Place, type PlaceErrors, type PlaceNeed, type Point } from "@/features/places/place";
 
@@ -12,10 +13,12 @@ type Props = {
   need: PlaceNeed; start: Place | null; submit?: string;
   /** With a radius: the dialog also asks how far a tutor travels. */
   radiusKm?: number;
+  /** With a name, which may be empty: the dialog also asks what to call the place. */
+  name?: string;
+  /** Offers the learner's saved addresses first. */
+  saved?: boolean;
   /** Throws when it fails; the dialog then stays open and says why. */
-  onPick: (place: Place, radiusKm: number) => unknown;
-  /** What stands above the map, such as saved addresses. */
-  children?: React.ReactNode;
+  onPick: (place: Place, radiusKm: number, name: string) => unknown;
 };
 
 /** Choose a place: pin it on the map or use the current position, and type the address. Works without the map when that cannot be loaded. */
@@ -27,13 +30,19 @@ export function PlaceDialog({ title, open, onClose, ...rest }: Props & { title: 
   );
 }
 
+const wordsOf = ({ line, detail, ward, province }: Place) => ({ line, detail, ward, province });
+const same = (a: Point, b: Point) => Math.abs(a.lat - b.lat) <= 1e-5 && Math.abs(a.lng - b.lng) <= 1e-5;
 const NO_WORDS = { line: "", detail: "", ward: "", province: "" };
 const FAR = { center: CITIES[2].point, zoom: 11 };
 
-function PlaceForm({ need, start, submit = "Chọn vị trí này", radiusKm, onPick, children, setDirty, onClose }: Props & { setDirty: (dirty: boolean) => void; onClose: () => void }) {
+function PlaceForm({ need, start, submit = "Chọn vị trí này", radiusKm, name, saved, onPick, setDirty, onClose }: Props & { setDirty: (dirty: boolean) => void; onClose: () => void }) {
   const form = useRef<HTMLFormElement>(null);
   const [point, setPoint] = useState<Point | null>(start && tidy(start));
-  const [words, setWords] = useState(start ? { line: start.line, detail: start.detail, ward: start.ward, province: start.province } : NO_WORDS);
+  const [words, setWords] = useState(start ? wordsOf(start) : NO_WORDS);
+  // The place the words were written for. Without a field to change them, they may not go with another point.
+  const [about, setAbout] = useState(start);
+  const [called, setCalled] = useState(name ?? "");
+  const [nameless, setNameless] = useState(false);
   const [radius, setRadius] = useState(radiusKm ?? RADIUS.start);
   const [view, setView] = useState(() => (start ? { center: tidy(start), zoom: radiusKm ? zoomFor(radiusKm, start.lat) : 16 } : FAR));
   const [failed, setFailed] = useState(false);
@@ -42,10 +51,10 @@ function PlaceForm({ need, start, submit = "Chọn vị trí này", radiusKm, on
   const [errors, setErrors] = useState<PlaceErrors>({});
   const { pending, error, run } = useAction();
 
-  const moved = !!point && (!start || Math.abs(point.lat - start.lat) > 1e-5 || Math.abs(point.lng - start.lng) > 1e-5);
-  const typed = JSON.stringify(words) !== JSON.stringify(start ? { line: start.line, detail: start.detail, ward: start.ward, province: start.province } : NO_WORDS);
-  useUnsaved(setDirty, moved || typed || (radiusKm !== undefined && radius !== radiusKm));
-  useEffect(() => { form.current?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus(); }, [errors]);
+  const moved = !!point && (!start || !same(point, start));
+  const typed = JSON.stringify(words) !== JSON.stringify(start ? wordsOf(start) : NO_WORDS);
+  useUnsaved(setDirty, moved || typed || called !== (name ?? "") || (radiusKm !== undefined && radius !== radiusKm));
+  useEffect(() => { form.current?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus(); }, [errors, nameless]);
 
   const fail = useCallback(() => setFailed(true), []);
   const middle = useRef(view.center);
@@ -68,11 +77,12 @@ function PlaceForm({ need, start, submit = "Chọn vị trí này", radiusKm, on
   };
   const send = async () => {
     const wrong = checkPlace(point, words, need);
+    const unnamed = name !== undefined && !called.trim();
     setErrors(wrong);
-    if (!point || Object.keys(wrong).length > 0) return;
-    // The words are not on screen then, so they may not go with another point.
-    const { line, detail, ward, province } = need === "pin" && moved ? NO_WORDS : words;
-    if (await run(async () => onPick({ ...point, line: line.trim(), detail: detail.trim(), ward: ward.trim(), province: province.trim() }, radius))) {
+    setNameless(unnamed);
+    if (!point || unnamed || Object.keys(wrong).length > 0) return;
+    const { line, detail, ward, province } = need === "pin" && !(about && same(point, about)) ? NO_WORDS : words;
+    if (await run(async () => onPick({ ...point, line: line.trim(), detail: detail.trim(), ward: ward.trim(), province: province.trim() }, radius, called.trim()))) {
       setDirty(false);
       onClose();
     }
@@ -82,7 +92,15 @@ function PlaceForm({ need, start, submit = "Chọn vị trí này", radiusKm, on
   return (
     // Inside another form this one is a portal: its submit must not reach the outer form.
     <form ref={form} noValidate className="grid gap-4 text-sm" onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); void send(); }}>
-      {children}
+      {saved && <SavedAddresses onPick={(place) => {
+        const at = tidy(place);
+        setPoint(at);
+        setView({ center: at, zoom: 16 });
+        setWords(wordsOf(place));
+        setAbout(place);
+        setErrors({});
+      }} />}
+      {name !== undefined && <Words name="name" label="Tên gọi" hint="Ví dụ: Nhà, Nhà bà" max={50} value={called} error={nameless ? "Đặt tên để dễ chọn lại" : undefined} onChange={setCalled} />}
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" size="sm" disabled={locating} onClick={locate}><LocateFixed aria-hidden />{locating ? "Đang lấy vị trí…" : "Vị trí hiện tại"}</Button>
         {!failed && CITIES.map(({ name, point: center }) => (
@@ -127,8 +145,8 @@ function PlaceForm({ need, start, submit = "Chọn vị trí này", radiusKm, on
   );
 }
 
-function Words({ name, label, value, error, optional, max, autoComplete, className, onChange }: {
-  name: string; label: string; value: string; error?: string; optional?: boolean; max: number; autoComplete?: string; className?: string; onChange: (value: string) => void;
+function Words({ name, label, hint, value, error, optional, max, autoComplete, className, onChange }: {
+  name: string; label: string; hint?: string; value: string; error?: string; optional?: boolean; max: number; autoComplete?: string; className?: string; onChange: (value: string) => void;
 }) {
   const id = useId();
   return (
@@ -136,7 +154,7 @@ function Words({ name, label, value, error, optional, max, autoComplete, classNa
       <label htmlFor={id} className="mb-1.5 block font-medium">
         {label} {optional ? <span className="font-normal text-muted-foreground">(tùy chọn)</span> : <span aria-hidden className="text-destructive">*</span>}
       </label>
-      <Input id={id} name={name} value={value} maxLength={max} autoComplete={autoComplete ?? "off"} required={!optional} aria-invalid={!!error} aria-describedby={error && `${id}-error`} onChange={(e) => onChange(e.target.value)} />
+      <Input id={id} name={name} value={value} maxLength={max} autoComplete={autoComplete ?? "off"} required={!optional} placeholder={hint} aria-invalid={!!error} aria-describedby={error && `${id}-error`} onChange={(e) => onChange(e.target.value)} />
       {error && <p id={`${id}-error`} className="mt-1 text-destructive">{error}</p>}
     </div>
   );

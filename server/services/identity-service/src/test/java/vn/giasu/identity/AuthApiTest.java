@@ -42,6 +42,7 @@ class AuthApiTest {
 
     @Autowired WebApplicationContext context;
     @Autowired PasswordEncoder encoder;
+    @MockitoBean org.springframework.jdbc.core.simple.JdbcClient jdbc;
     @MockitoBean AccountRepository accounts;
     @MockitoBean LearnerProfiles profiles;
     @MockitoBean EmailCodes codes;
