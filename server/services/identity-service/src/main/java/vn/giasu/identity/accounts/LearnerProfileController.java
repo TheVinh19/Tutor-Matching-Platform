@@ -3,6 +3,7 @@ package vn.giasu.identity.accounts;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.io.IOException;
@@ -45,7 +46,7 @@ class LearnerProfileController {
 
     record ProfileRequest(@Size(max = 500) String bio, @Size(max = 100) String area, LearnerKind learnerKind, @Size(max = 100) String studentName,
                           @Min(1) @Max(12) Integer grade, @Size(max = 500) String goal,
-                          @Size(max = 10) List<@Pattern(regexp = "[A-Z0-9_]{1,30}") String> interests, Mode preferredMode,
+                          @Size(max = 10) List<@NotNull @Pattern(regexp = "[A-Z0-9_]{1,30}") String> interests, Mode preferredMode,
                           @Pattern(regexp = "cover-[1-4]") String coverPreset) {
         /** The name of a student is that of a child: a learner who studies is the account holder. */
         Profile clean() {
@@ -94,9 +95,10 @@ class LearnerProfileController {
         return profiles.snapshot(id).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ACCOUNT_NOT_FOUND", "Không tìm thấy tài khoản"));
     }
 
+    /** photo: answers only while the learner still has this picture. Without it, whichever they have now: a booking-service from before asks so. */
     @GetMapping("/internal/accounts/{id}/avatar")
-    ResponseEntity<byte[]> avatar(@PathVariable UUID id) {
-        return Pictures.forOwner(profiles.photo(id, PhotoKind.AVATAR).orElseThrow(LearnerProfileController::noPhoto));
+    ResponseEntity<byte[]> avatar(@PathVariable UUID id, @RequestParam(required = false) UUID photo) {
+        return Pictures.forOwner((photo == null ? profiles.photo(id, PhotoKind.AVATAR) : profiles.avatar(id, photo)).orElseThrow(LearnerProfileController::noPhoto));
     }
 
     @GetMapping("/internal/accounts/avatars")

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.endsWith;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
@@ -48,7 +49,7 @@ import vn.giasu.common.security.JwtIssuer;
         "events.relay.enabled=false", "spring.kafka.listener.auto-startup=false"})
 class CoursesPostgresTest {
     static final String PLANS = "/api/v1/bookings/plans";
-    static final LearnerSnapshot AN = new LearnerSnapshot("Nguyễn Thị Hoa", "CHILD", "An", 8, "Lấy lại gốc", "Cầu Giấy, Hà Nội");
+    static final LearnerSnapshot AN = new LearnerSnapshot("Nguyễn Thị Hoa", "CHILD", "An", 8, "Lấy lại gốc", "Cầu Giấy, Hà Nội", UUID.randomUUID());
 
     @Container @ServiceConnection
     static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
@@ -126,10 +127,16 @@ class CoursesPostgresTest {
         asTutor("/me?status=PROPOSED").andExpect(jsonPath("$", hasSize(1))).andExpect(jsonPath("$[0].courseId").value(first.toString()));
 
         jdbc.sql("UPDATE plans SET reject_reason = 'Kín lịch' WHERE id = ?").param(refused).update();
+        session(first, today.minusDays(30), "08:00", "CONFIRMED");
+        session(first, today.minusDays(29), "08:00", "CONFIRMED");
+        session(first, today.minusDays(28), "08:00", "RELEASED");
+        session(second, today.plusDays(1), "08:00", "SCHEDULED");
         for (UUID p : List.of(first, third)) {
             asLearner("/" + p).andExpect(jsonPath("$.periods", hasSize(4))).andExpect(jsonPath("$.periods[0].planId").value(first.toString()))
                     .andExpect(jsonPath("$.periods[?(@.planId == '" + refused + "')].status", contains("REJECTED")))
-                    .andExpect(jsonPath("$.periods[?(@.planId == '" + refused + "')].rejectReason", contains("Kín lịch")));
+                    .andExpect(jsonPath("$.periods[?(@.planId == '" + refused + "')].rejectReason", contains("Kín lịch")))
+                    .andExpect(jsonPath("$.periods[0].sessionCounts", is(Map.of("CONFIRMED", 2))))
+                    .andExpect(jsonPath("$.periods[?(@.planId == '" + second + "')].sessionCounts.SCHEDULED", contains(1)));
         }
     }
 
@@ -173,7 +180,7 @@ class CoursesPostgresTest {
     void tutorSeesTheLearnerAsTheyWereWhenAsking() throws Exception {
         UUID old = plan("REQUESTED", null);
         UUID asked = requested();
-        when(identity.learnerSnapshot(any())).thenReturn(new LearnerSnapshot("Nguyễn Thị Hoa", "CHILD", "Bống", 3, null, null)); // the profile changes later
+        when(identity.learnerSnapshot(any())).thenReturn(new LearnerSnapshot("Nguyễn Thị Hoa", "CHILD", "Bống", 3, null, null, null)); // the profile changes later
         asTutor("/me").andExpect(jsonPath(of(asked, "partner.name"), contains("Nguyễn Thị Hoa"))).andExpect(jsonPath(of(asked, "partner.learner.studentName"), contains("An")))
                 .andExpect(jsonPath(of(asked, "partner.learner.grade"), contains(8))).andExpect(jsonPath(of(asked, "partner.learner.goal"), contains(nullValue())))
                 .andExpect(jsonPath(of(old, "partner.name"), contains(nullValue())));
@@ -195,7 +202,7 @@ class CoursesPostgresTest {
     @Test
     void pagesWorkWithoutTheNames() throws Exception {
         when(tutors.cards(any())).thenReturn(Map.of());
-        when(identity.learnerSnapshot(any())).thenReturn(new LearnerSnapshot(null, null, null, null, null, null));
+        when(identity.learnerSnapshot(any())).thenReturn(new LearnerSnapshot(null, null, null, null, null, null, null));
         UUID asked = requested();
         asLearner("/me").andExpect(jsonPath("$[0].partner.id").value(tutor.toString())).andExpect(jsonPath("$[0].partner.name").value(nullValue()));
         asTutor("/" + asked).andExpect(jsonPath("$.partner.name").value(nullValue()));
@@ -203,19 +210,26 @@ class CoursesPostgresTest {
 
     @Test
     void pictureOfTheLearnerNeedsAConfirmedPlanOfThisTutor() throws Exception {
-        UUID picture = UUID.randomUUID();
+        UUID picture = AN.avatarId();
         when(identity.avatarIds(any())).thenReturn(Map.of(learner, picture));
-        when(identity.avatar(learner)).thenReturn(new byte[] {1, 2, 3});
-        UUID asked = plan("PROPOSED", null);
-        UUID paid = plan("CONFIRMED", null);
+        when(identity.avatar(learner, picture)).thenReturn(new byte[] {1, 2, 3});
+        UUID asked = requested();
+        UUID paid = requested();
+        jdbc.sql("UPDATE plans SET status = 'CONFIRMED' WHERE id = ?").param(paid).update();
+        UUID old = plan("CONFIRMED", null); // from before the picture was kept with the plan
         asTutor("/me").andExpect(jsonPath(of(asked, "partner.avatarUrl"), contains(nullValue())))
-                .andExpect(jsonPath(of(paid, "partner.avatarUrl"), contains(endsWith("/plans/" + paid + "/learner-avatar?v=" + picture))));
+                .andExpect(jsonPath(of(paid, "partner.avatarUrl"), contains(endsWith("/plans/" + paid + "/learner-avatar?v=" + picture))))
+                .andExpect(jsonPath(of(old, "partner.avatarUrl"), contains(nullValue())));
         String url = PLANS + "/%s/learner-avatar";
         call(get(url.formatted(paid)), tutor, "TUTOR", null).andExpect(status().isOk()).andExpect(content().bytes(new byte[] {1, 2, 3}));
         call(get(url.formatted(asked)), tutor, "TUTOR", null).andExpect(status().isConflict());
         call(get(url.formatted(paid)), UUID.randomUUID(), "TUTOR", null).andExpect(status().isForbidden());
         for (String role : List.of("ADMIN", "SUPPORT", "LEARNER")) call(get(url.formatted(paid)), learner, role, null).andExpect(status().isForbidden());
-        when(identity.avatar(learner)).thenReturn(null);
+        call(get(url.formatted(old)), tutor, "TUTOR", null).andExpect(status().isNotFound());
+        // The parent asks for the other child: the tutor of the first one does not see that one.
+        when(identity.avatarIds(any())).thenReturn(Map.of(learner, UUID.randomUUID()));
+        when(identity.avatar(learner, picture)).thenReturn(null);
+        asTutor("/me").andExpect(jsonPath(of(paid, "partner.avatarUrl"), contains(nullValue())));
         call(get(url.formatted(paid)), tutor, "TUTOR", null).andExpect(status().isNotFound());
     }
 

@@ -33,11 +33,13 @@ class PlanCards {
     record NextSession(UUID id, OffsetDateTime startAt, OffsetDateTime endAt, String status, String mode) {}
     record PlanCard(@JsonUnwrapped Plan plan, UUID courseId, Partner partner, Map<String, Long> sessionCounts, List<Cell> weekly, NextSession nextSession) {}
     /** One period of a course; a renewal that came to nothing is one too. */
-    record Period(UUID planId, UUID renewedFrom, String status, LocalDate startDate, LocalDate endDate, OffsetDateTime holdExpiresAt, String rejectReason) {}
+    record Period(UUID planId, UUID renewedFrom, String status, LocalDate startDate, LocalDate endDate, OffsetDateTime holdExpiresAt, String rejectReason,
+                  Map<String, Long> sessionCounts) {}
 
     private record Lesson(UUID planId, UUID id, OffsetDateTime startAt, OffsetDateTime endAt, String status, String mode) {}
     private record Wish(UUID planId, int dayOfWeek, LocalTime startTime) {}
-    private record Snapshot(UUID id, String learnerName, String learnerKind, String studentName, Integer grade, String goal, String area) {}
+    private record Snapshot(UUID id, String learnerName, String learnerKind, String studentName, Integer grade, String goal, String area, UUID learnerAvatarId) {}
+    private record Count(UUID planId, String status, long number) {}
 
     /** The tutor turned it down or nobody came back to it: nothing left to prepare for. */
     private static final Set<String> CAME_TO_NOTHING = Set.of("REJECTED", "CANCELLED", "EXPIRED");
@@ -85,7 +87,12 @@ class PlanCards {
     }
 
     List<Period> periods(UUID planId) {
-        return plans.chain(planId).stream().map(p -> new Period(p.id(), p.renewedFrom(), p.status(), p.startDate(), p.endDate(), p.holdExpiresAt(), p.rejectReason())).toList();
+        List<Plan> chain = plans.chain(planId);
+        Map<UUID, Map<String, Long>> counts = jdbc.sql("SELECT plan_id, status, count(*) AS number FROM sessions WHERE plan_id IN (:ids) AND status NOT IN ('RELEASED', 'CHANGE_HELD') GROUP BY plan_id, status")
+                .param("ids", chain.stream().map(Plan::id).toList()).query(Count.class).list().stream()
+                .collect(Collectors.groupingBy(Count::planId, Collectors.toMap(Count::status, Count::number)));
+        return chain.stream().map(p -> new Period(p.id(), p.renewedFrom(), p.status(), p.startDate(), p.endDate(), p.holdExpiresAt(), p.rejectReason(),
+                counts.getOrDefault(p.id(), Map.of()))).toList();
     }
 
     /** A course is the periods linked by renewal, known by the first of them; a new request is none until it is paid. Never guessed from names or subjects. */
@@ -124,14 +131,16 @@ class PlanCards {
             }
             return partners;
         }
-        Map<UUID, Snapshot> snapshots = jdbc.sql("SELECT id, learner_name, learner_kind, student_name, grade, goal, area FROM plans WHERE id IN (:ids)")
+        Map<UUID, Snapshot> snapshots = jdbc.sql("SELECT id, learner_name, learner_kind, student_name, grade, goal, area, learner_avatar_id FROM plans WHERE id IN (:ids)")
                 .param("ids", plans.stream().map(Plan::id).toList()).query(Snapshot.class).list().stream().collect(Collectors.toMap(Snapshot::id, Function.identity()));
         Map<UUID, UUID> avatars = identity.avatarIds(plans.stream().filter(p -> Plans.AGREED.contains(p.status())).map(Plan::learnerId).toList());
         for (Plan p : plans) {
             Snapshot s = snapshots.get(p.id());
             boolean open = details && !CAME_TO_NOTHING.contains(p.status());
             Learner learner = new Learner(s.learnerKind(), s.studentName(), s.grade(), open ? s.goal() : null, open ? s.area() : null);
-            UUID avatar = Plans.AGREED.contains(p.status()) ? avatars.get(p.learnerId()) : null;
+            // Only the picture from when the request was sent: a new one may show another child.
+            UUID now = Plans.AGREED.contains(p.status()) ? avatars.get(p.learnerId()) : null;
+            UUID avatar = now != null && now.equals(s.learnerAvatarId()) ? now : null;
             partners.put(p.id(), new Partner(p.learnerId(), s.learnerName(),
                     avatar == null ? null : "/v1/bookings/plans/" + p.id() + "/learner-avatar?v=" + avatar, learner));
         }

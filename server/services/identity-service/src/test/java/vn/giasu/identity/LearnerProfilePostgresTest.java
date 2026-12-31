@@ -103,7 +103,7 @@ class LearnerProfilePostgresTest {
 
     @Test
     void refusesWrongValues() throws Exception {
-        for (String bad : new String[] {"{\"grade\":13}", "{\"interests\":[\"<b>\"]}", "{\"coverPreset\":\"url(x)\"}", "{\"goal\":\"" + "a".repeat(501) + "\"}"}) {
+        for (String bad : new String[] {"{\"grade\":13}", "{\"interests\":[\"<b>\"]}", "{\"interests\":[null]}", "{\"coverPreset\":\"url(x)\"}", "{\"goal\":\"" + "a".repeat(501) + "\"}"}) {
             learner(save(bad)).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
         }
     }
@@ -127,6 +127,9 @@ class LearnerProfilePostgresTest {
         }
 
         service("/" + LEARNER + "/avatar").andExpect(status().isOk());
+        service("/" + LEARNER + "/avatar?photo=" + second).andExpect(status().isOk());
+        service("/" + LEARNER + "/avatar?photo=" + first).andExpect(status().isNotFound()); // replaced
+        service("/" + LEARNER + "/learner-snapshot").andExpect(jsonPath("$.avatarId").value(second));
         service("/avatars?ids=" + LEARNER + "," + OTHER).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$['" + LEARNER + "']").value(second));
         service("/avatars?ids=" + Stream.generate(() -> UUID.randomUUID().toString()).limit(101).collect(Collectors.joining(","))).andExpect(status().isBadRequest());
 

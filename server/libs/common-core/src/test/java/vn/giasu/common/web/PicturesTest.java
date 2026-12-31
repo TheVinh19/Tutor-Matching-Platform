@@ -7,6 +7,7 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.zip.CRC32;
@@ -30,6 +31,36 @@ class PicturesTest {
         assertThat(new String(clean, StandardCharsets.ISO_8859_1)).doesNotContain("Exif").doesNotContain("GPS");
         BufferedImage read = ImageIO.read(new ByteArrayInputStream(clean));
         assertThat(new int[] {read.getWidth(), read.getHeight()}).containsExactly(40, 30);
+    }
+
+    /** A phone held any way: where the first pixel of the file and the end of its first row belong, by the EXIF standard. */
+    @Test
+    void turnsAPhonePictureUpright() throws Exception {
+        BufferedImage held = new BufferedImage(60, 40, BufferedImage.TYPE_INT_RGB);
+        for (int x = 0; x < 60; x++) for (int y = 0; y < 40; y++) held.setRGB(x, y, y > 19 ? 0xFFFFFF : x < 30 ? 0xFF0000 : 0x0000FF);
+        var out = new ByteArrayOutputStream();
+        ImageIO.write(held, "jpeg", out);
+        byte[] jpeg = out.toByteArray();
+        String[] corners = {"TL TR", "TR TL", "BR BL", "BL BR", "TL BL", "TR BR", "BR TR", "BL TL"}; // red, blue
+        for (ByteOrder order : new ByteOrder[] {ByteOrder.BIG_ENDIAN, ByteOrder.LITTLE_ENDIAN}) {
+            for (int turn = 1; turn <= 8; turn++) {
+                ByteBuffer tiff = ByteBuffer.allocate(26).order(order).putShort((short) (order == ByteOrder.BIG_ENDIAN ? 0x4D4D : 0x4949)).putShort((short) 42).putInt(8)
+                        .putShort((short) 1).putShort((short) 0x0112).putShort((short) 3).putInt(1).putShort((short) turn).putShort((short) 0).putInt(0);
+                byte[] tagged = ByteBuffer.allocate(jpeg.length + 36).put(jpeg, 0, 2).putShort((short) 0xFFE1).putShort((short) 34)
+                        .put("Exif\0\0".getBytes(StandardCharsets.ISO_8859_1)).put(tiff.array()).put(jpeg, 2, jpeg.length - 2).array();
+                BufferedImage read = ImageIO.read(new ByteArrayInputStream(Pictures.jpegOf(tagged)));
+                assertThat(read.getWidth()).as("width of %d", turn).isEqualTo(turn < 5 ? 60 : 40);
+                assertThat(corner(read, 0xFF0000) + " " + corner(read, 0x0000FF)).as("%s %d", order, turn).isEqualTo(corners[turn - 1]);
+            }
+        }
+    }
+
+    private static String corner(BufferedImage image, int color) {
+        for (String at : new String[] {"TL", "TR", "BL", "BR"}) {
+            int rgb = image.getRGB(at.endsWith("L") ? 5 : image.getWidth() - 6, at.startsWith("T") ? 5 : image.getHeight() - 6);
+            if (Math.abs((rgb >> 16 & 255) - (color >> 16 & 255)) < 60 && Math.abs((rgb >> 8 & 255) - (color >> 8 & 255)) < 60 && Math.abs((rgb & 255) - (color & 255)) < 60) return at;
+        }
+        return "none";
     }
 
     @Test

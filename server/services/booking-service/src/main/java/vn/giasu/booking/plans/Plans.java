@@ -4,6 +4,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -75,6 +76,11 @@ public class Plans {
                         SELECT p.id, p.renewed_from FROM plans p JOIN chain c ON p.id = c.renewed_from OR p.renewed_from = c.id)
                     SELECT id FROM chain)
                 ORDER BY renewed_from IS NOT NULL, created_at, id""").param(id).query(Plan.class).list();
+    }
+
+    /** The picture of the learner when the request was sent; null when there was none or it is not known. */
+    UUID learnerAvatarId(UUID planId) {
+        return jdbc.sql("SELECT learner_avatar_id FROM plans WHERE id = ?").param(planId).query((rs, n) -> Optional.ofNullable(rs.getObject(1, UUID.class))).single().orElse(null);
     }
 
     public List<Cell> preferredSlots(UUID planId) {

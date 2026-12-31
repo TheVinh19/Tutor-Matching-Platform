@@ -38,14 +38,16 @@ class ContactController {
         return new PlanContact(identity.phone(plan.learnerId()), identity.phone(plan.tutorId()));
     }
 
-    /** The learner's picture, often one of a child: for the tutor of this plan only, and like the phone not before it is confirmed. */
+    /** The learner's picture, often one of a child: for the tutor of this plan only, and like the phone not before it is confirmed.
+     * The one they had when asking: a new one may show another child. */
     @GetMapping("/api/v1/bookings/plans/{id}/learner-avatar")
     @PreAuthorize("hasRole('TUTOR')")
     ResponseEntity<byte[]> learnerAvatar(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
         Plan plan = plans.get(id);
         Plans.require(plan.tutorId().equals(Plans.caller(jwt)), "NOT_PLAN_TUTOR", "Không phải gia sư của kế hoạch này");
         Plans.requireStatus(Plans.AGREED.contains(plan.status()), "Chỉ xem được ảnh khi kế hoạch đã chốt");
-        byte[] jpeg = identity.avatar(plan.learnerId());
+        UUID asked = plans.learnerAvatarId(id);
+        byte[] jpeg = asked == null ? null : identity.avatar(plan.learnerId(), asked);
         if (jpeg == null) throw new ApiException(HttpStatus.NOT_FOUND, "PHOTO_NOT_FOUND", "Chưa có ảnh");
         return Pictures.forOwner(jpeg);
     }

@@ -177,11 +177,11 @@ class PlanController {
         IdentityClient.LearnerSnapshot learner = identity.learnerSnapshot(learnerId);
         jdbc.sql("""
                 INSERT INTO plans (id, learner_id, tutor_id, subject_code, level_code, mode, note, status, sessions_per_week, weeks, start_date, end_date,
-                                   renewed_from, learner_name, learner_kind, student_name, grade, goal, area)
-                VALUES (?, ?, ?, ?, ?, ?, ?, 'REQUESTED', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
+                                   renewed_from, learner_name, learner_kind, student_name, grade, goal, area, learner_avatar_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'REQUESTED', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
                 .params(id, learnerId, r.tutorId(), r.subjectCode(), r.levelCode(), r.mode().name(), r.note() == null ? "" : r.note().strip(),
                         r.sessionsPerWeek(), r.weeks(), start, end, renewedFrom,
-                        learner.fullName(), learner.learnerKind(), learner.studentName(), learner.grade(), learner.goal(), learner.area())
+                        learner.fullName(), learner.learnerKind(), learner.studentName(), learner.grade(), learner.goal(), learner.area(), learner.avatarId())
                 .update();
         for (WeeklySlot c : preferred) {
             jdbc.sql("INSERT INTO plan_preferred_slots (plan_id, day_of_week, start_time) VALUES (?, ?, ?)").params(id, c.dayOfWeek(), c.startTime()).update();

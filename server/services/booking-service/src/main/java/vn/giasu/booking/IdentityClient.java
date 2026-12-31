@@ -22,8 +22,8 @@ public class IdentityClient {
     record Contact(UUID accountId, String phone) {}
 
     /** What the tutor will see of a learner, as the profile says it now; every field may be null. */
-    public record LearnerSnapshot(String fullName, String learnerKind, String studentName, Integer grade, String goal, String area) {
-        static final LearnerSnapshot NONE = new LearnerSnapshot(null, null, null, null, null, null);
+    public record LearnerSnapshot(String fullName, String learnerKind, String studentName, Integer grade, String goal, String area, UUID avatarId) {
+        static final LearnerSnapshot NONE = new LearnerSnapshot(null, null, null, null, null, null, null);
     }
 
     private static final Logger log = LoggerFactory.getLogger(IdentityClient.class);
@@ -66,10 +66,10 @@ public class IdentityClient {
                 .body(new ParameterizedTypeReference<>() {}));
     }
 
-    /** The picture as JPEG, or null if there is none. */
-    public byte[] avatar(UUID accountId) {
+    /** This picture as JPEG, or null when the account has another one or none now. */
+    public byte[] avatar(UUID accountId, UUID avatarId) {
         try {
-            return client.get().uri("/api/v1/identity/internal/accounts/{id}/avatar", accountId).retrieve().body(byte[].class);
+            return client.get().uri("/api/v1/identity/internal/accounts/{id}/avatar?photo={photo}", accountId, avatarId).retrieve().body(byte[].class);
         } catch (HttpClientErrorException.NotFound e) {
             return null;
         } catch (RestClientException e) {

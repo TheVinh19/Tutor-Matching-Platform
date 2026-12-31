@@ -24,7 +24,7 @@ public class LearnerProfiles {
     }
     public record Look(UUID avatarId, UUID coverId, String coverPreset) {}
     /** What the tutor will see; booking-service keeps a copy with the request. */
-    public record Snapshot(String fullName, LearnerKind learnerKind, String studentName, Integer grade, String goal, String area) {}
+    public record Snapshot(String fullName, LearnerKind learnerKind, String studentName, Integer grade, String goal, String area, UUID avatarId) {}
 
     private final JdbcClient jdbc;
 
@@ -60,14 +60,21 @@ public class LearnerProfiles {
 
     public Optional<Snapshot> snapshot(UUID account) {
         return jdbc.sql("""
-                SELECT a.full_name, p.learner_kind, p.student_name, p.grade, p.goal, p.area
-                FROM accounts a LEFT JOIN learner_profiles p ON p.account_id = a.id WHERE a.id = ? AND a.role = 'LEARNER'""").param(account)
+                SELECT a.full_name, p.learner_kind, p.student_name, p.grade, p.goal, p.area, f.id AS avatar_id
+                FROM accounts a LEFT JOIN learner_profiles p ON p.account_id = a.id
+                    LEFT JOIN account_photos f ON f.account_id = a.id AND f.kind = 'AVATAR' WHERE a.id = ? AND a.role = 'LEARNER'""").param(account)
                 .query((rs, n) -> new Snapshot(rs.getString("full_name"), kind(rs), rs.getString("student_name"), rs.getObject("grade", Integer.class),
-                        rs.getString("goal"), rs.getString("area"))).optional();
+                        rs.getString("goal"), rs.getString("area"), rs.getObject("avatar_id", UUID.class))).optional();
     }
 
     public Optional<byte[]> photo(UUID account, PhotoKind kind) {
         return jdbc.sql("SELECT data FROM account_photos WHERE account_id = ? AND kind = ?").params(account, kind.name())
+                .query((rs, n) -> rs.getBytes("data")).optional();
+    }
+
+    /** The avatar while it is still this one. */
+    public Optional<byte[]> avatar(UUID account, UUID id) {
+        return jdbc.sql("SELECT data FROM account_photos WHERE account_id = ? AND id = ? AND kind = 'AVATAR'").params(account, id)
                 .query((rs, n) -> rs.getBytes("data")).optional();
     }
 
