@@ -1,0 +1,291 @@
+# Bảng nghiệm thu giai đoạn 1
+
+Mỗi mục của `task.md` và mỗi tình huống NT, K trong `Tai lieu/Yeu_cau_du_an_gia_su.docx` có một dòng.
+
+Trạng thái: **Đạt**, **Không đạt**, **Chưa chạy**, **Chờ người dùng** (cần tài khoản, khóa hoặc quyết định của chủ dự án), **Đổi phạm vi**. Chỉ ghi Đạt khi có bằng chứng chạy được.
+
+## Mục công việc
+
+
+### 01. Nghiệm thu hồ sơ và đăng nhập mạng xã hội — Rất cao
+
+| # | Mục | Trạng thái | Bằng chứng |
+|---|---|---|---|
+| 01.01 | Dựng lại các service liên quan trên Docker, giữ nguyên dữ liệu và kiểm tra hồ sơ demo theo WS-20 và mục 16.11. | Chưa chạy |  |
+| 01.02 | Thử đăng ký, đăng nhập lần đầu và đăng nhập lại bằng tài khoản Google thật. | Chưa chạy |  |
+| 01.03 | Thử các luồng tương ứng bằng tài khoản Facebook thật. | Chưa chạy |  |
+| 01.04 | Kiểm tra bước xác nhận liên kết khi email đã thuộc tài khoản Lumi. Đảm bảo không tạo tài khoản trùng. | Chưa chạy |  |
+| 01.05 | Kiểm tra lấy ảnh đại diện theo lựa chọn của người dùng khi đăng ký. | Chưa chạy |  |
+| 01.06 | Đổi hoặc xóa ảnh trên Lumi rồi đăng nhập lại. Kiểm tra ảnh cũ không tự quay lại. | Chưa chạy |  |
+| 01.07 | Thử nguồn ảnh chậm, lỗi hoặc ngoài danh sách cho phép. Người dùng vẫn tạo tài khoản và đăng nhập được. | Chưa chạy |  |
+| 01.08 | Tua đồng hồ demo từ 2026 sang 2027. Với năm bắt đầu dạy 2023, nhãn kinh nghiệm phải đổi từ 3 thành 4 năm. | Chưa chạy |  |
+| 01.09 | Mở “Lớp học của tôi” với 100 kế hoạch. Đo thời gian tải và xác nhận chỉ gọi một API danh sách, không gọi API tra tên hoặc mã ảnh cho từng dòng. | Chưa chạy |  |
+
+### 02. Bản đồ, địa điểm học và phạm vi nhận dạy — Rất cao
+
+| # | Mục | Trạng thái | Bằng chứng |
+|---|---|---|---|
+| 02.01 | Tích hợp OpenFreeMap theo kế hoạch địa điểm học. Hỗ trợ ghim bằng chuột, cảm ứng, bàn phím và lấy vị trí GPS. | Đạt | Thử trên trình duyệt: chuột, bàn phím, GPS, chặn bản đồ. Chưa thử cảm ứng trên điện thoại thật |
+| 02.02 | Cho gia sư ghim điểm xuất phát và đặt bán kính nhận dạy. Không trả tọa độ riêng qua API công khai. | Đạt | `TutorApiPostgresTest` |
+| 02.03 | Yêu cầu khai phạm vi khi gửi duyệt hồ sơ dạy trực tiếp. Gia sư linh hoạt chưa khai vị trí vẫn có thể xuất hiện khi tìm lớp online. | Đạt | `TutorApiPostgresTest` |
+| 02.04 | Cho người học chọn địa điểm ngay lúc tìm kiếm, tự nhập địa chỉ, ghi chú và điều chỉnh ghim. | Đạt | `search-params.test.ts`, trình duyệt |
+| 02.05 | Thêm sổ địa chỉ cá nhân, kiểm tra quyền đọc và sửa, xóa vị trí đang nhớ trên thiết bị khi đăng xuất. | Đạt | Test sổ địa chỉ của identity-service, trình duyệt |
+| 02.06 | Thay bộ lọc 6 quận bằng khoảng cách đường chim bay. Áp dụng cho tìm kiếm và gợi ý gia sư, hỗ trợ sắp xếp gần nhất. | Đạt | `TutorApiPostgresTest`, `RecommenderTest` |
+| 02.07 | Kiểm tra lại phạm vi khi gửi và nhận yêu cầu, chốt kế hoạch, gia hạn hoặc đổi sang học trực tiếp. Không yêu cầu địa chỉ cho lớp online. | Đạt | `BookingApiPostgresTest`, `request-flow.test.ts` |
+| 02.08 | Lưu địa điểm theo phiên bản kế hoạch đã chốt. Xử lý dữ liệu cũ theo trạng thái, giữ nguyên cam kết khi gia sư đổi bán kính. | Đạt | `BookingApiPostgresTest`; migration thử trên bản chép dữ liệu thật |
+| 02.09 | Ẩn địa chỉ chi tiết trước khi chốt và giới hạn người được xem sau khi chốt. | Đạt | `BookingApiPostgresTest`, `in-person.spec.ts` |
+| 02.10 | Cho hai bên yêu cầu, xác nhận hoặc từ chối đổi địa điểm. Xử lý hết hạn bằng đồng hồ demo, chỉ áp dụng cho buổi chưa học. | Đạt | `BookingApiPostgresTest`, `in-person.spec.ts` |
+| 02.11 | Mở vụ việc riêng khi sai địa chỉ, không tìm được nhà hoặc nơi học không an toàn. Không tự phạt vắng mặt từ báo cáo này. | Đạt | `BookingApiPostgresTest`, `in-person.spec.ts` |
+| 02.12 | Thử toàn luồng trên máy tính và điện thoại, kể cả khi GPS bị từ chối hoặc bản đồ không tải được. | Đạt | `in-person.spec.ts` trên máy tính; khổ điện thoại thử bằng trình duyệt giả lập, chưa thử máy thật |
+
+### 03. Đảm bảo gửi thông báo và email — Rất cao
+
+| # | Mục | Trạng thái | Bằng chứng |
+|---|---|---|---|
+| 03.01 | Rà soát thông báo đặt học, chốt lịch, đổi hoặc hủy buổi, gia hạn, nghiệm thu, tranh chấp và kết quả thanh toán. | Chưa chạy |  |
+| 03.02 | Ghi sự kiện cần gửi qua Outbox trong cùng transaction với thay đổi nghiệp vụ. Kiểm tra trường hợp notification-service ngừng hoạt động. | Chưa chạy |  |
+| 03.03 | Gửi lại khi thất bại, chống xử lý trùng bằng ProcessedEvents và kiểm tra khi dịch vụ hoạt động trở lại. | Chưa chạy |  |
+| 03.04 | Lưu trạng thái theo người nhận và kênh gửi, thời điểm thành công, số lần thử và nguyên nhân lỗi. Theo dõi các thông báo còn tồn. | Chưa chạy |  |
+| 03.05 | Kiểm tra cả hai bên nhận nhắc lịch trước 60 và 30 phút, kể cả sau khi dời lịch. | Chưa chạy |  |
+| 03.06 | Bổ sung giờ học, địa chỉ hoặc nút vào phòng online và liên hệ hỗ trợ. Chỉ hiển thị thông tin riêng cho đúng người nhận. | Chưa chạy |  |
+
+### 04. Thời hạn nghiệm thu và khiếu nại — Rất cao
+
+| # | Mục | Trạng thái | Bằng chứng |
+|---|---|---|---|
+| 04.01 | Đối chiếu thiết kế rút gọn trước đây với P04, P11 và P14 để chốt lại điều kiện bắt đầu tính hạn. | Chưa chạy |  |
+| 04.02 | Chỉ bắt đầu hạn nghiệm thu 24 giờ khi đã ghi thông báo web và SMTP chấp nhận email. Lưu thời điểm đủ điều kiện, không yêu cầu người nhận đã đọc. | Chưa chạy |  |
+| 04.03 | Áp dụng điều kiện gửi hợp lệ cho hạn nộp bằng chứng 72 giờ của gia sư. Gửi lại khi lỗi và không tính hạn trong lúc chờ. | Chưa chạy |  |
+| 04.04 | Rà soát hạn phản đối 24 giờ khi gia sư báo người học vắng. Không tự xác nhận vắng nếu chưa thông báo thành công hoặc thiếu nhật ký. | Chưa chạy |  |
+| 04.05 | Chặn tự nghiệm thu khi thiếu báo cáo, thời gian bất thường chưa được giải thích hoặc còn vụ việc liên quan. | Chưa chạy |  |
+| 04.06 | Khi email trả lỗi sau tự nghiệm thu, đánh dấu cần xác minh lại, giữ khoản liên quan chưa chi và ghi rủi ro với khoản đã chi. Giữ lịch sử giao dịch. | Chưa chạy |  |
+| 04.07 | Yêu cầu admin xem xét lỗi gửi trước khi xử bất lợi cho gia sư vì không phản hồi. | Chưa chạy |  |
+| 04.08 | Dùng đồng hồ demo kiểm tra trước, đúng và sau hạn, gửi lỗi rồi thành công, gửi trùng và email trả lỗi muộn. | Chưa chạy |  |
+
+### 05. Báo cáo buổi học và bù thời lượng — Cao
+
+| # | Mục | Trạng thái | Bằng chứng |
+|---|---|---|---|
+| 05.01 | Xác nhận lại phạm vi từng được giản lược trong thiết kế buổi học trước khi triển khai. | Chưa chạy |  |
+| 05.02 | Cho gia sư báo cáo nội dung, giờ bắt đầu và kết thúc thực tế, lý do kết thúc sớm và thỏa thuận về thời lượng. | Chưa chạy |  |
+| 05.03 | Tách giờ dự kiến, giờ thực tế và thời điểm máy chủ ghi nhận. Lưu từng phiên bản báo cáo, người sửa và lý do sửa. | Chưa chạy |  |
+| 05.04 | Xử lý thời gian mâu thuẫn trước khi tự nghiệm thu. Không tự phạt hoặc hoàn tiền chỉ vì buổi học ngắn hơn 120 phút. | Chưa chạy |  |
+| 05.05 | Lưu cam kết bù số phút còn thiếu, liên kết buổi gốc với buổi bù và ghi nhận xác nhận của hai bên. | Chưa chạy |  |
+| 05.06 | Kiểm tra trường hợp buổi đầu học 90 phút, buổi sau học 150 phút và xác nhận bù 30 phút. Không tạo học phí, ca riêng hoặc EXP riêng cho phần bù. | Chưa chạy |  |
+| 05.07 | Nếu buổi sau chỉ học 120 phút, giữ cam kết chưa hoàn thành và cho phép yêu cầu kiểm tra. Không vừa hoàn tiền vừa tính đã bù. | Chưa chạy |  |
+
+### 06. Khiếu nại, bằng chứng và gia sư mất liên lạc — Cao
+
+| # | Mục | Trạng thái | Bằng chứng |
+|---|---|---|---|
+| 06.01 | Đối chiếu phạm vi nộp bằng chứng bằng liên kết hiện tại với yêu cầu lưu tệp. Bổ sung tải trực tiếp ảnh, video và tài liệu khi chốt phạm vi. | Chưa chạy |  |
+| 06.02 | Kiểm tra loại tệp, dung lượng và quyền tải lên, xem, tải xuống theo vai trò và vụ việc. | Chưa chạy |  |
+| 06.03 | Lưu tệp riêng tư và lịch sử bổ sung bằng chứng. Giữ tệp ít nhất 90 ngày sau khi cả kỳ học và vụ việc đã đóng. | Chưa chạy |  |
+| 06.04 | Theo dõi tối thiểu hai lần liên hệ gia sư trong 24 giờ từ báo cáo, kèm kênh, thời điểm và kết quả từng lần. | Chưa chạy |  |
+| 06.05 | Cảnh báo CSKH khi chưa liên hệ đủ. Hiển thị nhật ký và căn cứ cho admin trước khi quyết định. | Chưa chạy |  |
+| 06.06 | Tách mốc xác minh liên lạc 24 giờ khỏi hạn bằng chứng 72 giờ. Không tự kết luận vi phạm khi hết 24 giờ. | Chưa chạy |  |
+| 06.07 | Kiểm tra tạm chặn đơn mới, quyết định hủy theo từng đơn và buổi, kể cả kỳ gia hạn đã thanh toán. Không giữ tiền các đơn không liên quan. | Chưa chạy |  |
+
+### 07. Chống gian lận EXP và Hạng — Cao
+
+| # | Mục | Trạng thái | Bằng chứng |
+|---|---|---|---|
+| 07.01 | Rà lại phạm vi P13 từng hoãn trong thiết kế EXP và Hạng. | Chưa chạy |  |
+| 07.02 | Đánh dấu đơn kiểm thử bằng `is_test`. Loại các đơn này khỏi EXP, số người thuê, số lần gia hạn và chỉ số uy tín công khai. | Chưa chạy |  |
+| 07.03 | Phát hiện dấu hiệu nhiều tài khoản dùng chung thông tin liên hệ hoặc thanh toán và các chuỗi gia hạn bất thường. | Chưa chạy |  |
+| 07.04 | Gắn cờ kèm căn cứ để admin xác minh. Không tự kết luận gian lận chỉ dựa vào địa chỉ IP. | Chưa chạy |  |
+| 07.05 | Tạm dừng xét EXP và Hạng liên quan trong lúc xác minh, không ảnh hưởng đến tiền của đơn khác. | Chưa chạy |  |
+| 07.06 | Cho phép gỡ cờ hoặc đảo điểm sau kết luận. Kiểm tra sổ EXP không cộng hoặc trừ lặp khi đồng bộ lại. | Chưa chạy |  |
+
+### 08. Dữ liệu ngân hàng câu hỏi — Trung bình
+
+| # | Mục | Trạng thái | Bằng chứng |
+|---|---|---|---|
+| 08.01 | Thống kê số câu đã duyệt theo môn, cấp học, chủ đề và độ khó. Đối chiếu với dữ liệu mẫu hiện có. | Chưa chạy |  |
+| 08.02 | Bổ sung các môn và cấp học còn thiếu, hướng tới 60–100 câu mỗi nhóm môn và cấp học. | Chưa chạy |  |
+| 08.03 | Kiểm tra phân bố độ khó, câu trùng, đáp án đúng và chất lượng lời giải. | Chưa chạy |  |
+| 08.04 | Sinh nhiều đề liên tiếp để đo mức trùng câu, kiểm tra xáo đáp án và cách xử lý khi thiếu câu phù hợp. | Chưa chạy |  |
+
+### 09. Nghiệm thu toàn bộ luồng đặt học — Rất cao
+
+| # | Mục | Trạng thái | Bằng chứng |
+|---|---|---|---|
+| 09.01 | Cho hai học sinh cùng yêu cầu một khung giờ. Kiểm tra yêu cầu chưa giữ chỗ và gia sư không thể chốt hai lịch trùng. | Chưa chạy |  |
+| 09.02 | Thử một học sinh đặt nhiều gia sư trùng giờ và hai bên thao tác đồng thời. | Chưa chạy |  |
+| 09.03 | Kiểm tra khoảng nghỉ giữa hai buổi ở mốc 59 và 60 phút, kể cả khi buổi trước kết thúc muộn. | Chưa chạy |  |
+| 09.04 | Kiểm tra hạn phản hồi, hạn giữ chỗ, hạn thanh toán và thời điểm giải phóng lịch khi hết hạn. | Chưa chạy |  |
+| 09.05 | Sửa hoặc đóng lịch rảnh khi đã có kế hoạch. Đảm bảo không làm mất lịch đã chốt. | Chưa chạy |  |
+| 09.06 | Thử hai bên đồng thời đổi lịch, từ chối, hết hạn hoặc thanh toán chênh lệch thất bại. Kiểm tra lịch cũ và lịch mới. | Chưa chạy |  |
+| 09.07 | Thử gia hạn khi kỳ trước còn nghĩa vụ, vụ việc hoặc buổi chưa học bù. | Chưa chạy |  |
+| 09.08 | Kiểm tra hủy sớm, hủy muộn, vắng mặt, đóng phạt, chọn lịch bù và quá hạn chọn lịch. | Chưa chạy |  |
+| 09.09 | Kiểm tra khi xác nhận thanh toán, hết hạn giữ lịch và thay đổi lịch xảy ra đồng thời. Đối chiếu trạng thái lịch và tiền. | Chưa chạy |  |
+
+### 10. Nghiệm thu thanh toán và tài chính — Rất cao
+
+| # | Mục | Trạng thái | Bằng chứng |
+|---|---|---|---|
+| 10.01 | Chỉ dùng đối tác mô phỏng hoặc sandbox. Kiểm tra thanh toán thành công, thất bại và hủy qua đối tác nội bộ. | Chưa chạy |  |
+| 10.02 | Kiểm tra VNPAY Sandbox, gồm trả kết quả, xác nhận giao dịch và tra soát khi kết quả chưa rõ. | Chưa chạy |  |
+| 10.03 | Kiểm tra nhận tiền và đối chiếu giao dịch qua SePay Sandbox. | Chưa chạy |  |
+| 10.04 | Kiểm tra chi trả và hoàn tiền qua PayPal Sandbox theo cấu hình dự án. | Chưa chạy |  |
+| 10.05 | Thử tiền đến sau khi hết hạn, sai số tiền và webhook trùng. Đảm bảo không khôi phục lịch đã mất hoặc ghi nhận tiền hai lần. | Chưa chạy |  |
+| 10.06 | Kiểm tra hoàn toàn phần, hoàn một phần và thanh toán tiền phạt. | Chưa chạy |  |
+| 10.07 | Kiểm tra thu bù hoặc hoàn chênh lệch khi đổi hình thức học, kể cả khi thu bù hết hạn. | Chưa chạy |  |
+| 10.08 | Tua đồng hồ demo qua ngày 8 và ngày 10. Kiểm tra mốc đủ 72 giờ, khoản chuyển kỳ sau và buổi học cuối tháng. | Chưa chạy |  |
+| 10.09 | Thử chi trả thất bại hoặc chưa rõ kết quả. Tra soát trước khi gửi lại để tránh chi trùng. | Chưa chạy |  |
+| 10.10 | Kiểm tra thu hồi và điều chỉnh sau thay đổi kết luận khiếu nại, cả trước và sau khi đã chi. | Chưa chạy |  |
+| 10.11 | Đối chiếu từng giao dịch với doanh thu, lợi nhuận, thu nhập gia sư và báo cáo Excel. | Chưa chạy |  |
+
+### 11. Nghiệm thu AI và khảo thí — Cao
+
+| # | Mục | Trạng thái | Bằng chứng |
+|---|---|---|---|
+| 11.01 | Kiểm thử riêng chế độ mô phỏng và nhà cung cấp AI thật đã cấu hình, dùng dữ liệu thử không chứa thông tin riêng tư. | Chưa chạy |  |
+| 11.02 | Đo độ chính xác của chatbot bằng bộ câu hỏi mẫu, đối chiếu nội dung và nguồn FAQ hoặc quy định. | Chưa chạy |  |
+| 11.03 | Thử câu ngoài phạm vi, thiếu dữ liệu và câu trả lời không chắc chắn. Kiểm tra đề nghị chuyển CSKH và bước người dùng xác nhận. | Chưa chạy |  |
+| 11.04 | Kiểm tra câu hỏi, đáp án và lời giải AI sinh sai. Đảm bảo bản nháp chưa duyệt không xuất hiện trong đề chính thức. | Chưa chạy |  |
+| 11.05 | Kiểm tra lọc dữ liệu cá nhân, thanh toán và bằng chứng trước khi gửi cho nhà cung cấp. | Chưa chạy |  |
+| 11.06 | Kiểm tra giới hạn lượt, trần chi phí, tắt AI, mất kết nối và phản hồi quá hạn. | Chưa chạy |  |
+| 11.07 | Thử mất mạng, tải lại trang, hết giờ và nộp đồng thời khi thi. Đối chiếu câu trả lời, điểm số và số lần nộp. | Chưa chạy |  |
+| 11.08 | Kiểm tra so sánh đầu kỳ và cuối kỳ theo chủ đề, lịch sử điểm qua nhiều lần gia hạn và quyền truy cập kết quả. | Chưa chạy |  |
+
+### 12. Nghiệm thu chăm sóc khách hàng — Cao
+
+| # | Mục | Trạng thái | Bằng chứng |
+|---|---|---|---|
+| 12.01 | Kiểm tra vòng đời phiếu từ tạo mới, tiếp nhận, chờ phản hồi đến giải quyết, mở lại và đóng tự động theo thiết kế CSKH. | Chưa chạy |  |
+| 12.02 | Kiểm tra hội thoại trực tuyến và khi một bên ngoại tuyến, lịch sử tin nhắn và thông báo chưa đọc. | Chưa chạy |  |
+| 12.03 | Kiểm tra phân công, tiếp nhận, chuyển nhân viên và quyền xem sau khi chuyển. | Chưa chạy |  |
+| 12.04 | Chuyển phiếu thành vụ việc, kiểm tra liên kết hai chiều và đồng bộ trạng thái khi có kết luận hoặc kháng nghị. | Chưa chạy |  |
+| 12.05 | Kiểm tra CSKH ghi liên hệ và đề xuất kết luận, admin phê duyệt. Đảm bảo CSKH không tự quyết định tiền, vi phạm hoặc Hạng. | Chưa chạy |  |
+| 12.06 | Kiểm tra tải lên, quyền truy cập và thời hạn lưu tệp đính kèm. | Chưa chạy |  |
+| 12.07 | Kiểm tra tạo, duyệt, cập nhật FAQ và nguồn trả lời của trợ lý AI. | Chưa chạy |  |
+| 12.08 | Đối chiếu báo cáo nhóm vấn đề, thời gian phản hồi, tình trạng quá hạn và đánh giá sau hỗ trợ. | Chưa chạy |  |
+
+### 13. Kiểm thử E2E toàn hệ thống — Rất cao
+
+| # | Mục | Trạng thái | Bằng chứng |
+|---|---|---|---|
+| 13.01 | Thiết lập kiểm thử trình duyệt tự động trong web/tests/e2e với dữ liệu thử tách biệt và có thể chạy lại. | Đạt | `npm --prefix web run e2e`, stack `lumi-e2e` |
+| 13.02 | Người thuê thực hiện đăng ký, tìm gia sư, đặt lịch, thanh toán, tham gia học, nghiệm thu, làm bài và đánh giá. | Chưa chạy |  |
+| 13.03 | Gia sư thực hiện gửi duyệt hồ sơ, mở lịch, nhận yêu cầu, dạy, giao bài, xử lý thay đổi và xem thu nhập. | Chưa chạy |  |
+| 13.04 | CSKH thực hiện tiếp nhận phiếu, liên hệ, chuyển vụ việc và đề xuất cách xử lý. | Chưa chạy |  |
+| 13.05 | Admin thực hiện duyệt hồ sơ, xử lý khiếu nại, quản lý Hạng, đối soát và chi trả mô phỏng. | Chưa chạy |  |
+| 13.06 | Chạy cùng một luồng trên nhiều tài khoản. Đối chiếu trạng thái, quyền thao tác, thông báo và số tiền ở từng vai trò. | Chưa chạy |  |
+| 13.07 | Lập bảng đối chiếu các tình huống NT và K01–K49 trong yêu cầu gốc. Ghi rõ kết quả, bằng chứng và mục đã thay đổi phạm vi. | Chưa chạy |  |
+| 13.08 | Ghi nhận lỗi, bổ sung test hồi quy, kiểm tra lại sau khi sửa và chạy lại các luồng chính sau mỗi lần nâng cấp lớn. | Chưa chạy |  |
+
+### 14. Tối ưu hiệu năng và rà soát bảo mật — Cao
+
+| # | Mục | Trạng thái | Bằng chứng |
+|---|---|---|---|
+| 14.01 | Đo thời gian phản hồi API, số truy vấn và dung lượng phản hồi với tập dữ liệu nhỏ và lớn. | Chưa chạy |  |
+| 14.02 | Phân trang và lọc hồ sơ ở backend thay vì tải toàn bộ danh sách cho màn hình duyệt hồ sơ. | Chưa chạy |  |
+| 14.03 | Rà soát truy vấn kế hoạch và buổi học trong PlanCards, hạn chế tải lịch sử không cần thiết. | Chưa chạy |  |
+| 14.04 | Tối ưu ExpSyncJob để ưu tiên dữ liệu thay đổi thay vì gọi booking lần lượt cho toàn bộ gia sư mỗi 10 phút. | Chưa chạy |  |
+| 14.05 | Kiểm tra truy vấn chậm, truy vấn lặp và index. So sánh kết quả trước và sau tối ưu. | Chưa chạy |  |
+| 14.06 | Kiểm thử tải đồng thời trên môi trường thử nghiệm, theo dõi CPU và RAM của toàn bộ stack và đo lại trên VPS thử nghiệm. | Chưa chạy |  |
+| 14.07 | Đối chiếu quyền của LEARNER, TUTOR, SUPPORT và ADMIN. Kiểm tra JWT, vai trò và quyền sở hữu dữ liệu tại từng service. | Chưa chạy |  |
+| 14.08 | Kiểm tra đăng nhập, đăng xuất, phiên hết hạn và quyền truy cập sau khi tài khoản bị hạn chế. | Chưa chạy |  |
+| 14.09 | Kiểm tra quyền xem ảnh, địa chỉ, thông tin liên hệ, tài liệu, bằng chứng và thông tin nhận tiền. | Chưa chạy |  |
+| 14.10 | Kiểm tra che dữ liệu cá nhân trong log, không ghi mật khẩu, token hoặc khóa bí mật. | Chưa chạy |  |
+| 14.11 | Rà soát cấu hình bí mật và phân tách môi trường demo với môi trường triển khai, gồm đồng hồ demo và công cụ đặt lại dữ liệu. | Chưa chạy |  |
+| 14.12 | Kiểm tra sao lưu và phục hồi trên môi trường tách biệt, đối chiếu dữ liệu sau khi khôi phục. | Chưa chạy |  |
+
+### 15. Đồng bộ tài liệu và nghiệm thu cuối — Cao
+
+| # | Mục | Trạng thái | Bằng chứng |
+|---|---|---|---|
+| 15.01 | Cập nhật README theo phiên bản Java, Node.js, danh sách service, cấu hình Docker và lệnh chạy thực tế. | Chưa chạy |  |
+| 15.02 | Đồng bộ tài liệu API và các bộ Postman với tham số, quyền, trạng thái và mã lỗi hiện hành. | Chưa chạy |  |
+| 15.03 | Cập nhật sơ đồ kiến trúc, ranh giới service, luồng nghiệp vụ và sơ đồ dữ liệu. | Chưa chạy |  |
+| 15.04 | Đối chiếu trạng thái nghiệp vụ và quyết định thay đổi phạm vi với P01–P18. Liệt kê nội dung cần sửa trong DOCX, giữ nguyên bản gốc khi chưa có yêu cầu. | Chưa chạy |  |
+| 15.05 | Đồng bộ dữ liệu demo cho các vai trò và tình huống nghiệm thu, không xóa dữ liệu đang dùng. | Chưa chạy |  |
+| 15.06 | Hoàn thiện hướng dẫn chạy, kiểm thử, sử dụng đồng hồ demo và mô phỏng thanh toán. | Chưa chạy |  |
+| 15.07 | Chạy lại Maven verify cho backend và đối tác giả lập với Docker, kiểm tra số test bị bỏ qua. Chạy test, typecheck, build web và các luồng E2E. | Chưa chạy |  |
+| 15.08 | Tổng hợp kết quả nghiệm thu, lỗi còn mở, tích hợp chưa xác minh và các mục đã thống nhất chuyển sang giai đoạn sau. | Chưa chạy |  |
+
+## Tình huống nghiệp vụ NT
+
+| Mã | Tình huống | Trạng thái | Bằng chứng |
+|---|---|---|---|
+| NT01 | A nhận 15:00–20:00; B chốt 18:00–20:00 thứ Ba/Tư | Chưa chạy |  |
+| NT02 | A sửa hoặc đóng khoảng nhận dạy trống | Chưa chạy |  |
+| NT03 | Kỳ 4 tuần, bắt đầu bất kỳ ngày nào; hai ca mỗi tuần | Chưa chạy |  |
+| NT04 | Gia sư có check-in nhưng người thuê phản ánh không được học | Chưa chạy |  |
+| NT05 | B hoàn tất gia hạn trước khi có tạm giữ khác cho cùng các ngày | Chưa chạy |  |
+| NT06 | B mới ngỏ ý học tiếp, A gửi hợp lệ và C thanh toán trước | Chưa chạy |  |
+| NT07 | B hết kỳ tháng 6, C đã chốt tháng 7 đến tháng 9 | Chưa chạy |  |
+| NT08 | Khoảng nghỉ 59 phút hoặc ca dự kiến kết thúc sau 22:00 | Chưa chạy |  |
+| NT09 | A đề xuất ca trống khác cho phần gia hạn | Chưa chạy |  |
+| NT10 | A gửi hai kế hoạch trùng chuỗi ngày cho B và C đồng thời | Chưa chạy |  |
+| NT11 | B từ chối hoặc im lặng trước yêu cầu đổi lịch | Chưa chạy |  |
+| NT12 | Đổi một buổi sang buổi ngoại lệ ngoài mẫu nhận dạy | Chưa chạy |  |
+| NT13 | Hai bên đồng ý đổi ca có thu bù, người khác đồng thời đặt ca mới | Chưa chạy |  |
+| NT14 | A hoặc B báo hủy khẩn; bên kia không đồng ý | Chưa chạy |  |
+| NT15 | Một bên tố cáo bên kia tự đổi hoặc bỏ buổi | Chưa chạy |  |
+| NT16 | Người thuê đăng ký nhiều hơn 4 tuần | Chưa chạy |  |
+| NT17 | Gia sư gửi rồi sửa lịch hoặc giá kế hoạch | Chưa chạy |  |
+| NT18 | Hủy khẩn và hoàn sau khi tiền đã chuyển | Chưa chạy |  |
+| NT19 | Khai lịch thứ Bảy/Chủ nhật | Chưa chạy |  |
+| NT20 | A bấm Gửi kế hoạch; người thuê xác nhận và trả đủ | Chưa chạy |  |
+| NT21 | Kế hoạch chờ học viên hết hạn hoặc bị từ chối | Chưa chạy |  |
+| NT22 | Thanh toán thiếu, lặp hoặc về sau khi tạm giữ hết hạn | Chưa chạy |  |
+| NT23 | Kỳ dài hơn có 23 ca giá 200 000 đồng | Chưa chạy |  |
+| NT24 | Tháng có 6 ca, tháng tiếp theo có 9 ca đủ điều kiện | Chưa chạy |  |
+| NT25 | Buổi chuyển qua tháng sau hoặc chờ nghiệm thu khi chốt tháng | Chưa chạy |  |
+| NT26 | Cấu hình thu chi trước vận hành | Chưa chạy |  |
+
+## Tình huống kiểm thử K
+
+| Mã | Tình huống | Trạng thái | Bằng chứng |
+|---|---|---|---|
+| K01 | 7 buổi nghiệm thu bắt đầu đúng giờ +1 buổi người thuê nghỉ đã xác minh | Chưa chạy |  |
+| K02 | Tiền về sau hạn nhưng ca còn trống | Chưa chạy |  |
+| K03 | Người đặt là phụ huynh, người học là con | Chưa chạy |  |
+| K04 | Đầu vào Hạng 2, 1.200 EXP bị phạt 30 | Chưa chạy |  |
+| K05 | Qua ngày kết thúc cam kết còn khiếu nại | Chưa chạy |  |
+| K06 | Đơn người thuê nghỉ và đã nhận bồi hoàn | Chưa chạy |  |
+| K07 | Lọc Hạng 2 và nhiều môn | Chưa chạy |  |
+| K08 | Nhận xét kỳ hủy do lỗi gia sư | Chưa chạy |  |
+| K09 | Giao dịch đang chờ rồi nhận webhook trùng | Chưa chạy |  |
+| K10 | Buổi ngày cuối tháng nghiệm thu ngày 1 kế tiếp | Chưa chạy |  |
+| K11 | Thay gia sư, chỉ còn hai tuần | Chưa chạy |  |
+| K12 | Buổi thực tế 90 phút và cam kết bù 30 phút vào buổi sau | Chưa chạy |  |
+| K13 | Qua 14 ngày cuối kỳ còn kháng nghị | Chưa chạy |  |
+| K14 | Nhận xét vi phạm | Chưa chạy |  |
+| K15 | Email trả lỗi sau nghiệm thu tự động | Chưa chạy |  |
+| K16 | Cùng buổi muộn và thiếu giờ, có khiếu nại/kết luận vi phạm; sau đó phá kỳ | Chưa chạy |  |
+| K17 | Kỳ gia hạn trả đủ, gia sư bị xác minh mất liên lạc | Chưa chạy |  |
+| K18 | Nhận xét quá 14 ngày sau đóng kỳ, hoặc phát sinh khiếu nại sau đó | Chưa chạy |  |
+| K19 | Hai email có cùng dấu vết thanh toán | Chưa chạy |  |
+| K20 | Dời buổi cuối hợp lệ từ 28/01 sang 18/02 | Chưa chạy |  |
+| K21 | 7 buổi bình thường +1 buổi ngắn được người thuê chấp nhận/không phản đối | Chưa chạy |  |
+| K22 | Hạng 3 có 4.000 EXP, phạt −100 còn 3.900, có vi phạm xác minh trong 90 ngày | Chưa chạy |  |
+| K23 | Một người thuê gia hạn hai kỳ liên tiếp, mỗi lượt đủ điều kiện thưởng | Chưa chạy |  |
+| K24 | Đổi online sang trực tiếp sau thanh toán | Chưa chạy |  |
+| K25 | Buổi dự kiến dời vượt 6 tháng, vụ việc kéo dài sau đó | Chưa chạy |  |
+| K26 | Gia sư đặc cách Hạng 2 chưa có mẫu dạy trên hệ thống | Chưa chạy |  |
+| K27 | Gia hạn bị hủy/hoàn sau đã cộng +50 | Chưa chạy |  |
+| K28 | Buổi trước 90 phút, hứa bù 30 phút buổi sau nhưng buổi sau chỉ 120 phút; người thuê chưa phản đối | Chưa chạy |  |
+| K29 | Người thuê yêu cầu bù đúng cam kết, gia sư nộp bằng chứng trong 3 ngày | Chưa chạy |  |
+| K30 | Gia sư bắt đầu thực tế khác phút dự kiến, không khiếu nại, có log/báo cáo hợp lệ | Chưa chạy |  |
+| K31 | Hết 72 giờ từ thông báo hợp lệ không có bằng chứng gia sư, sau đó gia sư kháng nghị | Chưa chạy |  |
+| K32 | Sau sửa ngày nghỉ/ngoại lệ, kế hoạch còn 0 buổi hoặc tổng tiền 0 | Chưa chạy |  |
+| K33 | QR hiển thị tiền cố định, bản ghi nhận tiền hoặc số tiền từ trình duyệt bị sửa | Chưa chạy |  |
+| K34 | Đổi ca có thu bù, hai bên đồng ý và lịch mới giữ thành công | Chưa chạy |  |
+| K35 | Thu bù thất bại/hết hạn rồi tiền mới đến | Chưa chạy |  |
+| K36 | Khoảng nghỉ dự kiến 59 phút/60 phút, buổi thực tế kết thúc muộn | Chưa chạy |  |
+| K37 | Qua mốc cuối kỳ +14 ngày còn vụ đang kháng nghị | Chưa chạy |  |
+| K38 | Buổi sau 150 phút có xác nhận bù30 từ buổi90 trước | Chưa chạy |  |
+| K39 | Gia sư giao bài đầu kỳ cho học sinh của kỳ đã chốt | Chưa chạy |  |
+| K40 | Học sinh nộp bài cuối kỳ | Chưa chạy |  |
+| K41 | Kỳ gia hạn bắt đầu | Chưa chạy |  |
+| K42 | Câu hỏi do AI sinh nháp chưa được duyệt | Chưa chạy |  |
+| K43 | Người dùng hỏi trợ lý một quy định có trong FAQ | Chưa chạy |  |
+| K44 | Trợ lý không chắc câu trả lời | Chưa chạy |  |
+| K45 | Học sinh hỏi trợ lý buổi học tới lúc mấy giờ | Chưa chạy |  |
+| K46 | Phiếu hỗ trợ thực chất là khiếu nại buổi học | Chưa chạy |  |
+| K47 | CSKH đã liên hệ hai bên và đề xuất kết luận | Chưa chạy |  |
+| K48 | Người thuê có 2 lần hủy trong 30 ngày và phiếu quá 48 giờ chưa giải quyết | Chưa chạy |  |
+| K49 | Gia sư mất liên lạc sau báo cáo sự cố | Chưa chạy |  |

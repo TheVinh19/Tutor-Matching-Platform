@@ -53,7 +53,7 @@ gia-su-platform/                              # Tên minh họa, không đổi w
 │   │   ├── services/                       # Fetch API client khi triển khai
 │   │   └── lib/                            # Helper khi có nhu cầu
 │   ├── public/                             # Chỉ public asset, không bằng chứng riêng
-│   ├── tests/e2e/                          # README: Playwright khi có nghiệp vụ
+│   ├── tests/e2e/                          # Playwright trên stack lumi-e2e, xem README
 │   ├── Dockerfile
 │   ├── next.config.ts
 │   ├── tsconfig.json
