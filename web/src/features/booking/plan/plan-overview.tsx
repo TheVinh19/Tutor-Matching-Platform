@@ -13,12 +13,11 @@ import { dayOf, longDayText } from "@/lib/week";
 import type { Obligation, PlanDetail, Session, SessionMove, SlotChange } from "@/types/api";
 import { movedFrom } from "./schedule";
 import { SessionActions } from "./session-actions";
-import { nextSession, opensText, progressOf, todoOf, whenText, type Role, type Todo } from "./session-state";
+import { nextSession, opensText, progressOf, todoOf, whenText, type Progress, type Role, type Todo } from "./session-state";
 import { askedByMe, OpenSlotChange } from "./slot-change";
 
 /** Learned sessions against all of them. Bar and legend say the same, so the colours are not needed to read it. */
-export function PlanProgress({ sessions }: { sessions: Session[] }) {
-  const p = progressOf(sessions);
+export function PlanProgress({ progress: p }: { progress: Progress }) {
   if (!p.total) return null;
   const parts = [
     { count: p.taught, label: "đã học", color: "bg-success" }, { count: p.waiting, label: "chờ xác nhận", color: "bg-warning" },

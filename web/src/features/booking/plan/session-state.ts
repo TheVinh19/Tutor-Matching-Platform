@@ -27,6 +27,13 @@ export function progressOf(sessions: readonly Pick<Session, "status">[]): Progre
   return progressFrom(counts);
 }
 
+/** The numbers of several periods as one. */
+export function addCounts(all: readonly StatusCounts[]): StatusCounts {
+  const sum: StatusCounts = {};
+  for (const counts of all) for (const [status, n] of Object.entries(counts) as [SessionStatus, number][]) sum[status] = (sum[status] ?? 0) + n;
+  return sum;
+}
+
 /** The same from numbers alone, for a list of plans that comes without its sessions. */
 export function progressFrom(counts: StatusCounts): Progress {
   const count = (list: SessionStatus[]) => list.reduce((n, status) => n + (counts[status] ?? 0), 0);

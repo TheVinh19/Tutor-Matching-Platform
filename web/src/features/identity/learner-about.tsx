@@ -37,7 +37,7 @@ export function LearnerAbout({ me, info, onEdit }: { me: Me; info: LearnerInfo; 
         </dl>
         {(info.interests.length > 0 || info.preferredMode) && <Link href={`/tutors?${query}`} className={buttonVariants({ variant: "outline", className: "w-fit" })}>Tìm gia sư phù hợp</Link>}
         <p className="rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">
-          <span className="font-medium text-heading">Gia sư thấy gì?</span> Khi bạn gửi yêu cầu học, gia sư đó thấy họ tên, người học, lớp, mục tiêu và khu vực. Ảnh đại diện và số điện thoại chỉ hiện sau khi kế hoạch đã chốt. Môn quan tâm, phần về bạn và ảnh bìa chỉ mình bạn thấy.
+          <span className="font-medium text-heading">Gia sư thấy gì?</span> Khi bạn gửi yêu cầu học, gia sư đó thấy họ tên, người học, lớp, mục tiêu và khu vực. Ảnh đại diện và số điện thoại chỉ hiện sau khi kế hoạch đã chốt. Đổi ảnh thì gia sư của các kỳ cũ không thấy ảnh mới. Môn quan tâm, phần về bạn và ảnh bìa chỉ mình bạn thấy.
         </p>
       </CardContent>
     </Card>

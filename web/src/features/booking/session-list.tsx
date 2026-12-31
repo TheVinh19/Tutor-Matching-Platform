@@ -4,6 +4,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Empty, ErrorBox, Skeleton } from "@/components/common";
 import { useLoad } from "@/hooks/use-load";
 import { useNow } from "@/hooks/use-now";
+import { useOnReturn } from "@/hooks/use-on-return";
 import { addDays, isoToday } from "@/components/time-grid";
 import { NextSessionCard, PendingActions } from "@/features/booking/plan/plan-overview";
 import { todoOf, type Role } from "@/features/booking/plan/session-state";
@@ -13,7 +14,7 @@ import type { Session, SessionMove, SlotChange } from "@/types/api";
 /** Sessions of every period: the next one, what waits, the coming 60 days by week, and a folded history that loads when opened.
  * fits: which sessions to list. What waits and the next one are shown whatever the filter. */
 export function SessionList({ role, fits, nameOf }: { role: Role; fits: (s: Session) => boolean; nameOf: (s: Session) => string }) {
-  const { data, error, reload } = useLoad<Session[]>(`/v1/bookings/sessions/me?from=${addDays(isoToday(), -90)}`);
+  const { data, error, reload } = useLoad<Session[]>(`/v1/bookings/sessions/me?from=${addDays(isoToday(), -90)}&includeHeld=true`);
   const [historyOpen, setHistoryOpen] = useState(false);
   const history = useLoad<Session[]>(historyOpen ? "/v1/bookings/sessions/me?from=2000-01-01" : null);
   // One request each for all sessions on the page: where they were before, and the changes still asked for.
@@ -28,6 +29,7 @@ export function SessionList({ role, fits, nameOf }: { role: Role; fits: (s: Sess
   const old = history.data?.filter((s) => new Date(s.endAt).getTime() < now && !current.some((c) => c.id === s.id) && fits(s)) ?? [];
   const listed = current.filter(fits);
   const reloadAll = () => { void reload(); void history.reload(); void moves.reload(); void changes.reload(); };
+  useOnReturn(reloadAll);
 
   return (
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6">

@@ -12,7 +12,7 @@ import type { PublicTutor } from "@/types/api";
 import type { Tuition } from "./fee";
 import { byDay, problem, slotText, type RequestFlow, type RequestState, type Step } from "./request-flow";
 import { StepPlan } from "./step-plan";
-import { StepReview } from "./step-review";
+import { StepReview, useTutorSees } from "./step-review";
 import { SlotProgress, StepSlots } from "./step-slots";
 import { StepSubject, type Names } from "./step-subject";
 
@@ -53,6 +53,7 @@ function Content({ tutor, names, tuition, state, flow }: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const done = sent !== null;
+  const sees = useTutorSees(step === 4 && !done);
   // A new step starts at its top, and a screen reader hears its title.
   useEffect(() => {
     body.current?.scrollTo(0, 0);
@@ -101,7 +102,7 @@ function Content({ tutor, names, tuition, state, flow }: Props) {
             {step === 1 && <StepSubject tutor={tutor} names={names} tuition={tuition} draft={draft} choose={flow.choose} />}
             {step === 2 && <StepPlan tutor={tutor} names={names} tuition={tuition} state={state} flow={flow} />}
             {step === 3 && <StepSlots state={state} flow={flow} />}
-            {step === 4 && <StepReview tutor={tutor} names={names} tuition={tuition} draft={draft} sending={sending} flow={flow} />}
+            {step === 4 && <StepReview tutor={tutor} names={names} tuition={tuition} draft={draft} sending={sending} flow={flow} sees={sees} />}
           </div>
         )}
       </div>
@@ -117,7 +118,7 @@ function Content({ tutor, names, tuition, state, flow }: Props) {
           <div className="flex justify-between gap-3 max-md:*:flex-1">
             {step > flow.first && <Button variant="outline" size="lg" disabled={sending} onClick={() => flow.go((step - 1) as Step)}>Quay lại</Button>}
             {step < 4 ? <Button size="lg" className="md:ml-auto" onClick={flow.next}>Tiếp tục</Button>
-              : <Button size="lg" className="md:ml-auto" disabled={sending} onClick={() => void flow.submit()}>{sending ? "Đang gửi…" : text.send}</Button>}
+              : <Button size="lg" className="md:ml-auto" disabled={sending || !sees.ready} onClick={() => void flow.submit()}>{sending ? "Đang gửi…" : text.send}</Button>}
           </div>
         )}
       </footer>

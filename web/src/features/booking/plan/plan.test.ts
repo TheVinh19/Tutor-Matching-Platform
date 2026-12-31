@@ -4,7 +4,7 @@ import { addDays } from "../../../lib/week.ts";
 import type { Session, SessionStatus, SlotChange } from "@/types/api";
 import { exceptionsOf } from "./exceptions.ts";
 import { earlierTimes, movedFrom, pendingChangeOf, shapeOf, weeksOf, wishedGroups } from "./schedule.ts";
-import { actionsOf, nextSession, openAtFirst, opensText, progressOf, todoOf, whenText } from "./session-state.ts";
+import { actionsOf, addCounts, nextSession, openAtFirst, opensText, progressFrom, progressOf, todoOf, whenText } from "./session-state.ts";
 
 let serial = 0;
 function session(date: string, time = "11:00", status: SessionStatus = "SCHEDULED", more: Partial<Session> = {}): Session {
@@ -89,6 +89,10 @@ test("progress: only accepted lessons are learned", () => {
   assert.deepEqual(of("CONFIRMED", "CONFIRMED", "COMPLETED_PENDING_CONFIRM", "LEARNER_ABSENT", "CANCELLED", "SCHEDULED", "DISPUTED", "LOCKED"),
     { total: 8, taught: 2, waiting: 1, missed: 1, calledOff: 1, open: 2, left: 1, percent: 25 });
   assert.equal(of().percent, 0);
+  // Three periods as one course.
+  const course = progressFrom(addCounts([{ CONFIRMED: 8 }, { CONFIRMED: 7, CANCELLED: 1 }, { CONFIRMED: 1, SCHEDULED: 7 }]));
+  assert.deepEqual([course.taught, course.total, course.calledOff, course.left], [16, 24, 1, 7]);
+  assert.equal(progressFrom(addCounts([])).total, 0);
   assert.equal(of("SCHEDULED").taught, 0);
 });
 

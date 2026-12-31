@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ChargeItem, SessionFund } from "@/types/api";
-import { fundTotals, priceLines } from "./breakdown.ts";
+import { fundTotals, priceLines, timeIsUp } from "./breakdown.ts";
 
 const item = (amount: number, more: Partial<ChargeItem> = {}): ChargeItem => ({ sessionId: "s", startAt: "2027-01-06T04:00:00Z", rank: 1, mode: "ONLINE", unitPrice: amount, amount, ...more });
 
@@ -14,6 +14,12 @@ test("one line per price and condition", () => {
 test("no summary that does not add up to the official total", () => {
   assert.equal(priceLines([item(200_000), item(200_000)], 390_000), null);
   assert.equal(priceLines([], 0), null);
+});
+
+test("paying stops with the countdown", () => {
+  const until = "2026-12-31T10:00:00+07:00";
+  const at = (time: string) => timeIsUp(until, Date.parse(`2026-12-31T${time}+07:00`));
+  assert.deepEqual([at("09:59:59.000"), at("09:59:59.001"), at("10:00:30.000")], [false, true, true]);
 });
 
 test("where the tuition is", () => {

@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { DatePicker } from "@/components/date-picker";
 import { ErrorBox, NativeSelect, PageTitle, Skeleton } from "@/components/common";
@@ -13,7 +13,7 @@ import { SessionList } from "@/features/booking/session-list";
 import { useCatalog } from "@/features/tutors/catalog";
 import { useLoad } from "@/hooks/use-load";
 import { useNow } from "@/hooks/use-now";
-import { SHIFT_EVENT } from "@/lib/app-time";
+import { useOnReturn } from "@/hooks/use-on-return";
 import { addDays, dayOf, dayText } from "@/lib/week";
 import type { PlanCard, Session, SessionMove, Slot, SlotChange } from "@/types/api";
 import { DayList } from "./day-list";
@@ -111,15 +111,7 @@ function Calendar({ role, view, day, today, now, plans, fits, filtered, aboutOf,
   const open = useLoad<Slot[]>(showOpen ? "/v1/bookings/availability/me" : null);
   const [chosen, setChosen] = useState<string | null>(null);
 
-  const reloadMoves = moves.reload;
-  const reloadChanges = changes.reload;
-  // The other side can have moved a session, or the demo clock was turned.
-  useEffect(() => {
-    const again = () => { if (document.visibilityState === "visible") { void reload(); void reloadMoves(); void reloadChanges(); } };
-    document.addEventListener("visibilitychange", again);
-    window.addEventListener(SHIFT_EVENT, again);
-    return () => { document.removeEventListener("visibilitychange", again); window.removeEventListener(SHIFT_EVENT, again); };
-  }, [reload, reloadMoves, reloadChanges]);
+  useOnReturn(() => { void reload(); void moves.reload(); void changes.reload(); });
 
   const inWeek = data?.filter((s) => days.includes(dayOf(s.startAt))) ?? []; // the week before stays in data until this one has come
   const shown = inWeek.filter(fits);

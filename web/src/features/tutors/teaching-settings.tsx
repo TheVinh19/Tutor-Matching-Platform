@@ -53,7 +53,8 @@ function SettingsForm({ profile, names, reload }: { profile: MyTutorProfile; nam
   const changesMode = form.teachingMode !== profile.teachingMode;
   // Only read when it matters: a tutor who teaches both ways drops nothing by adding one.
   const plans = useLoad<PlanCard[]>(changesMode && form.teachingMode !== "FLEX" ? "/v1/bookings/plans/me" : null);
-  const checking = plans.loading && !plans.data;
+  // Not known yet, or not to be had: the tutor must see the number before saving.
+  const unknown = changesMode && form.teachingMode !== "FLEX" && !plans.data;
   const dropped = changesMode && plans.data ? classesDropped(plans.data, form.teachingMode, now) : 0;
   const dirty = JSON.stringify(form) !== JSON.stringify(settingsOf(profile));
   const save = () => run(async () => {
@@ -69,8 +70,8 @@ function SettingsForm({ profile, names, reload }: { profile: MyTutorProfile; nam
           <Field label="Hình thức dạy" hint="Kế hoạch đã có giữ nguyên hình thức.">
             <ModeSelect value={form.teachingMode} onChange={(teachingMode) => setForm({ ...form, teachingMode })} />
           </Field>
-          {checking && <Skeleton className="h-10" />}
-          {plans.error && <ErrorBox error={plans.error} onRetry={() => void plans.reload()} />}
+          {unknown && !plans.error && <Skeleton className="h-10" />}
+          {unknown && plans.error && <ErrorBox error={plans.error} onRetry={() => void plans.reload()} />}
           {dropped > 0 && (
             <p role="alert" className="rounded-lg bg-warning-soft px-3 py-2 text-sm text-warning">
               Bạn có {dropped} lớp đang học {MODE_LABEL[form.teachingMode === "ONLINE" ? "OFFLINE" : "ONLINE"].toLowerCase()}. Các lớp này vẫn học hết kỳ, nhưng học sinh không gia hạn được theo hình thức đó.
@@ -79,7 +80,7 @@ function SettingsForm({ profile, names, reload }: { profile: MyTutorProfile; nam
           {form.teachingMode !== "ONLINE" && <AreaPicker catalog={names.catalog} value={form.areaCodes} onChange={(areaCodes) => setForm({ ...form, areaCodes })} />}
           <LanguagePicker value={form.languages} onChange={(languages) => setForm({ ...form, languages })} />
           <ErrorBox error={error} />
-          <Button type="submit" className="w-fit" disabled={pending || checking || !dirty}>{pending ? "Đang lưu…" : dropped > 0 ? "Vẫn lưu" : dirty ? "Lưu thay đổi" : "Đã lưu"}</Button>
+          <Button type="submit" className="w-fit" disabled={pending || unknown || !dirty}>{pending ? "Đang lưu…" : dropped > 0 ? "Vẫn lưu" : dirty ? "Lưu thay đổi" : "Đã lưu"}</Button>
         </form>
       </CardContent>
     </Card>

@@ -22,7 +22,7 @@ import { ProposeForm } from "@/features/booking/plan/propose-form";
 import { ReviewForm } from "@/features/booking/plan/review-form";
 import { weeklySlots } from "@/features/booking/plan/schedule";
 import { ScheduleSummary } from "@/features/booking/plan/schedule-summary";
-import { isDone, type Role } from "@/features/booking/plan/session-state";
+import { isDone, progressOf, type Role } from "@/features/booking/plan/session-state";
 import { SlotChangeForm } from "@/features/booking/plan/slot-change";
 import { WeeklySessions, type Focus } from "@/features/booking/plan/weekly-sessions";
 import { RenewButton } from "@/features/booking/request/renew-button";
@@ -133,7 +133,7 @@ function CourseTabs({ data, role, reload }: Part) {
         )}
         <Card>
           <CardHeader><CardTitle><h2>Tiến độ</h2></CardTitle></CardHeader>
-          <CardContent>{sessions.length ? <PlanProgress sessions={sessions} /> : <Empty>Không có buổi nào.</Empty>}</CardContent>
+          <CardContent>{sessions.length ? <PlanProgress progress={progressOf(sessions)} /> : <Empty>Không có buổi nào.</Empty>}</CardContent>
         </Card>
       </div>
       <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-4">
@@ -215,7 +215,7 @@ function RequestBody({ data, role, reload }: Part) {
       </div>
       <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-4">
         <ErrorBox error={action.error} />
-        {role === "LEARNER" && plan.status === "PROPOSED" && <PayCard planId={plan.id} />}
+        {role === "LEARNER" && plan.status === "PROPOSED" && <PayCard planId={plan.id} onOver={reload} />}
         {answering && (
           <>
             <ProposeForm detail={data} onDone={reload} />
