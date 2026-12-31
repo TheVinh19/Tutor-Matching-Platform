@@ -110,31 +110,31 @@ Trạng thái: **Đạt**, **Không đạt**, **Chưa chạy**, **Chờ người
 
 | # | Mục | Trạng thái | Bằng chứng |
 |---|---|---|---|
-| 09.01 | Cho hai học sinh cùng yêu cầu một khung giờ. Kiểm tra yêu cầu chưa giữ chỗ và gia sư không thể chốt hai lịch trùng. | Chưa chạy |  |
-| 09.02 | Thử một học sinh đặt nhiều gia sư trùng giờ và hai bên thao tác đồng thời. | Chưa chạy |  |
-| 09.03 | Kiểm tra khoảng nghỉ giữa hai buổi ở mốc 59 và 60 phút, kể cả khi buổi trước kết thúc muộn. | Chưa chạy |  |
-| 09.04 | Kiểm tra hạn phản hồi, hạn giữ chỗ, hạn thanh toán và thời điểm giải phóng lịch khi hết hạn. | Chưa chạy |  |
-| 09.05 | Sửa hoặc đóng lịch rảnh khi đã có kế hoạch. Đảm bảo không làm mất lịch đã chốt. | Chưa chạy |  |
-| 09.06 | Thử hai bên đồng thời đổi lịch, từ chối, hết hạn hoặc thanh toán chênh lệch thất bại. Kiểm tra lịch cũ và lịch mới. | Chưa chạy |  |
-| 09.07 | Thử gia hạn khi kỳ trước còn nghĩa vụ, vụ việc hoặc buổi chưa học bù. | Chưa chạy |  |
-| 09.08 | Kiểm tra hủy sớm, hủy muộn, vắng mặt, đóng phạt, chọn lịch bù và quá hạn chọn lịch. | Chưa chạy |  |
-| 09.09 | Kiểm tra khi xác nhận thanh toán, hết hạn giữ lịch và thay đổi lịch xảy ra đồng thời. Đối chiếu trạng thái lịch và tiền. | Chưa chạy |  |
+| 09.01 | Cho hai học sinh cùng yêu cầu một khung giờ. Kiểm tra yêu cầu chưa giữ chỗ và gia sư không thể chốt hai lịch trùng. | Đạt | `BookingApiPostgresTest`: `requestsForTheSameFreeTimeAreAllAcceptedButOnlyOneProposal` (yêu cầu không giữ chỗ), `concurrentProposalsForTheSameSlotOnlyOneWins` |
+| 09.02 | Thử một học sinh đặt nhiều gia sư trùng giờ và hai bên thao tác đồng thời. | Đạt | `BookingApiPostgresTest`: `oneLearnerAndTwoTutorsAtTheSameTimeOnlyOneWins` chạy lặp, `learnerOnlyNeedsNoOverlap` |
+| 09.03 | Kiểm tra khoảng nghỉ giữa hai buổi ở mốc 59 và 60 phút, kể cả khi buổi trước kết thúc muộn. | Đạt | `BookingApiPostgresTest`: `theGapIsSixtyMinutesAndALateEndMovesNothing` (59 phút bị từ chối, 60 phút được; kết thúc muộn 50 phút không dời buổi sau) |
+| 09.04 | Kiểm tra hạn phản hồi, hạn giữ chỗ, hạn thanh toán và thời điểm giải phóng lịch khi hết hạn. | Đạt | `BookingApiPostgresTest`: `expiredHoldIsReleasedAndSlotReusable`, `paidInTimeButReportedLateStillConfirms`, `requestAfterAHoldRanOutIsAllowed` |
+| 09.05 | Sửa hoặc đóng lịch rảnh khi đã có kế hoạch. Đảm bảo không làm mất lịch đã chốt. | Đạt | `BookingApiPostgresTest`: `availabilityEditKeepsBookedSessions` |
+| 09.06 | Thử hai bên đồng thời đổi lịch, từ chối, hết hạn hoặc thanh toán chênh lệch thất bại. Kiểm tra lịch cũ và lịch mới. | Đạt | `MakeupPostgresTest`: `acceptDeclineAndTakingBackASlotChangeAtOnce`, `topUpDeadlineAndCancellationAtOnce` (chạy lặp), `dearerModeIsPaidBeforeTheSessionsMoveAndCheaperOneIsRefunded`; `BookingApiPostgresTest`: `slotChangeConflictChangesNothingAndRequestsExpire` |
+| 09.07 | Thử gia hạn khi kỳ trước còn nghĩa vụ, vụ việc hoặc buổi chưa học bù. | Đạt | `MakeupPostgresTest`: `periodWaitsForTheMakeupAndCanBeRenewed`, `anEndedPeriodWithAnOpenDisputeCannotBeRenewed`; `BookingApiPostgresTest`: `renewalIsRefusedWhenItsPeriodClashes` |
+| 09.08 | Kiểm tra hủy sớm, hủy muộn, vắng mặt, đóng phạt, chọn lịch bù và quá hạn chọn lịch. | Đạt | `MakeupPostgresTest`: `earlyCancelIsMadeUpWithinThePeriodAndTheThirdOneLocks`, `lateCancelNeedsThePenaltyBeforeAMakeup`, `unpaidPenaltyLosesTheSessionAtTheDeadline…`, `absenceLeadsToTheChoiceAndAProposedStrike`, `pickDeadlineIsSettledByWhoseFaultItWas` |
+| 09.09 | Kiểm tra khi xác nhận thanh toán, hết hạn giữ lịch và thay đổi lịch xảy ra đồng thời. Đối chiếu trạng thái lịch và tiền. | Đạt | `BookingApiPostgresTest`: `paymentHoldEndAndAnotherProposalAtOnce` chạy lặp 12 lần, trạng thái buổi luôn khớp sự kiện tiền gửi đi |
 
 ### 10. Nghiệm thu thanh toán và tài chính — Rất cao
 
 | # | Mục | Trạng thái | Bằng chứng |
 |---|---|---|---|
-| 10.01 | Chỉ dùng đối tác mô phỏng hoặc sandbox. Kiểm tra thanh toán thành công, thất bại và hủy qua đối tác nội bộ. | Chưa chạy |  |
-| 10.02 | Kiểm tra VNPAY Sandbox, gồm trả kết quả, xác nhận giao dịch và tra soát khi kết quả chưa rõ. | Chưa chạy |  |
-| 10.03 | Kiểm tra nhận tiền và đối chiếu giao dịch qua SePay Sandbox. | Chưa chạy |  |
-| 10.04 | Kiểm tra chi trả và hoàn tiền qua PayPal Sandbox theo cấu hình dự án. | Chưa chạy |  |
-| 10.05 | Thử tiền đến sau khi hết hạn, sai số tiền và webhook trùng. Đảm bảo không khôi phục lịch đã mất hoặc ghi nhận tiền hai lần. | Chưa chạy |  |
-| 10.06 | Kiểm tra hoàn toàn phần, hoàn một phần và thanh toán tiền phạt. | Chưa chạy |  |
-| 10.07 | Kiểm tra thu bù hoặc hoàn chênh lệch khi đổi hình thức học, kể cả khi thu bù hết hạn. | Chưa chạy |  |
-| 10.08 | Tua đồng hồ demo qua ngày 8 và ngày 10. Kiểm tra mốc đủ 72 giờ, khoản chuyển kỳ sau và buổi học cuối tháng. | Chưa chạy |  |
-| 10.09 | Thử chi trả thất bại hoặc chưa rõ kết quả. Tra soát trước khi gửi lại để tránh chi trùng. | Chưa chạy |  |
-| 10.10 | Kiểm tra thu hồi và điều chỉnh sau thay đổi kết luận khiếu nại, cả trước và sau khi đã chi. | Chưa chạy |  |
-| 10.11 | Đối chiếu từng giao dịch với doanh thu, lợi nhuận, thu nhập gia sư và báo cáo Excel. | Chưa chạy |  |
+| 10.01 | Chỉ dùng đối tác mô phỏng hoặc sandbox. Kiểm tra thanh toán thành công, thất bại và hủy qua đối tác nội bộ. | Đạt | `PaymentPostgresTest`: `paidInTimeIsHeldPerSessionAndReportedToBooking`, `declinedCardFailsWithItsReasonAndCreditsNothing`; test của `mock/payment-provider` |
+| 10.02 | Kiểm tra VNPAY Sandbox, gồm trả kết quả, xác nhận giao dịch và tra soát khi kết quả chưa rõ. | Chờ người dùng | 2027-01-01: khóa trong `.env` còn dùng được, trang thanh toán sandbox mở đúng. Tra soát `querydr` của sandbox trả mã 99 cho mọi hóa đơn, code báo tạm thời không tra được (`VnpayPostgresTest`). Còn một lần thanh toán thật trên trang của họ |
+| 10.03 | Kiểm tra nhận tiền và đối chiếu giao dịch qua SePay Sandbox. | Chờ người dùng | 2027-01-01: token đọc được danh sách giao dịch SePay Sandbox. `SepayPostgresTest` đạt. Còn một lần chuyển khoản thử trên trang của họ |
+| 10.04 | Kiểm tra chi trả và hoàn tiền qua PayPal Sandbox theo cấu hình dự án. | Chờ người dùng | 2027-01-01: đăng nhập API PayPal Sandbox được, có quyền payouts. `PaypalClientTest`, `PayoutPostgresTest` `paypalAccountIsPaidInDollars` đạt. Còn xem tiền về ở tài khoản sandbox |
+| 10.05 | Thử tiền đến sau khi hết hạn, sai số tiền và webhook trùng. Đảm bảo không khôi phục lịch đã mất hoặc ghi nhận tiền hai lần. | Đạt | `PaymentPostgresTest`: `latePaymentIsRefundedOnce`, `wrongAmountIsRefundedAndNeverAddedUp`, `twoTransactionsAtTheSameMomentPayOnce`; `BookingApiPostgresTest` `expiredHoldIsReleasedAndSlotReusable` |
+| 10.06 | Kiểm tra hoàn toàn phần, hoàn một phần và thanh toán tiền phạt. | Đạt | `SettlementPostgresTest`: `oneSessionGoesBackAndTheOtherStays`, `missingMinutesGiveBackOnlyTheirPart`, `penaltyIsHalfThePriceAndPaidOnItsOwnInvoice` |
+| 10.07 | Kiểm tra thu bù hoặc hoàn chênh lệch khi đổi hình thức học, kể cả khi thu bù hết hạn. | Đạt | `SettlementPostgresTest`: `topUpIsPaidAtTheFeeOfThePeriodAndAPriceDropSendsBackOnlyTheDifference`; `MakeupPostgresTest` `dearerModeIsPaidBefore…` (thu bù hết hạn) |
+| 10.08 | Tua đồng hồ demo qua ngày 8 và ngày 10. Kiểm tra mốc đủ 72 giờ, khoản chuyển kỳ sau và buổi học cuối tháng. | Đạt | `PayoutPostgresTest`: `closesOnThe8thAndPaysOnThe10th`, `seventyTwoHoursAndTheLastDayOfTheMonthToTheSecond`; `infra/demo/one-month.mjs --all` chạy hai lần từ dữ liệu sạch, cùng số tiền |
+| 10.09 | Thử chi trả thất bại hoặc chưa rõ kết quả. Tra soát trước khi gửi lại để tránh chi trùng. | Đạt | `PayoutPostgresTest`: `refusedOrderIsPaidAgainByAnAdminOnce`, `lostAnswerIsLookedUpAndALostOrderSentAgainWithTheSameId` |
+| 10.10 | Kiểm tra thu hồi và điều chỉnh sau thay đổi kết luận khiếu nại, cả trước và sau khi đã chi. | Đạt | `PayoutPostgresTest`: `refundDecidedDuringAPayoutWaitsForItsAnswer`, `tutorWinsAfterGivingTheMoneyBack`; `SettlementPostgresTest` `everyDecisionCountsWhatTheTutorIsOwedAnew` |
+| 10.11 | Đối chiếu từng giao dịch với doanh thu, lợi nhuận, thu nhập gia sư và báo cáo Excel. | Đạt | `infra/demo/one-month.mjs --all`: từng dòng thu, hoàn, chi trong file Excel khớp trang giao dịch, tổng thu bằng hoàn + chi + phí; `ReconciliationPostgresTest`; `Books.check` sau mỗi test chi trả |
 
 ### 11. Nghiệm thu AI và khảo thí — Cao
 

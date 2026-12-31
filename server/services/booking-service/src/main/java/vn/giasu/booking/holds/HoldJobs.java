@@ -181,14 +181,13 @@ public class HoldJobs {
     /** Weekly slot changes nobody answered, or nobody paid the difference of, expire; the old schedule stays (P12). Own transaction, see releaseExpired. */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public int expireSlotChanges() {
-        jdbc.sql("""
-                DELETE FROM sessions WHERE status = 'CHANGE_HELD' AND moves_session IN (SELECT i.session_id FROM slot_change_items i
-                    JOIN slot_changes c ON c.id = i.change_id WHERE c.status = 'AWAITING_PAYMENT' AND c.expires_at <= app_now())""").update();
         List<Parties> unpaid = jdbc.sql("""
                 UPDATE slot_changes c SET status = 'EXPIRED', decided_at = expires_at FROM plans p
                 WHERE p.id = c.plan_id AND c.status = 'AWAITING_PAYMENT' AND c.expires_at <= app_now() RETURNING p.id AS plan_id, p.learner_id, p.tutor_id""")
                 .query(Parties.class).list();
+        // A period has one open change, so times still held in it belong to the one that ended. After the update: that one waits for a payment being applied.
         for (Parties u : unpaid) {
+            jdbc.sql("DELETE FROM sessions WHERE status = 'CHANGE_HELD' AND plan_id = ?").param(u.planId()).update();
             for (UUID party : List.of(u.learnerId(), u.tutorId())) {
                 notifier.send(party, "SLOT_CHANGE_EXPIRED", "Không đổi lịch học", "Quá hạn đóng phần chênh, lịch cũ giữ nguyên.", "PLAN", u.planId());
             }

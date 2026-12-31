@@ -34,6 +34,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -754,6 +755,65 @@ class MakeupPostgresTest {
 
     void pricedAt(UUID plan, String mode, long paid, long price, List<UUID> sessions) {
         when(prices.modePrices(plan, mode)).thenReturn(sessions.stream().map(s -> new PaymentClient.ModePrice(s, paid, price)).toList());
+    }
+
+    /** The money for the change, the end of its deadline and the learner's change of mind arrive together. */
+    @RepeatedTest(15)
+    void topUpDeadlineAndCancellationAtOnce() throws Exception {
+        List<UUID> ids = period();
+        UUID plan = planOf(ids.get(0));
+        pricedAt(plan, "OFFLINE", 200_000, 250_000, ids);
+        when(tutors.travel(any(), any())).thenReturn(new TutorClient.Travel(true, false, 12));
+        String change = JsonPath.read(call(post("/api/v1/bookings/plans/" + plan + "/slot-changes"), learner, "LEARNER",
+                at(changeTo("OFFLINE", 1, "08:00", 2, "14:00", 150_000L))).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.id");
+        call(post("/api/v1/bookings/slot-changes/" + change + "/accept"), tutor, "TUTOR", null).andExpect(jsonPath("$.status").value("AWAITING_PAYMENT"));
+        jdbc.sql("UPDATE slot_changes SET expires_at = app_now() + interval '12 milliseconds' WHERE id = ?::uuid").param(change).update();
+        UUID charge = UUID.randomUUID();
+        BookingApiPostgresTest.together(List.of(() -> {
+            event("TopUpPaid", """
+                    {"chargeId":"%s","changeId":"%s","planId":"%s","kind":"TOP_UP","amount":150000}""".formatted(charge, change, plan));
+            return 0;
+        }, () -> { jobs.runDue(); return 0; }, () -> call(post("/api/v1/bookings/slot-changes/" + change + "/cancel"), learner, "LEARNER", null)
+                .andReturn().getResponse().getStatus()));
+        boolean moved = jdbc.sql("SELECT status FROM slot_changes WHERE id = ?::uuid").param(change).query(String.class).single().equals("ACCEPTED");
+        assertEquals(moved ? 1 : 0, count("SELECT count(*) FROM outbox WHERE body LIKE '%\"PlanConfirmed\"%' AND body LIKE ?", "%" + charge + "%"));
+        assertEquals(moved ? 0 : 1, count("SELECT count(*) FROM outbox WHERE body LIKE '%PlanConfirmFailed%' AND body LIKE ?", "%" + charge + "%"));
+        assertEquals(moved ? 3 : 0, count("SELECT count(*) FROM sessions WHERE plan_id = ? AND extract(isodow FROM start_at AT TIME ZONE 'Asia/Ho_Chi_Minh') = 2", plan));
+        assertEquals(4, count("SELECT count(*) FROM sessions WHERE plan_id = ? AND status = 'SCHEDULED'", plan));
+        assertEquals(0, count("SELECT count(*) FROM sessions WHERE plan_id = ? AND status = 'CHANGE_HELD'", plan));
+        if (moved) verify(notifier, never()).send(eq(learner), eq("SLOT_CHANGE_EXPIRED"), any(), any(), any(), any());
+    }
+
+    @RepeatedTest(8)
+    void acceptDeclineAndTakingBackASlotChangeAtOnce() throws Exception {
+        List<UUID> ids = period();
+        UUID plan = planOf(ids.get(0));
+        String change = JsonPath.read(call(post("/api/v1/bookings/plans/" + plan + "/slot-changes"), tutor, "TUTOR", changeTo(null, 1, "08:00", 2, "14:00", null))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.id");
+        String url = "/api/v1/bookings/slot-changes/" + change;
+        List<Integer> r = BookingApiPostgresTest.together(List.of(
+                () -> call(post(url + "/accept"), learner, "LEARNER", null).andReturn().getResponse().getStatus(),
+                () -> call(post(url + "/decline"), learner, "LEARNER", "{\"reason\":\"Bận\"}").andReturn().getResponse().getStatus(),
+                () -> call(post(url + "/cancel"), tutor, "TUTOR", null).andReturn().getResponse().getStatus()));
+        assertEquals(List.of(200, 409, 409), r.stream().sorted().toList());
+        assertEquals(r.get(0) == 200 ? 3 : 0, count("SELECT count(*) FROM sessions WHERE plan_id = ? AND extract(isodow FROM start_at AT TIME ZONE 'Asia/Ho_Chi_Minh') = 2", plan));
+    }
+
+    @Test
+    void anEndedPeriodWithAnOpenDisputeCannotBeRenewed() throws Exception {
+        List<UUID> ids = period();
+        for (int i = 0; i < 3; i++) teach(ids.get(i), true);
+        jumpStraightTo(monday.plusWeeks(3).atTime(12, 0).atZone(Schedule.ZONE).toInstant());
+        teach(ids.get(3), false);
+        learner("/dispute", ids.get(3), "{\"reason\":\"Gia sư dạy thiếu nội dung\"}").andExpect(status().isOk());
+        advanceTo(monday.plusWeeks(4).atTime(0, 1).atZone(Schedule.ZONE).toInstant());
+        UUID plan = planOf(ids.get(0));
+        String renew = """
+                {"sessionsPerWeek":1,"startDate":"%s","weeks":4,"preferredSlots":[{"dayOfWeek":1,"startTime":"08:00"}]}""".formatted(monday.plusWeeks(5));
+        call(post("/api/v1/bookings/plans/" + plan + "/renew"), learner, "LEARNER", renew).andExpect(status().isConflict());
+        assertEquals(0L, count("SELECT count(*) FROM plans WHERE renewed_from = ?", plan));
+        decide(caseOf(ids.get(3)), "LEARNER_WRONG").andExpect(status().isOk());
+        call(post("/api/v1/bookings/plans/" + plan + "/renew"), learner, "LEARNER", renew).andExpect(status().isCreated());
     }
 
     @Test

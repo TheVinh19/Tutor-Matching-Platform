@@ -228,6 +228,25 @@ class PayoutPostgresTest {
     }
 
     /** What is in the closed list and what is paid, when the clock stops everywhere and when the service slept until April. */
+    /** 72 hours before 23:59 on the 8th is 23:59 on the 5th; lessons of the evening of the last day of February are February's. */
+    @Test
+    void seventyTwoHoursAndTheLastDayOfTheMonthToTheSecond() throws Exception {
+        paidPlan(15);
+        account();
+        says(0, 1, "ACCEPTED", "2030-03-05T23:59:00", "2030-02-28"); // exactly 72 hours
+        says(1, 1, "ACCEPTED", "2030-03-05T23:59:01", "2030-02-28"); // one second too late
+        says(2, 1, "ACCEPTED", "2030-03-01T10:00:00", "2030-03-01"); // old enough, but a lesson of March
+        says(3, 1, "ACCEPTED", "2030-03-05T23:58:59", "2030-02-28");
+        runAt("2030-03-08T23:59:00");
+        assertEquals(java.util.Set.of(sessions.get(0), sessions.get(3)),
+                new java.util.HashSet<>(jdbc.sql("SELECT session_id FROM payout_lines").query(UUID.class).list()));
+        runAt("2030-03-10T00:00:00");
+        payouts.answered(payout(), "OK", "CHI1");
+        runAt("2030-04-08T23:59:00");
+        assertEquals(java.util.Set.of(sessions.get(1), sessions.get(2)),
+                new java.util.HashSet<>(jdbc.sql("SELECT session_id FROM payout_lines WHERE result IS NULL").query(UUID.class).list()));
+    }
+
     @Test
     void lateRunGivesTheSameListAsTheScheduledOne() throws Exception {
         paidPlan(15);

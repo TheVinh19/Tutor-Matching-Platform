@@ -53,6 +53,12 @@ class SlotChanges {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "SLOT_CHANGE_NOT_FOUND", "Không tìm thấy đề nghị đổi giờ"));
     }
 
+    /** For whoever decides it, after locking the plan: the job that ends expired changes does not lock the plan. */
+    SlotChange lock(UUID id) {
+        jdbc.sql("SELECT 1 FROM slot_changes WHERE id = ? FOR UPDATE").param(id).query(Integer.class).optional();
+        return get(id);
+    }
+
     List<Item> items(UUID changeId) {
         return jdbc.sql("SELECT session_id, old_start, new_start, amount FROM slot_change_items WHERE change_id = ? ORDER BY old_start")
                 .param(changeId).query(Item.class).list();
@@ -118,7 +124,7 @@ class SlotChanges {
     /** Payment-service holds the top-up. Answers with the same events as for a period: PlanConfirmed, or PlanConfirmFailed and it goes back. */
     void paid(TopUpPaid p) {
         Plan plan = plans.getForUpdate(p.planId());
-        SlotChange c = get(p.changeId());
+        SlotChange c = lock(p.changeId());
         boolean again = jdbc.sql("SELECT count(*) FROM slot_changes WHERE id = ? AND charge_id = ?").params(c.id(), p.chargeId()).query(Long.class).single() > 0;
         List<Item> items = items(c.id());
         boolean open = "AWAITING_PAYMENT".equals(c.status());

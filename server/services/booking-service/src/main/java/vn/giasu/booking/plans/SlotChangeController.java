@@ -168,7 +168,7 @@ class SlotChangeController {
         holds.releaseExpired(); // expired holds of others must not block the new times
         holds.expireSlotChanges();
         Plan plan = plans.getForUpdate(changes.get(id).planId());
-        SlotChange c = changes.get(id);
+        SlotChange c = changes.lock(id);
         requireOtherParty(plan, c, Plans.caller(jwt));
         requireOpen(c, "PENDING");
         Plans.requireStatus("CONFIRMED".equals(plan.status()), "Kỳ học không còn đang học");
@@ -194,7 +194,7 @@ class SlotChangeController {
     @Transactional
     SlotChange decline(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody ReasonRequest r) {
         Plan plan = plans.getForUpdate(changes.get(id).planId());
-        SlotChange c = changes.get(id);
+        SlotChange c = changes.lock(id);
         requireOtherParty(plan, c, Plans.caller(jwt));
         requireOpen(c, "PENDING");
         jdbc.sql("UPDATE slot_changes SET status = 'DECLINED', decline_reason = ?, decided_at = app_now() WHERE id = ?").params(r.reason().strip(), id).update();
@@ -208,7 +208,7 @@ class SlotChangeController {
     @Transactional
     SlotChange cancel(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
         Plan plan = plans.getForUpdate(changes.get(id).planId());
-        SlotChange c = changes.get(id);
+        SlotChange c = changes.lock(id);
         UUID me = Plans.caller(jwt);
         boolean unpaid = "AWAITING_PAYMENT".equals(c.status());
         Plans.require(c.requestedBy().equals(me) || unpaid && plan.learnerId().equals(me), "NOT_REQUESTER", "Chỉ người đề nghị được hủy");

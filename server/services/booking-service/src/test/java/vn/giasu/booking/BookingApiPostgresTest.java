@@ -37,6 +37,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -372,6 +373,84 @@ class BookingApiPostgresTest {
         assertEquals(1, statuses.stream().filter(s -> s == 200).count(), statuses.toString());
         assertEquals(planIds.size() - 1, statuses.stream().filter(s -> s == 409).count(), statuses.toString());
         assertEquals(4L, jdbc.sql("SELECT count(*) FROM sessions WHERE tutor_id = ? AND status = 'HELD'").param(tutor).query(Long.class).single());
+    }
+
+    /** All at once; each result is the HTTP status, or 0 for what is not a request. */
+    static List<Integer> together(List<Callable<Integer>> tasks) throws Exception {
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(tasks.size());
+        List<Future<Integer>> results = tasks.stream().map(t -> pool.submit(() -> {
+            start.await();
+            Thread.sleep(java.util.concurrent.ThreadLocalRandom.current().nextInt(15)); // another order every time
+            return t.call();
+        })).toList();
+        start.countDown();
+        List<Integer> statuses = new ArrayList<>();
+        for (Future<Integer> f : results) statuses.add(f.get());
+        pool.shutdown();
+        return statuses;
+    }
+
+    @RepeatedTest(8)
+    void oneLearnerAndTwoTutorsAtTheSameTimeOnlyOneWins() throws Exception {
+        UUID learner = UUID.randomUUID();
+        List<UUID> tutors = List.of(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+        List<Callable<Integer>> tasks = new ArrayList<>();
+        for (UUID tutor : tutors) {
+            openMondayMorning(tutor);
+            UUID plan = requestPlan(learner, tutor); // asking several tutors for the same time is allowed
+            tasks.add(() -> propose(tutor, plan, "08:00").andReturn().getResponse().getStatus());
+        }
+        assertEquals(List.of(200, 409, 409), together(tasks).stream().sorted().toList());
+        assertEquals(4L, jdbc.sql("SELECT count(*) FROM sessions WHERE learner_id = ? AND status = 'HELD'").param(learner).query(Long.class).single());
+    }
+
+    @Test
+    void theGapIsSixtyMinutesAndALateEndMovesNothing() throws Exception {
+        UUID tutor = UUID.randomUUID();
+        UUID learner = UUID.randomUUID();
+        window(tutor, 1, "08:00", "22:00", "FLEX", Schedule.today(), null);
+        session(tutor, learner, monday, "14:00", "SCHEDULED"); // ends 16:00
+        refused(requestMondays(UUID.randomUUID(), tutor, "16:59"), monday + "T16:59 TUTOR");
+        refused(requestMondays(UUID.randomUUID(), tutor, "11:01"), monday + "T11:01 TUTOR");
+        UUID after = created(requestMondays(UUID.randomUUID(), tutor, "17:00"));
+        propose(tutor, after, "17:00").andExpect(status().isOk());
+
+        // The lesson before really ends 50 minutes late: the one after it keeps its time, and so does the gap that was agreed.
+        UUID late = jdbc.sql("SELECT id FROM sessions WHERE learner_id = ?").param(learner).query(UUID.class).single();
+        jdbc.sql("""
+                UPDATE sessions SET status = 'IN_PROGRESS', start_at = now() - interval '170 minutes', started_at = now() - interval '170 minutes',
+                    end_at = now() - interval '50 minutes', block_until = now() + interval '10 minutes' WHERE id = ?""").param(late).update();
+        jdbc.sql("UPDATE sessions SET start_at = now() + interval '10 minutes', end_at = now() + interval '130 minutes', block_until = now() + interval '190 minutes'"
+                + " WHERE id = (SELECT id FROM sessions WHERE plan_id = ? ORDER BY start_at LIMIT 1)").param(after).update();
+        List<String> before = jdbc.sql("SELECT id || ' ' || start_at || ' ' || block_until || ' ' || status FROM sessions WHERE plan_id = ? ORDER BY id")
+                .param(after).query(String.class).list();
+        call(post("/api/v1/bookings/sessions/" + late + "/complete"), tutor, "TUTOR", null).andExpect(status().isOk());
+        assertEquals(before, jdbc.sql("SELECT id || ' ' || start_at || ' ' || block_until || ' ' || status FROM sessions WHERE plan_id = ? ORDER BY id")
+                .param(after).query(String.class).list());
+        assertTrue(jdbc.sql("SELECT completed_at > end_at + interval '49 minutes' AND block_until = end_at + interval '1 hour' FROM sessions WHERE id = ?")
+                .param(late).query(Boolean.class).single());
+    }
+
+    /** The money arrives as the hold ends while somebody else wants the time: schedule and money must tell the same story. */
+    @RepeatedTest(12)
+    void paymentHoldEndAndAnotherProposalAtOnce() throws Exception {
+        UUID tutor = UUID.randomUUID();
+        openMondayMorning(tutor);
+        UUID plan = requestPlan(UUID.randomUUID(), tutor);
+        UUID other = requestPlan(UUID.randomUUID(), tutor);
+        propose(tutor, plan, "08:00").andExpect(status().isOk());
+        java.time.Instant hold = java.time.Instant.now().minusSeconds(120).plusMillis(10); // the jobs may end it in 10 ms
+        jdbc.sql("UPDATE plans SET hold_expires_at = ? WHERE id = ?").params(java.sql.Timestamp.from(hold), plan).update();
+        List<Integer> r = together(List.of(() -> { pay(plan, hold.minusSeconds(1)); return 0; }, () -> { jobs.releaseExpired(); return 0; },
+                () -> propose(tutor, other, "08:00").andReturn().getResponse().getStatus()));
+        boolean confirmed = planStatus(plan).equals("CONFIRMED");
+        assertEquals(confirmed ? "CONFIRMED" : "EXPIRED", planStatus(plan));
+        assertEquals(confirmed ? 1L : 0L, outboxCount(plan, "PlanConfirmed"));
+        assertEquals(confirmed ? 0L : 1L, outboxCount(plan, "PlanConfirmFailed"));
+        assertEquals(List.of(confirmed ? "SCHEDULED" : "RELEASED"),
+                jdbc.sql("SELECT DISTINCT status FROM sessions WHERE plan_id = ?").param(plan).query(String.class).list());
+        assertTrue(!confirmed || r.get(2) == 409, "both have the time");
     }
 
     @Test
