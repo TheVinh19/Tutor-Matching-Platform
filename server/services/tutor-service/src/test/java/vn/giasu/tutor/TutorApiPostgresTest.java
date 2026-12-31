@@ -930,6 +930,60 @@ class TutorApiPostgresTest {
         assertEquals(200, photoStatus(one, null, null));
     }
 
+    static String withTop(String json, String headline, int since) { return json.replaceFirst("\\{", "{\"headline\":\"" + headline + "\",\"teachingSince\":" + since + ","); }
+
+    @Test
+    void theHeadlineAndTheYearAreReviewedLikeTheRest() throws Exception {
+        UUID tutor = approvedTutor("ONLINE", "{\"subjectCode\":\"DIA\",\"levelCode\":\"THPT\"}", "");
+        stats(tutor, 128, 0, 16, 0);
+        call(put(REVISION), tutor, "TUTOR", withTop(revisionJson("Giới thiệu", null), " Gia sư Địa ", 2023)).andExpect(status().isNoContent());
+        publicPage(tutor).andExpect(jsonPath("$.headline").value("")).andExpect(jsonPath("$.teachingSince").doesNotExist());
+        call(get("/api/v1/tutors/me/profile"), tutor, "TUTOR", null).andExpect(jsonPath("$.headline").value("")).andExpect(jsonPath("$.revision.content.headline").value("Gia sư Địa"))
+                .andExpect(jsonPath("$.stats.taughtSessions").value(128)).andExpect(jsonPath("$.stats.distinctLearners").value(16)).andExpect(jsonPath("$.stats.reviewCount").value(0));
+        int id = JsonPath.read(call(get("/api/v1/tutors/admin/profiles/" + tutor), admin, "ADMIN", null).andExpect(jsonPath("$.revision.content.teachingSince").value(2023))
+                .andReturn().getResponse().getContentAsString(), "$.revision.id");
+        decideRevision(id, true).andExpect(status().isNoContent());
+        publicPage(tutor).andExpect(jsonPath("$.headline").value("Gia sư Địa")).andExpect(jsonPath("$.teachingSince").value(2023));
+        call(get("/api/v1/tutors/search?subjects=DIA&size=50"), null, null, null).andExpect(jsonPath("$.items[*].headline", hasItem("Gia sư Địa")));
+        for (int wrong : new int[] {1969, AppTime.today().getYear() + 1}) {
+            call(put(REVISION), tutor, "TUTOR", withTop(revisionJson("x", null), "x", wrong)).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+        }
+        // A draft keeps them too.
+        UUID fresh = UUID.randomUUID();
+        call(get("/api/v1/tutors/me/card"), fresh, "TUTOR", null).andExpect(status().isOk()).andExpect(jsonPath("$.fullName").doesNotExist());
+        call(put("/api/v1/tutors/me/profile"), fresh, "TUTOR", withTop(profileJson("ONLINE", "{\"subjectCode\":\"DIA\",\"levelCode\":\"THPT\"}", ""), "Nháp", 2020))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.headline").value("Nháp")).andExpect(jsonPath("$.teachingSince").value(2020));
+        call(get("/api/v1/tutors/me/card"), fresh, "TUTOR", null).andExpect(jsonPath("$.fullName").isNotEmpty());
+        call(get("/api/v1/tutors/me/card"), fresh, "LEARNER", null).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void removingAPictureCountsAtOnceAndNoApprovalBringsItBack() throws Exception {
+        String remove = "/api/v1/tutors/me/profile/photos/avatar";
+        UUID tutor = approvedTutor("ONLINE", "{\"subjectCode\":\"DIA\",\"levelCode\":\"THCS\"}", "");
+        String one = photo(tutor, "AVATAR");
+        decideRevision(sendRevision(tutor, "Có ảnh", one), true).andExpect(status().isNoContent());
+        int same = sendRevision(tutor, "Sửa chữ, cùng ảnh", one);
+        call(delete(remove), tutor, "TUTOR", null).andExpect(status().isNoContent());
+        publicPage(tutor).andExpect(jsonPath("$.avatarUrl").doesNotExist()).andExpect(jsonPath("$.bio").value("Có ảnh"));
+        assertEquals(404, photoStatus(one, tutor, "TUTOR"));
+        decideRevision(same, true).andExpect(status().isNoContent());
+        publicPage(tutor).andExpect(jsonPath("$.avatarUrl").doesNotExist()).andExpect(jsonPath("$.bio").value("Sửa chữ, cùng ảnh"));
+
+        // An edit with a new picture keeps it.
+        String two = photo(tutor, "AVATAR");
+        int other = sendRevision(tutor, "Ảnh mới", two);
+        call(delete(remove), tutor, "TUTOR", null).andExpect(status().isNoContent());
+        decideRevision(other, true).andExpect(status().isNoContent());
+        publicPage(tutor).andExpect(jsonPath("$.avatarUrl").value("/v1/tutors/photos/" + two));
+
+        UUID waiting = UUID.randomUUID();
+        call(delete(remove), waiting, "TUTOR", null).andExpect(status().isNotFound());
+        call(put("/api/v1/tutors/me/profile"), waiting, "TUTOR", profileJson("ONLINE", "{\"subjectCode\":\"DIA\",\"levelCode\":\"THPT\"}", "")).andExpect(status().isOk());
+        call(post("/api/v1/tutors/me/profile/submit"), waiting, "TUTOR", null).andExpect(status().isOk());
+        call(delete(remove), waiting, "TUTOR", null).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PROFILE_LOCKED"));
+    }
+
     @Test
     void twoEditsSentAtOnceLeaveOneWaiting() throws Exception {
         UUID tutor = approvedTutor("ONLINE", "{\"subjectCode\":\"SINH\",\"levelCode\":\"LUYEN_THI\"}", "");

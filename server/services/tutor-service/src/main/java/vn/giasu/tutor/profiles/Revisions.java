@@ -50,9 +50,10 @@ public class Revisions {
         }
         close(accountId);
         jdbc.sql("""
-                INSERT INTO profile_revisions (account_id, full_name, bio, experience, education, teaching_method, avatar_id, cover_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)""")
-                .params(accountId, c.fullName(), c.bio(), c.experience(), c.education(), c.teachingMethod(), c.avatarId(), c.coverId()).update();
+                INSERT INTO profile_revisions (account_id, full_name, bio, experience, education, teaching_method, avatar_id, cover_id, headline, teaching_since)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
+                .params(accountId, c.fullName(), c.bio(), c.experience(), c.education(), c.teachingMethod(), c.avatarId(), c.coverId(),
+                        c.headline(), c.teachingSince()).update();
         photos.deleteUnused(accountId);
     }
 
@@ -60,6 +61,19 @@ public class Revisions {
     void withdraw(UUID accountId) {
         store.lock(accountId);
         if (close(accountId) == 0) throw new ApiException(HttpStatus.CONFLICT, "INVALID_STATUS", "Không có bản sửa nào đang chờ duyệt");
+        photos.deleteUnused(accountId);
+    }
+
+    /** Also out of an edit that shows the same picture, or approving that edit would bring it back. */
+    @Transactional
+    void removePhoto(UUID accountId, Photos.Kind kind) {
+        if (store.lock(accountId) == Status.PENDING) {
+            throw new ApiException(HttpStatus.CONFLICT, "PROFILE_LOCKED", "Hồ sơ đang chờ duyệt, không sửa được");
+        }
+        String column = kind == Photos.Kind.AVATAR ? "avatar_id" : "cover_id";
+        jdbc.sql("UPDATE profile_revisions r SET " + column + " = NULL FROM tutor_profiles p WHERE p.account_id = ? AND r.account_id = p.account_id AND r." + column
+                + " = p." + column).param(accountId).update();
+        jdbc.sql("UPDATE tutor_profiles SET " + column + " = NULL, updated_at = app_now() WHERE account_id = ?").param(accountId).update();
         photos.deleteUnused(accountId);
     }
 

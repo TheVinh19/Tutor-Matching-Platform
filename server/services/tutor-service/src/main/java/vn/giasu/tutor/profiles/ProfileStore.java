@@ -14,6 +14,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Repository;
 import vn.giasu.common.events.Outbox;
+import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
 
 /** Read/write of tutor_profiles + subjects + areas. Plain SQL: the search needs dynamic EXISTS filters anyway. */
@@ -26,10 +27,17 @@ public class ProfileStore {
     public record SubjectLevel(String subjectCode, String levelCode) {}
 
     /** The part of a profile an admin approves as a whole. */
-    public record Content(String fullName, String bio, String experience, String education, String teachingMethod, UUID avatarId, UUID coverId) {
-        static Content of(String fullName, String bio, String experience, String education, String teachingMethod, UUID avatarId, UUID coverId) {
+    public record Content(String fullName, String bio, String experience, String education, String teachingMethod, UUID avatarId, UUID coverId,
+                          String headline, Integer teachingSince) {
+        static Content of(String fullName, String bio, String experience, String education, String teachingMethod, UUID avatarId, UUID coverId,
+                          String headline, Integer teachingSince) {
+            if (teachingSince != null && teachingSince > AppTime.today().getYear()) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Năm bắt đầu dạy không hợp lệ",
+                        List.of(Map.of("field", "teachingSince", "message", "Năm bắt đầu dạy không hợp lệ")));
+            }
             return new Content(fullName.strip(), bio.strip(), experience.strip(), education == null ? "" : education.strip(),
-                    teachingMethod == null ? "" : teachingMethod.strip(), avatarId, coverId);
+                    teachingMethod == null ? "" : teachingMethod.strip(), avatarId, coverId,
+                    headline == null ? "" : headline.strip(), teachingSince);
         }
     }
 
@@ -146,8 +154,9 @@ public class ProfileStore {
     void saveContent(UUID accountId, Content c) {
         jdbc.sql("""
                 UPDATE tutor_profiles SET full_name = ?, bio = ?, experience = ?, education = ?, teaching_method = ?, avatar_id = ?, cover_id = ?,
-                    updated_at = app_now() WHERE account_id = ?""")
-                .params(c.fullName(), c.bio(), c.experience(), c.education(), c.teachingMethod(), c.avatarId(), c.coverId(), accountId).update();
+                    headline = ?, teaching_since = ?, updated_at = app_now() WHERE account_id = ?""")
+                .params(c.fullName(), c.bio(), c.experience(), c.education(), c.teachingMethod(), c.avatarId(), c.coverId(),
+                        c.headline(), c.teachingSince(), accountId).update();
     }
 
     void saveSettings(UUID accountId, Settings s) {
@@ -280,7 +289,7 @@ public class ProfileStore {
 
     static Content content(java.sql.ResultSet rs) throws java.sql.SQLException {
         return new Content(rs.getString("full_name"), rs.getString("bio"), rs.getString("experience"), rs.getString("education"), rs.getString("teaching_method"),
-                rs.getObject("avatar_id", UUID.class), rs.getObject("cover_id", UUID.class));
+                rs.getObject("avatar_id", UUID.class), rs.getObject("cover_id", UUID.class), rs.getString("headline"), rs.getObject("teaching_since", Integer.class));
     }
 
     static Instant instant(java.sql.ResultSet rs, String column) throws java.sql.SQLException {

@@ -1,9 +1,11 @@
 package vn.giasu.tutor.profiles;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import java.util.Locale;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -22,8 +24,9 @@ import vn.giasu.tutor.profiles.ProfileStore.Content;
 @ResponseStatus(HttpStatus.NO_CONTENT)
 class RevisionController {
     record RevisionRequest(@NotBlank @Size(max = 100) String fullName, @NotNull @Size(max = 2000) String bio, @NotNull @Size(max = 2000) String experience,
-                           @Size(max = 1000) String education, @Size(max = 2000) String teachingMethod, UUID avatarId, UUID coverId) {
-        Content content() { return Content.of(fullName, bio, experience, education, teachingMethod, avatarId, coverId); }
+                           @Size(max = 1000) String education, @Size(max = 2000) String teachingMethod, UUID avatarId, UUID coverId,
+                           @Size(max = 120) String headline, @Min(value = 1970, message = "Nhập năm từ 1970") Integer teachingSince) {
+        Content content() { return Content.of(fullName, bio, experience, education, teachingMethod, avatarId, coverId, headline, teachingSince); }
     }
     record RejectRequest(@NotBlank @Size(max = 1000) String reason) {}
 
@@ -40,6 +43,13 @@ class RevisionController {
     @DeleteMapping("/api/v1/tutors/me/profile/revision")
     @PreAuthorize("hasRole('TUTOR')")
     void withdraw(@AuthenticationPrincipal Jwt jwt) { revisions.withdraw(TutorProfileController.id(jwt)); }
+
+    /** Takes the picture off the public page at once: showing less needs no review. */
+    @DeleteMapping("/api/v1/tutors/me/profile/photos/{kind:avatar|cover}")
+    @PreAuthorize("hasRole('TUTOR')")
+    void removePhoto(@AuthenticationPrincipal Jwt jwt, @PathVariable String kind) {
+        revisions.removePhoto(TutorProfileController.id(jwt), Photos.Kind.valueOf(kind.toUpperCase(Locale.ROOT)));
+    }
 
     @PostMapping("/api/v1/tutors/admin/revisions/{id}/approve")
     @PreAuthorize("hasRole('ADMIN')")
