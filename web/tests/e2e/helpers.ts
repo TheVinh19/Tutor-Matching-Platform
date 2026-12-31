@@ -58,15 +58,21 @@ export async function newUser(role: "LEARNER" | "TUTOR", phone = `09${String(Dat
   return user;
 }
 
-/** An approved tutor of maths for grades 10 to 12 who is free every day and travels 10 km from the centre of Hanoi. */
-export async function newTutor(name: string): Promise<User> {
-  const [tutor, admin] = [await newUser("TUTOR"), await demo("admin")];
+/** A tutor of maths for grades 10 to 12 with a full profile and video, not sent for review yet. */
+export async function draftTutor(name: string): Promise<User> {
+  const tutor = await newUser("TUTOR");
   const subject = { subjectCode: "TOAN", levelCode: "THPT" };
   await call(tutor, "PUT", "/tutors/me/profile", {
     fullName: name, bio: "Dạy Toán cho học sinh cấp 3.", experience: "5 năm dạy kèm.", teachingMode: "FLEX", subjects: [subject],
     travelRange: { lat: 21.03, lng: 105.85, ward: "Phường Hoàn Kiếm", province: "Hà Nội", radiusKm: 10 },
   });
   await call(tutor, "POST", "/tutors/me/videos", { url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", title: "Bài giảng mẫu", ...subject });
+  return tutor;
+}
+
+/** An approved tutor of maths for grades 10 to 12 who is free every day and travels 10 km from the centre of Hanoi. */
+export async function newTutor(name: string): Promise<User> {
+  const [tutor, admin] = [await draftTutor(name), await demo("admin")];
   await call(tutor, "POST", "/tutors/me/profile/submit");
   await call(admin, "POST", "/tutors/admin/subjects/approve", { accountId: tutor.id, subjectCode: "TOAN", levelCodes: ["THPT"] });
   const { videos } = await call(admin, "GET", `/tutors/admin/profiles/${tutor.id}/extras`);
