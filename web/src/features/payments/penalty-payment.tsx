@@ -53,7 +53,7 @@ export function PenaltyPayment({ id }: { id: string }) {
   return (
     <div className="grid max-w-2xl gap-6">
       <div>
-        <Link href={plan} className="text-sm text-muted-foreground hover:text-primary">← Kế hoạch học</Link>
+        <Link href={plan} className="max-md:tap text-sm text-muted-foreground hover:text-primary">← Kế hoạch học</Link>
         <div className="mt-2 flex flex-wrap items-center gap-3">
           <h1 className="text-2xl font-semibold">Đóng phạt để xếp lịch khác</h1>
           <StatusBadge value={penaltyState(data)} />

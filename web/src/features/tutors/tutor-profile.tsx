@@ -27,7 +27,7 @@ const link = "font-medium text-primary hover:underline";
 export function TutorProfilePage() {
   const { data: p, error, reload } = useLoad<MyTutorProfile>("/v1/tutors/me/profile");
   const isNew = error?.code === "PROFILE_NOT_FOUND";
-  if (!p && !error) return <div className="grid gap-4"><span role="status" className="sr-only">Đang tải hồ sơ…</span><Skeleton className="h-72" /><Skeleton className="h-60" /></div>;
+  if (!p && !error) return <div className="grid gap-4"><h1 className="sr-only">Hồ sơ cá nhân</h1><span role="status" className="sr-only">Đang tải hồ sơ…</span><Skeleton className="h-72" /><Skeleton className="h-60" /></div>;
   const create = (
     <div className="grid justify-items-start gap-3 rounded-xl border border-dashed bg-white p-5 text-sm">
       <p>Bạn chưa có hồ sơ gia sư. Khai môn dạy và gửi duyệt để học sinh tìm thấy bạn.</p>

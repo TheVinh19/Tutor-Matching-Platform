@@ -28,7 +28,7 @@ export function Progress({ planId, base }: { planId: string; base: "/learner" | 
   const chained = (book?.planChain.length ?? 0) > 1;
   return (
     <>
-      <Link href={`${base}/plans/${planId}?tab=bai-kiem-tra`} className="mb-4 inline-block text-sm text-primary hover:underline">← Kỳ học</Link>
+      <Link href={`${base}/plans/${planId}?tab=bai-kiem-tra`} className="max-md:tap mb-4 inline-block text-sm text-primary hover:underline">← Kỳ học</Link>
       <PageTitle title={done[0] ? `Tiến bộ ${subject(done[0].exam.subjectCode)} ${level(done[0].exam.levelCode)}` : "Tiến bộ"}
         description={chained ? `Gồm bài của ${book!.planChain.length} kỳ nối tiếp (gia hạn).` : undefined} />
       {error ? <ErrorBox error={error} onRetry={() => void reload()} />
@@ -103,7 +103,7 @@ function Compared({ data: { exams, overall, topics, warnings }, base }: { data: 
       <Card>
         <CardHeader><CardTitle>Số liệu</CardTitle></CardHeader>
         <CardContent className="grid grid-cols-[minmax(0,1fr)] gap-3 text-sm">
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Số liệu">
             <table className="w-full text-left [&_td]:px-3 [&_td]:py-2 [&_th]:px-3 [&_th]:py-2 [&_th:first-child]:pl-0">
               <thead>
                 <tr className="border-b align-bottom">

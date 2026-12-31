@@ -82,7 +82,7 @@ function Rows({ first, rows }: { first: React.ReactNode; rows: React.ReactNode[]
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
       <ul className="divide-y">{first}{all ? rows : rows.slice(0, SHOWN)}</ul>
-      {rows.length > SHOWN && <button type="button" aria-expanded={all} className="w-fit text-sm text-primary hover:underline" onClick={() => setAll(!all)}>{all ? "Thu gọn" : `Xem thêm ${rows.length - SHOWN} việc`}</button>}
+      {rows.length > SHOWN && <button type="button" aria-expanded={all} className="max-md:tap w-fit text-sm text-primary hover:underline" onClick={() => setAll(!all)}>{all ? "Thu gọn" : `Xem thêm ${rows.length - SHOWN} việc`}</button>}
     </div>
   );
 }
@@ -113,7 +113,7 @@ export function PendingActions({ sessions, role, now, detail, nameOf, onShow, on
       </div>
       <div className="flex flex-wrap items-start gap-2">
         {(todo.mine || todo.warn) && <SessionActions bare session={session} role={role} now={now} onChange={onChange} />}
-        <button type="button" className="min-h-8 text-primary hover:underline" onClick={() => onShow(session.id)}>Xem buổi</button>
+        <button type="button" className="min-h-8 max-md:min-h-9 text-primary hover:underline" onClick={() => onShow(session.id)}>Xem buổi</button>
       </div>
     </li>
   );

@@ -38,7 +38,7 @@ const REVIEW_DAYS = 14; // tutor-service closes the review then
 /** One period of a course, or a request that is not paid yet. */
 export function PlanView({ id, role }: { id: string; role: Role }) {
   const { data, error, reload } = useLoad<PlanPage>(`/v1/bookings/plans/${id}`);
-  if (!data) return error ? <ErrorBox error={error} onRetry={reload} /> : <PlanSkeleton />;
+  if (!data) return <><h1 className="sr-only">Kế hoạch học</h1>{error ? <ErrorBox error={error} onRetry={reload} /> : <PlanSkeleton />}</>;
   const started = STARTED_PLAN.includes(data.plan.status);
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
@@ -64,7 +64,7 @@ function Header({ data: { plan, partner, periods, sessions }, role, started }: {
   return (
     <div className="grid gap-4">
       <div>
-        <Link href={started ? `${base}/courses` : `${base}/requests`} className="text-sm text-muted-foreground hover:text-primary">
+        <Link href={started ? `${base}/courses` : `${base}/requests`} className="max-md:tap text-sm text-muted-foreground hover:text-primary">
           ← {started ? (role === "TUTOR" ? "Lớp học của tôi" : "Khóa học của tôi") : "Yêu cầu"}
         </Link>
         <div className="mt-2 flex items-start gap-3">
@@ -224,7 +224,7 @@ function RequestBody({ data, role, reload }: Part) {
         )}
         <PlanInfo detail={data} learner={data.partner?.learner} role={role} base={base} />
         {role === "LEARNER" && plan.status !== "REQUESTED" && plan.status !== "REJECTED" && (
-          <Link href={`/learner/plans/${plan.id}/payment`} className="w-fit text-sm text-primary hover:underline">Trạng thái thanh toán</Link>
+          <Link href={`/learner/plans/${plan.id}/payment`} className="max-md:tap w-fit text-sm text-primary hover:underline">Trạng thái thanh toán</Link>
         )}
         {role === "LEARNER" && (plan.status === "REQUESTED" || plan.status === "PROPOSED") && (
           <Button variant="outline" disabled={action.pending} onClick={() => post("cancel")}>Hủy yêu cầu</Button>

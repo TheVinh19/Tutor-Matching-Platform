@@ -33,7 +33,7 @@ export function TutorDetail({ id, account }: { id: string; account: Account | nu
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:grid-rows-[auto_1fr]">
       <div className="grid gap-3">
-        <Link href="/tutors" className="w-fit text-sm text-muted-foreground hover:text-primary">← Danh sách gia sư</Link>
+        <Link href="/tutors" className="max-md:tap w-fit text-sm text-muted-foreground hover:text-primary">← Danh sách gia sư</Link>
         <Card className="gap-0 py-0">
           <div aria-hidden className={cn("h-20 bg-cover bg-center sm:h-32", !cover && COVERS[tutor.coverPreset ?? TUTOR_COVER][1])} style={cover ? { backgroundImage: `url("${cover}")` } : undefined} />
           <CardContent className="grid gap-2 pb-5">

@@ -23,8 +23,8 @@ export function RequestsView({ role }: { role: Role }) {
   const now = useNow();
   const tutor = role === "TUTOR";
   const requests = data && requestsOf(data);
-  const list = (plans: PlanCard[], empty: React.ReactNode) =>
-    plans.length ? <ul className="grid gap-4 lg:grid-cols-2">{plans.map((p) => <RequestCard key={p.id} plan={p} role={role} now={now} />)}</ul> : <Empty>{empty}</Empty>;
+  const list = (title: string, plans: PlanCard[], empty: React.ReactNode) =>
+    plans.length ? <><h2 className="sr-only">{title}</h2><ul className="grid gap-4 lg:grid-cols-2">{plans.map((p) => <RequestCard key={p.id} plan={p} role={role} now={now} />)}</ul></> : <Empty>{empty}</Empty>;
   return (
     <>
       <PageTitle title={tutor ? "Yêu cầu học" : "Yêu cầu đã gửi"} description={tutor ? "Học sinh muốn học với bạn. Lịch chỉ được giữ khi bạn nhận yêu cầu." : "Theo dõi phản hồi của gia sư và thanh toán để chốt lịch."}>
@@ -33,10 +33,10 @@ export function RequestsView({ role }: { role: Role }) {
       {error && <div className="mb-4"><ErrorBox error={error} onRetry={() => void reload()} /></div>}
       {!requests ? !error && <CardsSkeleton label="Đang tải yêu cầu…" /> : (
         <UrlTabs label="Nhóm yêu cầu" tabs={[
-          { id: "dang-cho", title: `Đang chờ (${requests.waiting.length})`, content: list(requests.waiting, tutor
+          { id: "dang-cho", title: `Đang chờ (${requests.waiting.length})`, content: list("Đang chờ", requests.waiting, tutor
             ? <>Không có yêu cầu nào đang chờ. Hồ sơ đã duyệt và <Link href="/tutor/availability" className="font-medium text-primary hover:underline">lịch rảnh</Link> giúp học sinh tìm thấy bạn.</>
             : <>Không có yêu cầu nào đang chờ. <Link href="/tutors" className="font-medium text-primary hover:underline">Tìm gia sư</Link> để gửi yêu cầu học.</>) },
-          { id: "lich-su", title: `Lịch sử (${requests.history.length})`, content: list(requests.history, "Chưa có yêu cầu nào bị từ chối, hủy hoặc hết hạn.") },
+          { id: "lich-su", title: `Lịch sử (${requests.history.length})`, content: list("Lịch sử", requests.history, "Chưa có yêu cầu nào bị từ chối, hủy hoặc hết hạn.") },
         ]} />
       )}
     </>

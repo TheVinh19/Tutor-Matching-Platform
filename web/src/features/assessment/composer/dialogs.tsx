@@ -7,21 +7,22 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ErrorBox, Field, NativeSelect, useAction } from "@/components/common";
 import { Modal } from "@/components/modal";
-import { ANSWER_POLICY, EXAM_KIND, GRADES, PLAN_STATUS, STARTED_PLAN, VERSION_REASON, shortId } from "@/config/labels";
+import { ANSWER_POLICY, EXAM_KIND, GRADES, PLAN_STATUS, STARTED_PLAN, VERSION_REASON } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { fmtDate, fmtDateTime } from "@/lib/api";
 import { appNow, fromInputTime, toInputTime } from "@/lib/app-time";
 import { QuestionText } from "./question-text";
 import type { DraftStore } from "./use-draft";
-import type { AnswerPolicy, Draft, DraftIssue, DraftQuestion, DraftVersion, ExamKind, Plan } from "@/types/api";
+import { learnerTag } from "@/features/booking/courses";
+import type { AnswerPolicy, Draft, DraftIssue, DraftQuestion, DraftVersion, ExamKind, PlanCard } from "@/types/api";
 
 type DialogProps = { open: boolean; onClose: () => void; draft: Draft };
 
-const periodLabel = (p: Plan) => `Học sinh #${shortId(p.learnerId)} · ${fmtDate(p.startDate)} → ${fmtDate(p.endDate)} · ${PLAN_STATUS[p.status][0]}`;
+const periodLabel = (p: PlanCard) => `${learnerTag(p)} · ${fmtDate(p.startDate)} → ${fmtDate(p.endDate)} · ${PLAN_STATUS[p.status][0]}`;
 
 /** My started periods of the draft's subject and level. */
 function usePeriods(draft: Draft) {
-  const { data, error } = useLoad<Plan[]>("/v1/bookings/plans/me");
+  const { data, error } = useLoad<PlanCard[]>("/v1/bookings/plans/me");
   return { error, periods: data?.filter((p) => STARTED_PLAN.includes(p.status) && p.subjectCode === draft.subjectCode && p.levelCode === draft.levelCode) };
 }
 

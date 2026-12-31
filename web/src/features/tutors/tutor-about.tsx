@@ -44,11 +44,11 @@ export function TutorAbout({ profile: p, editable }: { profile: MyTutorProfile; 
             {videos.map((v) => (
               <li key={v.id} className="flex gap-2">
                 <CirclePlay className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
-                <a href={v.url} target="_blank" rel="noreferrer" className="min-w-0 wrap-anywhere text-primary hover:underline">{v.title ?? "Video dạy minh họa"}</a>
+                <a href={v.url} target="_blank" rel="noreferrer" className="max-md:tap min-w-0 wrap-anywhere text-primary hover:underline">{v.title ?? "Video dạy minh họa"}</a>
               </li>
             ))}
           </ul>
-          <Link href="/tutor/teaching-profile" className="w-fit font-medium text-primary hover:underline">Gửi thêm ở Hồ sơ giảng dạy</Link>
+          <Link href="/tutor/teaching-profile" className="max-md:tap w-fit font-medium text-primary hover:underline">Gửi thêm ở Hồ sơ giảng dạy</Link>
         </CardContent>
       </Card>
     </div>
@@ -81,7 +81,7 @@ function Fact({ label, value, ask, editable, wide }: { label: string; value: str
     <div className={wide ? "grid content-start gap-1 md:col-span-2" : "grid content-start gap-1"}>
       <dt className="text-xs font-semibold text-muted-foreground">{label}</dt>
       <dd className="wrap-anywhere whitespace-pre-line">
-        {value || (editable ? <Link href="/tutor/profile/edit" className="text-primary hover:underline">{ask}</Link> : <span className="text-muted-foreground">Chưa nhập</span>)}
+        {value || (editable ? <Link href="/tutor/profile/edit" className="max-md:tap text-primary hover:underline">{ask}</Link> : <span className="text-muted-foreground">Chưa nhập</span>)}
       </dd>
     </div>
   );

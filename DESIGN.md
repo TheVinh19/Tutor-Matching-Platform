@@ -125,7 +125,8 @@ Chip chọn được: chưa chọn nền `muted`, đã chọn nền `accent` ch�
 
 ## 7. Tiếp cận
 
-- Vùng bấm tối thiểu 36px; icon thao tác có `aria-label`.
+- Vùng bấm tối thiểu 36px; icon thao tác có `aria-label`. Dưới 768px `Button` tự cao và rộng ít nhất 36px ở mọi cỡ; link chữ hoặc `summary` đứng riêng một dòng thêm `max-md:tap` (nới vùng bấm, không đổi hình).
+- Khung cuộn ngang không có gì để focus bên trong (bảng số liệu, lưới chỉ xem) phải có `tabIndex={0}`, `role="region"` và `aria-label` để cuộn được bằng bàn phím.
 - Chữ thường đạt tương phản 4.5:1, viền control 3:1. Đổi màu nào thì đo lại.
 - Hình trang trí có `aria-hidden`. Popup và menu dùng Base UI (focus trap, Esc, trả focus về nút mở).
 - Chỉ hỗ trợ light theme.

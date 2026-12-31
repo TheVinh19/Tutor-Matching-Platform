@@ -1,4 +1,4 @@
-import { CLOSED_PLAN, MODE_LABEL, planLabel, type Tone } from "../../config/labels.ts";
+import { CLOSED_PLAN, MODE_LABEL, planLabel, shortId, type Tone } from "../../config/labels.ts";
 import { plain } from "../../lib/plain.ts";
 import { dayOf, norm, shortDay } from "../../lib/week.ts";
 import type { Role } from "./plan/session-state.ts";
@@ -91,6 +91,8 @@ export function personOf(partner: Partner, role: Role): string {
   const name = (learner?.kind === "CHILD" ? learner.studentName ?? (partner.name && `Con của ${partner.name}`) : partner.name) ?? "Học sinh";
   return learner?.grade ? `${name} · lớp ${learner.grade}` : name;
 }
+/** One learner among others in a list: older plans have no name, so the code tells them apart. */
+export const learnerTag = (p: PlanCard) => (p.partner.name || p.partner.learner?.studentName ? personOf(p.partner, "TUTOR") : `Học sinh #${shortId(p.learnerId)}`);
 /** The account holder, when somebody else studies. */
 export const guardianOf = (partner: Partner) => (partner.learner?.kind === "CHILD" && partner.learner.studentName ? partner.name : null);
 

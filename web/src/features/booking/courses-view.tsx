@@ -60,7 +60,7 @@ export function CoursesView({ role }: { role: Role }) {
             const own = shown.filter((c) => c.group === id);
             return {
               id, title: `${title[role]} (${own.length})`,
-              content: own.length ? <ul className="grid gap-4 lg:grid-cols-2">{own.map((c) => <CourseCard key={c.id} course={c} role={role} now={now} />)}</ul>
+              content: own.length ? <><h2 className="sr-only">{title[role]}</h2><ul className="grid gap-4 lg:grid-cols-2">{own.map((c) => <CourseCard key={c.id} course={c} role={role} now={now} />)}</ul></>
                 : <Empty>{filtered ? <>Không có kết quả khớp bộ lọc. <button type="button" className="font-medium text-primary hover:underline" onClick={() => setFilter({ text: "", subject: "", mode: "" })}>Xóa bộ lọc</button></> : empty[role]}</Empty>,
             };
           })} />

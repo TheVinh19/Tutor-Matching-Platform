@@ -15,7 +15,8 @@ import { DraftList, useCreateDraft } from "@/features/assessment/composer/draft-
 import { Gradebook } from "@/features/assessment/gradebook";
 import { examFacts, ExamStateBadge } from "@/features/assessment/learner-exams";
 import { QuestionForm } from "@/features/assessment/question-form";
-import type { ExamView, Plan, Question } from "@/types/api";
+import { learnerTag } from "@/features/booking/courses";
+import type { ExamView, Plan, PlanCard, Question } from "@/types/api";
 
 const TABS = [["exams", "Bài đã giao"], ["drafts", "Đề của tôi"], ["questions", "Câu hỏi của tôi"]] as const;
 type Tab = (typeof TABS)[number][0];
@@ -33,7 +34,7 @@ export function TutorExams({ tab: asked }: { tab: string | undefined }) {
 }
 
 function AssignedExams() {
-  const { data: plans, error } = useLoad<Plan[]>("/v1/bookings/plans/me");
+  const { data: plans, error } = useLoad<PlanCard[]>("/v1/bookings/plans/me");
   const { subject, level } = useCatalog();
   const started = plans?.filter((p) => STARTED_PLAN.includes(p.status)) ?? [];
   const [chosen, setChosen] = useState<string>("");
@@ -41,6 +42,7 @@ function AssignedExams() {
   const toGrade = useLoad<ExamView[]>("/v1/assessments/exams/to-grade");
   if (error) return <ErrorBox error={error} />;
   if (!plans) return <p className="text-sm text-muted-foreground">Đang tải…</p>;
+  const learnerOf = (e: ExamView["exam"]) => { const own = plans.find((p) => p.id === e.planId); return own ? learnerTag(own) : `Học sinh #${shortId(e.learnerId)}`; };
   if (!plan) return <Empty>Chưa có kỳ học nào đã chốt để giao bài.</Empty>;
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
@@ -54,7 +56,7 @@ function AssignedExams() {
                 <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm">
                   <span className="grid min-w-0 gap-0.5">
                     <span className="font-medium wrap-anywhere">{EXAM_KIND[e.kind]} · {e.title}</span>
-                    <span className="text-muted-foreground">Học sinh #{shortId(e.learnerId)} · nộp {fmtDateTime(attempt?.submittedAt)}</span>
+                    <span className="text-muted-foreground">{learnerOf(e)} · nộp {fmtDateTime(attempt?.submittedAt)}</span>
                   </span>
                   <Link href={`/tutor/exams/${e.id}`} aria-label={`Chấm bài ${e.title}`} className={buttonVariants()}>Chấm bài</Link>
                 </li>
@@ -67,11 +69,11 @@ function AssignedExams() {
         <Label htmlFor="ex-plan">Kỳ học</Label>
         <NativeSelect id="ex-plan" className="w-auto max-w-full" value={plan.id} onChange={(e) => setChosen(e.target.value)}>
           {started.map((p) => (
-            <option key={p.id} value={p.id}>{subject(p.subjectCode)} {level(p.levelCode)} · {fmtDate(p.startDate)} → {fmtDate(p.endDate)} · Học sinh #{shortId(p.learnerId)}</option>
+            <option key={p.id} value={p.id}>{subject(p.subjectCode)} {level(p.levelCode)} · {fmtDate(p.startDate)} → {fmtDate(p.endDate)} · {learnerTag(p)}</option>
           ))}
         </NativeSelect>
         <StatusBadge value={PLAN_STATUS[plan.status]} />
-        <Link href={`/tutor/plans/${plan.id}`} className="text-sm text-primary hover:underline">Xem kỳ học</Link>
+        <Link href={`/tutor/plans/${plan.id}`} className="max-md:tap text-sm text-primary hover:underline">Xem kỳ học</Link>
       </div>
       <PlanExams key={plan.id} plan={plan} />
     </div>

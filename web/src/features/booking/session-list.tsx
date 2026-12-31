@@ -49,7 +49,7 @@ export function SessionList({ role, fits, nameOf }: { role: Role; fits: (s: Sess
         <Card>
           <CardContent>
             <details onToggle={(e) => setHistoryOpen(e.currentTarget.open)}>
-              <summary className="cursor-pointer font-medium">Lịch sử</summary>
+              <summary className="max-md:tap cursor-pointer font-medium">Lịch sử</summary>
               <div className="mt-4">
                 {old.length ? <WeeklySessions {...moved} plain latest closed sessions={old} role={role} now={now} nameOf={nameOf} onChange={reloadAll} />
                   : <Empty>{history.loading ? "Đang tải…" : "Chưa có buổi nào."}</Empty>}

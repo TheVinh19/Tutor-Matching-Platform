@@ -48,7 +48,7 @@ function Fact({ label, value, ask, onEdit }: { label: string; value: string | nu
   return (
     <div className="grid content-start gap-1">
       <dt className="text-xs font-semibold text-muted-foreground">{label}</dt>
-      <dd className="wrap-anywhere whitespace-pre-line">{value || <button type="button" className="text-left text-primary hover:underline" onClick={onEdit}>{ask}</button>}</dd>
+      <dd className="wrap-anywhere whitespace-pre-line">{value || <button type="button" className="max-md:tap text-left text-primary hover:underline" onClick={onEdit}>{ask}</button>}</dd>
     </div>
   );
 }

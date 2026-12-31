@@ -12,7 +12,7 @@ import type { LiveTodo } from "@/features/notifications/todos";
 import { fmtClock } from "@/lib/api";
 import type { Session, SessionMove, SlotChange } from "@/types/api";
 
-const more = "text-sm font-medium text-primary hover:underline";
+const more = "max-md:tap text-sm font-medium text-primary hover:underline";
 
 /** The first few things that wait. Nothing at all while nothing does. */
 export function Todos({ todos, now, base, className }: { todos: LiveTodo[]; now: number; base: string; className?: string }) {

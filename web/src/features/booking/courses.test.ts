@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { planLabel } from "../../config/labels.ts";
 import type { PlanCard, PlanStatus } from "@/types/api";
-import { courseLabel, coursesOf, guardianOf, matches, personOf, requestsOf, weekText, type Course } from "./courses.ts";
+import { courseLabel, coursesOf, guardianOf, learnerTag, matches, personOf, requestsOf, weekText, type Course } from "./courses.ts";
 
 const NOW = Date.parse("2026-12-31T09:00:00+07:00");
 const past = "2026-12-01";
@@ -97,6 +97,8 @@ test("names: the one who studies for the tutor, nobody is guessed", () => {
   assert.equal(personOf(partner({ kind: "SELF", grade: 11 }), "TUTOR"), "Nguyễn Thị Hoa · lớp 11");
   assert.equal(personOf(partner({}, null), "TUTOR"), "Học sinh");
   assert.equal(personOf(partner(null, null), "LEARNER"), "Gia sư");
+  const tag = (p: PlanCard["partner"]) => learnerTag({ partner: p, learnerId: "00000000-0000-0000-0000-000000000004" } as PlanCard);
+  assert.deepEqual([tag(partner({ grade: 11 })), tag(partner({ kind: "CHILD", studentName: "An" }, null)), tag(partner(null, null))], ["Nguyễn Thị Hoa · lớp 11", "An", "Học sinh #00000004"]);
 });
 
 test("search ignores accents and needs every word", () => {

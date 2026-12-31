@@ -102,7 +102,7 @@ function IncomeCard() {
             <dt className="text-muted-foreground">Ngày chi tới</dt><dd className="text-right tabular-nums">{fmtDate(data.nextPayday)}</dd>
           </dl>
         )}
-        <Link href="/tutor/income" className="w-fit font-medium text-primary hover:underline">Xem thu nhập</Link>
+        <Link href="/tutor/income" className="max-md:tap w-fit font-medium text-primary hover:underline">Xem thu nhập</Link>
       </CardContent>
     </Card>
   );

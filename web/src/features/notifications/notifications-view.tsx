@@ -225,14 +225,14 @@ function Group({ group, open, onOpen, clock, role, now, live, name, busy, onRead
           {top.body && <p className="text-sm break-words text-muted-foreground">{text(top)}</p>}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
             {link && (
-              <Link href={link.href} onClick={() => { if (!top.readAt) onRead([top.id]); }} className={link.act ? buttonVariants({ size: "sm" }) : "py-1.5 font-medium text-primary hover:underline"}>{link.label}</Link>
+              <Link href={link.href} onClick={() => { if (!top.readAt) onRead([top.id]); }} className={link.act ? buttonVariants({ size: "sm" }) : "py-1.5 max-md:py-2 font-medium text-primary hover:underline"}>{link.label}</Link>
             )}
             {older.length > 0 && (
-              <button type="button" aria-expanded={open} aria-controls={id} onClick={() => onOpen(!open)} className="flex items-center gap-1 py-1.5 text-muted-foreground hover:text-foreground">
+              <button type="button" aria-expanded={open} aria-controls={id} onClick={() => onOpen(!open)} className="flex items-center gap-1 py-1.5 max-md:py-2 text-muted-foreground hover:text-foreground">
                 {older.length} cập nhật trước đó{olderUnread > 0 && <><span className="sr-only">, {olderUnread} chưa đọc</span><span aria-hidden className="size-2 rounded-full bg-primary" /></>} <ChevronDown aria-hidden className={cn("size-4 transition-transform", open && "rotate-180")} />
               </button>
             )}
-            {unread.length > 0 && <button type="button" disabled={busy} onClick={() => onRead(unread)} className="py-1.5 text-muted-foreground hover:text-foreground hover:underline disabled:opacity-50">{unread.length > 1 ? `Đánh dấu đã đọc (${unread.length})` : "Đánh dấu đã đọc"}</button>}
+            {unread.length > 0 && <button type="button" disabled={busy} onClick={() => onRead(unread)} className="py-1.5 max-md:py-2 text-muted-foreground hover:text-foreground hover:underline disabled:opacity-50">{unread.length > 1 ? `Đánh dấu đã đọc (${unread.length})` : "Đánh dấu đã đọc"}</button>}
           </div>
         </div>
       </div>

@@ -49,7 +49,7 @@ export function TopUpPayment({ id }: { id: string }) {
   return (
     <div className="grid max-w-2xl gap-6">
       <div>
-        <Link href={plan} className="text-sm text-muted-foreground hover:text-primary">← Kế hoạch học</Link>
+        <Link href={plan} className="max-md:tap text-sm text-muted-foreground hover:text-primary">← Kế hoạch học</Link>
         <div className="mt-2 flex flex-wrap items-center gap-3">
           <h1 className="text-2xl font-semibold">Đóng thêm để đổi lịch học</h1>
           <StatusBadge value={topUpState(data)} />

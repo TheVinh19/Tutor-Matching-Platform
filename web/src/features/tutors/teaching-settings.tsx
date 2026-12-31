@@ -24,7 +24,7 @@ export function TeachingTab({ profile: p, reload }: { profile: MyTutorProfile; r
         <CardContent className="grid gap-3">
           {p.subjects.length === 0 ? <p className="text-muted-foreground">Chưa chọn môn nào.</p>
             : <ul className="flex flex-wrap gap-2">{groupSubjects(p.subjects).map((g) => <li key={g.key} className="rounded-lg bg-muted px-3 py-1.5 text-sm font-medium text-heading">{names.subject(g.subjectCode)} · {names.levels(g.levelCodes)}</li>)}</ul>}
-          <Link href="/tutor/teaching-profile?muc=mon-day" className="w-fit text-sm font-medium text-primary hover:underline">Thêm môn, gửi minh chứng và video</Link>
+          <Link href="/tutor/teaching-profile?muc=mon-day" className="max-md:tap w-fit text-sm font-medium text-primary hover:underline">Thêm môn, gửi minh chứng và video</Link>
         </CardContent>
       </Card>
       {p.status === "PENDING" ? <Settings profile={p} names={names} /> : <SettingsForm key={JSON.stringify(settingsOf(p))} profile={p} names={names} reload={reload} />}

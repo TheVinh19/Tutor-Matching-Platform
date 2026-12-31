@@ -88,14 +88,14 @@ function Funds({ funds, cut }: { funds: Income["funds"]; cut: boolean }) {
       <CardHeader><CardTitle>Từng buổi</CardTitle></CardHeader>
       <CardContent className="grid gap-3">
         <details className="text-sm">
-          <summary className="cursor-pointer font-medium">Xem cách tính</summary>
+          <summary className="max-md:tap cursor-pointer font-medium">Xem cách tính</summary>
           <p className="mt-2 text-muted-foreground">
             Bạn nhận = giá buổi × (100 − % phí) / 100, làm tròn đến đồng. Phần còn lại là phí Lumi. Tỷ lệ phí được chốt khi học viên trả tiền cả kỳ, đổi phí sau đó không ảnh hưởng.
             Buổi dạy đã xác nhận, buổi học viên vắng và buổi học viên bỏ đều được trả. Tiền phạt học viên đóng thuộc về bạn toàn bộ, Lumi không thu phí. Buổi hủy do bạn thì hoàn cho học viên.
           </p>
         </details>
         {funds.length === 0 ? <Empty>Chưa có buổi nào được thanh toán qua Lumi.</Empty> : (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Từng buổi">
             <table className="w-full min-w-[640px] text-sm">
               <thead className="text-left text-muted-foreground">
                 <tr>

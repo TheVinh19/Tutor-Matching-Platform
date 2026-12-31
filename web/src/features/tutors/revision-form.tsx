@@ -19,11 +19,11 @@ export function EditTutorProfile() {
   const { data: p, error, reload } = useLoad<MyTutorProfile>("/v1/tutors/me/profile");
   return (
     <>
-      <Link href="/tutor/profile" className="mb-3 inline-block text-sm font-medium text-primary hover:underline">← Hồ sơ cá nhân</Link>
+      <Link href="/tutor/profile" className="max-md:tap mb-3 inline-block text-sm font-medium text-primary hover:underline">← Hồ sơ cá nhân</Link>
       <PageTitle title="Chỉnh sửa hồ sơ" description={p?.status === "APPROVED" ? "Nội dung mới hiện công khai sau khi admin duyệt. Trong lúc chờ, người học vẫn thấy bản hiện tại." : undefined} />
       {error?.code === "PROFILE_NOT_FOUND" ? <Blocked>Bạn chưa có hồ sơ gia sư. Hãy khai môn dạy trước.</Blocked>
         : error ? <ErrorBox error={error} onRetry={() => void reload()} />
-        : !p ? <Skeleton className="h-96" />
+        : !p ? <div role="status"><span className="sr-only">Đang tải hồ sơ…</span><Skeleton className="h-96" /></div>
         : p.status === "PENDING" ? <Blocked>Hồ sơ đang chờ duyệt lần đầu nên chưa sửa được.</Blocked>
         : <Form profile={p} />}
     </>

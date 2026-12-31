@@ -20,7 +20,7 @@ export function Ended({ detail: { plan }, role }: { detail: PlanDetail; role: Ro
     <div className="grid gap-2 rounded-xl border bg-muted/60 p-4 text-sm">
       <p className="font-medium">{text}</p>
       {plan.rejectReason && <p>Lý do: {plan.rejectReason}</p>}
-      {role === "LEARNER" && <Link href={`/tutors/${plan.tutorId}`} className="w-fit text-primary hover:underline">Xem lịch của gia sư để đặt lại</Link>}
+      {role === "LEARNER" && <Link href={`/tutors/${plan.tutorId}`} className="max-md:tap w-fit text-primary hover:underline">Xem lịch của gia sư để đặt lại</Link>}
     </div>
   );
 }

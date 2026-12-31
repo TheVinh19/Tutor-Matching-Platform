@@ -23,7 +23,7 @@ export function SessionPanel({ session: s, plan, about, role, now, moves, change
           </p>
           <SessionInfo session={s} role={role} now={now} moves={moves} changes={changes} />
           <SessionActions session={s} role={role} now={now} moves={moves} changes={changes} onChange={onChange} />
-          <Link href={s.status === "HELD" ? `${base}/plans/${s.planId}` : `${base}/plans/${s.planId}?session=${s.id}`} className="w-fit text-sm font-medium text-primary hover:underline">
+          <Link href={s.status === "HELD" ? `${base}/plans/${s.planId}` : `${base}/plans/${s.planId}?session=${s.id}`} className="max-md:tap w-fit text-sm font-medium text-primary hover:underline">
             {s.status === "HELD" ? "Xem kế hoạch đang chờ" : role === "TUTOR" ? "Xem trong lớp học" : "Xem trong khóa học"}
           </Link>
         </div>

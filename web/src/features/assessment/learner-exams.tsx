@@ -50,7 +50,7 @@ export function LearnerExams() {
             <CardHeader>
               <CardTitle className="flex flex-wrap items-center justify-between gap-2">
                 <span>{subject(plan.subjectCode)} {level(plan.levelCode)}</span>
-                <Link href={`/learner/plans/${plan.id}`} className="text-sm font-normal text-primary hover:underline">Xem kỳ học</Link>
+                <Link href={`/learner/plans/${plan.id}`} className="max-md:tap text-sm font-normal text-primary hover:underline">Xem kỳ học</Link>
               </CardTitle>
             </CardHeader>
             <CardContent className="grid gap-4">

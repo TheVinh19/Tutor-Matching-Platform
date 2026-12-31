@@ -105,7 +105,7 @@ export function PaymentStatus({ planId, within }: { planId: string; within?: Pla
     return () => clearInterval(timer);
   }, [waiting, reload, reloadFunds]);
 
-  const back = <Link href={`/learner/plans/${planId}`} className="text-sm text-muted-foreground hover:text-primary">← Kế hoạch học</Link>;
+  const back = <Link href={`/learner/plans/${planId}`} className="max-md:tap text-sm text-muted-foreground hover:text-primary">← Kế hoạch học</Link>;
   if (error instanceof ApiError && error.code === "NO_CHARGE") {
     if (within) return <Empty>Kỳ học này không có giao dịch thanh toán.</Empty>;
     if (!detail) return detailError ? <ErrorBox error={detailError} onRetry={reloadDetail} /> : <p className="text-muted-foreground">Đang tải…</p>;
@@ -194,7 +194,7 @@ export function PaymentStatus({ planId, within }: { planId: string; within?: Pla
               <Prices items={charge.items} total={charge.amount} />
               {showFunds && <FundSummary funds={funds} />}
               <Expand label={`Đối chiếu từng buổi (${charge.items.length})`} openLabel="Thu gọn đối chiếu">
-                <div className="overflow-x-auto">
+                <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Đối chiếu từng buổi">
                   <table className="w-full text-sm">
                     <thead className="text-left text-muted-foreground">
                       <tr>

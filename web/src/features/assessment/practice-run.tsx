@@ -42,7 +42,7 @@ export function PracticeRun({ id }: { id: string }) {
     return () => clearInterval(timer);
   }, [waiting, path]);
 
-  const back = <Link href="/learner/practice" className="mb-4 inline-block text-sm text-primary hover:underline">← Tự luyện</Link>;
+  const back = <Link href="/learner/practice" className="max-md:tap mb-4 inline-block text-sm text-primary hover:underline">← Tự luyện</Link>;
   if (!view) {
     if (!loaded.error) return <>{back}<p role="status" className="text-sm text-muted-foreground">Đang tải…</p></>;
     return (

@@ -24,8 +24,9 @@ export function LearnerProfile() {
   const failed = error ?? info.error;
   const reload = async () => { await Promise.all([reloadMe(), info.reload()]); };
   if (me && info.data) return <Profile me={me} info={info.data} reload={reload} />;
-  return failed ? <ErrorBox error={failed} onRetry={() => void reload()} />
-    : <div className="grid gap-4"><span role="status" className="sr-only">Đang tải hồ sơ…</span><Skeleton className="h-72" /><Skeleton className="h-60" /></div>;
+  const heading = <h1 className="sr-only">Hồ sơ cá nhân</h1>;
+  return failed ? <>{heading}<ErrorBox error={failed} onRetry={() => void reload()} /></>
+    : <div className="grid gap-4">{heading}<span role="status" className="sr-only">Đang tải hồ sơ…</span><Skeleton className="h-72" /><Skeleton className="h-60" /></div>;
 }
 
 const savePhoto = (kind: "avatar" | "cover") => async (picture: Blob) => {
