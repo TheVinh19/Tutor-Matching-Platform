@@ -22,6 +22,7 @@ export type Provider = "google" | "facebook";
 export type SocialAccount = { provider: Provider; token: string; load: () => Promise<Person> };
 
 const PROFILE_WAIT = 5000;
+const ZOOM = 1.25;
 /** Facebook does not say when it fails to answer, so the step goes on without a name after a while. */
 const facebookPerson = (sdk: Facebook) => new Promise<Person>((done) => {
   window.setTimeout(() => done({}), PROFILE_WAIT);
@@ -48,8 +49,10 @@ export function SocialLogin({ clientId, appId, creating, needsEmail, onAccount }
       client_id: clientId,
       callback: ({ credential }) => onAccount({ provider: "google", token: credential, load: async () => googlePerson(credential) }),
     });
+    // Not "large": Google would then show the name and email of the last account on the button, for anyone at this browser to read.
+    // "medium" is 32px high, so the box around it is zoomed to 40px.
     google.accounts.id.renderButton(container.current, {
-      theme: "outline", size: "large", locale: "vi", width: Math.min(400, container.current.offsetWidth), text: creating ? "signup_with" : "signin_with",
+      theme: "outline", size: "medium", locale: "vi", width: Math.min(400, Math.floor(container.current.parentElement!.offsetWidth / ZOOM)), text: creating ? "signup_with" : "signin_with",
     });
   }
 
@@ -80,7 +83,7 @@ export function SocialLogin({ clientId, appId, creating, needsEmail, onAccount }
       {needsEmail && <Button type="button" variant="outline" disabled={!facebook} onClick={() => startFacebook(true)}>Cấp quyền email</Button>}
       {clientId ? <>
         <Script src="https://accounts.google.com/gsi/client" onReady={renderButton} onError={() => setNotice("Không tải được Google. Hãy tải lại trang, hoặc dùng email và mật khẩu.")} />
-        <div ref={container} className="flex min-h-10 justify-center" />
+        <div ref={container} className="flex min-h-8 justify-center" style={{ zoom: ZOOM }} />
       </> : <Button disabled variant="outline" className="h-11 w-full gap-3">
         <span aria-hidden className="text-xl font-bold text-[#3869bc]">G</span>{creating ? "Đăng ký" : "Đăng nhập"} với Google
       </Button>}
