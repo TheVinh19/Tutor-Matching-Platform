@@ -18,7 +18,8 @@ async function register(page: Page): Promise<User> {
   await expect(page).toHaveURL(/verify-email/);
   await page.getByRole("textbox").last().fill(/\b\d{6}\b/.exec((await mailTo(email)).Text)![0]);
   await page.getByRole("button", { name: /Xác minh|Xác nhận/ }).first().click();
-  await expect(page).not.toHaveURL(/verify-email/);
+  await expect(page).toHaveURL(/\/learner/); // the page goes there by itself, which would cut off the next navigation
+  await page.waitForLoadState("networkidle");
   return loginAs(email);
 }
 
