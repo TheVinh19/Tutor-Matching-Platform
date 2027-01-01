@@ -37,6 +37,11 @@ management:
   endpoint:
     health:
       show-details: never
+# Lets go of the files of classes that have been over for 12 months. Off: only says how much would go. The content cannot be brought back, so look at
+# those numbers and keep a backup before it is switched on.
+coursework:
+  retention:
+    enabled: ${COURSEWORK_RETENTION_ENABLED:false}
 # Demo clock endpoints (profile demo only), see common-core DemoClockAutoConfiguration.
 demo:
   clock:

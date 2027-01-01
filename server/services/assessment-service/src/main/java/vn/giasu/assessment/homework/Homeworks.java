@@ -51,7 +51,7 @@ import vn.giasu.common.web.ApiException;
  * settle. Booking is never asked while a row is held: what needs fresh lessons asks before.
  */
 @Component
-class Homeworks implements ClassListener {
+public class Homeworks implements ClassListener {
     enum Start { DRAFT, NOW, AT }
 
     /** sessionId: the lesson it is due at; empty: the next one. */
@@ -243,8 +243,18 @@ class Homeworks implements ClassListener {
         Homework h = lock(id, tutor);
         if (h.status() == Status.CLOSED) return;
         if (h.status() != Status.OPEN) throw state("Chỉ đóng được bài đang nhận");
+        closed(id, tutor);
+    }
+
+    /** What still takes work in a class that has been over for a year. Part of the caller's transaction. */
+    public void closeCourse(UUID course) {
+        for (UUID id : jdbc.sql("SELECT id FROM homework WHERE course_id = ? AND status = 'OPEN' ORDER BY id FOR UPDATE").param(course).query(UUID.class).list()) closed(id, null);
+    }
+
+    /** actor: empty when it closes by itself. */
+    private void closed(UUID id, UUID actor) {
         jdbc.sql("UPDATE homework SET status = 'CLOSED', closed_at = ? WHERE id = ?").params(moment(), id).update();
-        event(id, tutor, "CLOSED", Map.of());
+        event(id, actor, "CLOSED", Map.of());
         settle(id, false);
     }
 

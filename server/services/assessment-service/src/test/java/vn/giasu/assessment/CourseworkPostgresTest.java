@@ -79,6 +79,13 @@ abstract class CourseworkPostgresTest extends ApiPostgresTest {
         book(c.plan());
     }
 
+    /** The period ended then, as booking would say. */
+    void ended(Course c, OffsetDateTime at, boolean caseOpen) {
+        ClassView v = booked.get(c.plan());
+        booked.put(c.plan(), new ClassView(v.planId(), v.courseId(), v.learnerId(), v.tutorId(), v.subjectCode(), v.levelCode(), "HOAN_TAT_NGHIA_VU", v.startDate(), v.endDate(), at, caseOpen, v.sessions()));
+        book(c.plan());
+    }
+
     /** What the event of booking would do. */
     void told(Course c) { classes.refresh(c.plan()); }
 
