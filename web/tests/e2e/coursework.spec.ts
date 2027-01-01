@@ -173,6 +173,15 @@ test("one lesson plan and one homework for two classes, from the first release t
   await regrade.getByLabel(/^Lý do sửa/).fill("Chấm sót một ý");
   await regrade.getByRole("button", { name: "Lưu kết quả mới" }).click();
   await expect(page.getByText("8/10 điểm").first()).toBeVisible();
+  await page.getByText("Xem 1 kết quả trước khi sửa").click();
+  await expect(page.getByText("Câu 2: 3,5/", { exact: false })).toBeVisible();
+  await page.goto("/tutor/homework?trang-thai=RETURNED");
+  await page.getByLabel("Học sinh", { exact: true }).selectOption(an.id);
+  await page.getByLabel("Bài tập", { exact: true }).selectOption(one);
+  await page.getByLabel("Lần nộp").fill("2");
+  const found = page.locator('a[href*="/submissions/"]');
+  await expect(found).toHaveCount(1);
+  await expect(found).toHaveAttribute("href", `/tutor/homework/${one}/submissions/2`);
   await mobile.reload();
   await expect(mobile.getByText("8/10 điểm").first()).toBeVisible();
   await expect(mobile.getByText(/Chấm sót một ý/).first()).toBeVisible();

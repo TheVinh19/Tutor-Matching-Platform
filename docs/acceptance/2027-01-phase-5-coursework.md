@@ -10,11 +10,12 @@ Trạng thái: **Đạt** là đã chạy và thấy kết quả. **Chưa chạy
 
 | Kiểm tra | Kết quả |
 |---|---|
-| Typecheck, test, build web | Đạt, 326 test |
-| `mvn -B -f server/pom.xml verify`, PostgreSQL thật qua Testcontainers | Đạt 999 test, không bỏ qua test nào |
-| E2E toàn bộ trên `lumi-e2e` | 33 trong 34 đạt. `classroom.spec.ts:16` hỏng một lần vì trang chuyển đúng lúc test gọi `page.evaluate`; chạy lại riêng thì đạt 3 lần liên tiếp. Chưa tìm ra vì sao trang chuyển, test chưa sửa |
+| Typecheck, test, build web | Đạt, 329 test |
+| `mvn -B -f server/pom.xml verify`, PostgreSQL thật qua Testcontainers | Đạt 1005 test, không bỏ qua test nào |
+| E2E toàn bộ trên `lumi-e2e` | Đạt 35 trong 35, chạy một lượt trên code cuối. `classroom.spec.ts:16` từng hỏng một lần ở lượt trước vì trang chuyển đúng lúc test gọi `page.evaluate`; chưa tìm ra nguyên nhân |
 | Phân quyền mọi endpoint (`permissions.spec.ts`) | Đạt 2 trong 2, 494 endpoint |
 | Phục hồi tệp từ bản sao lưu | Đạt: `pg_dump` của `assessment_db` trên máy, phục hồi vào database tạm, 7 trong 7 tệp đúng `sha256` |
+| Codex review code, ba đợt (T1–T8, T9–T12, T13–T16) | 11, 12 và 8 lỗi, đều xác nhận đúng và đã sửa. Chưa có test riêng cho ba lỗi chạy chồng nhau: trả bài khi tab khác vừa lưu điểm, sửa kết quả ở hai tab, nộp khi ảnh đang xoay |
 
 ## Luồng nghiệm thu
 
