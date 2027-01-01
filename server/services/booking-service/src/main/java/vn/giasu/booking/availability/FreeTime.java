@@ -1,5 +1,6 @@
 package vn.giasu.booking.availability;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
@@ -17,7 +18,7 @@ import vn.giasu.booking.Schedule;
 public final class FreeTime {
     private FreeTime() {}
 
-    /** A free stretch of a weekday, at least one session long. */
+    /** A free stretch of a weekday, long enough for what was asked. */
     public record Window(int dayOfWeek, LocalTime startTime, LocalTime endTime) {}
     public record Busy(UUID tutorId, OffsetDateTime startAt, OffsetDateTime endAt) {}
 
@@ -53,8 +54,11 @@ public final class FreeTime {
     }
 
     /** What is left of [start, end) on that weekday after the cuts, keeping only stretches >= one session. */
-    public static List<Window> remaining(int day, LocalTime start, LocalTime end, List<int[]> cuts) {
-        int min = (int) Schedule.SESSION_LENGTH.toMinutes();
+    public static List<Window> remaining(int day, LocalTime start, LocalTime end, List<int[]> cuts) { return remaining(day, start, end, cuts, Schedule.SESSION_LENGTH); }
+
+    /** The same for something shorter than a session. */
+    public static List<Window> remaining(int day, LocalTime start, LocalTime end, List<int[]> cuts, Duration shortest) {
+        int min = (int) shortest.toMinutes();
         List<Window> free = new ArrayList<>();
         int cursor = minutes(start);
         int stop = minutes(end);

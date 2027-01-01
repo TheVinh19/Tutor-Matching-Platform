@@ -151,7 +151,7 @@ class PlanController {
             throw new ApiException(HttpStatus.CONFLICT, "LEARNER_RESTRICTED", "Tài khoản bị tạm khóa đặt đơn mới đến "
                     + Schedule.text(blocked) + " (3 vi phạm trong 90 ngày)");
         }
-        TutorClient.TutorProfile tutor = requireCanTakeNew(r.tutorId());
+        TutorClient.TutorProfile tutor = TutorBlocks.requireCanTakeNew(jdbc, tutors, r.tutorId());
         if (!tutor.subjects().contains(new TutorClient.SubjectLevel(r.subjectCode(), r.levelCode()))) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "SUBJECT_NOT_OFFERED", "Gia sư chưa được duyệt dạy môn/cấp học này");
         }
@@ -233,7 +233,7 @@ class PlanController {
         if ("OFFLINE".equals(plan.mode()) && plan.placeId() == null) { // sent before places were kept
             throw new ApiException(HttpStatus.CONFLICT, "PLACE_REQUIRED", "Yêu cầu này chưa có địa điểm học. Hãy từ chối để học sinh gửi lại kèm địa điểm");
         }
-        int rank = requireCanTakeNew(plan.tutorId()).rank(); // P15: the plan is priced at the rank it was proposed with
+        int rank = TutorBlocks.requireCanTakeNew(jdbc, tutors, plan.tutorId()).rank(); // P15: the plan is priced at the rank it was proposed with
 
         boolean grid = plan.sessionsPerWeek() != null;
         if (grid) {
@@ -335,16 +335,6 @@ class PlanController {
     Eligibility eligibility(@PathVariable UUID id) {
         Plan plan = plans.get(id);
         return new Eligibility(plan.id(), plan.learnerId(), plan.tutorId(), plan.status(), plan.closedAt(), plan.reviewsOpen());
-    }
-
-    /** P09: a tutor who lost a rank condition sends no new plans until the admin decides; confirmed periods go on. */
-    private TutorClient.TutorProfile requireCanTakeNew(UUID tutorId) {
-        TutorClient.TutorProfile tutor = tutors.requireApproved(tutorId);
-        if (tutor.rankUnderReview()) {
-            throw new ApiException(HttpStatus.CONFLICT, "RANK_UNDER_REVIEW", "Gia sư đang chờ admin xét lại Hạng, tạm dừng nhận kế hoạch mới");
-        }
-        if (TutorBlocks.blocked(jdbc, tutorId)) throw new ApiException(HttpStatus.CONFLICT, "TUTOR_BLOCKED", "Gia sư đang tạm dừng nhận đơn mới");
-        return tutor;
     }
 
     private static boolean isTutor(Jwt jwt) { return "TUTOR".equals(jwt.getClaimAsString("role")); }

@@ -40,7 +40,7 @@ public class StudyPlaces {
     }
 
     /** For a new period: the tutor must travel there. */
-    Travel requireReach(UUID tutorId, Place place) {
+    public Travel requireReach(UUID tutorId, Place place) {
         if (place == null) throw required("Chọn địa điểm học trực tiếp");
         Travel travel = tutors.travel(tutorId, place);
         if (!travel.set()) throw new ApiException(HttpStatus.CONFLICT, "TRAVEL_RANGE_NOT_SET", "Gia sư chưa khai phạm vi dạy trực tiếp nên chưa nhận học trực tiếp được");
@@ -48,8 +48,8 @@ public class StudyPlaces {
         return travel;
     }
 
-    /** Keeps the copy; the caller points the plan, the change or the sessions at it. */
-    UUID add(UUID planId, Place p, Travel travel) {
+    /** Keeps the copy; the caller points the plan, the change, the sessions or the trial (planId null) at it. */
+    public UUID add(UUID planId, Place p, Travel travel) {
         UUID id = UUID.randomUUID();
         jdbc.sql("""
                 INSERT INTO study_places (id, plan_id, line, detail, ward, province, lat, lng, straight_km, within_range)

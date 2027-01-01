@@ -45,7 +45,7 @@ class SupportLookupController {
     Links check(@Valid @RequestBody LinkRequest r) {
         if (r.sessionId() != null) {
             return jdbc.sql("""
-                    SELECT plan_id, id AS session_id FROM sessions WHERE id = :session AND :account IN (learner_id, tutor_id)
+                    SELECT plan_id, id AS session_id FROM sessions WHERE id = :session AND plan_id IS NOT NULL AND :account IN (learner_id, tutor_id)
                     AND (cast(:plan AS uuid) IS NULL OR plan_id = :plan)""")
                     .param("session", r.sessionId()).param("account", r.accountId()).param("plan", r.planId()).query(Links.class).optional()
                     .orElseThrow(SupportLookupController::notFound);

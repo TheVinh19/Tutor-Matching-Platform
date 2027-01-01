@@ -90,7 +90,7 @@ class PlaceChangeController {
         if (r.effectiveFrom().isBefore(Schedule.today())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DATE_RANGE", "Ngày áp dụng không được ở quá khứ");
         }
-        List<Session> affected = affected(id, r.effectiveFrom());
+        List<Session> affected = affected(plans, id, r.effectiveFrom());
         if (affected.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "NO_SESSIONS", "Không còn buổi học trực tiếp nào từ ngày này");
         OffsetDateTime expires = AppTime.now().plus(Schedule.SLOT_CHANGE_WINDOW);
         for (Session s : affected) {
@@ -112,8 +112,8 @@ class PlaceChangeController {
         PlaceChange c = requireTutorOfOpen(plan, id, jwt);
         requireRunning(plan);
         // Locked one by one and read again: a lesson may have started or been called off since.
-        affected(plan.id(), c.effectiveFrom()).forEach(s -> plans.session(s.id(), true));
-        List<Session> affected = affected(plan.id(), c.effectiveFrom());
+        affected(plans, plan.id(), c.effectiveFrom()).forEach(s -> plans.session(s.id(), true));
+        List<Session> affected = affected(plans, plan.id(), c.effectiveFrom());
         for (Session s : affected) {
             jdbc.sql("INSERT INTO place_change_items (change_id, session_id, old_place_id) VALUES (?, ?, ?)").params(id, s.id(), s.placeId()).update();
             jdbc.sql("UPDATE sessions SET place_id = ?, updated_at = app_now() WHERE id = ?").params(c.toPlaceId(), s.id()).update();
@@ -154,7 +154,7 @@ class PlaceChangeController {
     }
 
     /** Lessons in person still to be taught that move with the change. */
-    private List<Session> affected(UUID planId, LocalDate from) {
+    static List<Session> affected(Plans plans, UUID planId, LocalDate from) {
         OffsetDateTime now = AppTime.now();
         return plans.sessionsOf(planId).stream().filter(s -> "OFFLINE".equals(s.mode())).filter(s -> TO_REARRANGE.contains(s.status())
                 || "SCHEDULED".equals(s.status()) && s.startAt().isAfter(now) && !s.startAt().atZoneSameInstant(Schedule.ZONE).toLocalDate().isBefore(from)).toList();

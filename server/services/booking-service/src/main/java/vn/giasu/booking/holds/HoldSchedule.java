@@ -8,6 +8,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import vn.giasu.booking.makeup.Incidents;
+import vn.giasu.booking.trials.Trials;
 import vn.giasu.common.time.DemoJob;
 
 /** When HoldJobs runs: every minute and at each demo clock step. */
@@ -16,8 +17,10 @@ class HoldSchedule implements DemoJob {
     private final JdbcClient jdbc;
     private final HoldJobs jobs;
     private final Incidents incidents;
+    private final Trials trials;
 
-    HoldSchedule(JdbcClient jdbc, HoldJobs jobs, Incidents incidents) {
+    HoldSchedule(JdbcClient jdbc, HoldJobs jobs, Incidents incidents, Trials trials) {
+        this.trials = trials;
         this.incidents = incidents;
         this.jdbc = jdbc;
         this.jobs = jobs;
@@ -40,6 +43,9 @@ class HoldSchedule implements DemoJob {
         jobs.nudgeTutors();
         jobs.remindRenewals();
         incidents.remind();
+        trials.expire();
+        trials.finish();
+        trials.remind();
         jobs.publishMoneyOutcomes();
     }
 
@@ -64,6 +70,8 @@ class HoldSchedule implements DemoJob {
                     UNION ALL SELECT min(cancel_deadline) FROM sessions WHERE status = 'CANCEL_REPORTED' AND cancel_deadline > app_now()
                     UNION ALL SELECT min(expires_at) FROM slot_changes WHERE status IN ('PENDING', 'AWAITING_PAYMENT') AND expires_at > app_now()
                     UNION ALL SELECT min(expires_at) FROM place_changes WHERE status = 'PENDING' AND expires_at > app_now()
+                    UNION ALL SELECT min(expires_at) FROM trials WHERE status = 'REQUESTED' AND expires_at > app_now()
+                    UNION ALL SELECT min(end_at) FROM trials WHERE status = 'ACCEPTED' AND end_at > app_now()
                     UNION ALL SELECT min(end_at + interval '15 minutes') FROM sessions WHERE status = 'IN_PROGRESS' AND end_at + interval '15 minutes' > app_now()
                     UNION ALL SELECT min(start_at + interval '10 minutes') FROM sessions WHERE start_at + interval '10 minutes' > app_now() AND\s
                 """ + HoldJobs.NOT_STARTED + ") d")

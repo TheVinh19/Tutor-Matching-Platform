@@ -85,7 +85,7 @@ class ExpSourcesController {
     List<UUID> changed(@RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime since) {
         return jdbc.sql("""
                 SELECT tutor_id FROM plans WHERE updated_at >= :since
-                UNION SELECT tutor_id FROM sessions WHERE updated_at >= :since
+                UNION SELECT tutor_id FROM sessions WHERE plan_id IS NOT NULL AND updated_at >= :since
                 UNION SELECT p.tutor_id FROM cases c JOIN plans p ON p.id = c.plan_id WHERE c.updated_at >= :since""")
                 .param("since", since).query(UUID.class).list();
     }
