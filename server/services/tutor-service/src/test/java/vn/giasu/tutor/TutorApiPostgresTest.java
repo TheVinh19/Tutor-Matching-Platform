@@ -207,6 +207,37 @@ class TutorApiPostgresTest {
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
     }
 
+    @Test
+    void cardsShowFeesFreeDaysAndPublicReviewsAndStayWithoutTheOtherServices() throws Exception {
+        String subject = newSubject("CARD_A");
+        UUID flex = approvedTutor("FLEX", subject);
+        when(payment.rankPricesSoon()).thenReturn(List.of(new PaymentClient.RankPrice(1, Mode.OFFLINE, 250000), new PaymentClient.RankPrice(1, Mode.ONLINE, 200000),
+                new PaymentClient.RankPrice(2, Mode.ONLINE, 300000)));
+        when(booking.freeDays(eq(List.of(flex)), eq(AppTime.today().plusDays(1)), eq(4))).thenReturn(List.of(new BookingClient.FreeDays(flex, Mode.ONLINE, List.of(2, 4))));
+        for (String flags : List.of("false, false", "true, false", "false, true")) {
+            jdbc.sql("INSERT INTO reviews (id, plan_id, tutor_id, learner_id, content, hidden, excluded) VALUES (?, ?, ?, ?, 'Dạy rất dễ hiểu', " + flags + ")")
+                    .params(UUID.randomUUID(), UUID.randomUUID(), flex, UUID.randomUUID()).update();
+        }
+        String search = "/api/v1/tutors/search?subjects=CARD_A";
+        call(get(search), null, null, null).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].fees[*].perSession", is(List.of(200000, 250000))))
+                .andExpect(jsonPath("$.items[0].freeDays[0].days", is(List.of(2, 4)))).andExpect(jsonPath("$.items[0].freeDays[1].days").isEmpty())
+                .andExpect(jsonPath("$.items[0].reviewCount").value(1)).andExpect(jsonPath("$.items[0].taughtSessions").value(0))
+                .andExpect(jsonPath("$.items[0].newcomer").value(true));
+        recommend("subjects=CARD_A&level=THPT").andExpect(jsonPath("$.items[0].tutor.fees[0].perSession").value(200000));
+
+        // A rank without both prices, then no answer at all: the cards stay.
+        jdbc.sql("UPDATE tutor_profiles SET rank = 2 WHERE account_id = ?").param(flex).update();
+        call(get(search), null, null, null).andExpect(status().isOk()).andExpect(jsonPath("$.items[0].fees").value(org.hamcrest.Matchers.nullValue()));
+        when(payment.rankPricesSoon()).thenThrow(PaymentClient.unavailable());
+        when(booking.freeDays(any(), any(), anyInt())).thenThrow(new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "BOOKING_UNAVAILABLE", "x"));
+        call(get(search), null, null, null).andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.items[0].fees").value(org.hamcrest.Matchers.nullValue())).andExpect(jsonPath("$.items[0].freeDays").value(org.hamcrest.Matchers.nullValue()));
+        // Where the schedule decides who is listed it is still an error.
+        when(booking.tutorsAvailable(anyInt(), any(), any(), any(), any(), any())).thenThrow(new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "BOOKING_UNAVAILABLE", "x"));
+        call(get(search + "&day=2&from=18:00&to=20:00"), null, null, null).andExpect(status().isServiceUnavailable());
+    }
+
     static final double KM_PER_DEGREE = 6371 * Math.PI / 180;
 
     /** Tutor ids for learners who study at (lat, lng), in the order asked for. */

@@ -52,12 +52,14 @@ class SearchController {
     private final ProfileStore store;
     private final BookingClient booking;
     private final Travel travel;
+    private final TutorCards cards;
 
-    SearchController(JdbcClient jdbc, ProfileStore store, BookingClient booking, Travel travel) {
+    SearchController(JdbcClient jdbc, ProfileStore store, BookingClient booking, Travel travel, TutorCards cards) {
         this.jdbc = jdbc;
         this.store = store;
         this.booking = booking;
         this.travel = travel;
+        this.cards = cards;
     }
 
     /** POST, as a form, when the learner names a place; everything else is the same. */
@@ -124,6 +126,6 @@ class SearchController {
                 + sort.orderBy + " LIMIT :limit OFFSET :offset")
                 .params(params).param("limit", size).param("offset", (long) page * size).query(store::row).list();
         Map<UUID, Integer> km = travel.km(rows.stream().map(Profile::accountId).toList(), place);
-        return new Page(store.withDetails(rows).stream().map(p -> SearchItem.of(p, km.get(p.accountId()))).toList(), page, size, total);
+        return new Page(cards.of(store.withDetails(rows), km), page, size, total);
     }
 }

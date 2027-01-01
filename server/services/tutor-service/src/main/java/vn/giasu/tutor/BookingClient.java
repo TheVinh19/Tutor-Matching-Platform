@@ -1,5 +1,6 @@
 package vn.giasu.tutor;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -30,6 +31,8 @@ public class BookingClient {
     public record WeeklySlot(int dayOfWeek, LocalTime startTime) {}
     /** A tutor and mode with no free session has no entry. */
     public record FreeSlots(UUID tutorId, Mode mode, List<WeeklySlot> slots) {}
+    /** Weekdays (1-7); a tutor and mode with none has no entry. */
+    public record FreeDays(UUID tutorId, Mode mode, List<Integer> days) {}
     public record PaidPlan(UUID id, UUID learnerId, boolean renewal, Instant confirmedAt) {}
     /** frozen: keys of the periods under review, whose EXP stands still. testPlans: count for nothing, left out of the rest already. */
     public record ExpSources(List<ExpEvent> events, ExpStats stats, List<String> frozen, List<PaidPlan> plans, List<UUID> testPlans) {}
@@ -53,9 +56,12 @@ public class BookingClient {
     }
 
     private final RestClient client;
+    /** For what a page does without rather than wait. */
+    private final RestClient quick;
 
     BookingClient(InternalClients clients, @Value("${BOOKING_SERVICE_URL:http://localhost:8083}") String baseUrl) {
         this.client = clients.create(baseUrl);
+        this.quick = clients.create(baseUrl, Duration.ofSeconds(2));
     }
 
     /** Tutors whose weekly availability covers the weekday/time window for the whole date range. mode: null for any study mode. */
@@ -76,6 +82,19 @@ public class BookingClient {
             return client.post().uri("/api/v1/bookings/internal/availability/match")
                     .body(Map.of("tutorIds", tutorIds, "fromDate", fromDate, "weeks", weeks, "slots", slots))
                     .retrieve().body(new ParameterizedTypeReference<List<FreeSlots>>() {});
+        } catch (RestClientException e) {
+            throw unavailable();
+        }
+    }
+
+    /** The weekdays on which each tutor has room for a session every week of [fromDate, fromDate + weeks), at most 50 tutors. */
+    public List<FreeDays> freeDays(Collection<UUID> tutorIds, LocalDate fromDate, int weeks) {
+        try {
+            List<FreeDays> days = quick.post().uri("/api/v1/bookings/internal/availability/days")
+                    .body(Map.of("tutorIds", tutorIds, "fromDate", fromDate, "weeks", weeks))
+                    .retrieve().body(new ParameterizedTypeReference<>() {});
+            if (days == null) throw unavailable();
+            return days;
         } catch (RestClientException e) {
             throw unavailable();
         }

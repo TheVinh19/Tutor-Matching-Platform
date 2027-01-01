@@ -41,6 +41,7 @@ import vn.giasu.tutor.recommend.Recommender.Price;
 import vn.giasu.tutor.recommend.Recommender.Slot;
 import vn.giasu.tutor.recommend.Recommender.Tutor;
 import vn.giasu.tutor.search.SearchItem;
+import vn.giasu.tutor.search.TutorCards;
 import vn.giasu.tutor.search.TutorFilter;
 import vn.giasu.tutor.travel.Travel;
 
@@ -67,16 +68,18 @@ class RecommendController {
     private final BookingClient booking;
     private final PaymentClient payment;
     private final Travel travel;
+    private final TutorCards cards;
     /** Several queries that must see the same profiles; ends before other services are called. */
     private final TransactionTemplate snapshot;
 
-    RecommendController(JdbcClient jdbc, ProfileStore store, RankFlags flags, BookingClient booking, PaymentClient payment, Travel travel, PlatformTransactionManager transactions) {
+    RecommendController(JdbcClient jdbc, ProfileStore store, RankFlags flags, BookingClient booking, PaymentClient payment, Travel travel, TutorCards cards, PlatformTransactionManager transactions) {
         this.jdbc = jdbc;
         this.store = store;
         this.flags = flags;
         this.booking = booking;
         this.payment = payment;
         this.travel = travel;
+        this.cards = cards;
         this.snapshot = new TransactionTemplate(transactions);
         snapshot.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
         snapshot.setReadOnly(true);
@@ -111,9 +114,11 @@ class RecommendController {
         Reasons.Names names = names(need);
         List<Match> top = Recommender.top(ranked, today);
         Map<UUID, Integer> km = travel.km(top.stream().filter(m -> m.mode() == Mode.OFFLINE).map(m -> m.tutor().id()).toList(), place);
+        Map<UUID, SearchItem> shown = cards.of(top.stream().map(m -> profiles.get(m.tutor().id())).toList(), km).stream()
+                .collect(Collectors.toMap(SearchItem::accountId, c -> c));
         List<Item> items = top.stream().map(m -> {
             UUID id = m.tutor().id();
-            return new Item(SearchItem.of(profiles.get(id), km.get(id)), histories.get(id).newcomer(), m.newTutorPick(), m.mode(), m.score(),
+            return new Item(shown.get(id), histories.get(id).newcomer(), m.newTutorPick(), m.mode(), m.score(),
                     Reasons.reasons(m, need, Recommender.WEIGHTS, names), Reasons.notes(m, need, names));
         }).toList();
         return new Result(items, ranked.size());
