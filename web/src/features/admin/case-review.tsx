@@ -7,7 +7,7 @@ import { Empty, ErrorBox, NativeSelect, PageTitle, StatusBadge, TabBar, useActio
 import { CASE_KIND, CASE_STATUS, STRIKE_LABEL } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtClock, fmtDate, fmtDateTime } from "@/lib/api";
-import { CaseBox, fewCalls } from "@/features/disputes/case-box";
+import { CaseBox, fewCalls, reviewDue } from "@/features/disputes/case-box";
 import { RiskCancel } from "./risk-cancel";
 import { SessionChecks } from "./session-checks";
 import { TutorBlock } from "./tutor-block";
@@ -42,6 +42,7 @@ export function CaseReview({ caseId, checks }: { caseId?: string; checks?: boole
                       <span className="flex items-center justify-between gap-2 font-medium">{CASE_KIND[c.kind]} <StatusBadge value={CASE_STATUS[c.status]} /></span>
                       <span className="line-clamp-1 text-xs text-muted-foreground">{fmtDate(c.createdAt)} · {c.reason}</span>
                       {fewCalls(c) && <span className="text-xs text-warning">{fewCalls(c)}</span>}
+                      {reviewDue(c) && <span className="text-xs text-warning">{reviewDue(c)}</span>}
                     </button>
                   </li>
                 ))}

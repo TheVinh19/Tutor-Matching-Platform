@@ -7,7 +7,7 @@ import { Empty, ErrorBox, NativeSelect, PageTitle, StatusBadge, useAction } from
 import { CASE_KIND, CASE_STATUS, PROPOSAL_STATUS, STRIKE_LABEL, shortId } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtDate, fmtDateTime } from "@/lib/api";
-import { CaseBox, fewCalls } from "@/features/disputes/case-box";
+import { CaseBox, fewCalls, reviewDue } from "@/features/disputes/case-box";
 import type { CaseInfo, StrikeProposal } from "@/types/api";
 
 /** /support/cases: staff take in cases, contact both sides and propose; the admin concludes (P18, option B). caseId: opened from a request. */
@@ -40,6 +40,7 @@ export function SupportCases({ caseId }: { caseId?: string }) {
                           {fmtDate(c.createdAt)}{c.status === "OPEN" && (c.evidenceDeadline ? ` · hạn bằng chứng ${fmtDateTime(c.evidenceDeadline)}` : " · chưa báo được gia sư")}{c.proposedOutcome && " · đã đề xuất"} · {c.reason}
                         </span>
                         {fewCalls(c) && <span className="text-xs text-warning">{fewCalls(c)}</span>}
+                        {reviewDue(c) && <span className="text-xs text-warning">{reviewDue(c)}</span>}
                       </button>
                     </li>
                   ))}

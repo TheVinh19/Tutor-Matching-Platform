@@ -7,6 +7,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Set;
@@ -55,7 +56,9 @@ class CaseController {
                 String proposedOutcome, String proposalReason, UUID proposedBy, OffsetDateTime proposedAt,
                 UUID openedBy, String beforeStatus, UUID incidentId,
                 /* P11, only when the tutor was reported missing: the end of the first 24 hours, and how often staff tried to reach the tutor in them */
-                OffsetDateTime contactUntil, Integer tutorContacts) {}
+                OffsetDateTime contactUntil, Integer tutorContacts,
+                /* P07: 14 days after the period ended the admin looks at what is still open; nothing closes by itself */
+                LocalDate reviewOn) {}
     /** Either a link (url) or a file; purgedAt: the file is no longer kept. */
     record Evidence(long id, UUID submittedBy, String party, String url, String note, OffsetDateTime createdAt,
                     UUID fileId, String fileName, String mime, Integer size, OffsetDateTime purgedAt) {}
@@ -103,7 +106,8 @@ class CaseController {
                    opened_by, before_status, incident_id,
                    CASE WHEN kind = 'TUTOR_ABSENT' THEN %1$s + interval '24 hours' END AS contact_until,
                    CASE WHEN kind = 'TUTOR_ABSENT' THEN (SELECT count(*)::int FROM case_contacts k WHERE k.case_id = cases.id AND k.party = 'TUTOR'
-                       AND k.created_at BETWEEN %1$s AND %1$s + interval '24 hours') END AS tutor_contacts
+                       AND k.created_at BETWEEN %1$s AND %1$s + interval '24 hours') END AS tutor_contacts,
+                   CASE WHEN status <> 'DECIDED' THEN (SELECT p.end_date + 14 FROM plans p WHERE p.id = cases.plan_id) END AS review_on
             FROM cases""".formatted("(SELECT max(e.created_at) FROM case_events e WHERE e.case_id = cases.id AND e.action = 'OPENED')");
     /** Statuses a complaint or an earlier decision put on the session; before_status is what it was. */
     private static final Set<String> SET_BY_CASE = Set.of("DISPUTED", "TUTOR_ABSENT_REPORTED", "FAILED_TUTOR", "CANCELLED", "PARTIAL_REFUND");

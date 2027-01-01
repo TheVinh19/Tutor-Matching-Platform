@@ -129,6 +129,8 @@ export type CaseInfo = {
   proposedOutcome?: CaseOutcome | null; proposalReason?: string | null; proposedBy?: string | null; proposedAt?: string | null;
   /** Staff and admin, when the tutor was reported missing: until when at least 2 tries to reach the tutor count (P11), and how many there were. */
   contactUntil?: string | null; tutorContacts?: number | null;
+  /** 14 days after the period ended, while the case is open. */
+  reviewOn?: string | null;
 };
 export type CaseEvidence = { id: number; submittedBy: string; party: "LEARNER" | "TUTOR"; note: string | null; createdAt: string;
   /** A link, or a file with the fields after it. */ url: string | null; fileId: string | null; fileName: string | null; mime: string | null; size: number | null; purgedAt: string | null };

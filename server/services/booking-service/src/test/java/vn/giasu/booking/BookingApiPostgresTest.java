@@ -1259,7 +1259,9 @@ class BookingApiPostgresTest {
         NoticeEvents.delivered(jdbc, notices, UUID.fromString(c2), Instant.now().minus(Duration.ofHours(73)));
         call(post("/api/v1/bookings/cases/" + c2 + "/evidence"), tutor, "TUTOR", "{\"urls\":[\"https://drive.google.com/late\"]}")
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("EVIDENCE_WINDOW_CLOSED"));
-        call(get("/api/v1/bookings/admin/cases?status=OPEN"), admin, "ADMIN", null).andExpect(jsonPath("$[*].id", hasItem(c2)));
+        String reviewOn = jdbc.sql("SELECT (end_date + 14)::text FROM plans WHERE id = ?").param(plan).query(String.class).single();
+        call(get("/api/v1/bookings/admin/cases?status=OPEN"), admin, "ADMIN", null).andExpect(jsonPath("$[?(@.id == '" + c2 + "')].reviewOn", hasItem(reviewOn)));
+        call(get("/api/v1/bookings/cases/" + c1), admin, "ADMIN", null).andExpect(jsonPath("$.caseInfo.reviewOn").value(org.hamcrest.Matchers.nullValue()));
         call(get("/api/v1/bookings/cases/" + c2), admin, "ADMIN", null).andExpect(jsonPath("$.suggestedOutcome").value("TUTOR_FAULT"));
         call(post("/api/v1/bookings/admin/cases/" + c2 + "/decide"), admin, "ADMIN", "{\"outcome\":\"TUTOR_FAULT\",\"reason\":\"Không có giải trình\"}")
                 .andExpect(jsonPath("$.session.status").value("FAILED_TUTOR"));

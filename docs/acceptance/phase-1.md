@@ -196,12 +196,12 @@ Trạng thái: **Đạt**, **Không đạt**, **Chưa chạy**, **Chờ người
 
 | # | Mục | Trạng thái | Bằng chứng |
 |---|---|---|---|
-| 15.01 | Cập nhật README theo phiên bản Java, Node.js, danh sách service, cấu hình Docker và lệnh chạy thực tế. | Chưa chạy |  |
+| 15.01 | Cập nhật README theo phiên bản Java, Node.js, danh sách service, cấu hình Docker và lệnh chạy thực tế. | Đạt | `README.md` viết lại theo `server/pom.xml`, `web/package.json`, `infra/compose.yaml` |
 | 15.02 | Đồng bộ tài liệu API và các bộ Postman với tham số, quyền, trạng thái và mã lỗi hiện hành. | Chưa chạy |  |
-| 15.03 | Cập nhật sơ đồ kiến trúc, ranh giới service, luồng nghiệp vụ và sơ đồ dữ liệu. | Chưa chạy |  |
-| 15.04 | Đối chiếu trạng thái nghiệp vụ và quyết định thay đổi phạm vi với P01–P18. Liệt kê nội dung cần sửa trong DOCX, giữ nguyên bản gốc khi chưa có yêu cầu. | Chưa chạy |  |
+| 15.03 | Cập nhật sơ đồ kiến trúc, ranh giới service, luồng nghiệp vụ và sơ đồ dữ liệu. | Đạt | `docs/architecture`, `docs/repository-layout.md` viết lại theo code; `docs/database/erd.md` đối chiếu với schema thật của tám database, thêm 35 bảng và các cột còn thiếu |
+| 15.04 | Đối chiếu trạng thái nghiệp vụ và quyết định thay đổi phạm vi với P01–P18. Liệt kê nội dung cần sửa trong DOCX, giữ nguyên bản gốc khi chưa có yêu cầu. | Đạt | `docs/acceptance/docx-corrections.md`. DOCX giữ nguyên, chờ chủ dự án duyệt |
 | 15.05 | Đồng bộ dữ liệu demo cho các vai trò và tình huống nghiệm thu, không xóa dữ liệu đang dùng. | Chưa chạy |  |
-| 15.06 | Hoàn thiện hướng dẫn chạy, kiểm thử, sử dụng đồng hồ demo và mô phỏng thanh toán. | Chưa chạy |  |
+| 15.06 | Hoàn thiện hướng dẫn chạy, kiểm thử, sử dụng đồng hồ demo và mô phỏng thanh toán. | Đạt | `docs/demo-guide.md`, `README.md`, `web/tests/e2e/README.md`, `docs/mock-contract.md` |
 | 15.07 | Chạy lại Maven verify cho backend và đối tác giả lập với Docker, kiểm tra số test bị bỏ qua. Chạy test, typecheck, build web và các luồng E2E. | Chưa chạy |  |
 | 15.08 | Tổng hợp kết quả nghiệm thu, lỗi còn mở, tích hợp chưa xác minh và các mục đã thống nhất chuyển sang giai đoạn sau. | Chưa chạy |  |
 
@@ -244,7 +244,7 @@ Trạng thái: **Đạt**, **Không đạt**, **Chưa chạy**, **Chờ người
 | K02 | Tiền về sau hạn nhưng ca còn trống | Đạt | `PaymentPostgresTest.latePaymentIsRefundedOnce` |
 | K03 | Người đặt là phụ huynh, người học là con | Đạt | Chỉ có tài khoản người thuê (LEARNER); con khai trong hồ sơ học, không có tài khoản xác nhận. `LearnerProfilePostgresTest`; `permissions.spec.ts` |
 | K04 | Đầu vào Hạng 2, 1.200 EXP bị phạt 30 | Đạt | `TutorApiPostgresTest.expSyncIsIdempotentAndAdminDecidesRank`, `lostRankConditionIsReportedToBooking` |
-| K05 | Qua ngày kết thúc cam kết còn khiếu nại | Không đạt | `BookingApiPostgresTest.casesDecideAppealAndClosePeriod`: kỳ giữ ở HET_KY_CON_NGHIA_VU và không bị ép đóng. Thiếu mốc rà soát sau 14 ngày |
+| K05 | Qua ngày kết thúc cam kết còn khiếu nại | Đạt | `BookingApiPostgresTest.casesDecideAppealAndClosePeriod`: kỳ giữ ở HET_KY_CON_NGHIA_VU, không bị ép đóng; vụ chưa kết luận có mốc rà soát 14 ngày sau ngày kết thúc kỳ, màn vụ việc của admin và CSKH nhắc khi đã qua mốc |
 | K06 | Đơn người thuê nghỉ và đã nhận bồi hoàn | Đạt | `PayoutPostgresTest.penaltyIsPaidInTheMonthAfterItWasPaid`; `MakeupPostgresTest.wrongObjectionGivesTheChoiceBackAndRightOneRefundsThePenalty` (0 buổi thực dạy, không EXP) |
 | K07 | Lọc Hạng 2 và nhiều môn | Đạt | `TutorApiPostgresTest.submitApproveThenSearchableOnceAcrossManySubjects`, `searchFiltersByModeLevelAndRank` |
 | K08 | Nhận xét kỳ hủy do lỗi gia sư | Đạt | `TutorApiPostgresTest.reviewRules`; `MakeupPostgresTest.aRenewalGivenBackInFullNoLongerCounts` |

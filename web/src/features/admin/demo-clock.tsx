@@ -47,7 +47,7 @@ export function DemoClockPage() {
   }
   return (
     <>
-      <PageTitle title="Đồng hồ demo" description="Tua thời gian của toàn hệ thống để xem các luồng theo giờ: tự nghiệm thu sau 24 giờ, hết hạn giữ lịch, chăm sóc 06:00 hằng ngày." />
+      <PageTitle title="Đồng hồ demo" description="Tua thời gian của toàn hệ thống để xem các luồng theo giờ: tự nghiệm thu sau 24 giờ, hết hạn giữ lịch, nhắc lịch, đối soát và chi trả." />
       <ErrorBox error={error} onRetry={() => void reload()} />
       {!current && !error && <div role="status"><span className="sr-only">Đang tải</span><Skeleton className="h-60 w-full" /></div>}
       {current && (
