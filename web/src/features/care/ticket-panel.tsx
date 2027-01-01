@@ -9,7 +9,7 @@ import { Modal } from "@/components/modal";
 import { CASE_STATUS, PARTY_LABEL, TICKET_CATEGORY, TICKET_PRIORITY, TICKET_STATUS } from "@/config/labels";
 import { CATEGORY_GROUPS, lookupSections, PRIORITIES, REPLY_TEMPLATES } from "@/config/support";
 import { AiSummary, ReplyDraft, Simulated, useSupportAi } from "@/features/care/ai-help";
-import { addText, dueText, matches } from "@/features/care/conversation";
+import { addText, DUE_CLASS, dueLevel, dueText, matches } from "@/features/care/conversation";
 import { Composer, Conversation, type Note } from "@/features/care/conversation-view";
 import { CategorySelect, FaqForm, NEW_FAQ, type FaqDraft } from "@/features/care/faq-manager";
 import { Lookup } from "@/features/care/lookup";
@@ -66,7 +66,6 @@ export function TicketPanel({ id, me, admin = false, onOpen, onChanged }: { id: 
   const notes: Note[] = events.filter((e) => IN_CONVERSATION.includes(e.action) && e.note)
     .map((e) => ({ id: e.id, at: e.createdAt, who: `${who(e)} · ${EVENT[e.action]}`, text: e.note! }));
   const name = (role: string) => role === "SUPPORT" ? "Nhân viên" : role === "SYSTEM" ? "Hệ thống" : role === "BOT" ? "Trợ lý AI" : t.authorName ?? PARTY_LABEL[t.authorRole];
-  const late = !!t.replyDueAt && new Date(t.replyDueAt).getTime() < appNow();
   const sendReply = (wait: boolean) => { thread.send(reply.trim(), wait); setReply(""); };
   const canWrite = (mine && open) || admin;
 
@@ -82,7 +81,7 @@ export function TicketPanel({ id, me, admin = false, onOpen, onChanged }: { id: 
             <StatusBadge value={TICKET_STATUS[t.status]} />
             <StatusBadge value={TICKET_PRIORITY[t.priority]} />
             <span>{TICKET_CATEGORY[t.category]}</span>
-            {t.replyDueAt && <span className={cn(late && "font-semibold text-destructive")}>· {dueText(t.replyDueAt, appNow())} để trả lời</span>}
+            {t.replyDueAt && <span className={DUE_CLASS[dueLevel(t.replyDueAt, appNow())]}>· {dueText(t.replyDueAt, appNow())} để trả lời</span>}
             {!lost && t.assigneeName && <span>· {mine ? "bạn phụ trách" : `${t.assigneeName} phụ trách`}</span>}
           </div>
         </div>

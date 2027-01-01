@@ -1,4 +1,6 @@
 import { CLOSED_PLAN, MODE_LABEL, planLabel, shortId, type Tone } from "../../config/labels.ts";
+import { fmtDateTime } from "../../lib/api.ts";
+import { fmtShift } from "../../lib/demo-time.ts";
 import { plain } from "../../lib/plain.ts";
 import { dayOf, norm, shortDay } from "../../lib/week.ts";
 import type { Role } from "./plan/session-state.ts";
@@ -30,6 +32,22 @@ const WAITING: PlanStatus[] = ["REQUESTED", "PROPOSED"];
 const CAME_TO_NOTHING: PlanStatus[] = ["REJECTED", "CANCELLED", "EXPIRED"];
 export const isWaiting = (p: { status: PlanStatus }) => WAITING.includes(p.status);
 export const cameToNothing = (p: { status: PlanStatus }) => CAME_TO_NOTHING.includes(p.status);
+
+type Held = Pick<PlanCard, "status" | "holdExpiresAt" | "lastPayment">;
+export const isHeld = (p: Held, now: number) => p.holdExpiresAt !== null && Date.parse(p.holdExpiresAt) > now;
+/** "còn 5 giờ (tới T6, 01/01 14:00)" */
+export const holdText = (p: Held, now: number) => `còn ${fmtShift((Date.parse(p.holdExpiresAt!) - now) / 1000)} (tới ${fmtDateTime(p.holdExpiresAt)})`;
+/** Whose turn it is on a request and until when; null once nobody has to do anything. An unanswered request has no deadline to show. */
+export function turnText(p: Held, role: Role, now: number): string | null {
+  const learner = role === "LEARNER";
+  if (p.status === "REQUESTED") return learner ? "Đến lượt gia sư trả lời. Bạn chưa phải trả tiền." : "Đến lượt bạn: nhận hoặc từ chối yêu cầu.";
+  if (p.status === "PROPOSED" && learner && p.lastPayment === "verifying") return "VNPAY đang xác minh giao dịch. Vui lòng không trả lại lần nữa.";
+  if (p.status === "PROPOSED" && isHeld(p, now)) {
+    if (learner && p.lastPayment === "unknown") return `Chưa rõ kết quả thanh toán, hãy mở để xem trước khi trả tiền. Lịch được giữ ${holdText(p, now)}`;
+    return `Đến lượt ${learner ? "bạn" : "học sinh"}: thanh toán để chốt lịch, ${holdText(p, now)}`;
+  }
+  return null;
+}
 
 /** The paid periods of one course by who renewed whom: a date can be changed and the demo clock can go back. */
 export function periodsInOrder<T extends { status: PlanStatus; renewedFrom: string | null }>(plans: readonly T[], idOf: (p: T) => string): T[] {

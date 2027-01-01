@@ -42,6 +42,7 @@ class AuthApiTest {
 
     @Autowired WebApplicationContext context;
     @Autowired PasswordEncoder encoder;
+    @MockitoBean org.springframework.jdbc.core.simple.JdbcClient jdbc;
     @MockitoBean AccountRepository accounts;
     @MockitoBean LearnerProfiles profiles;
     @MockitoBean EmailCodes codes;
@@ -141,6 +142,17 @@ class AuthApiTest {
     void unknownApiPathGivesStandard404() throws Exception {
         mvc.perform(get("/api/v1/identity/nope").header("Authorization", "Bearer " + login("admin@demo.giasu.vn", PASSWORD)))
                 .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    }
+
+    /** This test runs without the demo profile, like a real deployment. */
+    @Test
+    void theDemoClockAndResetDoNotExistOutsideTheDemo() throws Exception {
+        String admin = "Bearer " + login("admin@demo.giasu.vn", PASSWORD);
+        mvc.perform(get("/api/v1/identity/admin/demo/clock").header("Authorization", admin)).andExpect(status().isNotFound());
+        for (String path : List.of("", "/reset", "/run-jobs")) {
+            mvc.perform(post("/api/v1/identity/admin/demo/clock" + path).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON).content("{}"))
+                    .andExpect(status().isNotFound());
+        }
     }
 
     @Test

@@ -39,8 +39,9 @@ export function ProposeForm({ detail, onDone }: { detail: PlanDetail; onDone: ()
     return valid.some((p) => clashes(p, b, GAP)) ? null : b;
   };
   const ready = need !== null ? valid.length === need : valid.length > 0;
-  const endDate = need !== null && plan.endDate ? plan.endDate : addDays(startDate, weeks * 7 - 1);
   const from = startDate > isoToday() ? startDate : isoToday();
+  const shortest = addDays(from, 27); // answered late: the server keeps the end date, but never under 28 days
+  const endDate = need !== null && plan.endDate ? (plan.endDate > shortest ? plan.endDate : shortest) : addDays(startDate, weeks * 7 - 1);
 
   return (
     <Card className="border-primary/40">

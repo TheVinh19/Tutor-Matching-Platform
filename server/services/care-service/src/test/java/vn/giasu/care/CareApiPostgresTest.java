@@ -225,6 +225,17 @@ class CareApiPostgresTest {
     }
 
     @Test
+    void whatStaffTypeIsSearchedByAFormOnly() throws Exception {
+        String url = "/api/v1/care/support/tickets", found = open(UUID.randomUUID(), "LEARNER", "\"category\":\"TECHNICAL\",\"subject\":\"Camera xanh lá\"");
+        String other = open(UUID.randomUUID(), "LEARNER", "\"category\":\"TECHNICAL\",\"subject\":\"Loa rè\"");
+        call(post(url + "/search").contentType(MediaType.APPLICATION_FORM_URLENCODED).content("q=camera+XANH&category=TECHNICAL"), support, "SUPPORT", null)
+                .andExpect(status().isOk()).andExpect(jsonPath("$[*].id", org.hamcrest.Matchers.contains(found)));
+        call(get(url).param("q", "camera xanh"), support, "SUPPORT", null).andExpect(jsonPath("$[*].id", org.hamcrest.Matchers.hasItems(found, other))); // not read from a URL
+        call(post(url + "/search?q=camera"), support, "SUPPORT", null).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("SEARCH_IN_URL"));
+        for (String role : List.of("LEARNER", "TUTOR")) call(post(url + "/search").param("q", "camera"), UUID.randomUUID(), role, null).andExpect(status().isForbidden());
+    }
+
+    @Test
     void queueGoesByPriorityThenTimeAndOnlyOneTakesARequest() throws Exception { // TH-04, TH-05
         jdbc.sql("UPDATE tickets SET status = 'CLOSED' WHERE status = 'NEW'").update();
         UUID third = UUID.randomUUID();

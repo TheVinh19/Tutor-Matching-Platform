@@ -15,6 +15,8 @@ import vn.giasu.payment.partner.VnpayClient;
 public class VnpayPayments {
     private static final Logger log = LoggerFactory.getLogger(VnpayPayments.class);
     private static final String OK = "00";
+    /** The response code of a payment VNPAY took the money for and then stopped to look into. Kept as the reason of the invoice. */
+    static final String SUSPICIOUS = "07";
     /** Reasons the web has words for; any other code is kept as it came. */
     private static final Map<String, String> REASONS = Map.of("24", "CANCELLED", "11", "EXPIRED", "51", "CARD_DECLINED_BALANCE", "12", "CARD_LOCKED",
             "13", "OTP_FAILED", "79", "OTP_FAILED");
@@ -50,8 +52,9 @@ public class VnpayPayments {
             }
             String code = params.get("vnp_ResponseCode");
             String status = params.get("vnp_TransactionStatus");
-            boolean changed = OK.equals(code) && OK.equals(status) ? record(c, params)
-                    : charges.fail(c.id(), OK.equals(code) ? status : REASONS.getOrDefault(code, code));
+            String reason = OK.equals(code) ? status : code;
+            boolean changed = OK.equals(reason) ? record(c, params)
+                    : SUSPICIOUS.equals(reason) ? charges.suspect(c.id()) : charges.fail(c.id(), REASONS.getOrDefault(reason, reason));
             return changed ? new Answer(OK, "Confirm success") : new Answer("02", "Order already confirmed");
         } catch (RuntimeException e) {
             log.error("VNPAY report on {} not handled", params.get("vnp_TxnRef"), e);
@@ -64,6 +67,7 @@ public class VnpayPayments {
         Charges.Charge c = charges.get(chargeId);
         Map<String, String> found = vnpay.query(c.code(), c.createdAt()).orElse(Map.of());
         String status = found.getOrDefault("vnp_TransactionStatus", "");
+        if (SUSPICIOUS.equals(status)) charges.suspect(c.id());
         if ("02".equals(status)) charges.fail(c.id(), null); // the lookup does not say why
         if (!OK.equals(status)) return Optional.empty();
         record(c, found);

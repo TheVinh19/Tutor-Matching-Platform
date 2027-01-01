@@ -1,6 +1,6 @@
 "use client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Empty, ErrorBox, PageTitle, StatusBadge } from "@/components/common";
+import { Empty, ErrorBox, Loading, PageTitle, StatusBadge } from "@/components/common";
 import { EXP_TYPE, fmtRate, RANK_FLAG, RANK_LABEL } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { fmtDate, fmtDateTime } from "@/lib/api";
@@ -33,6 +33,7 @@ export function RankSummary({ view }: { view: RankView }) {
           <Stat label="Ở Hạng này từ" value={fmtDate(view.rankSince)} hint={next && "cần ≥ 90 ngày để lên"} />
         </dl>
         {next && <p className="text-muted-foreground">Ngưỡng lên Hạng {view.rank + 1}: {next.exp.toLocaleString("vi-VN")} EXP và các điều kiện trên; admin xét và quyết định.</p>}
+        {view.verifying && <p className="rounded-md bg-warning-soft px-2 py-1.5 text-warning">Lumi đang xác minh một số kỳ học. EXP của các kỳ này tạm chưa cập nhật và Hạng chưa tăng; thu nhập không thay đổi.</p>}
         {view.entryRank2 && <p className="text-muted-foreground">Hạng 2 đầu vào: miễn điều kiện 3 người thuê / 2 gia hạn.</p>}
         <p className="text-xs text-muted-foreground">Cập nhật số liệu: {s.syncedAt ? fmtDateTime(s.syncedAt) : "chưa đồng bộ"}</p>
       </CardContent>
@@ -89,11 +90,12 @@ export function DecisionList({ decisions }: { decisions: RankDecision[] }) {
 
 /** /tutor/rank */
 export function MyRank() {
-  const { data, error } = useLoad<RankDetail>("/v1/tutors/me/exp");
+  const { data, error, reload } = useLoad<RankDetail>("/v1/tutors/me/exp");
   return (
     <>
-      <PageTitle title="EXP & Hạng" description="Điểm chỉ cộng từ buổi dạy đúng giờ được nghiệm thu, kỳ hoàn tất và gia hạn hợp lệ." />
-      <ErrorBox error={error} />
+      <PageTitle title="EXP & Hạng" description="Điểm chỉ cộng từ buổi dạy đúng giờ được nghiệm thu, kỳ hoàn tất và gia hạn hợp lệ. Hạng hiện trên hồ sơ công khai; EXP và sổ điểm chỉ bạn và Lumi thấy." />
+      <ErrorBox error={error} onRetry={reload} />
+      {!data && !error && <Loading className="h-64" />}
       {data && (
         <div className="grid gap-4 lg:grid-cols-[1fr_1fr]">
           <div className="grid content-start gap-4">

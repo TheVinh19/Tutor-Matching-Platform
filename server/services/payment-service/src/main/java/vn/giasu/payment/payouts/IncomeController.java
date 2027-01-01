@@ -46,8 +46,8 @@ class IncomeController {
                 SELECT coalesce(sum(share) FILTER (WHERE status = 'HELD'), 0) AS held, coalesce(sum(share) FILTER (WHERE status = 'LOCKED'), 0) AS locked,
                        coalesce(sum(share) FILTER (WHERE status = 'ELIGIBLE'), 0) AS eligible, coalesce(sum(share) FILTER (WHERE status = 'PAYING'), 0) AS paying,
                        coalesce(sum(share) FILTER (WHERE status = 'PAID_OUT'), 0) AS paid,
-                       (SELECT coalesce(sum(amount - recovered), 0) FROM recoveries WHERE tutor_id = :tutor AND direction = 'FROM_TUTOR' AND status = 'DUE'
-                           AND NOT appeal_won) AS owed
+                       (SELECT coalesce(sum(CASE direction WHEN 'FROM_TUTOR' THEN amount - recovered ELSE greatest(recovered - amount, 0) END), 0)
+                           FROM recoveries WHERE tutor_id = :tutor AND status = 'DUE' AND NOT appeal_won) AS owed
                 FROM (SELECT status, (amount * (100 - fee_percent) + 50) / 100 AS share FROM session_funds WHERE tutor_id = :tutor) f""")
                 .param("tutor", tutor).query(Totals.class).single();
         List<FundView> funds = jdbc.sql("""

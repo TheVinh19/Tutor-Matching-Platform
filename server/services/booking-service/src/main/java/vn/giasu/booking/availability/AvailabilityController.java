@@ -53,6 +53,10 @@ class AvailabilityController {
                         @NotEmpty @Size(max = 7) List<@Valid @NotNull WantedSlot> slots) {}
     /** The wanted sessions this tutor can teach in this mode on every week asked for. */
     record FreeSlots(UUID tutorId, Mode mode, List<WantedSlot> slots) {}
+    record DaysRequest(@NotEmpty @Size(max = 50) List<@NotNull UUID> tutorIds, @NotNull LocalDate fromDate, @NotNull @Min(1) @Max(26) Integer weeks) {}
+    /** Weekdays (1-7) in order; a tutor and mode with none has no entry. */
+    record FreeDays(UUID tutorId, Mode mode, List<Integer> days) {}
+    private record Open(UUID tutorId, Mode mode, List<Window> windows) {}
 
     private static final String SELECT = "SELECT id, tutor_id, day_of_week, start_time, end_time, mode, effective_from, effective_to FROM availability_slots";
 
@@ -167,7 +171,7 @@ class AvailabilityController {
     }
 
     /**
-     * For tutor-service search: tutors whose window covers [from, to] on that weekday for the whole date range.
+     * For tutor-service search: tutors whose window covers [from, to] on that weekday for the whole date range, in that study mode.
      * Information at query time only; booking re-checks when the plan is proposed.
      */
     @GetMapping("/api/v1/bookings/internal/availability/tutors")
@@ -175,12 +179,14 @@ class AvailabilityController {
                         @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.TIME) LocalTime from,
                         @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.TIME) LocalTime to,
                         @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
-                        @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate) {
+                        @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+                        @RequestParam(required = false) Mode mode) {
         return jdbc.sql("""
                 SELECT DISTINCT tutor_id FROM availability_slots
                 WHERE day_of_week = :day AND start_time <= :from AND end_time >= :to
-                  AND effective_from <= :fromDate AND (effective_to IS NULL OR effective_to >= :toDate)""")
-                .param("day", day).param("from", from).param("to", to).param("fromDate", fromDate).param("toDate", toDate)
+                  AND effective_from <= :fromDate AND (effective_to IS NULL OR effective_to >= :toDate)
+                  AND (:mode::varchar IS NULL OR mode IN (:mode, 'FLEX'))""")
+                .param("mode", mode == null || mode == Mode.FLEX ? null : mode.name()).param("day", day).param("from", from).param("to", to).param("fromDate", fromDate).param("toDate", toDate)
                 .query(UUID.class).list();
     }
 
@@ -190,22 +196,37 @@ class AvailabilityController {
      */
     @PostMapping("/api/v1/bookings/internal/availability/match")
     List<FreeSlots> match(@Valid @RequestBody MatchRequest r) {
-        LocalDate toDate = r.fromDate().plusWeeks(r.weeks());
-        Map<UUID, List<FreeTime.Busy>> busy = FreeTime.busy(jdbc, r.tutorIds(), r.fromDate().atStartOfDay(Schedule.ZONE).toOffsetDateTime(),
+        List<FreeSlots> result = new ArrayList<>();
+        for (Open o : open(r.tutorIds(), r.fromDate(), r.weeks())) {
+            List<WantedSlot> slots = r.slots().stream().filter(s -> o.windows().stream().anyMatch(w -> covers(w, s))).toList();
+            if (!slots.isEmpty()) result.add(new FreeSlots(o.tutorId(), o.mode(), slots));
+        }
+        return result;
+    }
+
+    /** For tutor cards: the weekdays with room for a weekly session every week of [fromDate, fromDate + weeks). Same rules as {@link #match}. */
+    @PostMapping("/api/v1/bookings/internal/availability/days")
+    List<FreeDays> days(@Valid @RequestBody DaysRequest r) {
+        return open(r.tutorIds(), r.fromDate(), r.weeks()).stream().filter(o -> !o.windows().isEmpty())
+                .map(o -> new FreeDays(o.tutorId(), o.mode(), o.windows().stream().map(Window::dayOfWeek).distinct().sorted().toList())).toList();
+    }
+
+    /** What each of these tutors can still teach in each mode on every week of the period. */
+    private List<Open> open(List<UUID> tutorIds, LocalDate fromDate, int weeks) {
+        LocalDate toDate = fromDate.plusWeeks(weeks);
+        Map<UUID, List<FreeTime.Busy>> busy = FreeTime.busy(jdbc, tutorIds, fromDate.atStartOfDay(Schedule.ZONE).toOffsetDateTime(),
                 toDate.atStartOfDay(Schedule.ZONE).toOffsetDateTime()).stream().collect(Collectors.groupingBy(FreeTime.Busy::tutorId));
         Map<UUID, List<Slot>> windows = jdbc.sql(SELECT + " " + """
                  WHERE tutor_id IN (:tutors) AND effective_from <= :from AND (effective_to IS NULL OR effective_to >= :last)""")
-                .param("tutors", r.tutorIds()).param("from", r.fromDate()).param("last", toDate.minusDays(1))
+                .param("tutors", tutorIds).param("from", fromDate).param("last", toDate.minusDays(1))
                 .query(Slot.class).list().stream().collect(Collectors.groupingBy(Slot::tutorId));
-        List<FreeSlots> result = new ArrayList<>();
+        List<Open> result = new ArrayList<>();
         windows.forEach((tutorId, own) -> {
             Map<Integer, List<int[]>> blocked = FreeTime.byWeekday(busy.getOrDefault(tutorId, List.of()), tutorId);
             for (Mode mode : List.of(Mode.ONLINE, Mode.OFFLINE)) {
-                List<Window> free = own.stream().filter(w -> w.mode() == Mode.FLEX || w.mode() == mode)
+                result.add(new Open(tutorId, mode, own.stream().filter(w -> w.mode() == Mode.FLEX || w.mode() == mode)
                         .flatMap(w -> FreeTime.remaining(w.dayOfWeek(), w.startTime(), w.endTime(), blocked.getOrDefault(w.dayOfWeek(), List.of())).stream())
-                        .toList();
-                List<WantedSlot> open = r.slots().stream().filter(s -> free.stream().anyMatch(w -> covers(w, s))).toList();
-                if (!open.isEmpty()) result.add(new FreeSlots(tutorId, mode, open));
+                        .toList()));
             }
         });
         return result;

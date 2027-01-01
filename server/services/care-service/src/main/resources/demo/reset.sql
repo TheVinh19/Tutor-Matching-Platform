@@ -17,5 +17,6 @@ SELECT demo_faq_seed();
 DELETE FROM tickets;
 DELETE FROM support_staff;
 DELETE FROM processed_events;
+DELETE FROM outbox;
 -- now(), not app_now(): the reset also puts the clock back to real time.
 SELECT demo_support_seed(now());

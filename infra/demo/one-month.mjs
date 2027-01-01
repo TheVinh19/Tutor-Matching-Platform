@@ -2,6 +2,7 @@
 // The 8th is left for the audience. With --all the script also does the 8th, the closing on the 8th and payday on the 10th, and checks the money.
 // Needs profile demo and a clean demo ("Đặt lại demo"). It moves the demo clock. Run: node --env-file=.env infra/demo/one-month.mjs [--all]
 import assert from "node:assert/strict";
+import { inflateRawSync } from "node:zlib";
 
 const API = process.env.API_URL ?? "http://localhost:8090";
 const PASSWORD = process.env.DEMO_PASSWORD || "Demo@12345";
@@ -15,6 +16,21 @@ async function call(token, method, path, body) {
   const text = await res.text();
   if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${text}`);
   return text ? JSON.parse(text) : null;
+}
+/** The rows of the finance export, each a list of cells. */
+async function excel(token, query) {
+  const res = await fetch(`${API}/api/v1/payments/admin/transactions/export?${query}`, { headers: { Authorization: `Bearer ${token}` } });
+  assert.equal(res.status, 200);
+  const zip = Buffer.from(await res.arrayBuffer());
+  let at = zip.readUInt32LE(zip.length - 6); // the list of files, at the end of a ZIP without a comment
+  for (; zip.readUInt32LE(at) === 0x02014b50; at += 46 + zip.readUInt16LE(at + 28) + zip.readUInt16LE(at + 30) + zip.readUInt16LE(at + 32)) {
+    if (zip.toString("utf8", at + 46, at + 46 + zip.readUInt16LE(at + 28)) !== "xl/worksheets/sheet1.xml") continue;
+    const file = zip.readUInt32LE(at + 42);
+    const data = file + 30 + zip.readUInt16LE(file + 26) + zip.readUInt16LE(file + 28);
+    const xml = inflateRawSync(zip.subarray(data, data + zip.readUInt32LE(at + 20))).toString("utf8");
+    return [...xml.matchAll(/<row .*?<\/row>/gs)].map(([row]) => [...row.matchAll(/<c\/>|<c>.*?<\/c>|<c .*?<\/c>/gs)].map(([c]) => c.replace(/<[^>]*>/g, "")));
+  }
+  throw new Error("Không có trang tính trong file Excel");
 }
 const login = async (name) => (await call(null, "POST", "/identity/auth/login", { login: `${name}@demo.giasu.vn`, password: PASSWORD })).accessToken;
 async function until(what, check) {
@@ -67,7 +83,7 @@ async function teach(session) {
   await jump(new Date(session.startAt));
   await call(tutor, "POST", `/bookings/sessions/${session.id}/start`);
   await jump(new Date(session.endAt));
-  await call(tutor, "POST", `/bookings/sessions/${session.id}/complete`, {});
+  await call(tutor, "POST", `/bookings/sessions/${session.id}/complete`, { report: { content: "Buổi học theo kế hoạch", actualStart: session.startAt, actualEnd: session.endAt } });
   await call(learner, "POST", `/bookings/sessions/${session.id}/confirm`);
 }
 for (const s of sessions.slice(0, 7)) await teach(s);
@@ -90,4 +106,16 @@ const income = await until("đối tác xác nhận lệnh chi", async () => {
 assert.equal(income.totals.paid, 1_360_000);
 const summary = await call(admin, "GET", `/payments/admin/summary?from=${month}-01&to=${vnDate(await clock())}`);
 assert.deepEqual([summary.period.paidOut, summary.period.fee], [1_360_000, 240_000]);
+// Every transaction one by one: page, Excel and totals tell the same amounts.
+const range = `from=${vnDate(Date.parse(paid.paidAt ?? paid.planConfirmedAt))}&to=${vnDate(await clock())}`;
+const all = await call(admin, "GET", `/payments/admin/summary?${range}`);
+for (const [type, total] of [["PAYMENT", all.period.received], ["REFUND", all.period.refunded], ["PAYOUT", all.period.paidOut]]) {
+  const page = await call(admin, "GET", `/payments/admin/transactions?type=${type}&${range}&size=100`);
+  const rows = await excel(admin, `type=${type}&${range}`);
+  const cells = rows.slice(1, -1).map((r) => [r[2], r[3], Number(r[4])]);
+  assert.deepEqual(cells, page.items.map((i) => [i.code ?? "", i.txn ?? "", i.amount]), `${type}: Excel khác trang`);
+  assert.deepEqual([Number(rows.at(-1)[4]), page.amount], [page.items.reduce((n, i) => n + i.amount, 0), total], `${type}: tổng không khớp`);
+}
+assert.equal(all.period.received, all.period.refunded + all.period.paidOut + all.period.fee, "Tiền vào khác tiền ra cộng phí");
+assert.equal(income.funds.filter((f) => f.status === "PAID_OUT").reduce((n, f) => n + f.tutorAmount, 0), 1_360_000);
 console.log(`Gia sư nhận 1.360.000đ (${income.payouts[0].reference}), Lumi ghi nhận phí 240.000đ.`);

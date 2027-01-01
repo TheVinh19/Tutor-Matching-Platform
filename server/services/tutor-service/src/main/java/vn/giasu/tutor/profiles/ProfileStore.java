@@ -17,7 +17,7 @@ import vn.giasu.common.events.Outbox;
 import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
 
-/** Read/write of tutor_profiles + subjects + areas. Plain SQL: the search needs dynamic EXISTS filters anyway. */
+/** Read/write of tutor_profiles + subjects. Plain SQL: the search needs dynamic EXISTS filters anyway. */
 @Repository
 public class ProfileStore {
     public enum Mode { ONLINE, OFFLINE, FLEX }
@@ -42,17 +42,23 @@ public class ProfileStore {
     }
 
     /** The part an approved tutor may change at once. */
-    public record Settings(Mode teachingMode, List<String> areaCodes, List<Language> languages, String coverPreset) {}
+    public record Settings(Mode teachingMode, List<Language> languages, String coverPreset) {}
 
-    /** coverPreset: one of the covers the web draws itself, shown while there is no coverId. */
+    /** Where lessons in person are taught, as others may know it. */
+    public record Reach(String ward, String province, int radiusKm) {}
+
+    /** The same for the tutor alone: with the point they set out from. */
+    public record TravelRange(double lat, double lng, String ward, String province, int radiusKm) {}
+
+    /** reach: null until the tutor has set it. coverPreset: one of the covers the web draws itself, shown while there is no coverId. */
     public record Profile(UUID accountId, @JsonUnwrapped Content content, Mode teachingMode, List<Language> languages, String coverPreset, int rank,
                           Status status, String rejectReason, Instant submittedAt, Instant reviewedAt,
-                          List<SubjectLevel> subjects, List<String> areaCodes) {
+                          List<SubjectLevel> subjects, Reach reach) {
         public String fullName() { return content.fullName(); }
 
-        Profile withDetails(List<SubjectLevel> subjects, List<String> areaCodes) {
+        Profile withDetails(List<SubjectLevel> subjects) {
             return new Profile(accountId, content, teachingMode, languages, coverPreset, rank, status, rejectReason,
-                    submittedAt, reviewedAt, subjects, areaCodes);
+                    submittedAt, reviewedAt, subjects, reach);
         }
     }
 
@@ -76,8 +82,7 @@ public class ProfileStore {
 
     public Optional<Profile> find(UUID accountId) {
         return jdbc.sql(SELECT + " WHERE account_id = ?").param(accountId).query(this::row).optional()
-                .map(p -> p.withDetails(subjects(List.of(accountId)).getOrDefault(accountId, List.of()),
-                        areas(List.of(accountId)).getOrDefault(accountId, List.of())));
+                .map(p -> p.withDetails(subjects(List.of(accountId)).getOrDefault(accountId, List.of())));
     }
 
     public List<Profile> findAll(Collection<UUID> accountIds) {
@@ -85,29 +90,41 @@ public class ProfileStore {
         return withDetails(jdbc.sql(SELECT + " WHERE account_id IN (:ids)").param("ids", accountIds).query(this::row).list());
     }
 
-    public List<Profile> findByStatus(Status status) {
-        List<Profile> base = jdbc.sql(SELECT + " WHERE status = ? ORDER BY submitted_at NULLS LAST, account_id")
-                .param(status.name()).query(this::row).list();
-        return withDetails(base);
-    }
+    /** TODO: every profile waiting for a decision, sent for the first time or approved with NEW_ITEMS. The others are the statuses. */
+    public enum View { TODO, NEW_ITEMS, DRAFT, PENDING, APPROVED, REJECTED }
+    /** newItems: approved, with an edit, subject, video or piece of evidence still waiting for a decision. */
+    public record QueueRow(UUID accountId, String fullName, Status status, Instant submittedAt, List<SubjectLevel> subjects, boolean newItems) {}
+    public record QueuePage(List<QueueRow> items, int page, int size, long total) {}
 
-    /** Approved profiles with an edit, subject, video or piece of evidence still waiting for a decision. */
-    public List<Profile> findWithPendingItems() {
-        return withDetails(jdbc.sql(SELECT + """
-                 p WHERE status = 'APPROVED' AND (
-                    EXISTS (SELECT 1 FROM profile_revisions x WHERE x.account_id = p.account_id AND x.status = 'PENDING')
-                    OR EXISTS (SELECT 1 FROM tutor_subjects x WHERE x.account_id = p.account_id AND x.status = 'PENDING')
-                    OR EXISTS (SELECT 1 FROM tutor_videos x WHERE x.account_id = p.account_id AND x.status = 'PENDING')
-                    OR EXISTS (SELECT 1 FROM tutor_evidence x WHERE x.account_id = p.account_id AND x.status = 'PENDING'))
-                ORDER BY full_name, account_id""").query(this::row).list());
+    private static final String NEW_ITEMS = """
+            (p.status = 'APPROVED' AND (EXISTS (SELECT 1 FROM profile_revisions x WHERE x.account_id = p.account_id AND x.status = 'PENDING')
+                OR EXISTS (SELECT 1 FROM tutor_subjects x WHERE x.account_id = p.account_id AND x.status = 'PENDING')
+                OR EXISTS (SELECT 1 FROM tutor_videos x WHERE x.account_id = p.account_id AND x.status = 'PENDING')
+                OR EXISTS (SELECT 1 FROM tutor_evidence x WHERE x.account_id = p.account_id AND x.status = 'PENDING')))""";
+
+    /** For the admin: the longest waiting first, then approved ones by name. name: part of it, whatever the case. */
+    public QueuePage queue(View view, String name, int page, int size) {
+        String where = switch (view) {
+            case TODO -> "(p.status = 'PENDING' OR " + NEW_ITEMS + ")";
+            case NEW_ITEMS -> NEW_ITEMS;
+            default -> "p.status = '" + view.name() + "'";
+        } + " AND position(lower(:name) IN lower(p.full_name)) > 0 ";
+        List<QueueRow> rows = jdbc.sql("SELECT p.account_id, p.full_name, p.status, p.submitted_at, " + NEW_ITEMS + " FROM tutor_profiles p WHERE " + where + """
+                 ORDER BY p.status = 'APPROVED', CASE WHEN p.status <> 'APPROVED' THEN p.submitted_at END NULLS LAST, p.full_name, p.account_id
+                 LIMIT :size OFFSET :offset""").param("name", name).param("size", size).param("offset", (long) page * size)
+                .query((rs, n) -> new QueueRow(rs.getObject(1, UUID.class), rs.getString(2), Status.valueOf(rs.getString(3)),
+                        rs.getTimestamp(4) == null ? null : rs.getTimestamp(4).toInstant(), List.of(), rs.getBoolean(5))).list();
+        Map<UUID, List<SubjectLevel>> subjects = subjects(rows.stream().map(QueueRow::accountId).toList());
+        long total = jdbc.sql("SELECT count(*) FROM tutor_profiles p WHERE " + where).param("name", name).query(Long.class).single();
+        return new QueuePage(rows.stream().map(r -> new QueueRow(r.accountId(), r.fullName(), r.status(), r.submittedAt(),
+                subjects.getOrDefault(r.accountId(), List.of()), r.newItems())).toList(), page, size, total);
     }
 
     public List<Profile> withDetails(List<Profile> profiles) {
         List<UUID> ids = profiles.stream().map(Profile::accountId).toList();
         Map<UUID, List<SubjectLevel>> subjects = subjects(ids);
-        Map<UUID, List<String>> areas = areas(ids);
         return profiles.stream()
-                .map(p -> p.withDetails(subjects.getOrDefault(p.accountId(), List.of()), areas.getOrDefault(p.accountId(), List.of())))
+                .map(p -> p.withDetails(subjects.getOrDefault(p.accountId(), List.of())))
                 .toList();
     }
 
@@ -118,15 +135,6 @@ public class ProfileStore {
                         + " WHERE s.account_id IN (:ids) AND (s.status = 'APPROVED' OR p.status <> 'APPROVED') ORDER BY s.subject_code, s.level_code")
                 .param("ids", ids)
                 .query((rs, n) -> Map.entry(rs.getObject(1, UUID.class), new SubjectLevel(rs.getString(2), rs.getString(3))))
-                .list().stream()
-                .collect(Collectors.groupingBy(Map.Entry::getKey, Collectors.mapping(Map.Entry::getValue, Collectors.toList())));
-    }
-
-    Map<UUID, List<String>> areas(Collection<UUID> ids) {
-        if (ids.isEmpty()) return Map.of();
-        return jdbc.sql("SELECT account_id, area_code FROM tutor_areas WHERE account_id IN (:ids) ORDER BY area_code")
-                .param("ids", ids)
-                .query((rs, n) -> Map.entry(rs.getObject(1, UUID.class), rs.getString(2)))
                 .list().stream()
                 .collect(Collectors.groupingBy(Map.Entry::getKey, Collectors.mapping(Map.Entry::getValue, Collectors.toList())));
     }
@@ -162,13 +170,24 @@ public class ProfileStore {
     void saveSettings(UUID accountId, Settings s) {
         jdbc.sql("UPDATE tutor_profiles SET teaching_mode = ?, languages = ?, cover_preset = ?, updated_at = app_now() WHERE account_id = ?")
                 .params(s.teachingMode().name(), s.languages().stream().distinct().map(Enum::name).toArray(String[]::new), s.coverPreset(), accountId).update();
-        jdbc.sql("DELETE FROM tutor_areas WHERE account_id = ?").param(accountId).update();
-        s.areaCodes().stream().distinct().forEach(a -> jdbc.sql("INSERT INTO tutor_areas (account_id, area_code) VALUES (?, ?)")
-                .params(accountId, a).update());
+    }
+
+    Optional<TravelRange> travelRange(UUID accountId) {
+        return jdbc.sql("""
+                SELECT origin_lat AS lat, origin_lng AS lng, origin_ward AS ward, origin_province AS province, travel_radius_km AS radius_km
+                FROM tutor_profiles WHERE account_id = ? AND travel_radius_km IS NOT NULL""").param(accountId).query(TravelRange.class).optional();
+    }
+
+    /** False without a profile. Plans already sent keep the place they were agreed for. */
+    boolean saveTravelRange(UUID accountId, TravelRange r) {
+        return jdbc.sql("""
+                UPDATE tutor_profiles SET origin_lat = ?, origin_lng = ?, origin_ward = ?, origin_province = ?, travel_radius_km = ?,
+                    updated_at = app_now() WHERE account_id = ?""")
+                .params(r.lat(), r.lng(), r.ward(), r.province(), r.radiusKm(), accountId).update() > 0;
     }
 
     /** P12: approved, with a video learners may see. */
-    boolean isPublic(UUID accountId) {
+    public boolean isPublic(UUID accountId) {
         return jdbc.sql("SELECT EXISTS (SELECT 1 FROM tutor_profiles p JOIN tutor_videos v ON v.account_id = p.account_id WHERE p.account_id = ? AND p.status = 'APPROVED' AND "
                 + PUBLIC_VIDEO + ")").param(accountId).query(Boolean.class).single();
     }
@@ -258,11 +277,10 @@ public class ProfileStore {
     }
 
     /** Returns the codes in the request that do not exist in the catalog. */
-    public List<String> unknownCodes(List<SubjectLevel> subjects, List<String> areaCodes) {
+    public List<String> unknownCodes(List<SubjectLevel> subjects) {
         List<String> unknown = new java.util.ArrayList<>();
         unknown.addAll(missing("subjects", subjects.stream().map(SubjectLevel::subjectCode).toList()));
         unknown.addAll(missing("levels", subjects.stream().map(SubjectLevel::levelCode).toList()));
-        unknown.addAll(missing("areas", areaCodes));
         return unknown;
     }
 
@@ -284,7 +302,12 @@ public class ProfileStore {
         return new Profile(rs.getObject("account_id", UUID.class), content(rs), Mode.valueOf(rs.getString("teaching_mode")),
                 java.util.Arrays.stream((String[]) rs.getArray("languages").getArray()).map(Language::valueOf).toList(), rs.getString("cover_preset"), rs.getInt("rank"),
                 Status.valueOf(rs.getString("status")), rs.getString("reject_reason"),
-                instant(rs, "submitted_at"), instant(rs, "reviewed_at"), List.of(), List.of());
+                instant(rs, "submitted_at"), instant(rs, "reviewed_at"), List.of(), reach(rs));
+    }
+
+    private static Reach reach(java.sql.ResultSet rs) throws java.sql.SQLException {
+        Integer km = rs.getObject("travel_radius_km", Integer.class);
+        return km == null ? null : new Reach(rs.getString("origin_ward"), rs.getString("origin_province"), km);
     }
 
     static Content content(java.sql.ResultSet rs) throws java.sql.SQLException {

@@ -10,6 +10,7 @@ import { CLOSED_PLAN, MODE_LABEL, STARTED_PLAN } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtDate, fmtDateTime } from "@/lib/api";
 import type { Me, PlanContact, PlanDetail, PlanLearner } from "@/types/api";
+import { PlaceText } from "./session-place";
 import type { Role } from "./session-state";
 
 /** Why a request led to no period, and what can be done instead. */
@@ -26,8 +27,12 @@ export function Ended({ detail: { plan }, role }: { detail: PlanDetail; role: Ro
 }
 
 /** learner: what the one who studies wants, for the tutor only. */
-export function PlanInfo({ detail: { plan }, learner, role, base }: { detail: PlanDetail; learner?: PlanLearner | null; role: Role; base: string }) {
+export function PlanInfo({ detail: { plan, places }, learner, role, base, children }: { detail: PlanDetail; learner?: PlanLearner | null; role: Role; base: string; children?: React.ReactNode }) {
+  const place = places.find((p) => p.id === plan.placeId);
+  const deciding = role === "TUTOR" && plan.status === "REQUESTED";
   const rows: [string, React.ReactNode][] = [["Hình thức", MODE_LABEL[plan.mode]]];
+  if (place) rows.push(["Địa điểm", <PlaceText key="p" place={place} />]);
+  else if (plan.mode === "OFFLINE") rows.push(["Địa điểm", <span key="p" className="text-warning">Chưa có</span>]);
   if (learner?.goal) rows.push(["Mục tiêu", learner.goal]);
   if (learner?.area) rows.push(["Khu vực", learner.area]);
   if (plan.note) rows.push(["Lời nhắn", plan.note]);
@@ -46,6 +51,9 @@ export function PlanInfo({ detail: { plan }, learner, role, base }: { detail: Pl
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5">
           {rows.map(([name, value]) => <div key={name} className="contents"><dt className="text-muted-foreground">{name}</dt><dd className="break-words">{value}</dd></div>)}
         </dl>
+        {deciding && place?.within === false && <p className="font-medium text-warning">Địa điểm này nằm ngoài phạm vi dạy bạn đang khai. Hãy cân nhắc trước khi nhận.</p>}
+        {deciding && place && !place.address && <p className="text-muted-foreground">Địa chỉ đầy đủ hiện sau khi học viên thanh toán.</p>}
+        {children}
         {plan.status === "HET_KY_CON_NGHIA_VU" && <p className="text-destructive">Còn buổi tạm khóa, chờ xếp bù hoặc đang có vụ việc; kỳ chưa đóng.</p>}
       </CardContent>
     </Card>

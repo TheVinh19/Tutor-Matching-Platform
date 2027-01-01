@@ -29,7 +29,7 @@ Hệ thống nhắc gia hạn 14 ngày trước khi kỳ kết thúc. Bạn gử
 Tự hủy sát giờ hoặc vắng mặt đã xác minh được tính là một vi phạm. Vi phạm thứ 3 trong 90 ngày sẽ khóa đặt đơn mới 30 ngày; các kỳ đã trả vẫn học bình thường. Nếu thấy không đúng, bạn có thể kháng nghị để admin xem lại.
 
 ## POL-CASE | Có tranh chấp với gia sư thì xử lý ra sao? | tranh chấp, khiếu nại, vụ việc, bằng chứng, kháng nghị, phản ánh
-Vụ việc của một buổi học mở khi có tranh chấp hoặc báo vắng bị phản đối. Hai bên nộp bằng chứng trong 72 giờ. Nhân viên CSKH tiếp nhận, liên hệ hai bên và đề xuất; admin là người kết luận. Không đồng ý kết luận thì có thể kháng nghị.
+Vụ việc của một buổi học mở khi có tranh chấp hoặc báo vắng bị phản đối. Hai bên nộp bằng chứng ngay trong vụ việc: ghi chú, ảnh, PDF hoặc đường dẫn video. Gia sư có 72 giờ, tính từ lúc thông báo đã gửi tới được gia sư. Nhân viên CSKH tiếp nhận, liên hệ hai bên và đề xuất; admin là người kết luận. Không đồng ý kết luận thì có thể kháng nghị.
 
 ## POL-RANK | Hạng gia sư được tính thế nào? | hạng, exp, điểm kinh nghiệm, lên hạng, xếp hạng gia sư
 Hạng của gia sư dựa trên EXP tích lũy từ các buổi học hoàn thành và nhận xét của học viên. Hồ sơ mới vào Hạng 1, hoặc Hạng 2 nếu có đủ minh chứng bằng cấp và kinh nghiệm từ 1 năm. Admin xét lên Hạng khi gia sư đủ điều kiện.
@@ -47,13 +47,19 @@ Trợ lý trả lời câu hỏi về quy định và cách dùng hệ thống, 
 Khi gia sư đã gửi kế hoạch, mở kế hoạch đó và bấm thanh toán. Hóa đơn có hiệu lực 10 phút và có số tiền cố định; hết hạn thì tạo hóa đơn mới. Tiền chuyển sai số, chuyển trễ hoặc chuyển hai lần được hoàn lại toàn bộ. Lumi giữ học phí và chỉ chi cho gia sư sau khi buổi học được xác nhận.
 
 ## POL-REFUND | Khi nào được hoàn tiền và tiền về đâu? | hoàn tiền, trả lại tiền, hoàn học phí, nhận lại tiền, tiền hoàn
-Buổi bị hủy do gia sư, hoặc admin kết luận gia sư có lỗi, thì học viên được hoàn tiền buổi đó. Tiền chuyển sai số, chuyển trễ hoặc trả trùng cũng được hoàn. Tiền về tài khoản ngân hàng hoặc PayPal bạn đã khai; chưa khai thì về giao dịch gốc.
+Buổi bị hủy do gia sư, hoặc admin kết luận gia sư có lỗi, thì học viên được hoàn tiền buổi đó. Buổi thiếu giờ do gia sư mà không được bù thì được hoàn phần thời gian thiếu. Tiền chuyển sai số, chuyển trễ hoặc trả trùng cũng được hoàn. Tiền về tài khoản ngân hàng hoặc PayPal bạn đã khai; chưa khai thì về giao dịch gốc.
 
 ## POL-PENALTY | Hủy sát giờ bị phạt bao nhiêu? | phạt, tiền phạt, đóng phạt, phí hủy, sát giờ, hủy muộn
 Học viên hủy khi còn dưới 12 giờ, hủy một buổi từ lần thứ 3 hoặc vắng mặt đã xác nhận thì buổi học bị khóa. Đóng phạt 50% học phí buổi đó trong 7 ngày để được xếp lịch bù. Không đóng hoặc bỏ buổi thì mất buổi và gia sư vẫn được trả.
 
 ## POL-CONFIRM | Xác nhận buổi học đã dạy xong thế nào? | xác nhận buổi học, nghiệm thu, đã dạy, phản đối, tự xác nhận
-Sau buổi học, gia sư báo đã dạy và học viên có 24 giờ để xác nhận hoặc phản đối kèm lý do. Quá 24 giờ không phản hồi thì buổi học tự được xác nhận. Phản đối thì mở vụ việc để hai bên nộp bằng chứng.
+Sau buổi học, gia sư báo đã dạy kèm báo cáo buổi học. Học viên có 24 giờ để xác nhận hoặc phản đối kèm lý do, tính từ lúc thông báo đã gửi tới được học viên. Quá hạn không phản hồi thì buổi học tự được xác nhận. Nếu thiếu báo cáo hoặc giờ dạy bất thường thì admin kiểm tra trước, buổi học không tự được xác nhận. Phản đối thì mở vụ việc để hai bên nộp bằng chứng.
+
+## POL-SHORT | Buổi học thiếu giờ thì xử lý thế nào? | thiếu giờ, thiếu phút, nghỉ sớm, dạy bù giờ, dạy không đủ giờ, báo cáo buổi học
+Báo cáo buổi học ghi giờ bắt đầu, giờ kết thúc và nội dung đã dạy. Nếu dạy thiếu giờ, gia sư có thể hẹn dạy bù số phút thiếu ở buổi sau và học viên đồng ý. Không hẹn bù hoặc không bù đủ thì học viên bấm yêu cầu kiểm tra trong báo cáo; admin kết luận gia sư dạy thiếu thì học viên được hoàn phần thời gian thiếu.
+
+## POL-PLACE | Địa điểm học trực tiếp chọn và đổi thế nào? | địa điểm, địa chỉ, học trực tiếp, học tại nhà, bán kính, đổi địa điểm, chuyển nhà
+Học trực tiếp thì bạn ghim địa điểm khi đặt lịch, trong khoảng cách gia sư nhận dạy. Trước khi chốt lịch gia sư chỉ thấy phường và tỉnh; chốt xong mới thấy địa chỉ đầy đủ. Muốn đổi nơi học, gửi đề nghị đổi địa điểm trong trang kỳ học để gia sư đồng ý; chỉ áp dụng cho buổi chưa học. Sai địa chỉ hoặc nơi học không an toàn thì bấm Báo vấn đề địa điểm trên thẻ buổi học.
 
 ## POL-PAYOUT | Gia sư nhận tiền dạy khi nào? | chi trả, nhận tiền, nhận lương, tiền dạy, thu nhập, ngày chi, rút tiền, phí hệ thống
 Lumi chốt sổ lúc 23:59 ngày 8 và chi vào ngày 10 hằng tháng cho các buổi dạy trước tháng đó, đã xác nhận được ít nhất 72 giờ và không có vụ việc. Số tiền đã trừ phí hệ thống. Gia sư khai tài khoản nhận tiền và xem từng khoản ở trang Thu nhập.

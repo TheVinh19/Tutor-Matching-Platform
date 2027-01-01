@@ -32,7 +32,7 @@ class SecurityConfigTest {
     static final String SECRET = "test-secret-test-secret-test-secret-123";
     @SpringBootConfiguration
     @EnableAutoConfiguration
-    @Import({SecurityConfig.class, EmailController.class})
+    @Import({SecurityConfig.class, EmailController.class, vn.giasu.notification.email.Mail.class})
     static class TestApp {}
     @Autowired WebApplicationContext context;
     @MockitoBean JavaMailSender mailSender;

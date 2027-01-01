@@ -45,12 +45,13 @@ class ReviewController {
     /** Public: no learner id; the reply is shown under the review. */
     record ReviewView(UUID id, UUID planId, String content, OffsetDateTime createdAt, String reply, OffsetDateTime repliedAt) {}
     record Moderation(String action, String reason, UUID actorId, OffsetDateTime createdAt) {}
-    record FullReview(UUID id, UUID planId, UUID tutorId, UUID learnerId, String content, boolean hidden, OffsetDateTime createdAt,
+    /** excluded: of a period that counts for nothing (P13), so not public. */
+    record FullReview(UUID id, UUID planId, UUID tutorId, UUID learnerId, String content, boolean hidden, boolean excluded, OffsetDateTime createdAt,
                       String reply, OffsetDateTime repliedAt, String reportReason, OffsetDateTime reportedAt) {}
 
     private static final String PUBLIC = "SELECT id, plan_id, content, created_at, reply, replied_at FROM reviews";
     private static final String FULL = """
-            SELECT id, plan_id, tutor_id, learner_id, content, hidden, created_at, reply, replied_at, report_reason, reported_at FROM reviews""";
+            SELECT id, plan_id, tutor_id, learner_id, content, hidden, excluded, created_at, reply, replied_at, report_reason, reported_at FROM reviews""";
 
     private final JdbcClient jdbc;
     private final BookingClient booking;
@@ -74,6 +75,7 @@ class ReviewController {
         if (!REVIEWABLE.contains(plan.status()) || plan.closedAt() == null) {
             throw new ApiException(HttpStatus.CONFLICT, "REVIEW_NOT_ALLOWED", "Kỳ học chưa hoàn tất nghĩa vụ");
         }
+        if (!plan.reviewsOpen()) throw new ApiException(HttpStatus.CONFLICT, "REVIEW_NOT_ALLOWED", "Kỳ học có buổi đã hoàn toàn bộ hoặc là kỳ thử nên không mở nhận xét");
         if (AppTime.instant().isAfter(plan.closedAt().plus(REVIEW_WINDOW))) {
             throw new ApiException(HttpStatus.CONFLICT, "REVIEW_WINDOW_CLOSED", "Đã quá 14 ngày kể từ khi kỳ học đóng");
         }
@@ -90,7 +92,7 @@ class ReviewController {
     // shortcut: latest 50 only, add paging when a tutor has more.
     @GetMapping("/api/v1/tutors/{tutorId}/reviews")
     List<ReviewView> list(@PathVariable UUID tutorId) {
-        return jdbc.sql(PUBLIC + " WHERE tutor_id = ? AND NOT hidden ORDER BY created_at DESC LIMIT 50").param(tutorId).query(ReviewView.class).list();
+        return jdbc.sql(PUBLIC + " WHERE tutor_id = ? AND NOT hidden AND NOT excluded ORDER BY created_at DESC LIMIT 50").param(tutorId).query(ReviewView.class).list();
     }
 
     @GetMapping("/api/v1/tutors/me/reviews")

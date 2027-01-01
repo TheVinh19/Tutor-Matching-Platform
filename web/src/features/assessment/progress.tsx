@@ -3,7 +3,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { Minus, TrendingDown, TrendingUp, TriangleAlert } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Empty, ErrorBox, PageTitle, Skeleton } from "@/components/common";
+import { Empty, ErrorBox, Loading, PageTitle, Skeleton } from "@/components/common";
 import { EXAM_KIND, TREND } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { fmtDate, fmtScore } from "@/lib/api";
@@ -32,7 +32,7 @@ export function Progress({ planId, base }: { planId: string; base: "/learner" | 
       <PageTitle title={done[0] ? `Tiến bộ ${subject(done[0].exam.subjectCode)} ${level(done[0].exam.levelCode)}` : "Tiến bộ"}
         description={chained ? `Gồm bài của ${book!.planChain.length} kỳ nối tiếp (gia hạn).` : undefined} />
       {error ? <ErrorBox error={error} onRetry={() => void reload()} />
-        : !book ? <p role="status" className="text-sm text-muted-foreground">Đang tải…</p>
+        : !book ? <Loading className="h-64" />
           : done.length < 1 ? <Empty>Chưa có bài nào được nộp. Kết quả hiện ở đây sau bài đầu tiên.</Empty> : (
             <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
               <fieldset className="grid gap-2 text-sm">

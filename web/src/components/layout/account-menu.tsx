@@ -7,13 +7,14 @@ import { ROLE_LABEL } from "@/components/layout/nav-config";
 import { Avatar } from "@/components/avatar";
 import { useSignOut } from "@/components/layout/sign-out";
 import { avatarOf, useMe } from "@/features/identity/use-me";
+import { claimStudyPlace } from "@/features/places/study-place";
 import { setPageAccount } from "@/lib/api";
 import { HOME_BY_ROLE, type Session } from "@/lib/session";
 
 const item = "flex cursor-default items-center gap-2 rounded-lg px-3 py-2 text-sm text-heading outline-none data-highlighted:bg-muted";
 
 export function AccountMenu({ accountId, email: login, role }: Pick<Session, "accountId" | "email" | "role">) {
-  useEffect(() => setPageAccount(accountId), [accountId]); // before useMe, whose first request already says it
+  useEffect(() => { setPageAccount(accountId); claimStudyPlace(accountId); }, [accountId]); // before useMe, whose first request already says it
   const { me } = useMe();
   const email = me?.email ?? login; // the session carries the login name, which is the username when there is one
   const name = me?.fullName ?? email;

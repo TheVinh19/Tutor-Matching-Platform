@@ -13,6 +13,9 @@ import tools.jackson.databind.json.JsonMapper;
  * its event are saved together or not at all, and a crash only delays the event. Consumers must ignore repeats (ProcessedEvents).
  */
 public class Outbox {
+    /** Notices for people: any service asks for one, notification-service stores and delivers it. */
+    public static final String NOTICES = "notification.requests";
+
     private final JdbcClient jdbc;
     private final JsonMapper json;
 
@@ -30,6 +33,21 @@ public class Outbox {
         event.put("payload", payload);
         jdbc.sql("INSERT INTO outbox (id, topic, event_key, body) VALUES (?, ?, ?, ?)")
                 .params(id, topic, key, json.writeValueAsString(event)).update();
+    }
+
+    /**
+     * Asks for a notice in the caller's transaction: rolled back with it, and kept until notification-service is up. The event type is the
+     * notice's type. id names this one request, whatever number of times it is delivered. refType and refId: the page it opens, may be null.
+     */
+    public void notice(UUID id, UUID recipientId, String type, String title, String body, String refType, UUID refId) {
+        Map<String, Object> notice = new LinkedHashMap<>();
+        notice.put("noticeId", id);
+        notice.put("recipientId", recipientId);
+        notice.put("title", title);
+        notice.put("body", body);
+        notice.put("refType", refType);
+        notice.put("refId", refId);
+        add(NOTICES, recipientId.toString(), type, notice);
     }
 
     /**

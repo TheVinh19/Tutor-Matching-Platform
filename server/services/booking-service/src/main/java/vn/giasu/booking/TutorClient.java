@@ -15,6 +15,7 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import vn.giasu.common.security.InternalClients;
 import vn.giasu.common.web.ApiException;
+import vn.giasu.common.web.Place;
 
 /** Reads tutor names and approval state from tutor-service: only APPROVED tutors may open slots or receive requests (GS01). */
 @Component
@@ -26,6 +27,10 @@ public class TutorClient {
 
     /** avatarUrl: null unless the picture is public. */
     public record Card(UUID accountId, String fullName, String avatarUrl) {}
+
+    /** From the tutor to a place, in a straight line. set: they said how far they go; else the rest is null. Never says where the tutor is. */
+    public record Travel(boolean set, Boolean within, Integer km) {}
+    private record Point(double lat, double lng) {}
 
     private final RestClient client;
     /** For names a page can do without. */
@@ -40,6 +45,24 @@ public class TutorClient {
     public Map<UUID, Card> cards(Collection<UUID> tutorIds) {
         return Lookups.all(tutorIds, ids -> Arrays.stream(quick.get().uri("/api/v1/tutors/internal/cards?ids={ids}", ids).retrieve().body(Card[].class))
                 .collect(Collectors.toMap(Card::accountId, c -> c)));
+    }
+
+    /** The place goes in the body, so that no log has it. */
+    public Travel travel(UUID tutorId, Place place) {
+        try {
+            return client.post().uri("/api/v1/tutors/internal/{id}/travel", tutorId).body(new Point(place.lat(), place.lng())).retrieve().body(Travel.class);
+        } catch (RestClientException e) {
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "TUTOR_SERVICE_UNAVAILABLE", "Dịch vụ hồ sơ gia sư tạm thời không phản hồi");
+        }
+    }
+
+    /** The same for a page that can do without: null when tutor-service does not answer. */
+    public Travel travelNow(UUID tutorId, Place place) {
+        try {
+            return quick.post().uri("/api/v1/tutors/internal/{id}/travel", tutorId).body(new Point(place.lat(), place.lng())).retrieve().body(Travel.class);
+        } catch (RestClientException e) {
+            return null;
+        }
     }
 
     /** Returns the tutor profile if approved, otherwise throws 409 TUTOR_NOT_APPROVED. */

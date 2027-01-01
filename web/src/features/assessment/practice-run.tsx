@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { ErrorBox, ReasonAction, useAction } from "@/components/common";
+import { ErrorBox, Loading, ReasonAction, useAction } from "@/components/common";
 import { MathText } from "@/components/math-text";
 import { DIFFICULTY_LABEL, PRACTICE_MODE } from "@/config/labels";
 import { AiClosed } from "@/features/ai/ai-closed";
@@ -44,7 +44,7 @@ export function PracticeRun({ id }: { id: string }) {
 
   const back = <Link href="/learner/practice" className="max-md:tap mb-4 inline-block text-sm text-primary hover:underline">← Tự luyện</Link>;
   if (!view) {
-    if (!loaded.error) return <>{back}<p role="status" className="text-sm text-muted-foreground">Đang tải…</p></>;
+    if (!loaded.error) return <>{back}<Loading className="h-64" /></>;
     return (
       <>
         {back}

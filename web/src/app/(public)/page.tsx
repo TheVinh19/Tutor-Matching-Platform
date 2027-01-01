@@ -1,15 +1,13 @@
 import Link from "next/link";
-import { CalendarCheck, GraduationCap, Search, TrendingUp } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { HomeTop } from "@/features/home/home-top";
 import { SectionHeading } from "@/features/home/section-heading";
 import { getSession } from "@/lib/server-session";
-import { cn } from "@/lib/utils";
 
 const STEPS = [
-  { icon: Search, title: "Tìm đúng gia sư", text: "Lọc theo môn, cấp học, Hạng, hình thức, vị trí và lịch rảnh. Chỉ gia sư được admin duyệt mới xuất hiện." },
-  { icon: CalendarCheck, title: "Gửi yêu cầu, nhận kế hoạch", text: "Ca 120 phút, hệ thống tự kiểm tra trùng lịch và giữ chỗ 24 giờ trong lúc gia sư lập kế hoạch." },
-  { icon: TrendingUp, title: "Học và theo dõi tiến bộ", text: "Xác nhận từng buổi, làm bài kiểm tra và xem bảng điểm ngay trên kế hoạch học." },
+  ["Tìm gia sư", "Lọc theo môn, cấp học, hình thức và lịch rảnh."],
+  ["Chọn buổi, gửi yêu cầu", "Gửi chưa phải trả tiền. Gia sư nhận thì Lumi giữ lịch tối đa 24 giờ để bạn thanh toán."],
+  ["Học và theo dõi", "Xác nhận từng buổi 120 phút, làm bài kiểm tra và xem điểm của mình."],
 ];
 
 export default async function Home() {
@@ -17,35 +15,26 @@ export default async function Home() {
   return (
     <div className="pb-20">
       <HomeTop />
-      <section className="mx-auto max-w-6xl px-4 pt-20">
-        <SectionHeading eyebrow="Cách hoạt động" title="Học với Lumi trong 3 bước" />
-        <ol className="relative mt-10 grid gap-6 md:grid-cols-3">
-          <span aria-hidden className="absolute top-8 right-[16%] left-[16%] hidden border-t-2 border-dashed border-primary/30 md:block" />
-          {STEPS.map(({ icon: Icon, title, text }, i) => (
-            <li key={title} className="relative rounded-2xl border bg-card p-6 text-center">
-              <span className="relative mx-auto flex size-16 items-center justify-center rounded-2xl bg-accent text-primary">
-                <Icon className="size-7" aria-hidden />
-                <span className="absolute -top-2 -right-2 flex size-7 items-center justify-center rounded-full bg-primary text-xs font-bold text-white">{i + 1}</span>
-              </span>
-              <h3 className="mt-5 text-lg font-bold text-heading">{title}</h3>
-              <p className="mt-2 text-sm text-muted-foreground">{text}</p>
+      <section className="mx-auto grid max-w-6xl gap-8 px-4 pt-16 lg:grid-cols-[1fr_1.6fr]">
+        <SectionHeading title="Học với Lumi" />
+        <ol className="divide-y border-y">
+          {STEPS.map(([title, text], i) => (
+            <li key={title} className="grid grid-cols-[2rem_1fr] gap-x-3 py-4 sm:grid-cols-[2rem_13rem_1fr]">
+              <span aria-hidden className="font-serif text-xl leading-6 font-semibold text-primary">{i + 1}</span>
+              <h3 className="font-semibold text-heading">{title}</h3>
+              <p className="col-start-2 text-sm text-muted-foreground sm:col-start-3 sm:leading-6">{text}</p>
             </li>
           ))}
         </ol>
       </section>
       {!session && (
-        <section className="mx-auto max-w-6xl px-4 pt-20">
-          <div className="relative flex flex-wrap items-center justify-between gap-6 overflow-hidden rounded-2xl bg-navy px-8 py-12 text-white">
-            <span aria-hidden className="absolute -top-20 -right-16 size-64 rounded-full bg-white/5" />
-            <span aria-hidden className="absolute -bottom-16 left-1/3 size-40 rounded-full border-8 border-highlight/30" />
-            <div className="relative flex items-center gap-5">
-              <span className="hidden size-16 shrink-0 items-center justify-center rounded-2xl bg-white/10 text-highlight sm:flex"><GraduationCap className="size-8" aria-hidden /></span>
-              <div>
-                <h2 className="text-2xl font-bold">Bạn muốn dạy kèm cùng Lumi?</h2>
-                <p className="mt-2 text-white/80">Khai hồ sơ, chờ duyệt rồi nhận học sinh.</p>
-              </div>
+        <section className="mx-auto max-w-6xl px-4 pt-16">
+          <div className="flex flex-wrap items-center justify-between gap-6 rounded-2xl bg-navy px-6 py-10 text-white sm:px-10">
+            <div>
+              <h2 className="font-serif text-3xl font-semibold">Bạn muốn dạy kèm cùng Lumi?</h2>
+              <p className="mt-2 text-white/80">Khai hồ sơ, chờ duyệt rồi nhận học viên.</p>
             </div>
-            <Link href="/register?role=TUTOR" className={cn(buttonVariants({ size: "lg" }), "relative bg-white text-primary hover:bg-white/90")}>Trở thành gia sư</Link>
+            <Link href="/register?role=TUTOR" className={buttonVariants({ size: "lg", className: "h-auto min-h-10 max-w-full bg-white py-1.5 text-center whitespace-normal text-primary hover:bg-white/90" })}>Trở thành gia sư</Link>
           </div>
         </section>
       )}

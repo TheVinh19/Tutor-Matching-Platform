@@ -7,11 +7,8 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.mail.MailException;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -27,24 +24,15 @@ public class EmailController {
             @NotBlank @Size(max = 200) @Pattern(regexp = "[^\\r\\n]+") String subject,
             @NotBlank @Size(max = 4000) String body) {}
 
-    private final JavaMailSender mailSender;
-    private final String from;
+    private final Mail mail;
 
-    EmailController(JavaMailSender mailSender, @Value("${MAIL_FROM:no-reply@giasu.local}") String from) {
-        this.mailSender = mailSender;
-        this.from = from;
-    }
+    EmailController(Mail mail) { this.mail = mail; }
 
     @PostMapping("/api/v1/notifications/internal/email")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void send(@Valid @RequestBody EmailRequest request) {
-        var message = new SimpleMailMessage();
-        message.setFrom(from);
-        message.setTo(request.to());
-        message.setSubject(request.subject());
-        message.setText(request.body());
         try {
-            mailSender.send(message);
+            mail.send(request.to(), request.subject(), request.body());
         } catch (MailException ex) {
             log.warn("SMTP server did not take the email ({})", ex.getClass().getSimpleName());
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "EMAIL_UNAVAILABLE", "Không thể gửi email");

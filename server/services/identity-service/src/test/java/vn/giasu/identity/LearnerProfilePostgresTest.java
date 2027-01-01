@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -61,6 +62,7 @@ class LearnerProfilePostgresTest {
                 .addFilters(context.getBean("springSecurityFilterChain", jakarta.servlet.Filter.class)).build();
         jdbc.update("DELETE FROM learner_profiles");
         jdbc.update("DELETE FROM account_photos");
+        jdbc.update("DELETE FROM saved_addresses");
         jdbc.update("UPDATE accounts SET full_name = NULL, birth_date = NULL");
     }
 
@@ -99,6 +101,18 @@ class LearnerProfilePostgresTest {
 
         // Studying oneself: the child's name does not stay behind.
         learner(save("{\"learnerKind\":\"SELF\",\"studentName\":\"An\",\"goal\":\" \"}")).andExpect(jsonPath("$.studentName").doesNotExist()).andExpect(jsonPath("$.goal").doesNotExist());
+    }
+
+    /** P13: who shares a phone number, never the number. */
+    @Test
+    void sharedPhonesNameTheAccountsOnly() throws Exception {
+        String ids = "{\"ids\":[\"" + TUTOR + "\",\"" + LEARNER + "\",\"" + OTHER + "\"]}";
+        jdbc.update("UPDATE accounts SET phone = CASE WHEN id = ? THEN NULL ELSE '0922222222' END WHERE id IN (?, ?, ?)", OTHER, TUTOR, LEARNER, OTHER);
+        String found = as(UUID.randomUUID(), "SERVICE", post(API + "/internal/accounts/shared-phones").contentType(MediaType.APPLICATION_JSON).content(ids))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].length()").value(2)).andReturn().getResponse().getContentAsString();
+        assertThat(found).contains(TUTOR.toString(), LEARNER.toString()).doesNotContain("0922");
+        as(UUID.randomUUID(), "ADMIN", post(API + "/internal/accounts/shared-phones").contentType(MediaType.APPLICATION_JSON).content(ids)).andExpect(status().isForbidden());
+        jdbc.update("UPDATE accounts SET phone = NULL");
     }
 
     @Test
@@ -148,7 +162,7 @@ class LearnerProfilePostgresTest {
         learner(save("{\"learnerKind\":\"SELF\",\"grade\":12,\"school\":\" THPT Cầu Giấy \",\"hobbies\":\"Cờ vua\",\"area\":\"Cầu Giấy, Hà Nội\"}"))
                 .andExpect(jsonPath("$.headline").value("Ôn thi khối A01")).andExpect(jsonPath("$.school").value("THPT Cầu Giấy")).andExpect(jsonPath("$.hobbies").value("Cờ vua"));
 
-        for (String path : new String[] {"/learner-snapshot", "/contact", "/support-view"}) {
+        for (String path : new String[] {"/learner-snapshot", "/contact", "/email", "/support-view"}) {
             String seen = service("/" + LEARNER + path).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
             assertThat(seen).doesNotContain("2009", "THPT", "Cờ vua", "A01");
         }
@@ -199,5 +213,40 @@ class LearnerProfilePostgresTest {
         settings.target("latest").load().migrate();
         assertThat(jdbc.queryForMap("SELECT * FROM upgrade.accounts WHERE id = ?", id)).containsAllEntriesOf(before);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM upgrade.learner_profiles", Long.class)).isZero();
+    }
+
+    static final String BOOK = API + "/me/addresses";
+    static MockHttpServletRequestBuilder address(MockHttpServletRequestBuilder request, String name, double lat, boolean makeDefault) {
+        return request.contentType(MediaType.APPLICATION_JSON).content("""
+                {"name":"%s","place":{"line":" 144 Xuân Thủy ","detail":null,"ward":"Cầu Giấy","province":"Hà Nội","lat":%s,"lng":105.78},"makeDefault":%s}""".formatted(name, lat, makeDefault));
+    }
+    static String idOf(ResultActions book, int n) throws Exception { return JsonPath.read(book.andReturn().getResponse().getContentAsString(), "$[" + n + "].id"); }
+
+    @Test
+    void theAddressBookAlwaysHasOneDefault() throws Exception {
+        learner(get(BOOK)).andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+        String home = idOf(learner(address(post(BOOK), "Nhà", 21.03, false)).andExpect(status().isCreated())
+                .andExpect(jsonPath("$[0].isDefault").value(true)).andExpect(jsonPath("$[0].place.line").value("144 Xuân Thủy")).andExpect(jsonPath("$[0].place.detail").value("")), 0);
+        String gran = idOf(learner(address(post(BOOK), "Nhà bà", 21.05, true)).andExpect(jsonPath("$[0].name").value("Nhà bà"))
+                .andExpect(jsonPath("$[1].isDefault").value(false)), 0);
+        // Saying no to "default" on the default one keeps it: there always is one.
+        learner(address(put(BOOK + "/" + gran), "Nhà ngoại", 21.05, false)).andExpect(status().isOk()).andExpect(jsonPath("$[0].name").value("Nhà ngoại")).andExpect(jsonPath("$[0].isDefault").value(true));
+        learner(delete(BOOK + "/" + gran)).andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].id").value(home)).andExpect(jsonPath("$[0].isDefault").value(true));
+        learner(delete(BOOK + "/" + gran)).andExpect(status().isOk());
+    }
+
+    @Test
+    void theAddressBookIsOnlyForItsOwnerAndOnlyForPlacesLumiReaches() throws Exception {
+        String home = idOf(learner(address(post(BOOK), "Nhà", 21.03, true)), 0);
+        as(OTHER, "LEARNER", get(BOOK)).andExpect(jsonPath("$").isEmpty());
+        as(OTHER, "LEARNER", address(put(BOOK + "/" + home), "Của tôi", 21.03, true)).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("ADDRESS_NOT_FOUND"));
+        as(OTHER, "LEARNER", delete(BOOK + "/" + home)).andExpect(status().isOk());
+        for (String role : new String[] {"TUTOR", "SUPPORT", "ADMIN", "SERVICE"}) as(LEARNER, role, get(BOOK)).andExpect(status().isForbidden());
+        learner(address(post(BOOK), "Tokyo", 35.6, false)).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+        learner(address(post(BOOK), " ", 21.03, false)).andExpect(status().isBadRequest());
+        learner(get(BOOK)).andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].name").value("Nhà"));
+        for (int i = 2; i <= 10; i++) learner(address(post(BOOK), "Nơi " + i, 21.03, false)).andExpect(status().isCreated());
+        learner(address(post(BOOK), "Nơi 11", 21.03, true)).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("TOO_MANY_ADDRESSES"));
+        learner(get(BOOK)).andExpect(jsonPath("$.length()").value(10)).andExpect(jsonPath("$[0].name").value("Nhà"));
     }
 }

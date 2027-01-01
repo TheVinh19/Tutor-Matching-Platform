@@ -8,8 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
-import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -36,6 +34,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -53,6 +52,7 @@ import org.springframework.web.context.WebApplicationContext;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import vn.giasu.booking.deadlines.NoticeResults;
 import vn.giasu.booking.plans.PlanPayments;
 import vn.giasu.common.events.ProcessedEvents;
 import vn.giasu.common.security.JwtIssuer;
@@ -75,6 +75,7 @@ class MakeupPostgresTest {
     @Autowired DemoJob jobs;
     @Autowired PlanPayments payments;
     @Autowired ProcessedEvents processed;
+    @Autowired NoticeResults notices;
     @MockitoBean TutorClient tutors;
     @MockitoBean Notifier notifier;
     @MockitoBean IdentityClient identity;
@@ -177,9 +178,10 @@ class MakeupPostgresTest {
 
     void teach(UUID session, boolean confirm) throws Exception {
         jdbc.sql("""
-                UPDATE sessions SET status = 'IN_PROGRESS', start_at = app_now() - interval '3 hours', started_at = app_now() - interval '3 hours',
+                UPDATE sessions SET report_required = false, status = 'IN_PROGRESS', start_at = app_now() - interval '3 hours', started_at = app_now() - interval '3 hours',
                     end_at = app_now() - interval '1 hour', block_until = app_now() WHERE id = ?""").param(session).update();
         tutor("/complete", session, null).andExpect(status().isOk());
+        NoticeEvents.delivered(jdbc, notices, session, AppTime.instant());
         if (confirm) learner("/confirm", session, null).andExpect(jsonPath("$.status").value("CONFIRMED"));
         // Out of the way of the next one taught in the same test.
         jdbc.sql("""
@@ -193,7 +195,9 @@ class MakeupPostgresTest {
         startsIn(session, "-20 minutes");
         tutor("/start", session, null).andExpect(status().isOk());
         jdbc.sql("UPDATE sessions SET started_at = start_at WHERE id = ?").param(session).update();
-        tutor("/learner-absent", session, "{\"reason\":\"Gọi 2 lần không nghe\"}").andExpect(jsonPath("$.status").value("LEARNER_ABSENT_PENDING"));
+        tutor("/learner-absent", session, "{\"reason\":\"Gọi 2 lần không nghe\",\"contactChannel\":\"PHONE\",\"contactedAt\":\"" + AppTime.instant() + "\"}")
+                .andExpect(jsonPath("$.status").value("LEARNER_ABSENT_PENDING"));
+        NoticeEvents.delivered(jdbc, notices, session, AppTime.instant());
     }
 
     void cancelLate(UUID session) throws Exception {
@@ -207,7 +211,9 @@ class MakeupPostgresTest {
                 .andExpect(status().isOk());
     }
 
+    /** The tutor knows of the case before it is decided. */
     ResultActions decide(UUID caseId, String outcome) throws Exception {
+        NoticeEvents.delivered(jdbc, notices, caseId, AppTime.instant());
         return call(post("/api/v1/bookings/admin/cases/" + caseId + "/decide"), admin, "ADMIN", "{\"outcome\":\"" + outcome + "\",\"reason\":\"Đã đối chiếu\"}")
                 .andExpect(status().isOk());
     }
@@ -243,7 +249,30 @@ class MakeupPostgresTest {
     /** With or without a retry callback. */
     void told(UUID who, String type, UUID session, int times) {
         assertEquals(times, mockingDetails(notifier).getInvocations().stream().filter(i -> i.getMethod().getName().equals("send"))
-                .map(i -> i.getArguments()).filter(a -> who.equals(a[0]) && type.equals(a[1]) && "SESSION".equals(a[4]) && session.equals(a[5])).count());
+                .map(i -> i.getArguments()).map(a -> a.length == 7 ? java.util.Arrays.copyOfRange(a, 1, 7) : a).filter(a -> who.equals(a[0]) && type.equals(a[1]) && "SESSION".equals(a[4]) && session.equals(a[5])).count());
+    }
+
+    /** A waiting request has no deadline of its own; the 12 hours before the first lesson end both the tutor's answer and the hold. */
+    @Test
+    void theTwelveHoursBeforeTheFirstLessonEndTheAnswerAndTheHold() throws Exception {
+        call(post("/api/v1/bookings/availability"), tutor, "TUTOR", "{\"dayOfWeek\":1,\"startTime\":\"08:00\",\"endTime\":\"12:00\",\"mode\":\"FLEX\",\"effectiveFrom\":\""
+                + Schedule.today() + "\"}").andExpect(status().isCreated());
+        UUID plan = UUID.fromString(JsonPath.read(call(post("/api/v1/bookings/plans"), learner, "LEARNER", """
+                {"tutorId":"%s","subjectCode":"TOAN","levelCode":"THPT","mode":"ONLINE"}""".formatted(tutor)).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString(), "$.plan.id"));
+        String url = "/api/v1/bookings/plans/" + plan;
+        String slots = "{\"startDate\":\"" + monday + "\",\"slots\":[{\"dayOfWeek\":1,\"startTime\":\"08:00\"}]}";
+        Instant cutoff = monday.atTime(8, 0).atZone(Schedule.ZONE).toInstant().minus(Duration.ofHours(12));
+        advanceTo(cutoff.plusSeconds(1));
+        call(post(url + "/propose"), tutor, "TUTOR", slots).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("FIRST_SESSION_TOO_SOON"));
+        call(get(url), learner, "LEARNER", null).andExpect(jsonPath("$.plan.status").value("REQUESTED"));
+
+        clock(Duration.between(Instant.now(), cutoff.minus(Duration.ofHours(2))).toMillis());
+        call(post(url + "/propose"), tutor, "TUTOR", slots).andExpect(status().isOk());
+        assertEquals(cutoff, jdbc.sql("SELECT hold_expires_at FROM plans WHERE id = ?").param(plan).query(OffsetDateTime.class).single().toInstant()); // not 24 hours
+        advanceTo(cutoff.plus(Duration.ofMinutes(3)));
+        call(get(url), learner, "LEARNER", null).andExpect(jsonPath("$.plan.status").value("EXPIRED"));
+        assertEquals(0L, jdbc.sql("SELECT count(*) FROM sessions WHERE plan_id = ? AND status = 'HELD'").param(plan).query(Long.class).single());
     }
 
     // ---- times in notifications
@@ -428,20 +457,6 @@ class MakeupPostgresTest {
         clearInvocations(notifier);
         jumpStraightTo(deadline(second, "pick_deadline").minus(Duration.ofHours(1))); // one jump over all of them: one message
         told(learner, "MAKEUP_REMINDER", second, 1);
-
-        // The notification service was down: the reminder is due again and goes out on the next run.
-        UUID third = ids.get(2);
-        startsIn(third, "2 days");
-        learner("/cancel", third, "{\"reason\":\"Ốm\"}").andExpect(status().isOk());
-        clearInvocations(notifier);
-        doAnswer(a -> { a.getArgument(6, Runnable.class).run(); return null; }).when(notifier).send(any(), any(), any(), any(), any(), any(), any());
-        jumpStraightTo(deadline(third, "pick_deadline").minus(Duration.ofHours(1)));
-        told(learner, "MAKEUP_REMINDER", third, 1);
-        doNothing().when(notifier).send(any(), any(), any(), any(), any(), any(), any());
-        jobs.runDue();
-        told(learner, "MAKEUP_REMINDER", third, 2);
-        jobs.runDue();
-        told(learner, "MAKEUP_REMINDER", third, 2);
     }
 
     // ---- absence
@@ -451,7 +466,7 @@ class MakeupPostgresTest {
         List<UUID> ids = period();
         UUID s = ids.get(0);
         absent(s);
-        Instant deadline = deadline(s, "penalty_deadline"); // seven days from the report, not from the confirmation
+        Instant deadline = deadline(s, "penalty_deadline"); // seven days from the delivered notice, not from the confirmation
         assertEquals(List.of("LOCKED"), money(s));
         advanceTo(in(1, 1));
         assertEquals("LOCKED", state(s));
@@ -498,7 +513,7 @@ class MakeupPostgresTest {
         decide(caseOf(s), "LEARNER_WRONG").andExpect(jsonPath("$.session.status").value("LOCKED"));
         assertEquals(7, Duration.between(AppTime.instant(), deadline(s, "penalty_deadline")).plusMinutes(5).toDays());
         assertEquals(List.of("LOCKED"), money(s));
-        call(get("/api/v1/bookings/internal/tutors/" + tutor + "/exp-sources"), admin, "SERVICE", null)
+        call(post("/api/v1/bookings/internal/tutors/" + tutor + "/exp-sources"), admin, "SERVICE", "{\"excluded\":[],\"reviewing\":[]}")
                 .andExpect(jsonPath("$.stats.taughtSessions").value(0)).andExpect(jsonPath("$.events.length()").value(0));
         assertEquals(1L, jdbc.sql("SELECT count(*) FROM learner_strikes WHERE learner_id = ? AND kind = 'FALSE_COMPLAINT'").param(learner)
                 .query(Long.class).single());
@@ -597,6 +612,25 @@ class MakeupPostgresTest {
         assertEquals("KET_THUC_CO_HOAN_MOT_PHAN", planState(ids.get(0)));
     }
 
+    /** K17: a paid renewal is cancelled by its listed sessions too; what is not listed goes on, with its money. */
+    @Test
+    void cancellingListedSessionsReachesAPaidRenewalAndNothingElse() throws Exception {
+        List<UUID> ids = period();
+        for (int i = 0; i < 3; i++) teach(ids.get(i), true);
+        List<UUID> renewal = period(monday.plusWeeks(5), planOf(ids.get(0)));
+        call(post("/api/v1/bookings/admin/tutors/" + tutor + "/cancel-sessions"), admin, "ADMIN", "{\"sessionIds\":[\"" + ids.get(3) + "\",\"" + renewal.get(0) + "\",\"" + renewal.get(1)
+                + "\"],\"reason\":\"Gia sư mất liên lạc\"}").andExpect(status().isOk());
+        for (UUID s : List.of(ids.get(3), renewal.get(0), renewal.get(1))) assertEquals("REFUND", money(s).getLast());
+        assertEquals("KET_THUC_CO_HOAN_MOT_PHAN", planState(ids.get(0)));
+        assertEquals("CONFIRMED", planState(renewal.get(0)));
+        for (UUID s : List.of(renewal.get(2), renewal.get(3))) {
+            assertEquals("SCHEDULED", state(s));
+            assertEquals(List.of(), money(s));
+        }
+        assertEquals("ACCEPTED", money(ids.get(0)).getLast());
+        assertEquals(0L, jdbc.sql("SELECT count(*) FROM plans WHERE renewed_from = ? AND renewal_qualified_at IS NOT NULL").param(planOf(ids.get(0))).query(Long.class).single());
+    }
+
     // ---- periods
 
     @Test
@@ -629,14 +663,96 @@ class MakeupPostgresTest {
         call(post("/api/v1/bookings/internal/cases/from-ticket"), admin, "SERVICE", "{\"ticketId\":\"" + UUID.randomUUID() + "\",\"authorId\":\"" + learner
                 + "\",\"sessionId\":\"" + ids.get(0) + "\",\"reason\":\"x\"}").andExpect(status().isOk());
         assertEquals("HOAN_TAT_NGHIA_VU", planState(ids.get(0))); // until it is decided
+        reviewsOpen(plan, true);
         decide(caseOf(ids.get(0)), "NO_FAULT");
+        reviewsOpen(plan, false); // C3: a whole lesson was given back
         assertEquals("KET_THUC_CO_HOAN_MOT_PHAN", planState(ids.get(0)));
         assertEquals(0L, jdbc.sql(qualified).param(plan).query(Long.class).single());
         verify(notifier, never()).send(any(), eq("PLAN_COMPLETED"), any(), any(), any(), any());
         call(post("/api/v1/bookings/cases/" + caseOf(ids.get(0)) + "/appeal"), tutor, "TUTOR", "{\"reason\":\"Có log\"}").andExpect(status().isOk());
         decide(caseOf(ids.get(0)), "LEARNER_WRONG");
+        reviewsOpen(plan, true);
         assertEquals("HOAN_TAT_NGHIA_VU", planState(ids.get(0)));
         assertEquals(1L, jdbc.sql(qualified).param(plan).query(Long.class).single());
+    }
+
+    /** K27: the +50 goes once the whole renewal was given back, not for a part of it, and comes back with the decision that brings a lesson back. */
+    @Test
+    void aRenewalGivenBackInFullNoLongerCounts() throws Exception {
+        List<UUID> ids = period();
+        for (UUID s : ids) teach(s, true);
+        List<UUID> renewal = period(monday.plusWeeks(5), planOf(ids.get(0)));
+        String cancel = "/api/v1/bookings/admin/tutors/" + tutor + "/cancel-sessions";
+        call(post(cancel), admin, "ADMIN", "{\"sessionIds\":[\"" + renewal.get(0) + "\"],\"reason\":\"x\"}").andExpect(status().isOk());
+        expSources(List.of(), List.of()).andExpect(jsonPath("$.stats.renewals").value(1)).andExpect(jsonPath("$.events[?(@.type == 'RENEWAL')].points").value(50));
+        call(post(cancel), admin, "ADMIN", "{\"sessionIds\":[" + renewal.stream().skip(1).map(s -> "\"" + s + "\"").collect(Collectors.joining(",")) + "],\"reason\":\"x\"}")
+                .andExpect(status().isOk());
+        assertEquals("KET_THUC_CO_HOAN_MOT_PHAN", planState(renewal.get(0)));
+        for (int i = 0; i < 2; i++) {
+            expSources(List.of(), List.of()).andExpect(jsonPath("$.stats.renewals").value(0)).andExpect(jsonPath("$.events[?(@.type == 'RENEWAL')]").isEmpty())
+                    .andExpect(jsonPath("$.events[?(@.type == 'PERIOD_COMPLETED')].points").value(30));
+        }
+    }
+
+    ResultActions expSources(List<UUID> excluded, List<UUID> reviewing) throws Exception {
+        return call(post("/api/v1/bookings/internal/tutors/" + tutor + "/exp-sources"), admin, "SERVICE",
+                "{\"excluded\":" + json(excluded) + ",\"reviewing\":" + json(reviewing) + "}").andExpect(status().isOk());
+    }
+
+    void reviewsOpen(UUID plan, boolean open) throws Exception {
+        call(get("/api/v1/bookings/internal/plans/" + plan + "/review-eligibility"), admin, "SERVICE", null).andExpect(jsonPath("$.reviewsOpen").value(open));
+    }
+
+    static String json(List<UUID> ids) { return ids.stream().map(i -> "\"" + i + "\"").collect(Collectors.joining(",", "[", "]")); }
+
+    /** P13: a test period counts nowhere and takes its renewal with it; one under review is only named. */
+    /** K01: the tutor earns for the lessons taught and the period, and a lesson the learner missed costs neither EXP nor the completion rate. */
+    @Test
+    void aLessonTheLearnerMissedDoesNotCountAgainstTheTutor() throws Exception {
+        List<UUID> ids = period();
+        for (UUID s : ids.subList(0, 3)) teach(s, true);
+        absent(ids.get(3));
+        jdbc.sql("UPDATE sessions SET absent_deadline = app_now() - interval '1 minute' WHERE id = ?").param(ids.get(3)).update();
+        jobs.runDue();
+        learner("/forfeit", ids.get(3), null).andExpect(jsonPath("$.status").value("FORFEITED"));
+        assertEquals("HOAN_TAT_NGHIA_VU", planState(ids.get(0)));
+        expSources(List.of(), List.of()).andExpect(jsonPath("$.events[?(@.type == 'SESSION_ON_TIME')]", org.hamcrest.Matchers.hasSize(3)))
+                .andExpect(jsonPath("$.events[?(@.type == 'PERIOD_COMPLETED')]", org.hamcrest.Matchers.hasSize(1)))
+                .andExpect(jsonPath("$.stats.taughtSessions").value(3)).andExpect(jsonPath("$.stats.tutorFaultFailed").value(0));
+        assertEquals("FORFEITED", money(ids.get(3)).getLast());
+    }
+
+    @Test
+    void testAndCheatingPeriodsCountNowhere() throws Exception {
+        List<UUID> ids = period();
+        for (UUID s : ids) teach(s, true);
+        UUID old = planOf(ids.get(0));
+        UUID next = planOf(period(monday.plusWeeks(5), old).get(0));
+        String[] zero = {"taughtSessions", "distinctLearners", "renewals", "recentLearners", "openIssues", "tutorFaultFailed"};
+        expSources(List.of(), List.of()).andExpect(jsonPath("$.stats.taughtSessions").value(4)).andExpect(jsonPath("$.stats.renewals").value(1))
+                .andExpect(jsonPath("$.plans.length()").value(2)).andExpect(jsonPath("$.plans[?(@.renewal == true)].id").value(next.toString())).andExpect(jsonPath("$.frozen").isEmpty());
+        expSources(List.of(), List.of(old)).andExpect(jsonPath("$.stats.taughtSessions").value(4)).andExpect(jsonPath("$.frozen.length()").value(6)); // 4 lessons, the period, the renewal of it
+        expSources(List.of(next), List.of()).andExpect(jsonPath("$.stats.renewals").value(0)).andExpect(jsonPath("$.stats.taughtSessions").value(4));
+        ResultActions excluded = expSources(List.of(old), List.of()).andExpect(jsonPath("$.events").isEmpty());
+        for (String s : zero) excluded.andExpect(jsonPath("$.stats." + s).value(0));
+
+        String mark = "/api/v1/bookings/admin/plans/" + old + "/test";
+        call(post(mark), tutor, "TUTOR", "{\"test\":true,\"reason\":\"x\"}").andExpect(status().isForbidden());
+        call(post(mark), admin, "ADMIN", "{\"test\":true,\"reason\":\"Đơn chạy thử\"}").andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id == '" + old + "')].test").value(true)).andExpect(jsonPath("$[?(@.id == '" + old + "')].marks[0].reason").value("Đơn chạy thử"));
+        call(post(mark), admin, "ADMIN", "{\"test\":true,\"reason\":\"x\"}").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SAME_MARK"));
+        ResultActions test = expSources(List.of(), List.of()).andExpect(jsonPath("$.events").isEmpty()).andExpect(jsonPath("$.testPlans[0]").value(old.toString()))
+                .andExpect(jsonPath("$.plans.length()").value(1));
+        for (String s : zero) test.andExpect(jsonPath("$.stats." + s).value(0));
+        test.andExpect(jsonPath("$.plans[0].renewal").value(false)); // nothing real was renewed
+        expSources(List.of(), List.of(old, next)).andExpect(jsonPath("$.frozen.length()").value(5)) // the lessons of the next one and that period
+                .andExpect(jsonPath("$.frozen[?(@ == 'period:" + old + "')]").isEmpty()); // a test is no longer held back
+        call(get("/api/v1/bookings/internal/plans/" + old + "/review-eligibility"), admin, "SERVICE", null).andExpect(jsonPath("$.reviewsOpen").value(false));
+        assertEquals("ACCEPTED", money(ids.get(0)).getLast()); // its money goes on
+
+        call(post(mark), admin, "ADMIN", "{\"test\":false,\"reason\":\"Đánh dấu nhầm\"}").andExpect(status().isOk());
+        expSources(List.of(), List.of()).andExpect(jsonPath("$.stats.taughtSessions").value(4)).andExpect(jsonPath("$.stats.renewals").value(1));
+        assertEquals(2L, jdbc.sql("SELECT count(*) FROM plan_test_marks WHERE plan_id = ?").param(old).query(Long.class).single());
     }
 
     // ---- what payment reads before it pays
@@ -669,10 +785,74 @@ class MakeupPostgresTest {
                 toDay, toTime, monday.plusWeeks(1), toMode == null ? "null" : "\"" + toMode + "\"", expected);
     }
 
+    /** The same change with a place to study. */
+    static String at(String change) {
+        return change.strip().replaceFirst("}$", ",\"place\":{\"line\":\"12 ngõ 5\",\"ward\":\"Phường Láng\",\"province\":\"Hà Nội\",\"lat\":21.01,\"lng\":105.81}}");
+    }
+
     long count(String sql, Object... params) { return jdbc.sql(sql).params(params).query(Long.class).single(); }
 
     void pricedAt(UUID plan, String mode, long paid, long price, List<UUID> sessions) {
         when(prices.modePrices(plan, mode)).thenReturn(sessions.stream().map(s -> new PaymentClient.ModePrice(s, paid, price)).toList());
+    }
+
+    /** The money for the change, the end of its deadline and the learner's change of mind arrive together. */
+    @RepeatedTest(15)
+    void topUpDeadlineAndCancellationAtOnce() throws Exception {
+        List<UUID> ids = period();
+        UUID plan = planOf(ids.get(0));
+        pricedAt(plan, "OFFLINE", 200_000, 250_000, ids);
+        when(tutors.travel(any(), any())).thenReturn(new TutorClient.Travel(true, false, 12));
+        String change = JsonPath.read(call(post("/api/v1/bookings/plans/" + plan + "/slot-changes"), learner, "LEARNER",
+                at(changeTo("OFFLINE", 1, "08:00", 2, "14:00", 150_000L))).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.id");
+        call(post("/api/v1/bookings/slot-changes/" + change + "/accept"), tutor, "TUTOR", null).andExpect(jsonPath("$.status").value("AWAITING_PAYMENT"));
+        jdbc.sql("UPDATE slot_changes SET expires_at = app_now() + interval '12 milliseconds' WHERE id = ?::uuid").param(change).update();
+        UUID charge = UUID.randomUUID();
+        BookingApiPostgresTest.together(List.of(() -> {
+            event("TopUpPaid", """
+                    {"chargeId":"%s","changeId":"%s","planId":"%s","kind":"TOP_UP","amount":150000}""".formatted(charge, change, plan));
+            return 0;
+        }, () -> { jobs.runDue(); return 0; }, () -> call(post("/api/v1/bookings/slot-changes/" + change + "/cancel"), learner, "LEARNER", null)
+                .andReturn().getResponse().getStatus()));
+        boolean moved = jdbc.sql("SELECT status FROM slot_changes WHERE id = ?::uuid").param(change).query(String.class).single().equals("ACCEPTED");
+        assertEquals(moved ? 1 : 0, count("SELECT count(*) FROM outbox WHERE body LIKE '%\"PlanConfirmed\"%' AND body LIKE ?", "%" + charge + "%"));
+        assertEquals(moved ? 0 : 1, count("SELECT count(*) FROM outbox WHERE body LIKE '%PlanConfirmFailed%' AND body LIKE ?", "%" + charge + "%"));
+        assertEquals(moved ? 3 : 0, count("SELECT count(*) FROM sessions WHERE plan_id = ? AND extract(isodow FROM start_at AT TIME ZONE 'Asia/Ho_Chi_Minh') = 2", plan));
+        assertEquals(4, count("SELECT count(*) FROM sessions WHERE plan_id = ? AND status = 'SCHEDULED'", plan));
+        assertEquals(0, count("SELECT count(*) FROM sessions WHERE plan_id = ? AND status = 'CHANGE_HELD'", plan));
+        if (moved) verify(notifier, never()).send(eq(learner), eq("SLOT_CHANGE_EXPIRED"), any(), any(), any(), any());
+    }
+
+    @RepeatedTest(8)
+    void acceptDeclineAndTakingBackASlotChangeAtOnce() throws Exception {
+        List<UUID> ids = period();
+        UUID plan = planOf(ids.get(0));
+        String change = JsonPath.read(call(post("/api/v1/bookings/plans/" + plan + "/slot-changes"), tutor, "TUTOR", changeTo(null, 1, "08:00", 2, "14:00", null))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.id");
+        String url = "/api/v1/bookings/slot-changes/" + change;
+        List<Integer> r = BookingApiPostgresTest.together(List.of(
+                () -> call(post(url + "/accept"), learner, "LEARNER", null).andReturn().getResponse().getStatus(),
+                () -> call(post(url + "/decline"), learner, "LEARNER", "{\"reason\":\"Bận\"}").andReturn().getResponse().getStatus(),
+                () -> call(post(url + "/cancel"), tutor, "TUTOR", null).andReturn().getResponse().getStatus()));
+        assertEquals(List.of(200, 409, 409), r.stream().sorted().toList());
+        assertEquals(r.get(0) == 200 ? 3 : 0, count("SELECT count(*) FROM sessions WHERE plan_id = ? AND extract(isodow FROM start_at AT TIME ZONE 'Asia/Ho_Chi_Minh') = 2", plan));
+    }
+
+    @Test
+    void anEndedPeriodWithAnOpenDisputeCannotBeRenewed() throws Exception {
+        List<UUID> ids = period();
+        for (int i = 0; i < 3; i++) teach(ids.get(i), true);
+        jumpStraightTo(monday.plusWeeks(3).atTime(12, 0).atZone(Schedule.ZONE).toInstant());
+        teach(ids.get(3), false);
+        learner("/dispute", ids.get(3), "{\"reason\":\"Gia sư dạy thiếu nội dung\"}").andExpect(status().isOk());
+        advanceTo(monday.plusWeeks(4).atTime(0, 1).atZone(Schedule.ZONE).toInstant());
+        UUID plan = planOf(ids.get(0));
+        String renew = """
+                {"sessionsPerWeek":1,"startDate":"%s","weeks":4,"preferredSlots":[{"dayOfWeek":1,"startTime":"08:00"}]}""".formatted(monday.plusWeeks(5));
+        call(post("/api/v1/bookings/plans/" + plan + "/renew"), learner, "LEARNER", renew).andExpect(status().isConflict());
+        assertEquals(0L, count("SELECT count(*) FROM plans WHERE renewed_from = ?", plan));
+        decide(caseOf(ids.get(3)), "LEARNER_WRONG").andExpect(status().isOk());
+        call(post("/api/v1/bookings/plans/" + plan + "/renew"), learner, "LEARNER", renew).andExpect(status().isCreated());
     }
 
     @Test
@@ -681,10 +861,16 @@ class MakeupPostgresTest {
         UUID plan = jdbc.sql("SELECT plan_id FROM sessions WHERE id = ?").param(ids.get(0)).query(UUID.class).single();
         pricedAt(plan, "OFFLINE", 200_000, 250_000, ids);
         String url = "/api/v1/bookings/plans/" + plan + "/slot-changes";
+        // To study in person the learner says where; the tutor cannot do that for them.
+        when(tutors.travel(any(), any())).thenReturn(new TutorClient.Travel(true, false, 12));
+        call(post(url), learner, "LEARNER", changeTo("OFFLINE", 1, "08:00", 2, "14:00", 150_000L))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("PLACE_REQUIRED"));
+        call(post(url), tutor, "TUTOR", at(changeTo("OFFLINE", 1, "08:00", 2, "14:00", 150_000L)))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PLACE_REQUIRED"));
         // The page has to show the difference before anyone agrees to it.
-        call(post(url), learner, "LEARNER", changeTo("OFFLINE", 1, "08:00", 2, "14:00", null))
+        call(post(url), learner, "LEARNER", at(changeTo("OFFLINE", 1, "08:00", 2, "14:00", null)))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PRICE_CHANGED")).andExpect(jsonPath("$.details.amount").value(150_000));
-        String change = JsonPath.read(call(post(url), learner, "LEARNER", changeTo("OFFLINE", 1, "08:00", 2, "14:00", 150_000L))
+        String change = JsonPath.read(call(post(url), learner, "LEARNER", at(changeTo("OFFLINE", 1, "08:00", 2, "14:00", 150_000L)))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.toMode").value("OFFLINE")).andExpect(jsonPath("$.amount").value(150_000))
                 .andReturn().getResponse().getContentAsString(), "$.id");
         call(post("/api/v1/bookings/slot-changes/" + change + "/accept"), tutor, "TUTOR", null).andExpect(jsonPath("$.status").value("AWAITING_PAYMENT"));
@@ -699,6 +885,16 @@ class MakeupPostgresTest {
         call(get("/api/v1/bookings/internal/slot-changes/" + change + "/payment-quote"), admin, "SERVICE", null)
                 .andExpect(jsonPath("$.amount").value(150_000)).andExpect(jsonPath("$.sessions.length()").value(3));
 
+        // Somebody else cannot take a time that waits for the difference to be paid.
+        OffsetDateTime taken = jdbc.sql("SELECT min(start_at) FROM sessions WHERE status = 'CHANGE_HELD' AND plan_id = ?").param(plan).query(OffsetDateTime.class).single();
+        UUID other = UUID.randomUUID();
+        jdbc.sql("INSERT INTO plans (id, learner_id, tutor_id, subject_code, level_code, mode, status) SELECT ?, ?, tutor_id, 'TOAN', 'THPT', 'ONLINE', 'PROPOSED' FROM plans WHERE id = ?")
+                .params(other, UUID.randomUUID(), plan).update();
+        org.junit.jupiter.api.Assertions.assertThrows(org.springframework.dao.DataIntegrityViolationException.class, () -> jdbc.sql("""
+                INSERT INTO sessions (id, plan_id, tutor_id, learner_id, start_at, end_at, block_until, status)
+                SELECT ?, id, tutor_id, learner_id, ?, ?, ?, 'HELD' FROM plans WHERE id = ?""")
+                .params(UUID.randomUUID(), taken.plusHours(1), taken.plusHours(3), taken.plusHours(4), other).update());
+
         UUID charge = UUID.randomUUID();
         String paid = """
                 {"chargeId":"%s","changeId":"%s","planId":"%s","kind":"TOP_UP","amount":150000}""".formatted(charge, change, plan);
@@ -706,6 +902,7 @@ class MakeupPostgresTest {
         assertEquals(0, count("SELECT count(*) FROM sessions WHERE status = 'CHANGE_HELD'"));
         assertEquals(3, count("""
                 SELECT count(*) FROM sessions WHERE plan_id = ? AND mode = 'OFFLINE' AND price = 250000 AND meet_link IS NULL
+                  AND place_id = (SELECT place_id FROM plans WHERE id = plan_id)
                   AND extract(isodow FROM start_at AT TIME ZONE 'Asia/Ho_Chi_Minh') = 2""", plan));
         event("TopUpPaid", paid); // reported again: answered again, nothing moves twice
         assertEquals(2, count("SELECT count(*) FROM outbox WHERE body LIKE '%\"PlanConfirmed\"%' AND body LIKE ?", "%" + charge + "%"));
@@ -717,12 +914,14 @@ class MakeupPostgresTest {
         String back = JsonPath.read(call(post(url), tutor, "TUTOR", changeTo("ONLINE", 2, "14:00", 2, "14:00", -150_000L))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.id");
         call(post("/api/v1/bookings/slot-changes/" + back + "/accept"), learner, "LEARNER", null).andExpect(jsonPath("$.status").value("ACCEPTED"));
-        assertEquals(3, count("SELECT count(*) FROM sessions WHERE plan_id = ? AND mode = 'ONLINE' AND price = 200000", plan));
+        assertEquals(3, count("SELECT count(*) FROM sessions WHERE plan_id = ? AND mode = 'ONLINE' AND price = 200000 AND place_id IS NULL", plan));
         assertEquals(1, count("SELECT count(*) FROM outbox WHERE body LIKE '%\"PriceDropped\"%' AND body LIKE ?", "%" + back + "%"));
 
         // Agreed but never paid: the old schedule stays, money that comes late goes back. Payment has not refunded the drop yet and still
         // holds 250.000đ per session: what was paid is booking's own price, or the second change would cost nothing.
         pricedAt(plan, "OFFLINE", 250_000, 250_000, moved);
+        call(post(url), learner, "LEARNER", at(changeTo("OFFLINE", 2, "14:00", 1, "08:00", 150_000L)))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PLACE_ALREADY_SET"));
         String unpaid = JsonPath.read(call(post(url), learner, "LEARNER", changeTo("OFFLINE", 2, "14:00", 1, "08:00", 150_000L))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.id");
         call(post("/api/v1/bookings/slot-changes/" + unpaid + "/accept"), tutor, "TUTOR", null).andExpect(jsonPath("$.status").value("AWAITING_PAYMENT"));

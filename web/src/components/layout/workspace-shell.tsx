@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Bell, Menu, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { AccountMenu } from "@/components/layout/account-menu";
@@ -69,6 +69,13 @@ function BellLink({ href }: { href: string }) {
 
 export function WorkspaceShell({ accountId, email, role, children }: Pick<Session, "accountId" | "email" | "role"> & { children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
+  /** Not for a key pressed in the account menu, which React also sends through here. */
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key !== "Escape" || !open || !e.currentTarget.contains(e.target as Node)) return;
+    setOpen(false);
+    toggle.current?.focus();
+  };
   const notifications = NOTIFICATIONS_HREF[role];
   const asks = role === "LEARNER" || role === "TUTOR";
   const wide = usePathname() === "/support/tickets"; // three columns
@@ -82,25 +89,26 @@ export function WorkspaceShell({ accountId, email, role, children }: Pick<Sessio
         <p className="m-3 rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">Vai trò: <span className="font-semibold text-heading">{ROLE_LABEL[role]}</span></p>
       </aside>
       <div className="flex min-w-0 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b bg-white px-4 md:px-6">
-          <button type="button" className="flex size-10 items-center justify-center rounded-lg text-heading hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none lg:hidden"
+        <header onKeyDown={onKeyDown} className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b bg-white px-4 md:px-6">
+          <button ref={toggle} type="button" className="flex size-10 shrink-0 items-center justify-center rounded-lg text-heading hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none lg:hidden"
             aria-label={open ? "Đóng menu" : "Mở menu"} aria-expanded={open} aria-controls="workspace-nav-mobile" onClick={() => setOpen(!open)}>
             {open ? <X aria-hidden /> : <Menu aria-hidden />}
           </button>
-          <div className="lg:hidden"><Logo /></div>
-          <div className="ml-auto flex items-center gap-2">
+          <div className="-m-1 min-w-0 overflow-hidden p-1 lg:hidden"><Logo /></div>
+          <div className="ml-auto flex shrink-0 items-center gap-2">
             {notifications && (
               <BellLink href={notifications} />
             )}
             <AccountMenu accountId={accountId} email={email} role={role} />
           </div>
+          {/* Hangs from the header, so it is in view however far the page was scrolled. */}
+          {open && (
+            <div id="workspace-nav-mobile" className="absolute inset-x-0 top-full max-h-[calc(100dvh-3.5rem)] overflow-y-auto border-b bg-white shadow-[0_12px_24px_rgb(29_59_83/0.12)] lg:hidden">
+              <SideNav role={role} label="Điều hướng chính (di động)" onNavigate={() => setOpen(false)} />
+            </div>
+          )}
         </header>
         <DemoClockBar />
-        {open && (
-          <div id="workspace-nav-mobile" className="border-b bg-white lg:hidden">
-            <SideNav role={role} label="Điều hướng chính (di động)" onNavigate={() => setOpen(false)} />
-          </div>
-        )}
         <main className={cn("min-w-0 flex-1 px-4 py-6 md:px-6 lg:px-8", asks && "pb-24")}><div className={cn(!wide && "mx-auto max-w-6xl")}>{children}</div></main>
       </div>
       {asks && <AssistantChat role={role} />}

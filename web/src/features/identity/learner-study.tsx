@@ -5,6 +5,7 @@ import { ErrorBox, Skeleton, StatusBadge } from "@/components/common";
 import { AddPrompt, Chips, Facts, MoreLink, ProfilePanel, ProfileSection } from "@/components/profile-section";
 import { MODE_LABEL, planLabel, STARTED_PLAN, CLOSED_PLAN } from "@/config/labels";
 import { ExamStateBadge } from "@/features/assessment/learner-exams";
+import { AddressBook } from "@/features/identity/address-book";
 import { useCatalog } from "@/features/tutors/catalog";
 import { DEFAULT_SORT, NO_FILTERS, searchQuery } from "@/features/tutors/search-params";
 import { useLoad } from "@/hooks/use-load";
@@ -36,6 +37,7 @@ export function LearnerStudy({ info, onEdit }: { info: LearnerInfo; onEdit: () =
           </>
         ) : <AddPrompt onClick={onEdit}>Chọn môn và mục tiêu để tìm gia sư nhanh hơn</AddPrompt>}
       </ProfileSection>
+      <AddressBook />
       <ProfileSection title="Đang học">
         <ErrorBox error={plans.error} onRetry={() => void plans.reload()} />
         {!running && !plans.error && <Skeleton className="h-16" />}

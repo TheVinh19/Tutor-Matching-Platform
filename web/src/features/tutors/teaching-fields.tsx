@@ -1,7 +1,12 @@
+import { useState } from "react";
+import { MapPin } from "lucide-react";
 import { NativeSelect } from "@/components/common";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { LANGUAGE_LABEL, MODE_LABEL } from "@/config/labels";
-import type { Catalog, Language, Mode } from "@/types/api";
+import { PlaceDialog } from "@/features/places/place-dialog";
+import { RADIUS } from "@/features/places/place";
+import type { Language, Mode, TravelRange } from "@/types/api";
 
 export function ModeSelect({ value, onChange }: { value: Mode; onChange: (mode: Mode) => void }) {
   return (
@@ -11,11 +16,21 @@ export function ModeSelect({ value, onChange }: { value: Mode; onChange: (mode: 
   );
 }
 
-/** Where the tutor teaches in person; pointless for one who only teaches online. */
-export function AreaPicker({ catalog, value, onChange }: { catalog: Catalog | null; value: string[]; onChange: (codes: string[]) => void }) {
+export const rangeText = (r: { ward: string; province: string; radiusKm: number }) => `${r.ward}, ${r.province}, bán kính ${r.radiusKm} km`;
+
+/** Where the tutor sets out from and how far they go; pointless for one who only teaches online. onChange may save at once, and throws when that fails. */
+export function TravelRangeField({ value, onChange }: { value: TravelRange | null; onChange: (range: TravelRange) => unknown }) {
+  const [open, setOpen] = useState(false);
   return (
-    <Choices legend="Địa bàn dạy trực tiếp" hint="Nên chọn: học sinh lọc theo khu vực chỉ thấy gia sư có địa bàn đó." value={value} onChange={onChange}
-      options={catalog?.areas.map((a) => [a.code, `${a.name}, ${a.province}`]) ?? []} />
+    <div className="grid justify-items-start gap-1.5 text-sm">
+      <p className="font-medium">Phạm vi dạy trực tiếp</p>
+      <p className={value ? "" : "text-warning"}>{value ? rangeText(value) : "Chưa chọn. Học sinh tìm học trực tiếp chưa thấy bạn."}</p>
+      <Button variant="outline" size="sm" onClick={() => setOpen(true)}><MapPin aria-hidden />{value ? "Đổi phạm vi" : "Chọn trên bản đồ"}</Button>
+      <p className="text-xs text-muted-foreground">Ghim nơi bạn xuất phát, thường là nhà. Học sinh chỉ thấy tên phường và khoảng cách làm tròn, không thấy điểm này.</p>
+      <PlaceDialog title="Phạm vi dạy trực tiếp" open={open} onClose={() => setOpen(false)} need="area" submit="Lưu phạm vi"
+        start={value && { ...value, line: "", detail: "" }} radiusKm={value?.radiusKm ?? RADIUS.start}
+        onPick={({ lat, lng, ward, province }, radiusKm) => onChange({ lat, lng, ward, province, radiusKm })} />
+    </div>
   );
 }
 

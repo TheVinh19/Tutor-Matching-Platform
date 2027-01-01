@@ -71,7 +71,7 @@ export function SocialLogin({ clientId, appId, creating, needsEmail, onAccount }
     setNotice("");
     facebook.login(({ authResponse }) => {
       if (authResponse?.accessToken) onAccount({ provider: "facebook", token: authResponse.accessToken, load: () => facebookPerson(facebook) });
-      else setNotice("Bạn đã hủy đăng nhập Facebook hoặc chưa cấp quyền.");
+      else setNotice("Bạn đã hủy đăng nhập Facebook hoặc chưa cấp quyền. Hãy bấm lại nút Facebook, hoặc dùng email và mật khẩu.");
     }, { scope: "public_profile,email", ...(again && { auth_type: "rerequest" }) });
   }
 
@@ -79,13 +79,13 @@ export function SocialLogin({ clientId, appId, creating, needsEmail, onAccount }
     <div className="grid gap-3">
       {needsEmail && <Button type="button" variant="outline" disabled={!facebook} onClick={() => startFacebook(true)}>Cấp quyền email</Button>}
       {clientId ? <>
-        <Script src="https://accounts.google.com/gsi/client" onReady={renderButton} onError={() => setNotice("Không tải được Google. Vui lòng tải lại trang.")} />
+        <Script src="https://accounts.google.com/gsi/client" onReady={renderButton} onError={() => setNotice("Không tải được Google. Hãy tải lại trang, hoặc dùng email và mật khẩu.")} />
         <div ref={container} className="flex min-h-10 justify-center" />
       </> : <Button disabled variant="outline" className="h-11 w-full gap-3">
         <span aria-hidden className="text-xl font-bold text-[#3869bc]">G</span>{creating ? "Đăng ký" : "Đăng nhập"} với Google
       </Button>}
       {appId && <Script src="https://connect.facebook.net/vi_VN/sdk.js" onReady={initFacebook}
-        onError={() => setNotice("Không tải được Facebook. Vui lòng tải lại trang.")} />}
+        onError={() => setNotice("Không tải được Facebook. Hãy tải lại trang, hoặc dùng email và mật khẩu.")} />}
       <Button type="button" disabled={!facebook} onClick={() => startFacebook()}
         className="h-11 w-full gap-3 bg-[#1664ce] text-white hover:bg-[#1256b3]">
         <span aria-hidden className="text-2xl font-bold">f</span>{creating ? "Đăng ký" : "Đăng nhập"} với Facebook

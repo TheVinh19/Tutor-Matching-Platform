@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { planLabel } from "../../config/labels.ts";
 import type { PlanCard, PlanStatus } from "@/types/api";
-import { courseLabel, coursesOf, guardianOf, learnerTag, matches, personOf, requestsOf, weekText, type Course } from "./courses.ts";
+import { courseLabel, coursesOf, guardianOf, learnerTag, matches, personOf, requestsOf, turnText, weekText, type Course } from "./courses.ts";
 
 const NOW = Date.parse("2026-12-31T09:00:00+07:00");
 const past = "2026-12-01";
@@ -13,7 +13,7 @@ function plan(id: string, status: PlanStatus, more: Partial<PlanCard> = {}): Pla
   return {
     id, learnerId: "l", tutorId: "t", subjectCode: "TOAN", levelCode: "THPT", mode: "ONLINE", note: "", status, paymentStatus: null, rejectReason: null, startDate: past, endDate: null,
     holdExpiresAt: null, meetLink: null, createdAt: "2026-11-01T00:00:00Z", proposedAt: null, confirmedAt: paid ? "2026-11-02T00:00:00Z" : null, closedAt: null, sessionsPerWeek: null, weeks: null,
-    renewedFrom: null, renewalQualifiedAt: null, courseId: paid ? id : null, partner: { id: "t", name: null, avatarUrl: null, learner: null }, sessionCounts: {}, weekly: [], nextSession: null, ...more,
+    renewedFrom: null, renewalQualifiedAt: null, courseId: paid ? id : null, partner: { id: "t", name: null, avatarUrl: null, learner: null }, sessionCounts: {}, weekly: [], nextSession: null, placeId: null, place: null, reviewsOpen: true, ...more,
   };
 }
 const renewal = (id: string, of: string, status: PlanStatus, more: Partial<PlanCard> = {}) => plan(id, status, { renewedFrom: of, courseId: "p1", ...more });
@@ -111,4 +111,14 @@ test("weekly times in one line", () => {
   const at = (dayOfWeek: number, startTime: string) => ({ dayOfWeek, startTime });
   assert.equal(weekText([at(2, "18:00:00"), at(4, "18:00:00"), at(7, "08:00:00")]), "T3, T5 18:00–20:00; CN 08:00–10:00");
   assert.equal(weekText([]), "");
+});
+
+test("a request says whose turn it is, with a deadline only when there is one", () => {
+  const held = plan("a", "PROPOSED", { holdExpiresAt: "2026-12-31T14:00:00+07:00" });
+  assert.match(turnText(plan("a", "REQUESTED"), "LEARNER", NOW)!, /^Đến lượt gia sư/);
+  assert.match(turnText(plan("a", "REQUESTED"), "TUTOR", NOW)!, /^Đến lượt bạn/);
+  assert.match(turnText(held, "LEARNER", NOW)!, /^Đến lượt bạn: thanh toán để chốt lịch, còn 5 giờ/);
+  assert.match(turnText({ ...held, lastPayment: "verifying" }, "LEARNER", NOW)!, /không trả lại/);
+  assert.match(turnText(held, "TUTOR", NOW)!, /^Đến lượt học sinh/);
+  for (const p of [plan("a", "PROPOSED", { holdExpiresAt: "2026-12-31T09:00:00+07:00" }), plan("a", "EXPIRED"), plan("a", "CONFIRMED")]) assert.equal(turnText(p, "LEARNER", NOW), null);
 });

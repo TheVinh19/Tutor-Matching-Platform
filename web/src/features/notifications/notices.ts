@@ -52,11 +52,13 @@ export function refreshNotices(list: readonly Notice[], page: readonly Notice[],
 /** What a notice is about, null when that cannot be told for sure. Money notices name only the plan, not the transaction, so each stands alone. */
 function subjectOf(n: Notice): string | null {
   if (!n.refId || !n.refType || /^(PAYMENT|REFUND|PAYOUT)_/.test(n.type)) return null;
-  if (n.refType === "PLAN") return n.type.startsWith("SLOT_CHANGE_") ? `SLOT:${n.refId}` : n.type === "PLAN_RENEWAL_REMINDER" ? `RENEWAL:${n.refId}` : `PLAN:${n.refId}`;
+  if (n.refType === "PLAN") return n.type.startsWith("SLOT_CHANGE_") ? `SLOT:${n.refId}` : n.type.startsWith("PLACE_CHANGE_") ? `PLACE:${n.refId}` : n.type === "PLAN_RENEWAL_REMINDER" ? `RENEWAL:${n.refId}` : `PLAN:${n.refId}`;
   return ["SESSION", "TICKET", "CASE", "EXAM", "PROGRESS"].includes(n.refType) ? `${n.refType}:${n.refId}` : null;
 }
-/** A plan has one open change of its weekly times at a time: these end it, so an older notice is about it and a newer one is not. */
-const CHANGE_OVER = ["SLOT_CHANGE_ACCEPTED", "SLOT_CHANGE_DECLINED", "SLOT_CHANGE_EXPIRED", "SLOT_CHANGE_CANCELLED", "SLOT_CHANGE_FAILED"];
+/** A plan has one open change of its weekly times or its place at a time: these end it, so an older notice is about it and a newer one is not. */
+const CHANGE_OVER = ["SLOT_CHANGE_ACCEPTED", "SLOT_CHANGE_DECLINED", "SLOT_CHANGE_EXPIRED", "SLOT_CHANGE_CANCELLED", "SLOT_CHANGE_FAILED",
+  "PLACE_CHANGE_ACCEPTED", "PLACE_CHANGE_DECLINED", "PLACE_CHANGE_EXPIRED"];
+const isChange = (about: string | null) => !!about && /^(SLOT|PLACE):/.test(about);
 
 /** key: stable while the group grows older notices. notices: newest first. */
 export type NoticeGroup = { key: string; notices: Notice[] };
@@ -68,9 +70,9 @@ export function groupNotices(notices: readonly Notice[]): NoticeGroup[] {
   for (const n of notices) {
     const about = subjectOf(n);
     const group = about ? open.get(about) : undefined;
-    const other = about?.startsWith("SLOT:") && group && (CHANGE_OVER.includes(n.type) || group.notices.at(-1)!.type === "SLOT_CHANGE_REQUESTED");
+    const other = isChange(about) && group && (CHANGE_OVER.includes(n.type) || group.notices.at(-1)!.type.endsWith("_CHANGE_REQUESTED"));
     if (group && !other) { group.notices.push(n); continue; }
-    const fresh = { key: about && !about.startsWith("SLOT:") ? about : n.id, notices: [n] };
+    const fresh = { key: about && !isChange(about) ? about : n.id, notices: [n] };
     groups.push(fresh);
     if (about) open.set(about, fresh);
   }

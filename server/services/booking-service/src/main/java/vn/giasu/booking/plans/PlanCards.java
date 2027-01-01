@@ -31,15 +31,17 @@ class PlanCards {
     /** The other person. name is null when unknown: an old plan, or the service that knows it does not answer. learner: for the tutor only. */
     record Partner(UUID id, String name, String avatarUrl, Learner learner) {}
     record NextSession(UUID id, OffsetDateTime startAt, OffsetDateTime endAt, String status, String mode) {}
-    record PlanCard(@JsonUnwrapped Plan plan, UUID courseId, Partner partner, Map<String, Long> sessionCounts, List<Cell> weekly, NextSession nextSession) {}
+    /** place: the ward and the distance only. */
+    record PlanCard(@JsonUnwrapped Plan plan, UUID courseId, Partner partner, Map<String, Long> sessionCounts, List<Cell> weekly, NextSession nextSession,
+                    StudyPlaces.PlaceView place) {}
     /** One period of a course; a renewal that came to nothing is one too. */
     record Period(UUID planId, UUID renewedFrom, String status, LocalDate startDate, LocalDate endDate, OffsetDateTime holdExpiresAt, String rejectReason,
                   Map<String, Long> sessionCounts) {}
 
+    private record Count(UUID planId, String status, long number) {}
     private record Lesson(UUID planId, UUID id, OffsetDateTime startAt, OffsetDateTime endAt, String status, String mode) {}
     private record Wish(UUID planId, int dayOfWeek, LocalTime startTime) {}
     private record Snapshot(UUID id, String learnerName, String learnerKind, String studentName, Integer grade, String goal, String area, UUID learnerAvatarId) {}
-    private record Count(UUID planId, String status, long number) {}
 
     /** The tutor turned it down or nobody came back to it: nothing left to prepare for. */
     private static final Set<String> CAME_TO_NOTHING = Set.of("REJECTED", "CANCELLED", "EXPIRED");
@@ -48,8 +50,10 @@ class PlanCards {
     private final Plans plans;
     private final TutorClient tutors;
     private final IdentityClient identity;
+    private final StudyPlaces places;
 
-    PlanCards(JdbcClient jdbc, Plans plans, TutorClient tutors, IdentityClient identity) {
+    PlanCards(JdbcClient jdbc, Plans plans, TutorClient tutors, IdentityClient identity, StudyPlaces places) {
+        this.places = places;
         this.jdbc = jdbc;
         this.plans = plans;
         this.tutors = tutors;
@@ -64,19 +68,30 @@ class PlanCards {
         // Before the filter: the first period of a course may have another status than the one asked for.
         Map<UUID, Plan> byId = all.stream().collect(Collectors.toMap(Plan::id, Function.identity()));
         List<Plan> shown = all.stream().filter(p -> status == null || status.equals(p.status())).toList();
+        OffsetDateTime now = AppTime.now();
+        Map<UUID, Map<String, Long>> counts = jdbc.sql("SELECT s.plan_id, s.status, count(*) AS number FROM sessions s JOIN plans p ON p.id = s.plan_id"
+                        + mine + " AND s.status NOT IN ('RELEASED', 'CHANGE_HELD') GROUP BY s.plan_id, s.status")
+                .param(person).query(Count.class).list().stream()
+                .collect(Collectors.groupingBy(Count::planId, Collectors.toMap(Count::status, Count::number, (a, b) -> a, TreeMap::new)));
+        // The time as a parameter: app_now() would run again for every lesson.
+        // Of a long history only what weekly and next look at: the last 7 days of each period, and what is still to come.
         Map<UUID, List<Lesson>> lessons = jdbc.sql("""
-                        SELECT s.plan_id, s.id, s.start_at, s.end_at, s.status, coalesce(s.mode, p.mode) AS mode
-                        FROM sessions s JOIN plans p ON p.id = s.plan_id""" + mine + " AND s.status NOT IN ('RELEASED', 'CHANGE_HELD') ORDER BY s.start_at")
-                .param(person).query(Lesson.class).list().stream().collect(Collectors.groupingBy(Lesson::planId));
+                        SELECT plan_id, id, start_at, end_at, status, mode FROM (
+                            SELECT s.plan_id, s.id, s.start_at, s.end_at, s.status, coalesce(s.mode, p.mode) AS mode,
+                                   max(s.start_at) FILTER (WHERE s.status <> 'CANCELLED') OVER (PARTITION BY s.plan_id) AS last_start
+                            FROM sessions s JOIN plans p ON p.id = s.plan_id""" + mine + """
+                             AND s.status NOT IN ('RELEASED', 'CHANGE_HELD')) x
+                        WHERE end_at > ? OR start_at > last_start - interval '7 days' ORDER BY start_at""")
+                .params(person, now).query(Lesson.class).list().stream().collect(Collectors.groupingBy(Lesson::planId));
         Map<UUID, List<Wish>> wishes = jdbc.sql("SELECT w.plan_id, w.day_of_week, w.start_time FROM plan_preferred_slots w JOIN plans p ON p.id = w.plan_id" + mine)
                 .param(person).query(Wish.class).list().stream().collect(Collectors.groupingBy(Wish::planId));
         Map<UUID, Partner> partners = partners(shown, tutor, false);
-        OffsetDateTime now = AppTime.now();
+        Map<UUID, StudyPlaces.PlaceView> areas = places.areas(shown.stream().map(Plan::id).toList());
         return shown.stream().map(p -> {
             List<Lesson> own = lessons.getOrDefault(p.id(), List.of());
             return new PlanCard(p, courseOf(p, byId), partners.get(p.id()),
-                    own.stream().collect(Collectors.groupingBy(Lesson::status, TreeMap::new, Collectors.counting())),
-                    weekly(own, wishes.getOrDefault(p.id(), List.of())), next(own, now));
+                    counts.getOrDefault(p.id(), Map.of()),
+                    weekly(own, wishes.getOrDefault(p.id(), List.of())), next(own, now), areas.get(p.id()));
         }).toList();
     }
 

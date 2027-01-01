@@ -127,6 +127,25 @@ class PayoutPostgresTest {
                 .header("Authorization", "Bearer " + issuer.issue(id, role, "x@t.vn", Duration.ofHours(1)).getTokenValue()));
     }
 
+    /** P13: only who shares an account, whatever the letter case, never which account. */
+    @Test
+    void sharedAccountsNameThePeopleOnly() throws Exception {
+        UUID teacher = UUID.randomUUID();
+        List<UUID> learners = java.util.stream.Stream.generate(UUID::randomUUID).limit(4).toList();
+        jdbc.sql("INSERT INTO tutor_payout_accounts (tutor_id, bank_code, account_no, holder) VALUES (?, 'PAYPAL', 'Same@example.com', 'A')").param(teacher).update();
+        String[][] accounts = {{"PAYPAL", "same@example.com"}, {"VCB", "123456789"}, {"ACB", "123456789"}, {"VCB", "987654321"}};
+        for (int i = 0; i < 4; i++) {
+            jdbc.sql("INSERT INTO learner_refund_accounts (learner_id, bank_code, account_no, holder) VALUES (?, ?, ?, 'B')").params(learners.get(i), accounts[i][0], accounts[i][1]).update();
+        }
+        String url = "/api/v1/payments/internal/shared-accounts";
+        String body = "{\"ids\":[" + java.util.stream.Stream.concat(java.util.stream.Stream.of(teacher), learners.stream()).map(i -> "\"" + i + "\"").collect(java.util.stream.Collectors.joining(",")) + "]}";
+        String found = call(post(url).content(body), UUID.randomUUID(), "SERVICE").andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].length()").value(2)).andReturn().getResponse().getContentAsString();
+        org.junit.jupiter.api.Assertions.assertTrue(found.contains(teacher.toString()) && found.contains(learners.get(0).toString()), found);
+        call(post(url).content("{\"ids\":[]}"), UUID.randomUUID(), "SERVICE").andExpect(jsonPath("$.length()").value(0));
+        call(post(url).content(body), UUID.randomUUID(), "ADMIN").andExpect(status().isForbidden());
+    }
+
     /** Four online sessions of rank 1, 200.000đ each, paid on 20/02/2030 with this fee. */
     void paidPlan(int fee) throws Exception {
         at("2030-02-20T08:00:00");
@@ -145,7 +164,7 @@ class PayoutPostgresTest {
 
     void says(int session, int version, String outcome, String at, String taught) {
         settlement.apply(new BookingClient.Outcome(sessions.get(session), version, "SESSION", sessions.get(session), plan, learner, tutor, outcome, vn(at),
-                LocalDate.parse(taught), null, null));
+                LocalDate.parse(taught), null, null, null, null));
     }
 
     void allAccepted() { IntStream.range(0, 4).forEach(i -> says(i, 1, "ACCEPTED", "2030-02-25T10:00:00", "2030-02-24")); }
@@ -202,13 +221,32 @@ class PayoutPostgresTest {
         call(get("/api/v1/payments/tutor/income"), UUID.randomUUID(), "TUTOR").andExpect(jsonPath("$.funds.length()").value(0));
         call(get("/api/v1/payments/admin/payout-batches"), admin, "ADMIN").andExpect(jsonPath("$[0].paid").value(680000))
                 .andExpect(jsonPath("$[0].feeAmount").value(120000));
-        for (String path : List.of("/admin/payout-batches", "/admin/recoveries", "/tutor/income")) {
+        for (String path : List.of("/admin/payout-batches", "/admin/recoveries", "/admin/at-risk", "/tutor/income")) {
             call(get("/api/v1/payments" + path), learner, "LEARNER").andExpect(status().isForbidden());
             call(get("/api/v1/payments" + path), learner, "SUPPORT").andExpect(status().isForbidden());
         }
     }
 
     /** What is in the closed list and what is paid, when the clock stops everywhere and when the service slept until April. */
+    /** 72 hours before 23:59 on the 8th is 23:59 on the 5th; lessons of the evening of the last day of February are February's. */
+    @Test
+    void seventyTwoHoursAndTheLastDayOfTheMonthToTheSecond() throws Exception {
+        paidPlan(15);
+        account();
+        says(0, 1, "ACCEPTED", "2030-03-05T23:59:00", "2030-02-28"); // exactly 72 hours
+        says(1, 1, "ACCEPTED", "2030-03-05T23:59:01", "2030-02-28"); // one second too late
+        says(2, 1, "ACCEPTED", "2030-03-01T10:00:00", "2030-03-01"); // old enough, but a lesson of March
+        says(3, 1, "ACCEPTED", "2030-03-05T23:58:59", "2030-02-28");
+        runAt("2030-03-08T23:59:00");
+        assertEquals(java.util.Set.of(sessions.get(0), sessions.get(3)),
+                new java.util.HashSet<>(jdbc.sql("SELECT session_id FROM payout_lines").query(UUID.class).list()));
+        runAt("2030-03-10T00:00:00");
+        payouts.answered(payout(), "OK", "CHI1");
+        runAt("2030-04-08T23:59:00");
+        assertEquals(java.util.Set.of(sessions.get(1), sessions.get(2)),
+                new java.util.HashSet<>(jdbc.sql("SELECT session_id FROM payout_lines WHERE result IS NULL").query(UUID.class).list()));
+    }
+
     @Test
     void lateRunGivesTheSameListAsTheScheduledOne() throws Exception {
         paidPlan(15);
@@ -268,7 +306,7 @@ class PayoutPostgresTest {
         // On payday booking answers, and knows of a case whose event never arrived.
         org.mockito.Mockito.reset(booking);
         when(booking.outcomes(any())).thenReturn(List.of(), List.of(new BookingClient.Outcome(sessions.get(0), 2, "SESSION", sessions.get(0), plan, learner,
-                tutor, "LOCKED", vn("2030-03-09T20:00:00"), LocalDate.parse("2030-02-24"), null, UUID.randomUUID())), List.of());
+                tutor, "LOCKED", vn("2030-03-09T20:00:00"), LocalDate.parse("2030-02-24"), null, UUID.randomUUID(), null, null)), List.of());
         runAt("2030-03-10T00:00:00");
         assertEquals("LOCKED", fund(0));
         assertEquals(510000, count("SELECT amount FROM payouts"));
@@ -427,6 +465,26 @@ class PayoutPostgresTest {
         assertEquals(-70000, Books.balance(jdbc, "LOSS"));
     }
 
+    /** The email about a session came back after the tutor was paid: listed while it is looked at, and the books do not move. */
+    @Test
+    void paidMoneyUnderReviewAgainIsListedAndStays() throws Exception {
+        paidPlan(15);
+        account();
+        allAccepted();
+        runAt("2030-03-10T00:00:00");
+        says(0, 2, "LOCKED", "2030-03-10T00:00:30", "2030-02-24"); // the order is already out
+        payouts.answered(payout(), "OK", "CHI1");
+        assertEquals("PAID_OUT", fund(0));
+        String url = "/api/v1/payments/admin/at-risk";
+        call(get(url), admin, "ADMIN").andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].amount").value(170000))
+                .andExpect(jsonPath("$[0].sessionId").value(sessions.get(0).toString()));
+        assertEquals(0, count("SELECT count(*) FROM refunds"));
+        says(0, 3, "ACCEPTED", "2030-03-11T00:00:00", "2030-02-24");
+        call(get(url), admin, "ADMIN").andExpect(jsonPath("$.length()").value(0));
+        assertEquals(0, count("SELECT count(*) FROM recoveries"));
+        Books.check(jdbc);
+    }
+
     @Test
     void refundDecidedDuringAPayoutThatFailsIsAPlainRefund() throws Exception {
         paidPlan(15);
@@ -513,7 +571,7 @@ class PayoutPostgresTest {
         at("2030-03-02T08:00:00");
         says(0, 1, "LOCKED", "2030-02-28T10:00:00", "2030-02-28");
         settlement.apply(new BookingClient.Outcome(penalty, 1, "PENALTY", sessions.get(0), plan, learner, tutor, "DUE", vn("2030-02-28T10:00:00"),
-                LocalDate.parse("2030-02-28"), vn("2030-03-07T10:00:00"), null));
+                LocalDate.parse("2030-02-28"), vn("2030-03-07T10:00:00"), null, null, null));
         UUID charge = UUID.fromString(JsonPath.read(call(post("/api/v1/payments/penalties/" + penalty + "/charges"), learner, "LEARNER")
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.id"));
         receipts.onPartnerReport(new PartnerClient.PaymentReport(charge, "PAY" + UUID.randomUUID(), "PAID", 100000L, AppTime.now()), "{}");

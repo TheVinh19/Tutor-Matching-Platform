@@ -2,6 +2,7 @@ package vn.giasu.tutor.profiles;
 
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -35,7 +36,9 @@ import vn.giasu.tutor.profiles.ProfileStore.Profile;
 import vn.giasu.tutor.profiles.ProfileStore.Settings;
 import vn.giasu.tutor.profiles.ProfileStore.Status;
 import vn.giasu.tutor.profiles.ProfileStore.SubjectLevel;
+import vn.giasu.tutor.profiles.ProfileStore.TravelRange;
 import vn.giasu.tutor.profiles.Revisions.Revision;
+import vn.giasu.tutor.travel.Travel;
 
 @RestController
 class TutorProfileController {
@@ -45,21 +48,27 @@ class TutorProfileController {
                           @NotNull @Size(max = 2000) String experience,
                           @NotNull Mode teachingMode,
                           @NotNull @Size(max = 30) List<@Valid @NotNull SubjectLevelRequest> subjects,
-                          @NotNull @Size(max = 20) List<@NotBlank @Size(max = 32) String> areaCodes,
                           @Size(max = 1000) String education, @Size(max = 2000) String teachingMethod, UUID avatarId, UUID coverId,
                           @Size(max = 10) List<@NotNull Language> languages, @Pattern(regexp = COVER) String coverPreset,
-                          @Size(max = 120) String headline, @Min(value = 1970, message = "Nhập năm từ 1970") Integer teachingSince) {
+                          @Size(max = 120) String headline, @Min(value = 1970, message = "Nhập năm từ 1970") Integer teachingSince,
+                          @Valid TravelRangeRequest travelRange) {
         Content content() { return Content.of(fullName, bio, experience, education, teachingMethod, avatarId, coverId, headline, teachingSince); }
-        Settings settings() { return new Settings(teachingMode, areaCodes, languages == null ? List.of() : languages, coverPreset); }
+        Settings settings() { return new Settings(teachingMode, languages == null ? List.of() : languages, coverPreset); }
     }
-    record SettingsRequest(@NotNull Mode teachingMode, @NotNull @Size(max = 20) List<@NotBlank @Size(max = 32) String> areaCodes,
-                           @NotNull @Size(max = 10) List<@NotNull Language> languages, @Pattern(regexp = COVER) String coverPreset) {
-        Settings settings() { return new Settings(teachingMode, areaCodes, languages, coverPreset); }
+    record SettingsRequest(@NotNull Mode teachingMode, @NotNull @Size(max = 10) List<@NotNull Language> languages, @Pattern(regexp = COVER) String coverPreset) {
+        Settings settings() { return new Settings(teachingMode, languages, coverPreset); }
+    }
+    record TravelRangeRequest(@NotNull Double lat, @NotNull Double lng, @NotBlank @Size(max = 100) String ward,
+                              @NotBlank @Size(max = 100) String province, @NotNull @Min(2) @Max(20) Integer radiusKm) {
+        TravelRange range() {
+            Travel.Point p = Travel.point(lat, lng);
+            return new TravelRange(p.lat(), p.lng(), ward.strip(), province.strip(), radiusKm);
+        }
     }
     private static final String COVER = "cover-[1-4]";
 
-    /** publicVisible: learners can open the page. revision: see {@link Revisions#open}. contentVersion: see {@link Revisions#version}. */
-    record MyProfile(@JsonUnwrapped Profile profile, boolean publicVisible, Revision revision, String contentVersion, MyStats stats) {}
+    /** publicVisible: learners can open the page. revision: see {@link Revisions#open}. contentVersion: see {@link Revisions#version}. travelRange: null until set. */
+    record MyProfile(@JsonUnwrapped Profile profile, boolean publicVisible, Revision revision, String contentVersion, MyStats stats, TravelRange travelRange) {}
     /** reviewCount: those learners can read. */
     record MyStats(int taughtSessions, int distinctLearners, int reviewCount) {}
     /** What the account menu shows of a tutor; empty while there is no profile. */
@@ -70,7 +79,7 @@ class TutorProfileController {
      * completion rate (null = no data yet), verified tutor-fault failures; "Mới tham gia" for 30 days after the first approval.
      */
     record PublicProfile(UUID accountId, String fullName, String bio, String experience, Mode teachingMode, int rank,
-                         List<SubjectLevel> subjects, List<String> areaCodes, int taughtSessions, Double completionRate, int tutorFaultFailed,
+                         List<SubjectLevel> subjects, String ward, String province, int taughtSessions, Double completionRate, int tutorFaultFailed,
                          List<PublicVideo> videos, List<Credential> credentials, boolean newcomer, String education, String teachingMethod,
                          List<Language> languages, String avatarUrl, String coverUrl, String coverPreset, String headline, Integer teachingSince) {}
     record PublicVideo(String url, String title, String subjectCode, String levelCode) {}
@@ -112,8 +121,9 @@ class TutorProfileController {
         String version = revisions.version(accountId); // read first: a change right after makes it too old, which is noticed, never too new
         Profile profile = store.find(accountId).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "PROFILE_NOT_FOUND", "Chưa có hồ sơ"));
         ExpLedger.Stats s = ledger.stats(accountId);
-        int reviews = jdbc.sql("SELECT count(*) FROM reviews WHERE tutor_id = ? AND NOT hidden").param(accountId).query(Integer.class).single();
-        return new MyProfile(profile, store.isPublic(accountId), revisions.open(accountId).orElse(null), version, new MyStats(s.taughtSessions(), s.distinctLearners(), reviews));
+        int reviews = jdbc.sql("SELECT count(*) FROM reviews WHERE tutor_id = ? AND NOT hidden AND NOT excluded").param(accountId).query(Integer.class).single();
+        return new MyProfile(profile, store.isPublic(accountId), revisions.open(accountId).orElse(null), version, new MyStats(s.taughtSessions(), s.distinctLearners(), reviews),
+                store.travelRange(accountId).orElse(null));
     }
 
     @GetMapping("/api/v1/tutors/me/card")
@@ -132,7 +142,7 @@ class TutorProfileController {
             throw new ApiException(HttpStatus.CONFLICT, "PROFILE_LOCKED", "Hồ sơ đang chờ duyệt hoặc đã duyệt, không sửa được");
         });
         List<SubjectLevel> subjects = request.subjects().stream().map(s -> new SubjectLevel(s.subjectCode(), s.levelCode())).toList();
-        requireKnown(subjects, request.areaCodes());
+        requireKnown(subjects);
         List<String> notPrimary = store.notPrimarySchool(subjects);
         if (!notPrimary.isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "LEVEL_NOT_ALLOWED", "Tiểu học chỉ nhận Toán, Ngữ văn, Tiếng Anh", notPrimary);
@@ -140,6 +150,17 @@ class TutorProfileController {
         photos.requireOwn(accountId, request.avatarId(), request.coverId());
         store.upsert(accountId, request.content(), request.settings(), subjects);
         photos.deleteUnused(accountId);
+        if (request.travelRange() != null) store.saveTravelRange(accountId, request.travelRange().range());
+        return mine(accountId);
+    }
+
+    /** In any state of the profile: it says where the tutor goes, not what an admin checked. */
+    @PutMapping("/api/v1/tutors/me/travel-range")
+    @PreAuthorize("hasRole('TUTOR')")
+    @Transactional
+    MyProfile saveTravelRange(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody TravelRangeRequest request) {
+        UUID accountId = id(jwt);
+        if (!store.saveTravelRange(accountId, request.range())) throw new ApiException(HttpStatus.NOT_FOUND, "PROFILE_NOT_FOUND", "Chưa có hồ sơ");
         return mine(accountId);
     }
 
@@ -152,13 +173,12 @@ class TutorProfileController {
         if (store.lock(accountId) != Status.APPROVED) {
             throw new ApiException(HttpStatus.CONFLICT, "PROFILE_NOT_APPROVED", "Hồ sơ chưa được duyệt: sửa trong hồ sơ giảng dạy");
         }
-        requireKnown(List.of(), request.areaCodes());
         store.saveSettings(accountId, request.settings());
         return mine(accountId);
     }
 
-    private void requireKnown(List<SubjectLevel> subjects, List<String> areaCodes) {
-        List<String> unknown = store.unknownCodes(subjects, areaCodes);
+    private void requireKnown(List<SubjectLevel> subjects) {
+        List<String> unknown = store.unknownCodes(subjects);
         if (!unknown.isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "UNKNOWN_CATALOG_CODE", "Mã danh mục không tồn tại", unknown);
         }
@@ -172,6 +192,9 @@ class TutorProfileController {
         Profile profile = mine(accountId).profile();
         if (profile.subjects().isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "PROFILE_INCOMPLETE", "Cần chọn ít nhất một môn/cấp học");
+        }
+        if (profile.teachingMode() != Mode.ONLINE && profile.reach() == null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "TRAVEL_RANGE_NOT_SET", "Dạy trực tiếp cần có vị trí xuất phát và bán kính nhận dạy");
         }
         if (!store.transition(accountId, List.of(Status.DRAFT, Status.REJECTED), Status.PENDING, accountId, null)) {
             throw new ApiException(HttpStatus.CONFLICT, "INVALID_STATUS", "Hồ sơ không ở trạng thái nháp hoặc bị từ chối");
@@ -198,7 +221,8 @@ class TutorProfileController {
                 .filter(c -> !c.subjectCodes().isEmpty()).toList();
         ExpLedger.Stats s = ledger.stats(accountId);
         Content c = p.content();
-        return new PublicProfile(p.accountId(), c.fullName(), c.bio(), c.experience(), p.teachingMode(), p.rank(), p.subjects(), p.areaCodes(),
+        return new PublicProfile(p.accountId(), c.fullName(), c.bio(), c.experience(), p.teachingMode(), p.rank(), p.subjects(),
+                p.reach() == null ? null : p.reach().ward(), p.reach() == null ? null : p.reach().province(),
                 s.taughtSessions(), RankRules.completionRate(s.taughtSessions(), s.tutorFaultFailed()), s.tutorFaultFailed(), videos, credentials, newcomer,
                 c.education(), c.teachingMethod(), p.languages(), ProfileStore.photoUrl(c.avatarId()), ProfileStore.photoUrl(c.coverId()), p.coverPreset(),
                 c.headline(), c.teachingSince());

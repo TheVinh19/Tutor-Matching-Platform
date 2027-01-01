@@ -127,8 +127,15 @@ class AssessmentApiPostgresTest extends ApiPostgresTest {
                 .andExpect(jsonPath("$.planChain", hasSize(2))).andExpect(jsonPath("$.planChain[0]").value(first.toString()))
                 .andExpect(jsonPath("$.exams", hasSize(2))).andExpect(jsonPath("$.exams[*].percent", hasSize(2)));
         call(get("/api/v1/assessments/plans/" + renewal + "/gradebook"), UUID.randomUUID(), "LEARNER", null).andExpect(status().isForbidden());
-        // The same book opened from the first period.
+        // The same book opened from the first period, and after one more renewal.
         call(get("/api/v1/assessments/plans/" + first + "/gradebook"), tutor, "TUTOR", null).andExpect(jsonPath("$.planChain", hasSize(2)))
                 .andExpect(jsonPath("$.exams", hasSize(2)));
+        plan(renewal, learner, tutor, "ANH", "HOAN_TAT_NGHIA_VU", first);
+        UUID third = UUID.randomUUID();
+        plan(third, learner, tutor, "ANH", "CONFIRMED", renewal);
+        for (UUID opened : List.of(first, renewal, third)) {
+            call(get("/api/v1/assessments/plans/" + opened + "/gradebook"), learner, "LEARNER", null).andExpect(jsonPath("$.planChain", hasSize(3)))
+                    .andExpect(jsonPath("$.planChain[2]").value(third.toString())).andExpect(jsonPath("$.exams", hasSize(2)));
+        }
     }
 }

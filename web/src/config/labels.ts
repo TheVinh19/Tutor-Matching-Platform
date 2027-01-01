@@ -1,5 +1,5 @@
-import type { ChargeKind, ChargeStatus, EvidenceKind, FundKind, FundStatus, LedgerState, OrderStatus, PayoutLineResult, PayoutStatus, PracticeMode, PracticeSession, ReceiptStatus, ReconcileKind, ReconcileSource, ReconcileStatus, RecoveryView, Refund, RefundReason, WaitingReceipt,
-  AiCallStatus, AiFeature, AiMinorsRule, AiPrompt, AiProvider, AiTaskKind, AnswerPolicy, CaseInfo, CaseOutcome, Channel, DraftVersion, ExamKind, ExamState, ExpEntry, LearningReport, Language, Mode, PlanStatus, ProfileStatus, QuestionStatus, RankFlag, ReportSection, ReviewStatus, SessionStatus, Strike,
+import type { Charge, CheckReason, MinutePromise, NoticeState, ChargeKind, ChargeStatus, DeliveryStatus, EvidenceKind, FundKind, FundStatus, LedgerState, OrderStatus, PayoutLineResult, PayoutStatus, PracticeMode, PracticeSession, ReceiptStatus, ReconcileKind, ReconcileSource, ReconcileStatus, RecoveryView, Refund, RefundReason, WaitingReceipt,
+  AiCallStatus, AiFeature, AiMinorsRule, AiPrompt, AiProvider, AiTaskKind, AnswerPolicy, CaseInfo, CaseOutcome, Channel, DraftVersion, ExamKind, ExamState, ExpEntry, FraudFlag, FraudStatus, LearningReport, Language, Mode, PlanStatus, ProfileStatus, QuestionStatus, RankFlag, ReportSection, ReviewStatus, SessionStatus, Strike,
   StrikeProposal, FaqStatus, LookupSection, TicketCategory, TicketPriority, TicketStatus, Topic, Trend,
 } from "@/types/api";
 
@@ -23,12 +23,14 @@ export const PLAN_STATUS: Record<PlanStatus, [string, Tone]> = {
  * A plan as one of its two people sees it. Bright when it waits for them. A hold that is over is not called expired before the backend says so:
  * a payment made in the last minute is still on its way.
  */
-export function planLabel(p: { status: PlanStatus; startDate: string | null; holdExpiresAt: string | null }, role: "LEARNER" | "TUTOR", now: number): [string, Tone] {
+export function planLabel(p: { status: PlanStatus; startDate: string | null; holdExpiresAt: string | null; lastPayment?: string }, role: "LEARNER" | "TUTOR", now: number): [string, Tone] {
   const learner = role === "LEARNER";
   switch (p.status) {
     case "REQUESTED": return learner ? ["Chờ gia sư phản hồi", "outline"] : ["Chờ bạn trả lời", "warning"];
     case "PROPOSED":
       if (p.holdExpiresAt && Date.parse(p.holdExpiresAt) <= now) return learner ? ["Hết giờ thanh toán, đang cập nhật kết quả", "outline"] : ["Đang chờ kết quả thanh toán", "outline"];
+      if (learner && p.lastPayment === "verifying") return ["Đang xác minh thanh toán", "warning"];
+      if (learner && p.lastPayment === "unknown") return ["Kiểm tra thanh toán", "outline"];
       return learner ? ["Chờ bạn thanh toán", "warning"] : ["Chờ học sinh thanh toán", "outline"];
     case "EXPIRED": return ["Hết hạn giữ chỗ", "outline"];
     case "REJECTED": return learner ? ["Gia sư từ chối", "destructive"] : ["Bạn đã từ chối", "outline"];
@@ -47,6 +49,9 @@ export const CHARGE_STATUS: Record<ChargeStatus, [string, Tone]> = {
   PAID: ["Đã nhận tiền · Đang xác nhận lịch học", "info"], VOID: ["Không chốt được lịch", "destructive"],
 };
 /** The same for staff, who look at it long after the payment. */
+/** VNPAY code 07: the money was taken, but the payment looks suspicious to them. Not a failure the learner can just try again. */
+export const isUnverified = (c: Pick<Charge, "status" | "failReason">) => c.status === "FAILED" && c.failReason === "07";
+export const chargeLabel = (c: Pick<Charge, "status" | "failReason">): [string, Tone] => (isUnverified(c) ? ["Đang xác minh", "warning"] : CHARGE_STATUS[c.status]);
 export const invoiceStatus = (c: { status: ChargeStatus; planConfirmedAt: string | null }): [string, Tone] =>
   c.status !== "PAID" ? CHARGE_STATUS[c.status] : c.planConfirmedAt ? ["Đã trả, đã chốt lịch", "success"] : ["Đã trả", "info"];
 export const REFUND_STATUS: Record<Refund["status"], [string, Tone]> = {
@@ -63,7 +68,6 @@ export const FAIL_REASON: Record<string, string> = {
   OTP_FAILED: "Nhập sai OTP quá 3 lần.",
   CANCELLED: "Bạn đã hủy thanh toán.",
   EXPIRED: "Hóa đơn đã hết hạn trước khi xác nhận.",
-  "07": "VNPAY đang kiểm tra giao dịch này. Nếu thẻ đã bị trừ tiền, hãy liên hệ hỗ trợ trước khi thử lại.",
 };
 export const failMessage = (reason: string | null | undefined) => `Thanh toán không thành công. ${(reason && FAIL_REASON[reason]) ?? ""}`.trim();
 export const REFUND_REASON: Record<RefundReason, string> = {
@@ -76,6 +80,7 @@ export const REFUND_REASON: Record<RefundReason, string> = {
   SESSION: "Buổi học không diễn ra và không do lỗi của bạn.",
   PENALTY: "Không phải chịu phạt nữa, tiền phạt được trả lại.",
   PRICE_DROP: "Đổi sang hình thức học rẻ hơn, phần chênh được trả lại.",
+  SHORT: "Buổi học thiếu giờ và chưa được bù, hoàn theo số phút thiếu.",
 };
 export const SESSION_STATUS: Record<SessionStatus, [string, Tone]> = {
   HELD: ["Đang giữ chỗ", "warning"], SCHEDULED: ["Đã chốt", "info"], IN_PROGRESS: ["Đang diễn ra", "info"],
@@ -84,9 +89,15 @@ export const SESSION_STATUS: Record<SessionStatus, [string, Tone]> = {
   LEARNER_ABSENT_PENDING: ["Gia sư báo học sinh vắng", "destructive"], LEARNER_ABSENT: ["Học sinh vắng", "outline"],
   TUTOR_ABSENT_REPORTED: ["Báo gia sư vắng", "destructive"], FAILED_TUTOR: ["Thất bại do gia sư", "destructive"],
   CANCELLED: ["Đã hủy", "outline"], RELEASED: ["Đã giải phóng", "outline"],
-  MAKEUP_PENDING: ["Chờ xếp bù", "warning"], LOCKED: ["Tạm khóa", "destructive"], FORFEITED: ["Đã mất buổi", "outline"],
+  MAKEUP_PENDING: ["Chờ xếp bù", "warning"], LOCKED: ["Tạm khóa", "destructive"], FORFEITED: ["Đã mất buổi", "outline"], PARTIAL_REFUND: ["Đã học, hoàn một phần", "outline"],
 };
 /** Where a session's money is. The learner must be able to tell "đã trả" from "gia sư đã nhận". */
+export const DELIVERY_STATUS: Record<DeliveryStatus, [string, Tone]> = { PENDING: ["Đang chờ", "warning"], FAILED: ["Gửi lỗi", "destructive"], SENT: ["Đã gửi", "success"] };
+export const DELIVERY_ERROR: Record<string, string> = {
+  NO_ACCOUNT: "Không còn tài khoản này", NO_EMAIL: "Tài khoản không có email", ACCOUNT_UNAVAILABLE: "Chưa lấy được địa chỉ email",
+  SMTP_LOGIN: "Máy chủ thư từ chối đăng nhập", SMTP_REFUSED: "Máy chủ thư không nhận", TOO_LATE: "Buổi học đã bắt đầu, không nhắc nữa", RETURNED: "Email bị trả lại",
+};
+
 export const FUND_STATUS: Record<FundStatus, [string, Tone]> = {
   HELD: ["Lumi đang giữ", "info"], LOCKED: ["Tạm khóa", "destructive"], ELIGIBLE: ["Chờ trả gia sư", "warning"], PAYING: ["Đang trả gia sư", "warning"],
   PAID_OUT: ["Đã trả gia sư", "success"], REFUNDING: ["Đang hoàn", "warning"], REFUNDED: ["Đã hoàn", "success"], REVIEW: ["Chưa hoàn được", "destructive"],
@@ -133,6 +144,10 @@ export const RANK_LABEL = ["", "Hạng 1 · Cơ bản", "Hạng 2 · Kinh nghi�
 export const RANK_FLAG: Record<RankFlag, [string, Tone]> = {
   OK: ["Ổn định", "outline"], ELIGIBLE_UP: ["Đủ điều kiện lên Hạng", "success"], MUST_REVIEW: ["Mất điều kiện giữ Hạng", "destructive"],
 };
+export const FRAUD_KIND: Record<FraudFlag["kind"], string> = {
+  SHARED_PHONE: "Dùng chung số điện thoại", SHARED_ACCOUNT: "Dùng chung tài khoản nhận tiền", DENSE_RENEWALS: "Gia hạn dày bất thường", MANUAL: "Admin ghi nhận",
+};
+export const FRAUD_STATUS: Record<FraudStatus, [string, Tone]> = { REVIEWING: ["Đang xác minh", "warning"], CONFIRMED: ["Đã xác nhận gian lận", "destructive"], DISMISSED: ["Đã gỡ", "outline"] };
 export const EXP_TYPE: Record<ExpEntry["type"], string> = {
   INITIAL: "Khởi tạo Hạng 2 đầu vào", SESSION_ON_TIME: "Buổi dạy đúng giờ", PERIOD_COMPLETED: "Kỳ hoàn tất nghĩa vụ",
   RENEWAL: "Gia hạn hợp lệ", PENALTY: "Phạt sau xác minh",
@@ -142,11 +157,23 @@ export const fmtRate = (rate: number | null | undefined) => (rate == null ? "Ch�
 export const CASE_STATUS: Record<CaseInfo["status"], [string, Tone]> = {
   OPEN: ["Đang xử lý", "warning"], DECIDED: ["Đã kết luận", "outline"], APPEALED: ["Đang kháng nghị", "destructive"],
 };
-export const CASE_KIND: Record<CaseInfo["kind"], string> = { DISPUTE: "Phản đối buổi học", TUTOR_ABSENT: "Gia sư không dạy", MAKEUP: "Quá hạn chưa xếp bù" };
+export const CASE_KIND: Record<CaseInfo["kind"], string> = { DISPUTE: "Phản đối buổi học", TUTOR_ABSENT: "Gia sư không dạy", MAKEUP: "Quá hạn chưa xếp bù", PLACE: "Vấn đề về địa điểm học", SHORT: "Buổi học thiếu giờ" };
+/** What became of the notice a case waits for. */
+export const NOTICE_STATE: Record<NoticeState, string> = {
+  WAITING: "đang gửi thông báo cho gia sư", DELIVERED: "gia sư đã được báo", FAILED: "chưa gửi được thông báo cho gia sư", RETURNED: "email gửi gia sư bị trả lại",
+};
+export const CHECK_REASON: Record<CheckReason, string> = {
+  NO_REPORT: "Buổi chưa có báo cáo", ODD_TIME: "Giờ dạy ghi nhận bất thường, chưa được giải thích", NO_CONTACT_LOG: "Báo vắng không ghi cách liên hệ học viên",
+  NOTICE_FAILED: "Chưa gửi được thông báo cho học viên", EMAIL_RETURNED: "Email gửi học viên bị trả lại",
+};
 export const OUTCOME_LABEL: Record<CaseOutcome, string> = {
-  TUTOR_FAULT: "Lỗi gia sư", LEARNER_WRONG: "Người thuê khiếu nại sai", NO_FAULT: "Không lỗi bên nào",
+  TUTOR_FAULT: "Lỗi gia sư", TUTOR_SHORT: "Thiếu giờ do gia sư (hoàn một phần)", LEARNER_WRONG: "Người thuê khiếu nại sai", NO_FAULT: "Không lỗi bên nào",
 };
 export const STRIKE_LABEL: Record<Strike["kind"], string> = { SELF_CANCEL: "Tự ý hủy", NO_SHOW: "Vắng không báo", FALSE_COMPLAINT: "Khiếu nại sai" };
+export const PROMISE_STATUS: Record<MinutePromise["status"], [string, Tone]> = {
+  PROPOSED: ["Chờ học viên trả lời", "warning"], AGREED: ["Đã hẹn", "info"], DECLINED: ["Không đồng ý", "outline"], WITHDRAWN: ["Đã thay", "outline"],
+  DONE: ["Đã bù", "success"], REFUNDED: ["Đã hoàn tiền", "outline"],
+};
 export const REVIEW_STATUS: Record<ReviewStatus, [string, Tone]> = {
   PENDING: ["Chờ duyệt", "warning"], APPROVED: ["Đã duyệt", "success"], REJECTED: ["Cần sửa", "destructive"],
 };

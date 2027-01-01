@@ -22,6 +22,7 @@ export function DemoClockPage() {
   const { data, error, reload } = useLoad<DemoClock>("/v1/identity/admin/demo/clock");
   const [clock, setClock] = useState<DemoClock | null>(null);
   const [steps, setSteps] = useState<number | null>(null);
+  const [unsent, setUnsent] = useState(0);
   const act = useAction();
   const current = clock ?? data;
 
@@ -32,6 +33,7 @@ export function DemoClockPage() {
   const jump = (body: { advanceMinutes?: number; to?: string }) => act.run(async () => {
     const r = await api<DemoJump>("/v1/identity/admin/demo/clock", { method: "POST", body });
     setSteps(r.steps);
+    setUnsent(r.emailsWaiting);
     apply(await api<DemoClock>("/v1/identity/admin/demo/clock"));
   });
 
@@ -45,7 +47,7 @@ export function DemoClockPage() {
   }
   return (
     <>
-      <PageTitle title="Đồng hồ demo" description="Tua thời gian của toàn hệ thống để xem các luồng theo giờ: tự nghiệm thu sau 24 giờ, hết hạn giữ lịch, chăm sóc 06:00 hằng ngày." />
+      <PageTitle title="Đồng hồ demo" description="Tua thời gian của toàn hệ thống để xem các luồng theo giờ: tự nghiệm thu sau 24 giờ, hết hạn giữ lịch, nhắc lịch, đối soát và chi trả." />
       <ErrorBox error={error} onRetry={() => void reload()} />
       {!current && !error && <div role="status"><span className="sr-only">Đang tải</span><Skeleton className="h-60 w-full" /></div>}
       {current && (
@@ -57,6 +59,7 @@ export function DemoClockPage() {
               <p>{current.shiftSeconds > 0 ? <>Đi trước giờ thật <strong>{fmtShift(current.shiftSeconds)}</strong>.</> : "Đang theo giờ thật."}</p>
               <p className="text-muted-foreground">Mốc kế tiếp: {current.nextDue ? fmtDateTime(current.nextDue) : "không có hạn nào đang chờ"}</p>
               {steps !== null && <p role="status" className="text-success">Đã tua xong, dừng qua {steps} mốc.</p>}
+              {steps !== null && unsent > 0 && <p role="status" className="text-warning">{unsent} email chưa gửi được. Hạn 24 giờ và 72 giờ của các thông báo đó chưa bắt đầu.</p>}
             </CardContent>
           </Card>
           <Card>

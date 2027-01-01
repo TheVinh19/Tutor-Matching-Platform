@@ -3,11 +3,13 @@ import Link from "next/link";
 import { Fragment, useEffect, useEffectEvent } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Empty, ErrorBox, StatusBadge, useAction } from "@/components/common";
-import { CHARGE_STATUS, FUND_KIND, FUND_STATUS, MODE_LABEL, PROVIDER_LABEL, REFUND_REASON, REFUND_STATUS, failMessage } from "@/config/labels";
+import { Empty, ErrorBox, Loading, StatusBadge, useAction } from "@/components/common";
+import { FUND_KIND, FUND_STATUS, MODE_LABEL, PROVIDER_LABEL, REFUND_REASON, REFUND_STATUS, chargeLabel, failMessage, isUnverified } from "@/config/labels";
+import { paymentOf } from "@/features/booking/last-payment";
 import { Expand, ScheduleSummary } from "@/features/booking/plan/schedule-summary";
 import { useCatalog } from "@/features/tutors/catalog";
 import { useCountdown } from "@/hooks/use-countdown";
+import { useOnReturn } from "@/hooks/use-on-return";
 import { useLoad } from "@/hooks/use-load";
 import { api, ApiError, fmtDateTime, fmtMoney } from "@/lib/api";
 import { appNow } from "@/lib/app-time";
@@ -15,6 +17,8 @@ import { fmtShift } from "@/lib/demo-time";
 import { cn } from "@/lib/utils";
 import type { Charge, ChargeItem, PaymentQuote, PlanDetail, PublicTutor, Refund, SessionFund } from "@/types/api";
 import { fundTotals, priceLines, timeIsUp } from "./breakdown";
+import { payOnce } from "./pay";
+import { Unverified } from "./unverified";
 
 /** Phone: what to pay first. From 1024px it stands on the right. */
 const COLUMNS = "grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px] lg:[&>*:first-child]:order-last";
@@ -28,10 +32,16 @@ function PlanCard({ detail }: { detail: PlanDetail }) {
   );
 }
 
+/** The last invoice of the plan; null when there is none. */
+const lastCharge = (planId: string) => api<Charge>(`/v1/payments/plans/${planId}/charge`).catch((e) => {
+  if (e instanceof ApiError && e.code === "NO_CHARGE") return null;
+  throw e;
+});
+
 /** Opens (or reopens) the payment request of the proposal and goes to VNPAY. The other channels stay in the API, not here. */
 async function payNow(planId: string) {
-  const charge = await api<Charge>(`/v1/payments/plans/${planId}/charges`, { method: "POST", body: { provider: "VNPAY_SANDBOX" } });
-  if (charge.payUrl) window.location.href = charge.payUrl;
+  const charge = await payOnce(() => lastCharge(planId), () => api<Charge>(`/v1/payments/plans/${planId}/charges`, { method: "POST", body: { provider: "VNPAY_SANDBOX" } }));
+  if (charge?.payUrl) window.location.href = charge.payUrl;
   else window.location.href = `/learner/plans/${planId}/payment`;
 }
 
@@ -59,20 +69,27 @@ const TIME_UP = "Đã hết giờ thanh toán, đang cập nhật kết quả.";
 
 /**
  * On a proposed plan: the amount per session, then "Thanh toán" (or "Thử lại" after a failure). The plan is confirmed once the money is held.
- * onOver: asks for the plan again; called until this card is gone, as the backend waits a little for a payment made at the last moment.
+ * onOver: asks for the plan again, once time is up or the money is in; called until this card is gone, as the backend waits a little for a payment made at the last moment.
+ * The button waits until it is known how the last invoice ended: one being verified must not be paid a second time.
  */
 export function PayCard({ planId, label = "Thanh toán", onOver }: { planId: string; label?: string; onOver: () => Promise<unknown> }) {
   const { data: quote, error } = useLoad<PaymentQuote>(`/v1/payments/plans/${planId}/quote`);
+  const last = useLoad<Charge>(`/v1/payments/plans/${planId}/charge`);
+  useOnReturn(() => void last.reload());
+  const lastError = last.error?.code === "NO_CHARGE" ? null : last.error;
+  const known = last.data !== null || last.error?.code === "NO_CHARGE";
+  const before = last.data && paymentOf(last.data);
+  const settling = before === "unknown"; // paid, and the plan does not know yet
   const action = useAction();
   const left = useCountdown(quote?.holdExpiresAt);
   const over = quote ? left === 0 && timeIsUp(quote.holdExpiresAt, appNow()) : error?.code === "HOLD_EXPIRED";
   const ask = useEffectEvent(onOver);
   useEffect(() => {
-    if (!over) return;
+    if (!over && !settling) return;
     void ask();
     const timer = setInterval(() => void ask(), 5000);
     return () => clearInterval(timer);
-  }, [over]);
+  }, [over, settling]);
   return (
     <Card className="ring-primary/40">
       <CardHeader><CardTitle><h2>Học phí</h2></CardTitle></CardHeader>
@@ -85,9 +102,11 @@ export function PayCard({ planId, label = "Thanh toán", onOver }: { planId: str
             <p className="text-muted-foreground">Lumi giữ tiền và trả cho gia sư theo từng buổi đã học. Lịch được chốt ngay sau khi nhận đủ tiền.</p>
           </>
         )}
-        {over && <p role="status" className="font-medium text-warning">{TIME_UP}</p>}
-        {(!error || over) && (
-          <Button size="lg" disabled={action.pending || !quote || over} onClick={() => action.run(() => payNow(planId))}>
+        {settling ? <p role="status">Đã nhận tiền. Đang xác nhận lịch học với gia sư.</p> : over && <p role="status" className="font-medium text-warning">{TIME_UP}</p>}
+        {!known && !over && <ErrorBox error={lastError} onRetry={() => { void last.reload(); void onOver(); }} />}
+        {before === "verifying" && <Unverified charge={last.data!} from={last} onReload={onOver} />}
+        {(!error || over) && (!before || before === "none") && (
+          <Button size="lg" disabled={action.pending || !quote || !known || over} onClick={() => action.run(() => payNow(planId))}>
             {action.pending ? "Đang tạo hóa đơn…" : label}
           </Button>
         )}
@@ -102,7 +121,9 @@ export function PayCard({ planId, label = "Thanh toán", onOver }: { planId: str
  * shows this in a tab, so without a title and without what that page already says.
  */
 export function PaymentStatus({ planId, within }: { planId: string; within?: PlanDetail }) {
-  const { data: charge, error, reload } = useLoad<Charge>(`/v1/payments/plans/${planId}/charge`);
+  const invoice = useLoad<Charge>(`/v1/payments/plans/${planId}/charge`);
+  const { data: charge, error, reload } = invoice;
+  useOnReturn(() => void reload());
   const { data: loaded, error: detailError, reload: reloadDetail } = useLoad<PlanDetail>(within ? null : `/v1/bookings/plans/${planId}`);
   const detail = within ?? loaded;
   const { data: funds, reload: reloadFunds } = useLoad<SessionFund[]>(`/v1/payments/plans/${planId}/funds`);
@@ -123,13 +144,13 @@ export function PaymentStatus({ planId, within }: { planId: string; within?: Pla
   const back = <Link href={`/learner/plans/${planId}`} className="max-md:tap text-sm text-muted-foreground hover:text-primary">← Kế hoạch học</Link>;
   if (error instanceof ApiError && error.code === "NO_CHARGE") {
     if (within) return <Empty>Kỳ học này không có giao dịch thanh toán.</Empty>;
-    if (!detail) return detailError ? <ErrorBox error={detailError} onRetry={reloadDetail} /> : <p className="text-muted-foreground">Đang tải…</p>;
+    if (!detail) return detailError ? <ErrorBox error={detailError} onRetry={reloadDetail} /> : <Loading className="h-64" />;
     return (
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
         <div>
           {back}
-          <h1 className="mt-2 text-2xl font-semibold">Thanh toán kỳ học</h1>
-          <p className="mt-1 text-sm text-muted-foreground">{subject(detail.plan.subjectCode)} {level(detail.plan.levelCode)}{tutor && ` · Gia sư ${tutor.fullName}`}</p>
+          <h1 className="mt-2 text-2xl font-bold tracking-tight text-heading">Thanh toán kỳ học</h1>
+          <p className="mt-1 text-sm text-muted-foreground wrap-anywhere">{subject(detail.plan.subjectCode)} {level(detail.plan.levelCode)}{tutor && ` · Gia sư ${tutor.fullName}`}</p>
         </div>
         {detail.plan.status !== "PROPOSED" ? <Empty>Kế hoạch chưa có giao dịch thanh toán.</Empty> : (
           <div className={COLUMNS}><PayCard planId={planId} onOver={reloadDetail} /><PlanCard detail={detail} /></div>
@@ -138,11 +159,12 @@ export function PaymentStatus({ planId, within }: { planId: string; within?: Pla
     );
   }
   if (error && !charge) return <ErrorBox error={error} onRetry={reload} />;
-  if (!charge) return <p className="text-muted-foreground">Đang tải…</p>;
+  if (!charge) return <Loading className="h-64" />;
 
   const check = () => action.run(async () => { await api(`/v1/payments/charges/${charge.id}/check`, { method: "POST" }); await Promise.all([reload(), reloadFunds()]); });
   const confirmed = charge.status === "PAID" && charge.planConfirmedAt;
-  const [label, tone] = confirmed ? ["Đã chốt lịch học", "success" as const] : CHARGE_STATUS[charge.status];
+  const [label, tone] = confirmed ? ["Đã chốt lịch học", "success" as const] : chargeLabel(charge);
+  const unverified = isUnverified(charge);
   const paid = charge.paidAmount !== null;
   const over = charge.status === "PENDING" && left === 0 && timeIsUp(charge.expiresAt, appNow());
   const showFunds = !!funds?.length;
@@ -150,14 +172,14 @@ export function PaymentStatus({ planId, within }: { planId: string; within?: Pla
   const starts = new Map(detail?.sessions.map((s) => [s.id, s.startAt]));
 
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
       <div>
         {!within && back}
         <div className={cn("flex flex-wrap items-center gap-3", !within && "mt-2")}>
-          {!within && <h1 className="text-2xl font-semibold">Thanh toán kỳ học</h1>}
+          {!within && <h1 className="text-2xl font-bold tracking-tight text-heading">Thanh toán kỳ học</h1>}
           <StatusBadge value={[label, tone]} />
         </div>
-        <p className="mt-1 text-sm text-muted-foreground">
+        <p className="mt-1 text-sm text-muted-foreground wrap-anywhere">
           Hóa đơn <span className="font-mono">{charge.code}</span>
           {!within && detail && ` · ${subject(detail.plan.subjectCode)} ${level(detail.plan.levelCode)}`}{tutor && ` · Gia sư ${tutor.fullName}`}
         </p>
@@ -177,7 +199,12 @@ export function PaymentStatus({ planId, within }: { planId: string; within?: Pla
               {charge.status === "PAID" && !confirmed && <p>Đã nhận tiền. Đang xác nhận lịch học với gia sư.</p>}
               {confirmed && <p>Đã chốt lịch học lúc {fmtDateTime(charge.planConfirmedAt)}. Lumi đang giữ {fmtMoney(charge.heldAmount)}, trả cho gia sư theo từng buổi đã học.</p>}
               {charge.status === "EXPIRED" && <p>Yêu cầu thanh toán đã hết hạn và không còn dùng được. Tạo yêu cầu mới nếu kế hoạch còn giữ lịch.</p>}
-              {charge.status === "FAILED" && <p>{failMessage(charge.failReason)} Có thể thử lại nếu kế hoạch còn giữ lịch.</p>}
+              {charge.status === "FAILED" && !unverified && <p>{failMessage(charge.failReason)} Có thể thử lại nếu kế hoạch còn giữ lịch.</p>}
+              {unverified && (
+                <Unverified charge={charge} from={invoice} onReload={reloadDetail}>
+                  {detail?.plan.status === "PROPOSED" && detail.plan.holdExpiresAt && <p>Lịch học được giữ đến <b>{fmtDateTime(detail.plan.holdExpiresAt)}</b>.</p>}
+                </Unverified>
+              )}
               {charge.status === "VOID" && <p>Đã nhận tiền nhưng không chốt được lịch học. Toàn bộ số tiền được hoàn lại, xem mục Hoàn tiền.</p>}
               {paid && (
                 <dl className="mt-2 grid grid-cols-[110px_minmax(0,1fr)] gap-1 text-muted-foreground">
@@ -194,7 +221,7 @@ export function PaymentStatus({ planId, within }: { planId: string; within?: Pla
           <Refunds items={charge.refunds} />
           <ErrorBox error={action.error} />
           {charge.payUrl && !over && <a href={charge.payUrl} className={buttonVariants()}>Mở trang thanh toán</a>}
-          {(charge.status === "EXPIRED" || charge.status === "FAILED") && detail?.plan.status === "PROPOSED" && (
+          {(charge.status === "EXPIRED" || (charge.status === "FAILED" && !unverified)) && detail?.plan.status === "PROPOSED" && (
             <PayCard planId={planId} onOver={() => Promise.all([reload(), reloadDetail()])} label={charge.status === "FAILED" ? "Thử lại" : "Thanh toán"} />
           )}
           {/* SePay: the same QR can be paid twice, so a paid invoice can still be checked for a second transfer. */}
@@ -205,7 +232,7 @@ export function PaymentStatus({ planId, within }: { planId: string; within?: Pla
         </div>
         <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
           <Card>
-            <CardHeader><CardTitle><h2>{charge.status === "EXPIRED" || charge.status === "FAILED" ? "Hóa đơn cũ" : "Học phí"}</h2></CardTitle></CardHeader>
+            <CardHeader><CardTitle><h2>{charge.status === "EXPIRED" || (charge.status === "FAILED" && !unverified) ? "Hóa đơn cũ" : "Học phí"}</h2></CardTitle></CardHeader>
             <CardContent className="grid grid-cols-[minmax(0,1fr)] gap-4">
               <Prices items={charge.items} total={charge.amount} />
               {showFunds && <FundSummary funds={funds} />}

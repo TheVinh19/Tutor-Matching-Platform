@@ -2,6 +2,7 @@ package vn.giasu.booking.sessions;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.time.Duration;
@@ -26,10 +27,15 @@ import org.springframework.web.bind.annotation.RestController;
 import vn.giasu.booking.Notifier;
 import vn.giasu.booking.Schedule;
 import vn.giasu.booking.cases.Cases;
+import vn.giasu.booking.deadlines.Checks.Result;
+import vn.giasu.booking.deadlines.Checks;
+import vn.giasu.booking.deadlines.Deadlines.Purpose;
+import vn.giasu.booking.deadlines.Deadlines;
 import vn.giasu.booking.makeup.Incidents;
 import vn.giasu.booking.money.MoneyOutcomes;
-import vn.giasu.booking.plans.Plans;
 import vn.giasu.booking.plans.Plans.Session;
+import vn.giasu.booking.plans.Plans;
+import vn.giasu.booking.reports.Reports;
 import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
 
@@ -48,7 +54,13 @@ class SessionController {
                          @Pattern(regexp = "LEARNER_EARLY|LEARNER_LATE|LEARNER_REPEAT") String expectedKind) {}
     /** The session's last cancellation or absence, and what calling it off now would mean for the learner. */
     record Obligation(Incidents.Incident incident, Long penaltyAmount, Incidents.CancelPreview cancel) {}
-    record CompleteRequest(Party earlyEndBy, @Size(max = 1000) String earlyEndNote) {}
+    enum ContactChannel { PHONE, MESSAGE, EMAIL, OTHER }
+    /** contactChannel, contactedAt: how and when the tutor tried to reach the learner; without them the absence is never confirmed by itself. */
+    record AbsentRequest(@NotBlank @Size(max = 1000) String reason, ContactChannel contactChannel, OffsetDateTime contactedAt) {}
+    /** report: may come later (PUT .../report), but without one the session is never accepted by itself. */
+    record CompleteRequest(Party earlyEndBy, @Size(max = 1000) String earlyEndNote, @Valid Reports.Draft report) {}
+    enum PlaceProblem { NOT_FOUND, UNSAFE }
+    record PlaceProblemRequest(@NotNull PlaceProblem problem, @NotBlank @Size(max = 1000) String note) {}
     record MeetLinkRequest(@NotBlank @Size(max = 500) @Pattern(regexp = "https://\\S+", message = "phải là link https") String meetLink) {}
 
     private final JdbcClient jdbc;
@@ -57,8 +69,15 @@ class SessionController {
     private final Cases cases;
     private final Incidents incidents;
     private final MoneyOutcomes money;
+    private final Deadlines deadlines;
+    private final Checks checks;
+    private final Reports reports;
 
-    SessionController(JdbcClient jdbc, Plans plans, Notifier notifier, Cases cases, Incidents incidents, MoneyOutcomes money) {
+    SessionController(JdbcClient jdbc, Plans plans, Notifier notifier, Cases cases, Incidents incidents, MoneyOutcomes money, Deadlines deadlines,
+                      Checks checks, Reports reports) {
+        this.reports = reports;
+        this.deadlines = deadlines;
+        this.checks = checks;
         this.incidents = incidents;
         this.money = money;
         this.jdbc = jdbc;
@@ -169,11 +188,11 @@ class SessionController {
             throw new ApiException(HttpStatus.BAD_REQUEST, "EARLY_END_NOTE_REQUIRED", "Kết thúc sớm cần ghi ai muốn nghỉ sớm và lý do");
         }
         jdbc.sql("""
-                UPDATE sessions SET status = 'COMPLETED_PENDING_CONFIRM', completed_at = app_now(), confirm_deadline = ?,
+                UPDATE sessions SET status = 'COMPLETED_PENDING_CONFIRM', completed_at = app_now(),
                     early_end_by = ?, early_end_note = ?, updated_at = app_now() WHERE id = ?""")
-                .params(now.plus(Schedule.CONFIRM_WINDOW), early ? r.earlyEndBy().name() : null, early ? note : null, id).update();
-        notifier.send(s.learnerId(), "SESSION_COMPLETED", "Xác nhận buổi học",
-                "Gia sư báo đã dạy buổi " + Schedule.text(s.startAt()) + ". Bạn có 24 giờ để xác nhận hoặc phản đối.", "SESSION", id);
+                .params(early ? r.earlyEndBy().name() : null, early ? note : null, id).update();
+        if (r != null && r.report() != null) reports.write(plans.session(id, false), r.report(), s.tutorId());
+        deadlines.confirm(s);
         return plans.session(id, false);
     }
 
@@ -181,15 +200,44 @@ class SessionController {
     @PostMapping("/api/v1/bookings/sessions/{id}/learner-absent")
     @PreAuthorize("hasRole('TUTOR')")
     @Transactional
-    Session learnerAbsent(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody ReasonRequest r) {
+    Session learnerAbsent(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody AbsentRequest r) {
         Session s = tutorSession(jwt, id);
         Plans.requireStatus("IN_PROGRESS".equals(s.status()), "Cần bấm bắt đầu buổi học trước");
         requireWaited(s.startedAt().isAfter(s.startAt()) ? s.startedAt() : s.startAt());
-        jdbc.sql("UPDATE sessions SET status = 'LEARNER_ABSENT_PENDING', absent_note = ?, absent_deadline = ?, updated_at = app_now() WHERE id = ?")
-                .params(r.reason().strip(), AppTime.now().plus(Schedule.CONFIRM_WINDOW), id).update();
-        incidents.absenceReported(s, r.reason().strip());
-        notifier.send(s.learnerId(), "SESSION_LEARNER_ABSENT", "Gia sư báo bạn vắng buổi học",
-                "Buổi " + Schedule.text(s.startAt()) + ": " + r.reason().strip() + ". Bạn có 24 giờ để phản đối.", "SESSION", id);
+        if ((r.contactChannel() == null) != (r.contactedAt() == null)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "CONTACT_LOG_INCOMPLETE", "Ghi cả cách liên hệ và giờ liên hệ");
+        }
+        if (r.contactedAt() != null && (r.contactedAt().isAfter(AppTime.now()) || r.contactedAt().isBefore(s.startAt().minus(Schedule.START_EARLY)))) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "CONTACT_TIME_INVALID", "Giờ liên hệ phải từ 15 phút trước buổi học tới bây giờ");
+        }
+        jdbc.sql("UPDATE sessions SET status = 'LEARNER_ABSENT_PENDING', absent_note = ?, updated_at = app_now() WHERE id = ?")
+                .params(r.reason().strip(), id).update();
+        incidents.absenceReported(s, r.reason().strip(), r.contactChannel() == null ? null : r.contactChannel().name(), r.contactedAt());
+        deadlines.absent(s, r.reason().strip());
+        return plans.session(id, false);
+    }
+
+    /**
+     * AT01: the tutor cannot find the address (after starting and waiting 15 minutes, like an absence) or it is not safe there (at once). An
+     * admin judges it; the money stays where it is and nobody is penalised before that.
+     */
+    @PostMapping("/api/v1/bookings/sessions/{id}/place-problem")
+    @PreAuthorize("hasRole('TUTOR')")
+    @Transactional
+    Session placeProblem(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody PlaceProblemRequest r) {
+        Session s = tutorSession(jwt, id);
+        Plans.requireStatus("OFFLINE".equals(s.mode()), "Chỉ báo được cho buổi học trực tiếp");
+        boolean started = "IN_PROGRESS".equals(s.status());
+        if (r.problem() == PlaceProblem.NOT_FOUND) {
+            Plans.requireStatus(started, "Cần bấm bắt đầu buổi học trước");
+            requireWaited(s.startedAt().isAfter(s.startAt()) ? s.startedAt() : s.startAt());
+        } else {
+            Plans.requireStatus(started || "SCHEDULED".equals(s.status()) && AppTime.now().isBefore(s.endAt()), "Chỉ báo được buổi chưa kết thúc");
+        }
+        incidents.requireNoCase(id);
+        jdbc.sql("UPDATE sessions SET status = 'DISPUTED', updated_at = app_now() WHERE id = ?").param(id).update();
+        cases.open(s, "PLACE", (r.problem() == PlaceProblem.NOT_FOUND ? "Không tìm được địa chỉ: " : "Nơi học không an toàn: ") + r.note().strip(), s.tutorId());
+        plans.closeIfDone(s.planId());
         return plans.session(id, false);
     }
 
@@ -219,8 +267,10 @@ class SessionController {
         Session s = learnerPending(jwt, id);
         if ("LEARNER_ABSENT_PENDING".equals(s.status())) {
             incidents.requireNoCase(id);
+            answered(s, Purpose.ABSENT);
             incidents.absenceStands(s, AppTime.now());
         } else {
+            answered(s, Purpose.CONFIRM);
             jdbc.sql("UPDATE sessions SET status = 'CONFIRMED', confirmed_at = app_now(), updated_at = app_now() WHERE id = ?").param(id).update();
             money.session(id, AppTime.now());
         }
@@ -237,6 +287,7 @@ class SessionController {
         Plans.require(s.learnerId().equals(Plans.caller(jwt)), "NOT_PLAN_OWNER", "Chỉ tài khoản đứng tên đơn được bỏ buổi");
         Plans.requireStatus("LOCKED".equals(s.status()) || "MAKEUP_PENDING".equals(s.status()), "Chỉ bỏ được buổi tạm khóa hoặc chờ xếp bù");
         incidents.requireNoCase(id);
+        answered(s, Purpose.ABSENT);
         incidents.forfeit(s, "bạn đã chọn bỏ buổi.", AppTime.now());
         return plans.session(id, false);
     }
@@ -246,15 +297,23 @@ class SessionController {
     @Transactional
     Session dispute(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody ReasonRequest r) {
         Session s = learnerPending(jwt, id);
-        OffsetDateTime deadline = "LEARNER_ABSENT_PENDING".equals(s.status()) ? s.absentDeadline() : s.confirmDeadline();
-        if (AppTime.now().isAfter(deadline)) {
+        boolean absence = "LEARNER_ABSENT_PENDING".equals(s.status());
+        OffsetDateTime deadline = absence ? s.absentDeadline() : s.confirmDeadline();
+        if (deadline != null && AppTime.now().isAfter(deadline)) {
             throw new ApiException(HttpStatus.CONFLICT, "CONFIRM_WINDOW_CLOSED", "Đã quá 24 giờ để phản đối");
         }
+        answered(s, absence ? Purpose.ABSENT : Purpose.CONFIRM);
         jdbc.sql("UPDATE sessions SET status = 'DISPUTED', dispute_reason = ?, updated_at = app_now() WHERE id = ?").params(r.reason().strip(), id).update();
         notifier.send(s.tutorId(), "SESSION_DISPUTED", "Học sinh phản đối buổi học", r.reason().strip(), "SESSION", id);
         cases.open(s, "DISPUTE", r.reason().strip(), s.learnerId());
         plans.closeIfDone(s.planId());
         return plans.session(id, false);
+    }
+
+    /** The learner knows and has spoken: their notice and what an admin still had to check no longer matter. */
+    private void answered(Session s, Purpose purpose) {
+        deadlines.close(purpose, s.id());
+        checks.close(s.id(), Result.LEARNER, s.learnerId(), null);
     }
 
     /** Only the account that owns the plan accepts or disputes; admins never confirm on its behalf (P01/P04). */

@@ -1,10 +1,11 @@
 // Response shapes of the backend (see docs/api/README.md).
+import type { Place } from "@/features/places/place";
+
 export type Mode = "ONLINE" | "OFFLINE" | "FLEX";
 export type SubjectLevel = { subjectCode: string; levelCode: string };
 export type Catalog = {
   subjects: { code: string; name: string; primarySchool: boolean }[];
   levels: { code: string; name: string }[];
-  areas: { code: string; province: string; name: string }[];
 };
 
 export type ProfileStatus = "DRAFT" | "PENDING" | "APPROVED" | "REJECTED";
@@ -15,23 +16,37 @@ export type ProfileContent = {
   headline: string; /** A year, as the tutor says. */ teachingSince: number | null;
 };
 /** The part an approved tutor may change at once. */
-export type TeachingSettings = { teachingMode: Mode; areaCodes: string[]; languages: Language[]; coverPreset: CoverPreset | null };
+export type TeachingSettings = { teachingMode: Mode; languages: Language[]; coverPreset: CoverPreset | null };
 export type TutorProfile = ProfileContent & TeachingSettings & {
   accountId: string; rank: number; status: ProfileStatus; rejectReason: string | null; submittedAt: string | null; reviewedAt: string | null;
   subjects: SubjectLevel[];
+  /** Where lessons in person are taught; null until the tutor says so. */
+  reach: { ward: string; province: string; radiusKm: number } | null;
 };
+/** Only the tutor gets the point they set out from. */
+export type TravelRange = { lat: number; lng: number; ward: string; province: string; radiusKm: number };
 export type ProfileRevision = { id: number; status: "PENDING" | "REJECTED"; rejectReason: string | null; createdAt: string; reviewedAt: string | null; content: ProfileContent };
 /** publicVisible: learners can open the page. revision: an edit that waits, or the last one if the admin sent it back. contentVersion: goes back with an edit, so the server notices one started from old content. */
-export type MyTutorProfile = TutorProfile & { publicVisible: boolean; revision: ProfileRevision | null; contentVersion: string; stats: { taughtSessions: number; distinctLearners: number; reviewCount: number } };
-export type PublicTutor = Pick<TutorProfile, "accountId" | "fullName" | "bio" | "experience" | "teachingMode" | "rank" | "subjects" | "areaCodes" | "headline"> & {
-  avatarUrl: string | null;
+export type MyTutorProfile = TutorProfile & { publicVisible: boolean; revision: ProfileRevision | null; contentVersion: string; travelRange: TravelRange | null; stats: { taughtSessions: number; distinctLearners: number; reviewCount: number } };
+export type PublicTutor = Pick<TutorProfile, "accountId" | "fullName" | "bio" | "experience" | "teachingMode" | "rank" | "subjects" | "headline"> & {
+  avatarUrl: string | null; ward: string | null; province: string | null;
+  /** In search results and recommendations, for lessons in person at a place the learner chose. */
+  distanceKm?: number | null;
+  /**
+   * In search results and recommendations, one row per mode the tutor teaches; null while the service that knows them does not answer.
+   * fees: VND for one session, an estimate. freeDays: weekdays (1-7) with room in each of the next four weeks, none when empty.
+   */
+  fees?: { mode: "ONLINE" | "OFFLINE"; perSession: number }[] | null; freeDays?: { mode: "ONLINE" | "OFFLINE"; days: number[] }[] | null;
+  reviewCount?: number;
+  /** Also in search results. newcomer: within 30 days of the first approval. */
+  taughtSessions?: number; newcomer?: boolean;
   /** Only on the profile endpoint, like everything below. */
   coverUrl?: string | null; coverPreset?: CoverPreset | null; education?: string; teachingMethod?: string; languages?: Language[]; teachingSince?: number | null;
-  /** Only on the profile endpoint, not in search results. completionRate null = no data yet. */
-  taughtSessions?: number; completionRate?: number | null; tutorFaultFailed?: number;
-  /** Approved videos (subject null on old ones) and checked evidence; newcomer = within 30 days of the first approval. */
+  /** null = no data yet. */
+  completionRate?: number | null; tutorFaultFailed?: number;
+  /** Approved videos (subject null on old ones) and checked evidence. */
   videos?: { url: string; title: string | null; subjectCode: string | null; levelCode: string | null }[];
-  credentials?: Credential[]; newcomer?: boolean;
+  credentials?: Credential[];
 };
 export type EvidenceKind = "DEGREE" | "EXPERIENCE";
 export type Credential = { kind: EvidenceKind; title: string; subjectCodes: string[] };
@@ -43,7 +58,8 @@ export type Recommendation = {
 export type Recommendations = { items: Recommendation[]; candidates: number };
 export type Review = { id: string; planId: string; content: string; createdAt: string; reply: string | null; repliedAt: string | null };
 export type FullReview = Review & {
-  tutorId: string; learnerId: string; hidden: boolean; reportReason: string | null; reportedAt: string | null;
+  tutorId: string; learnerId: string; hidden: boolean;
+  /** Its period counts for nothing (a test, or found to be cheating), so it is not public. */ excluded: boolean; reportReason: string | null; reportedAt: string | null;
 };
 export type ReviewModeration = { action: "HIDE" | "RESTORE"; reason: string; actorId: string; createdAt: string };
 
@@ -52,6 +68,8 @@ export type ExpStats = { taughtSessions: number; tutorFaultFailed: number; disti
 export type RankView = {
   accountId: string; fullName: string; rank: number; entryRank2: boolean; rankSince: string | null; exp: number;
   stats: ExpStats; completionRate: number | null; flag: RankFlag;
+  /** Signs of cheating are being looked into: some EXP stands still and the rank does not go up (P13). */
+  verifying: boolean;
 };
 export type ExpEntry = {
   id: string; sourceKey: string; type: "INITIAL" | "SESSION_ON_TIME" | "PERIOD_COMPLETED" | "RENEWAL" | "PENALTY";
@@ -59,6 +77,17 @@ export type ExpEntry = {
 };
 export type RankDecision = { fromRank: number; toRank: number; reason: string; actorId: string; createdAt: string };
 export type RankDetail = { view: RankView; entries: ExpEntry[]; decisions: RankDecision[] };
+export type FraudStatus = "REVIEWING" | "CONFIRMED" | "DISMISSED";
+export type FraudFlag = {
+  id: string; kind: "SHARED_PHONE" | "SHARED_ACCOUNT" | "DENSE_RENEWALS" | "MANUAL"; basis: string; status: FraudStatus;
+  /** Null when the system raised it. */ raisedBy: string | null; createdAt: string; planIds: string[];
+  decisions: { outcome: Exclude<FraudStatus, "REVIEWING">; reason: string; actorId: string; createdAt: string }[];
+};
+/** A period of a tutor that was paid for, as the admin sees it. test: earns nothing and counts nowhere. */
+export type PaidPlan = {
+  id: string; learnerId: string; subjectCode: string; levelCode: string; status: PlanStatus; confirmedAt: string | null; closedAt: string | null;
+  renewedFrom: string | null; test: boolean; marks: { test: boolean; reason: string; markedBy: string; markedAt: string }[];
+};
 export type HistoryEntry = { action: string; reason: string | null; actorId: string; createdAt: string };
 
 export type Slot = {
@@ -77,10 +106,16 @@ export type Plan = {
   sessionsPerWeek: number | null; weeks: number | null;
   /** Renewal: the period this one continues; renewalQualifiedAt is set once the old period completed and this one is paid. */
   renewedFrom: string | null; renewalQualifiedAt: string | null;
+  /** Where its lessons in person are from now on, one of the places of the plan; null online and on old plans. */
+  placeId: string | null;
+  /** Once closed: false when a whole lesson was given back (P07) or the period was a test (P13). */
+  reviewsOpen: boolean;
+  /** Added by the web (useMyPlans), not by the API: how the last payment of a plan that waits for one went. */
+  lastPayment?: "none" | "verifying" | "unknown";
 };
 export type SessionStatus = "HELD" | "SCHEDULED" | "IN_PROGRESS" | "CANCEL_REPORTED" | "COMPLETED_PENDING_CONFIRM" | "CONFIRMED" | "DISPUTED"
   | "LEARNER_ABSENT_PENDING" | "LEARNER_ABSENT" | "TUTOR_ABSENT_REPORTED" | "FAILED_TUTOR" | "CANCELLED" | "RELEASED"
-  | "MAKEUP_PENDING" | "LOCKED" | "FORFEITED";
+  | "MAKEUP_PENDING" | "LOCKED" | "FORFEITED" | "PARTIAL_REFUND";
 /** What calling a session off now means for the learner (TASK 6.6.1); the backend decides, the page only shows it. */
 export type CancelKind = "LEARNER_EARLY" | "LEARNER_LATE" | "LEARNER_REPEAT";
 /** One cancellation or absence. pausedAt: a case about the session is open, its deadlines stand still. */
@@ -94,20 +129,38 @@ export type Obligation = {
   cancel: { kind: CancelKind; freeCancelsLeft: number; pickDeadline: string; makeupUntil: string } | null;
 };
 
-export type CaseOutcome = "TUTOR_FAULT" | "LEARNER_WRONG" | "NO_FAULT";
+/** TUTOR_SHORT: taught, but only the missing minutes are refunded. */
+export type CaseOutcome = "TUTOR_FAULT" | "TUTOR_SHORT" | "LEARNER_WRONG" | "NO_FAULT";
 export type CaseInfo = {
-  id: string; sessionId: string; planId: string; learnerId: string; tutorId: string; kind: "DISPUTE" | "TUTOR_ABSENT" | "MAKEUP";
-  status: "OPEN" | "DECIDED" | "APPEALED"; reason: string; evidenceDeadline: string; outcome: CaseOutcome | null;
+  id: string; sessionId: string; planId: string; learnerId: string; tutorId: string; kind: "DISPUTE" | "TUTOR_ABSENT" | "MAKEUP" | "PLACE" | "SHORT";
+  status: "OPEN" | "DECIDED" | "APPEALED"; reason: string; /** null until the tutor has been told: the 72 hours count from there. */ evidenceDeadline: string | null; outcome: CaseOutcome | null;
   decisionReason: string | null; decidedBy: string | null; decidedAt: string | null; createdAt: string; updatedAt: string;
   /** Staff and admin only: the two parties never get what CSKH proposed. */
   proposedOutcome?: CaseOutcome | null; proposalReason?: string | null; proposedBy?: string | null; proposedAt?: string | null;
+  /** Staff and admin, when the tutor was reported missing: until when at least 2 tries to reach the tutor count (P11), and how many there were. */
+  contactUntil?: string | null; tutorContacts?: number | null;
+  /** 14 days after the period ended, while the case is open. */
+  reviewOn?: string | null;
 };
-export type CaseEvidence = { id: number; submittedBy: string; party: "LEARNER" | "TUTOR"; url: string; note: string | null; createdAt: string };
-export type CaseEvent = { action: "OPENED" | "DECIDED" | "APPEALED" | "PROPOSED" | "TICKET"; actorId: string | null; note: string | null; createdAt: string };
+export type CaseEvidence = { id: number; submittedBy: string; party: "LEARNER" | "TUTOR"; note: string | null; createdAt: string;
+  /** A link, or a file with the fields after it. */ url: string | null; fileId: string | null; fileName: string | null; mime: string | null; size: number | null; purgedAt: string | null };
+/** liftedAt null: in force. */
+export type TutorBlock = { id: string; reason: string; blockedAt: string; liftedAt: string | null; liftReason: string | null };
+export type CaseEvent = { action: "OPENED" | "DECIDED" | "APPEALED" | "PROPOSED" | "TICKET" | "NOTICE_RETURNED" | "NOTICE_REVIEWED"; actorId: string | null; note: string | null; createdAt: string };
 export type Channel = "PHONE" | "MESSAGE" | "EMAIL" | "OTHER";
 export type CaseContact = { id: number; actorId: string; party: "LEARNER" | "TUTOR"; channel: Channel; reached: boolean; note: string; createdAt: string };
 export type CaseDetail = {
   caseInfo: CaseInfo; session: Session; evidence: CaseEvidence[]; events: CaseEvent[]; suggestedOutcome: CaseOutcome | null; contacts?: CaseContact[];
+  /** Staff and admin only. */ places?: StudyPlace[];
+  /** What became of the notice to the tutor; null on a case from before it was followed. */ tutorNotice: NoticeState | null;
+};
+export type NoticeState = "WAITING" | "DELIVERED" | "FAILED" | "RETURNED";
+export type CheckReason = "NO_REPORT" | "ODD_TIME" | "NO_CONTACT_LOG" | "NOTICE_FAILED" | "EMAIL_RETURNED";
+/** A session the system may not accept by itself, waiting for an admin; its money is locked meanwhile. */
+export type SessionCheck = {
+  sessionId: string; planId: string; learnerId: string; tutorId: string; startAt: string; endAt: string; status: SessionStatus;
+  startedAt: string | null; completedAt: string | null; absentNote: string | null; contactChannel: Channel | "UNKNOWN" | null; contactedAt: string | null;
+  reasons: CheckReason[]; openedAt: string;
 };
 export type Strike = {
   id: number; kind: "SELF_CANCEL" | "NO_SHOW" | "FALSE_COMPLAINT"; caseId: string | null; sessionId: string | null; reason: string;
@@ -145,7 +198,22 @@ export type Session = {
   absentNote: string | null; absentDeadline: string | null; cancelDeadline: string | null;
   /** Fixed when the period was paid; null on sample data. */
   price: number | null;
+  placeId: string | null;
+  /** An admin has to look at it before it is accepted; its money waits. */
+  checking: boolean;
+  /** Minutes taught by the tutor's last report. reportDue: a finished lesson still without one. refundMinutes: refunded by a decided case. */
+  reportedMinutes: number | null; reportDue: boolean; refundMinutes: number | null;
 };
+export type LessonDraft = { content: string; actualStart: string; actualEnd: string; lengthNote: string | null; timeNote: string | null; editReason: string | null };
+export type SessionReport = LessonDraft & { version: number; minutes: number; authorId: string; createdAt: string };
+/** Minutes missing in one lesson that the tutor offers to teach on top of a later one. Only the learner confirms them. */
+export type MinutePromise = {
+  id: string; fromSession: string; fromStart: string; toSession: string; toStart: string; minutes: number; note: string;
+  status: "PROPOSED" | "AGREED" | "DECLINED" | "WITHDRAWN" | "DONE" | "REFUNDED";
+  proposedAt: string; answeredAt: string | null; answerNote: string | null; doneMinutes: number | null; doneAt: string | null;
+};
+/** reports: newest first. missing: minutes short of 120 nobody made up. mayAsk: the learner can still ask an admin about them. */
+export type SessionReports = { reports: SessionReport[]; promises: MinutePromise[]; missing: number; mayAsk: boolean };
 export type WeekCell = { dayOfWeek: number; startTime: string };
 export type WeekWindow = { dayOfWeek: number; startTime: string; endTime: string };
 export type SlotChange = {
@@ -153,13 +221,21 @@ export type SlotChange = {
   /** toMode: null keeps the mode. amount: what all sessions cost more (above 0) or less (below 0) after the change. */
   toMode: "ONLINE" | "OFFLINE" | null; amount: number;
   effectiveFrom: string; status: "PENDING" | "AWAITING_PAYMENT" | "ACCEPTED" | "DECLINED" | "EXPIRED" | "CANCELLED"; declineReason: string | null;
-  expiresAt: string; createdAt: string; decidedAt: string | null;
+  expiresAt: string; createdAt: string; decidedAt: string | null; toPlaceId: string | null;
+};
+/** A copy kept with the period, never changed. km: in a straight line when it was sent; null when the tutor had set no range. address: null for whoever may not read it. */
+export type StudyPlace = { id: string; ward: string; province: string; km: number | null; within: boolean | null; createdAt: string; address: Place | null };
+/** The learner asks to study somewhere else; toPlaceId is one of the places of the plan. */
+export type PlaceChange = {
+  id: string; planId: string; requestedBy: string; toPlaceId: string; effectiveFrom: string; status: "PENDING" | "ACCEPTED" | "DECLINED" | "EXPIRED" | "CANCELLED";
+  declineReason: string | null; expiresAt: string; createdAt: string; decidedAt: string | null;
 };
 /** One session moved on its own, and where it was before. A session moved twice is listed twice, oldest first. */
 export type SessionMove = { sessionId: string; fromStart: string; movedAt: string };
 /** slotChanges: the weekly changes in force, oldest first. */
 export type PlanDetail = {
   plan: Plan; sessions: Session[]; preferredSlots: WeekCell[]; pendingSlotChange: SlotChange | null; moves: SessionMove[]; slotChanges: SlotChange[];
+  places: StudyPlace[]; pendingPlaceChange: PlaceChange | null;
 };
 /** Who studies, as the learner's profile said it when the request was sent. goal and area: only on the page of one plan, while the request is alive. */
 export type PlanLearner = { kind: "SELF" | "CHILD" | null; studentName: string | null; grade: number | null; goal: string | null; area: string | null };
@@ -169,6 +245,7 @@ export type Partner = { id: string; name: string | null; avatarUrl: string | nul
 export type PlanCard = Plan & {
   courseId: string | null; partner: Partner; sessionCounts: Partial<Record<SessionStatus, number>>; weekly: WeekCell[];
   nextSession: Pick<Session, "id" | "startAt" | "endAt" | "status" | "mode"> | null;
+  /** Never with the address. */ place: StudyPlace | null;
 };
 /** One period of a course, or a renewal that came to nothing. */
 export type Period = { planId: string; renewedFrom: string | null; status: PlanStatus; startDate: string | null; endDate: string | null; holdExpiresAt: string | null; rejectReason: string | null; sessionCounts: Partial<Record<SessionStatus, number>> };
@@ -186,7 +263,17 @@ export type LearnerInfo = {
   /** headline is changed through /me/basics only. */ headline: string | null; hobbies: string | null; school: string | null;
 };
 
+/** One entry of the learner's own address book; no one else reads it. */
+export type SavedAddress = { id: string; name: string; place: Place; isDefault: boolean };
+
 export type Notice = { id: string; type: string; title: string; body: string; refType: string | null; refId: string | null; createdAt: string; readAt: string | null };
+export type DeliveryStatus = "PENDING" | "FAILED" | "SENT";
+export type Delivery = {
+  noticeId: string; recipientId: string; type: string; title: string; status: DeliveryStatus; attempts: number; nextTryAt: string | null; sentAt: string | null; error: string | null; createdAt: string;
+  /** An admin saw the email come back; error is RETURNED until it is sent again. */ returnedAt: string | null; returnReason: string | null;
+};
+/** Emails of notices. retrying: of the pending ones, those that failed at least once. */
+export type Deliveries = { pending: number; retrying: number; failed: number; items: Delivery[] };
 
 // ---- Assessment (P16) ----
 export type ExamKind = "PLACEMENT" | "PERIODIC" | "MIDTERM" | "FINAL" | "CUSTOM";
@@ -305,6 +392,8 @@ export type DraftConfig = {
 };
 export type DraftView = { draft: Draft; questions: DraftQuestion[] };
 export type DraftSummary = Omit<Draft, "instructions" | "config" | "createdAt"> & { questionCount: number };
+/** newItems: approved, with something sent since that still waits for a decision. */
+export type ProfileQueueRow = Pick<TutorProfile, "accountId" | "fullName" | "status" | "submittedAt" | "subjects"> & { newItems: boolean };
 export type Page<T> = { items: T[]; page: number; size: number; total: number };
 /** questionId and position are null for a problem of the whole draft. */
 export type DraftIssue = { questionId: string | null; position: number | null; level: "ERROR" | "WARNING"; code: string; message: string };
@@ -485,7 +574,8 @@ export type AdminAccount = { id: string; username: string | null; email: string 
 
 /** Demo clock (profile demo): business time = real time + shiftSeconds; nextDue = the next deadline a jump stops at. */
 export type DemoClock = { now: string; shiftSeconds: number; nextDue: string | null };
-export type DemoJump = { now: string; shiftSeconds: number; steps: number };
+/** emailsWaiting: emails that keep failing, so the deadlines that count from them did not start. */
+export type DemoJump = { now: string; shiftSeconds: number; steps: number; emailsWaiting: number };
 
 /** Payment of a study period (escrow, spec 2026-12-10): amount fixed per session at the P15 price of the tutor's rank. */
 export type ChargeItem = { sessionId: string; startAt: string; rank: number; mode: "ONLINE" | "OFFLINE"; unitPrice: number; amount: number };
@@ -499,7 +589,7 @@ export type PayProvider = "VNPAY_SANDBOX" | "SEPAY_SANDBOX" | "PARTNER_MOCK";
 /** VOID: paid, but the schedule could not be confirmed, so the money goes back. */
 export type ChargeKind = "PLAN" | "RENEWAL" | "TOP_UP" | "PENALTY";
 export type ChargeStatus = "PENDING" | "EXPIRED" | "FAILED" | "PAID" | "VOID";
-export type RefundReason = "LATE" | "MISMATCH" | "HOLD_FAILED" | "PLAN_EXPIRED" | "DUPLICATE" | "MANUAL" | "SESSION" | "PENALTY" | "PRICE_DROP";
+export type RefundReason = "LATE" | "MISMATCH" | "HOLD_FAILED" | "PLAN_EXPIRED" | "DUPLICATE" | "MANUAL" | "SESSION" | "PENALTY" | "PRICE_DROP" | "SHORT";
 /** Money going back: a whole transaction that paid for nothing, or the part of one session (sessionId). REVIEW: the refund was refused, an admin is on it. */
 export type Refund = {
   providerTxn: string; amount: number; paidAt: string; status: "REFUNDING" | "REFUNDED" | "REVIEW"; reason: RefundReason; updatedAt: string;
@@ -629,6 +719,8 @@ export type ReconcileView = {
   days: { day: string; source: ReconcileSource; status: ReconcileStatus; checked: number; ranAt: string }[]; issues: ReconcileIssue[];
 };
 
+/** Paid to the tutor, and the session is under review again. */
+export type AtRisk = { receiptId: string; sessionId: string; planId: string; tutorId: string; kind: "SESSION" | "TOP_UP" | "PENALTY"; amount: number; at: string; caseId: string | null };
 export type RecoveryKind = "RECOVERED" | "HARD_TO_RECOVER" | "SETTLED";
 export type RecoveryView = {
   recovery: {

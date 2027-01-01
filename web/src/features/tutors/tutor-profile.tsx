@@ -83,13 +83,10 @@ export function TutorProfilePage() {
 }
 
 function Header({ p, me, open }: { p: MyTutorProfile | null; me: Me | null; open: (id: "top" | "avatar" | "cover") => void }) {
-  const names = useCatalog();
   const editable = p !== null && p.status !== "PENDING";
   const approved = p?.status === "APPROVED";
   const years = yearsTaught(p?.teachingSince, isoToday());
-  // A long list belongs to the tab below.
-  const areas = p?.areaCodes.slice(0, 2).map(names.area).join("; ");
-  const area = !p ? null : p.teachingMode === "ONLINE" ? "Dạy online" : areas ? areas + (p.areaCodes.length > 2 ? ` và ${p.areaCodes.length - 2} nơi khác` : "") : null;
+  const area = !p ? null : p.teachingMode === "ONLINE" ? "Dạy online" : p.reach && `${p.reach.ward}, ${p.reach.province}`;
   return (
     <ProfileHeader name={p?.fullName ?? null} title="Hồ sơ gia sư" verified={approved ? "Hồ sơ đã được Lumi duyệt" : undefined}
       headline={p?.headline || (editable && <AddPrompt onClick={() => open("top")}>Thêm tiêu đề hồ sơ</AddPrompt>)}

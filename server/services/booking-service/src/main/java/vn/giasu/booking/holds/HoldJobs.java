@@ -10,11 +10,14 @@ import org.springframework.transaction.annotation.Transactional;
 import vn.giasu.booking.Notifier;
 import vn.giasu.booking.Schedule;
 import vn.giasu.booking.cases.Cases;
-import vn.giasu.booking.makeup.Incidents;
+import vn.giasu.booking.deadlines.Checks.Reason;
+import vn.giasu.booking.deadlines.Checks;
+import vn.giasu.booking.deadlines.Deadlines;
 import vn.giasu.booking.makeup.Incidents.Incident;
+import vn.giasu.booking.makeup.Incidents;
 import vn.giasu.booking.money.MoneyOutcomes;
-import vn.giasu.booking.plans.Plans;
 import vn.giasu.booking.plans.Plans.Session;
+import vn.giasu.booking.plans.Plans;
 
 /**
  * Time-based transitions: expired holds free their slots; taught sessions not confirmed or disputed in 24h are accepted (P04);
@@ -25,10 +28,12 @@ import vn.giasu.booking.plans.Plans.Session;
 @Component
 public class HoldJobs {
     record At(UUID id, UUID planId, OffsetDateTime at) {}
-    record Unpaid(UUID planId, UUID learnerId, UUID tutorId) {}
-    record Due(UUID id, UUID planId, UUID tutorId, UUID learnerId, OffsetDateTime startAt) {}
+    record Parties(UUID planId, UUID learnerId, UUID tutorId) {}
+    record Due(UUID id, UUID tutorId, UUID learnerId, OffsetDateTime startAt, String mode, String ward) {}
 
     private static final String NO_CASE = " AND NOT EXISTS (SELECT 1 FROM cases c WHERE c.session_id = s.id AND c.status <> 'DECIDED')";
+
+    private static final String NO_CHECK = " AND NOT EXISTS (SELECT 1 FROM session_checks k WHERE k.session_id = s.id AND k.closed_at IS NULL)";
 
     private final JdbcClient jdbc;
     private final Plans plans;
@@ -36,8 +41,12 @@ public class HoldJobs {
     private final Incidents incidents;
     private final Cases cases;
     private final MoneyOutcomes money;
+    private final Deadlines deadlines;
+    private final Checks checks;
 
-    HoldJobs(JdbcClient jdbc, Plans plans, Notifier notifier, Incidents incidents, Cases cases, MoneyOutcomes money) {
+    HoldJobs(JdbcClient jdbc, Plans plans, Notifier notifier, Incidents incidents, Cases cases, MoneyOutcomes money, Deadlines deadlines, Checks checks) {
+        this.deadlines = deadlines;
+        this.checks = checks;
         this.incidents = incidents;
         this.cases = cases;
         this.money = money;
@@ -57,25 +66,61 @@ public class HoldJobs {
                 WHERE status = 'HELD' AND plan_id IN (SELECT id FROM expired)""").update();
     }
 
-    /** Only sessions the tutor actually started are auto-accepted; nothing about a session with an undecided case is. */
+    /** P04: only a session the tutor started and reported is accepted by itself; without that an admin looks at it. Nothing moves during a case or a check. */
     @Transactional
     public int autoConfirm() {
-        List<At> confirmed = jdbc.sql("""
-                UPDATE sessions s SET status = 'CONFIRMED', confirmed_at = confirm_deadline, auto_confirmed = true, updated_at = app_now()
-                WHERE status = 'COMPLETED_PENDING_CONFIRM' AND confirm_deadline <= app_now() AND started_at IS NOT NULL""" + NO_CASE
-                + " RETURNING id, plan_id, confirm_deadline AS at").query(At.class).list();
-        confirmed.forEach(c -> money.session(c.id(), c.at()));
-        confirmed.stream().map(At::planId).distinct().forEach(plans::closeIfDone);
-        return confirmed.size();
+        int confirmed = 0;
+        for (At d : due("status = 'COMPLETED_PENDING_CONFIRM' AND confirm_deadline <= app_now()" + NO_CHECK, "confirm_deadline")) {
+            Session s = plans.session(d.id(), false);
+            if (s.startedAt() == null) {
+                checks.open(s, Reason.ODD_TIME, d.at());
+                continue;
+            }
+            if (s.reportDue()) {
+                checks.open(s, Reason.NO_REPORT, d.at());
+                continue;
+            }
+            jdbc.sql("UPDATE sessions SET status = 'CONFIRMED', confirmed_at = confirm_deadline, auto_confirmed = true, updated_at = app_now() WHERE id = ?")
+                    .param(d.id()).update();
+            money.session(d.id(), d.at());
+            plans.closeIfDone(d.planId());
+            confirmed++;
+        }
+        return confirmed;
     }
 
     /** P11: no objection within 24h of the tutor's absence report: the learner chooses between the penalty and losing the session. */
     @Transactional
     public int confirmAbsences() {
-        List<At> due = due("status = 'LEARNER_ABSENT_PENDING' AND absent_deadline <= app_now()", "absent_deadline");
-        for (At d : due) incidents.absenceStands(plans.session(d.id(), false), d.at());
-        due.stream().map(At::planId).distinct().forEach(plans::closeIfDone);
-        return due.size();
+        int confirmed = 0;
+        for (At d : due("status = 'LEARNER_ABSENT_PENDING' AND absent_deadline <= app_now()" + NO_CHECK, "absent_deadline")) {
+            Session s = plans.session(d.id(), false);
+            if (incidents.open(d.id()).orElseThrow().contactedAt() == null) {
+                checks.open(s, Reason.NO_CONTACT_LOG, d.at());
+                continue;
+            }
+            incidents.absenceStands(s, d.at());
+            plans.closeIfDone(d.planId());
+            confirmed++;
+        }
+        return confirmed;
+    }
+
+    /** Deadlines nobody was told about, from before they waited for a notice: asked for once, and they start over. */
+    @Transactional
+    public int askAgain() {
+        List<Deadlines.Waiting> waiting = deadlines.neverAsked();
+        for (Deadlines.Waiting w : waiting) {
+            Session s = plans.session(w.sessionId(), true);
+            if (w.caseId() != null) {
+                deadlines.evidence(w.caseId(), s.id(), s.tutorId(), jdbc.sql("SELECT kind FROM cases WHERE id = ?").param(w.caseId()).query(String.class).single());
+            } else if ("LEARNER_ABSENT_PENDING".equals(s.status())) {
+                deadlines.absent(s, s.absentNote());
+            } else if ("COMPLETED_PENDING_CONFIRM".equals(s.status())) {
+                deadlines.confirm(s);
+            }
+        }
+        return waiting.size();
     }
 
     /** The tutor's cancel report with no new time by its deadline cancels the session, refunded in full. */
@@ -136,20 +181,32 @@ public class HoldJobs {
     /** Weekly slot changes nobody answered, or nobody paid the difference of, expire; the old schedule stays (P12). Own transaction, see releaseExpired. */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public int expireSlotChanges() {
-        jdbc.sql("""
-                DELETE FROM sessions WHERE status = 'CHANGE_HELD' AND moves_session IN (SELECT i.session_id FROM slot_change_items i
-                    JOIN slot_changes c ON c.id = i.change_id WHERE c.status = 'AWAITING_PAYMENT' AND c.expires_at <= app_now())""").update();
-        List<Unpaid> unpaid = jdbc.sql("""
+        List<Parties> unpaid = jdbc.sql("""
                 UPDATE slot_changes c SET status = 'EXPIRED', decided_at = expires_at FROM plans p
                 WHERE p.id = c.plan_id AND c.status = 'AWAITING_PAYMENT' AND c.expires_at <= app_now() RETURNING p.id AS plan_id, p.learner_id, p.tutor_id""")
-                .query(Unpaid.class).list();
-        for (Unpaid u : unpaid) {
+                .query(Parties.class).list();
+        // A period has one open change, so times still held in it belong to the one that ended. After the update: that one waits for a payment being applied.
+        for (Parties u : unpaid) {
+            jdbc.sql("DELETE FROM sessions WHERE status = 'CHANGE_HELD' AND plan_id = ?").param(u.planId()).update();
             for (UUID party : List.of(u.learnerId(), u.tutorId())) {
                 notifier.send(party, "SLOT_CHANGE_EXPIRED", "Không đổi lịch học", "Quá hạn đóng phần chênh, lịch cũ giữ nguyên.", "PLAN", u.planId());
             }
         }
         return unpaid.size()
                 + jdbc.sql("UPDATE slot_changes SET status = 'EXPIRED', decided_at = expires_at WHERE status = 'PENDING' AND expires_at <= app_now()").update();
+    }
+
+    /** The tutor did not answer: the old place stays. Own transaction, see releaseExpired. */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public int expirePlaceChanges() {
+        List<Parties> expired = jdbc.sql("""
+                UPDATE place_changes c SET status = 'EXPIRED', decided_at = expires_at FROM plans p
+                WHERE p.id = c.plan_id AND c.status = 'PENDING' AND c.expires_at <= app_now() RETURNING p.id AS plan_id, p.learner_id, p.tutor_id""")
+                .query(Parties.class).list();
+        for (Parties u : expired) {
+            notifier.send(u.learnerId(), "PLACE_CHANGE_EXPIRED", "Chưa đổi địa điểm học", "Gia sư chưa trả lời kịp nên các buổi vẫn học ở nơi cũ.", "PLAN", u.planId());
+        }
+        return expired.size();
     }
 
     /** Reminders 60 and 30 minutes before a scheduled session, to both parties, once each. */
@@ -161,10 +218,13 @@ public class HoldJobs {
     private int remind(String column, String after, String upTo, String label) {
         List<Due> due = jdbc.sql("UPDATE sessions SET " + column + " = app_now() WHERE status = 'SCHEDULED' AND " + column + " IS NULL"
                         + " AND start_at > app_now() + interval '" + after + "' AND start_at <= app_now() + interval '" + upTo + "'"
-                        + " RETURNING id, plan_id, tutor_id, learner_id, start_at")
+                        + " RETURNING id, tutor_id, learner_id, start_at, coalesce(mode, (SELECT p.mode FROM plans p WHERE p.id = plan_id)) AS mode, (SELECT ward FROM study_places p WHERE p.id = sessions.place_id) AS ward")
                 .query(Due.class).list();
         for (Due d : due) {
-            String body = "Buổi học bắt đầu lúc " + Schedule.text(d.startAt()) + ".";
+            // Only the ward: the whole address is on the lesson's page, which checks who is reading.
+            String body = "Buổi học bắt đầu lúc " + Schedule.text(d.startAt())
+                    + ("ONLINE".equals(d.mode()) ? ", học trực tuyến. Mở buổi học để vào lớp."
+                    : ", học trực tiếp" + (d.ward() == null ? "" : " tại " + d.ward()) + ". Mở buổi học để xem địa chỉ.");
             notifier.send(d.learnerId(), "SESSION_REMINDER", "Còn " + label + " phút tới buổi học", body, "SESSION", d.id());
             notifier.send(d.tutorId(), "SESSION_REMINDER", "Còn " + label + " phút tới buổi học", body, "SESSION", d.id());
         }

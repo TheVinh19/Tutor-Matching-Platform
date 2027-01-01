@@ -17,7 +17,7 @@ import vn.giasu.notification.NotificationApplication;
 /** tutor.events become notices of the tutor, one for each event however often Kafka delivers it. */
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(classes = NotificationApplication.class, properties = {"JWT_SECRET=test-secret-test-secret-test-secret-123",
-        "spring.kafka.listener.auto-startup=false"})
+        "spring.kafka.listener.auto-startup=false", "events.relay.enabled=false"})
 class TutorEventsPostgresTest {
     @Container @ServiceConnection
     static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");

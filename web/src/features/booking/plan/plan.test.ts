@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { addDays } from "../../../lib/week.ts";
 import type { Session, SessionStatus, SlotChange } from "@/types/api";
 import { exceptionsOf } from "./exceptions.ts";
+import { notesNeeded, reportTimes } from "./report-rules.ts";
 import { earlierTimes, movedFrom, pendingChangeOf, shapeOf, weeksOf, wishedGroups } from "./schedule.ts";
 import { actionsOf, addCounts, nextSession, openAtFirst, opensText, progressFrom, progressOf, todoOf, whenText } from "./session-state.ts";
 
@@ -13,7 +14,7 @@ function session(date: string, time = "11:00", status: SessionStatus = "SCHEDULE
     id: `s${String(++serial).padStart(4, "0")}`, planId: "p", tutorId: "t", learnerId: "l", startAt: startAt.toISOString(), endAt: new Date(startAt.getTime() + 7_200_000).toISOString(), status,
     meetLink: "https://meet.example/x", cancelReason: null, cancelledBy: null, cancelledAt: null, completedAt: null, confirmDeadline: null, confirmedAt: null, autoConfirmed: false,
     disputeReason: null, offerFrom: null, offerTo: null, mode: "ONLINE", startedAt: null, lateMinutes: null, earlyEndBy: null, earlyEndNote: null, absentNote: null, absentDeadline: null,
-    cancelDeadline: null, price: null, ...more,
+    cancelDeadline: null, price: null, placeId: null, checking: false, reportedMinutes: null, reportDue: false, refundMinutes: null, ...more,
   };
 }
 /** dates: of the first week. */
@@ -127,6 +128,9 @@ test("actions are offered under the conditions of booking-service", () => {
   assert.equal(can("LEARNER", "IN_PROGRESS", "11:15"), "join | detail support");
   assert.equal(can("LEARNER", "COMPLETED_PENDING_CONFIRM", "14:00"), "confirm dispute | detail support");
   assert.equal(can("TUTOR", "COMPLETED_PENDING_CONFIRM", "14:00"), " | detail support");
+  assert.equal(can("TUTOR", "COMPLETED_PENDING_CONFIRM", "14:00", { reportDue: true }), "report | detail support");
+  assert.equal(can("LEARNER", "COMPLETED_PENDING_CONFIRM", "14:00", { reportDue: true }), "confirm dispute | detail support");
+  for (const role of ["LEARNER", "TUTOR"] as const) assert.equal(can(role, "PARTIAL_REFUND", "14:00", { reportedMinutes: 90 }), " | report case detail support");
   assert.equal(can("LEARNER", "LEARNER_ABSENT_PENDING", "14:00", { absentNote: "x" }), "agreeAbsent dispute | detail support");
   assert.equal(can("LEARNER", "CANCEL_REPORTED", "10:00"), "arrange | detail support");
   assert.equal(can("TUTOR", "CANCEL_REPORTED", "10:00"), " | arrange detail support");
@@ -206,13 +210,40 @@ test("earlier times of a session, and a change that is only asked for", () => {
   assert.deepEqual(weeksOf([s]).map((w) => [w.monday, w.sessions.length]), [["2027-02-01", 1]]); // once, where it is now
 
   const change: SlotChange = { id: "c", planId: "p", requestedBy: "t", fromDay: 3, fromTime: "14:00:00", toDay: 4, toTime: "09:00:00", toMode: null, amount: 0, effectiveFrom: "2027-02-03", status: "PENDING",
-    declineReason: null, expiresAt: "2027-01-02T00:00:00Z", createdAt: "2027-01-01T00:00:00Z", decidedAt: null };
+    declineReason: null, expiresAt: "2027-01-02T00:00:00Z", createdAt: "2027-01-01T00:00:00Z", decidedAt: null, toPlaceId: null };
   const now = at("2027-01-01T12:00");
   assert.equal(pendingChangeOf(s, [change], now), change);
   assert.equal(pendingChangeOf(s, [{ ...change, status: "AWAITING_PAYMENT" }], now)?.id, "c");
   for (const other of [{ status: "ACCEPTED" as const }, { status: "DECLINED" as const }, { fromDay: 4 }, { fromTime: "15:00:00" }, { planId: "q" }, { effectiveFrom: "2027-02-04" }]) assert.equal(pendingChangeOf(s, [{ ...change, ...other }], now), null);
   assert.equal(pendingChangeOf(s, [change], Date.parse(change.expiresAt)), null);
   assert.equal(pendingChangeOf({ ...s, status: "CANCELLED" }, [change], now), null);
+});
+
+test("a deadline that has not started is not shown as one", () => {
+  const now = at("2026-12-30T14:00");
+  const todo = (more: Partial<Session>) => todoOf(session("2026-12-30", "11:00", "COMPLETED_PENDING_CONFIRM", more), "LEARNER", now);
+  assert.match(todo({ confirmDeadline: null })?.after ?? "", /bắt đầu khi thông báo được gửi/);
+  assert.equal(todo({ confirmDeadline: "2026-12-31T07:00:00Z" })?.after, "Quá hạn sẽ tự xác nhận.");
+});
+
+test("a lesson without a report waits for its tutor", () => {
+  const now = at("2026-12-30T14:00");
+  const s = session("2026-12-30", "11:00", "COMPLETED_PENDING_CONFIRM", { reportDue: true });
+  assert.equal(todoOf(s, "TUTOR", now)?.text.startsWith("Nộp báo cáo"), true);
+  assert.match(todoOf(s, "LEARNER", now)?.after ?? "", /chưa nộp báo cáo/);
+  assert.equal(todoOf({ ...s, reportDue: false }, "TUTOR", now), null);
+});
+
+test("the report form starts from what happened and asks only for what is needed", () => {
+  const s = session("2026-12-30", "19:00", "IN_PROGRESS", { startedAt: "2026-12-30T11:55:00Z" });
+  assert.deepEqual(reportTimes(s, undefined, at("2026-12-30T23:30")), { from: "19:00", to: "21:00" }); // begun early, ended late: the planned time
+  assert.deepEqual(reportTimes({ ...s, startedAt: "2026-12-30T12:20:30Z" }, undefined, at("2026-12-30T20:30")), { from: "19:20", to: "20:30" });
+  const seen = { startedAt: "2026-12-30T12:00:00Z", completedAt: "2026-12-30T14:30:00Z" };
+  assert.deepEqual(notesNeeded(seen, "2026-12-30T19:00:00+07:00", "2026-12-30T21:30:00+07:00"), { minutes: 150, time: false });
+  assert.deepEqual(notesNeeded(seen, "2026-12-30T19:10:00+07:00", "2026-12-30T21:20:00+07:00"), { minutes: 130, time: false });
+  assert.equal(notesNeeded(seen, "2026-12-30T19:11:00+07:00", "2026-12-30T21:30:00+07:00").time, true);
+  assert.equal(notesNeeded({ ...seen, startedAt: null }, "2026-12-30T19:00:00+07:00", "2026-12-30T21:30:00+07:00").time, true);
+  assert.equal(notesNeeded(seen, "2026-12-30T21:00:00+07:00", "2026-12-30T19:00:00+07:00").minutes, -120);
 });
 
 test("what waits for whom", () => {
@@ -242,4 +273,14 @@ test("weeks open at first", () => {
   for (const s of all) s.status = "CONFIRMED";
   assert.deepEqual(open("2027-01-11T10:00"), []);
   assert.deepEqual(open("2027-01-11T10:00", all[1].id), ["2027-01-11"]);
+});
+
+test("only the tutor reports a problem with the place, and only of a lesson in person that is not over", () => {
+  const s = session("2027-01-06", "11:00", "SCHEDULED", { mode: "OFFLINE" });
+  const can = (role: "LEARNER" | "TUTOR", time: string, of: Partial<Session> = {}) => actionsOf({ ...s, ...of }, role, at(`2027-01-06T${time}`)).more.includes("placeProblem");
+  assert.deepEqual([can("TUTOR", "09:00"), can("TUTOR", "11:30"), can("TUTOR", "13:30", { status: "IN_PROGRESS" })], [true, true, true]);
+  assert.deepEqual([can("LEARNER", "11:30"), can("TUTOR", "13:30"), can("TUTOR", "11:30", { mode: "ONLINE" }), can("TUTOR", "11:30", { status: "DISPUTED" })], [false, false, false, false]);
+  const told = (more: Partial<Session>) => todoOf({ ...s, status: "DISPUTED", ...more }, "TUTOR", at("2027-01-06T12:00"))!.text;
+  assert.match(told({ disputeReason: "x" }), /Học sinh phản đối/);
+  assert.doesNotMatch(told({}), /Học sinh/);
 });

@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
-import { Empty, ErrorBox, PageTitle, ReasonAction, useAction } from "@/components/common";
+import { Empty, ErrorBox, Loading, PageTitle, ReasonAction, useAction } from "@/components/common";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtDate } from "@/lib/api";
 import type { FullReview } from "@/types/api";
@@ -14,8 +14,8 @@ export function MyReviews() {
   return (
     <>
       <PageTitle title="Nhận xét về bạn" description="Phản hồi được hiển thị công khai dưới nhận xét và không sửa được. Admin không xóa nhận xét chỉ vì tiêu cực." />
-      <ErrorBox error={error} />
-      {!data && !error && <p role="status" className="text-sm text-muted-foreground">Đang tải nhận xét…</p>}
+      <ErrorBox error={error} onRetry={reload} />
+      {!data && !error && <Loading className="h-40" />}
       {data?.length === 0 && <Empty>Chưa có nhận xét.</Empty>}
       <div className="grid gap-3">{data?.map((r) => <ReviewItem key={r.id} review={r} onChange={reload} />)}</div>
     </>
@@ -31,7 +31,7 @@ function ReviewItem({ review: r, onChange }: { review: FullReview; onChange: () 
       <CardContent className="grid gap-2 pt-6 text-sm">
         <p className="whitespace-pre-line">{r.content}</p>
         <p className="text-xs text-muted-foreground">
-          {fmtDate(r.createdAt)}{r.hidden && " · đã bị admin ẩn"}{r.reportedAt && ` · đã báo vi phạm: ${r.reportReason}`}
+          {fmtDate(r.createdAt)}{r.hidden ? " · đã bị admin ẩn" : r.excluded ? " · không công khai" : " · đang hiện công khai"}{r.reportedAt && ` · đã báo vi phạm: ${r.reportReason}`}
         </p>
         {r.reply ? (
           <div className="rounded-md bg-muted p-2"><p className="text-xs font-medium">Phản hồi của bạn · {fmtDate(r.repliedAt)}</p><p className="whitespace-pre-line">{r.reply}</p></div>

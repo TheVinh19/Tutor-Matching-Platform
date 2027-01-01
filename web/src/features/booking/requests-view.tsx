@@ -6,25 +6,27 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { UrlTabs } from "@/components/url-tabs";
 import { MODE_LABEL, planLabel } from "@/config/labels";
+import { placeArea } from "@/features/places/place";
 import { useCatalog } from "@/features/tutors/catalog";
-import { useLoad } from "@/hooks/use-load";
 import { useNow } from "@/hooks/use-now";
 import { fmtDate, fmtDateTime } from "@/lib/api";
 import { isoToday } from "@/lib/week";
 import type { PlanCard } from "@/types/api";
-import { avatarSrc, holdText, isHeld } from "./course-card";
-import { guardianOf, personOf, requestsOf, weekText } from "./courses";
+import { avatarSrc } from "./course-card";
+import { guardianOf, isHeld, personOf, requestsOf, turnText, weekText } from "./courses";
 import { CardsSkeleton } from "./courses-view";
 import type { Role } from "./plan/session-state";
+import { mayUrge } from "./last-payment";
+import { useMyPlans } from "./use-my-plans";
 
 /** /learner/requests, /tutor/requests: what is not paid for yet, and what came to nothing. */
 export function RequestsView({ role }: { role: Role }) {
-  const { data, error, reload } = useLoad<PlanCard[]>("/v1/bookings/plans/me");
+  const { data, error, reload } = useMyPlans(role);
   const now = useNow();
   const tutor = role === "TUTOR";
   const requests = data && requestsOf(data);
   const list = (title: string, plans: PlanCard[], empty: React.ReactNode) =>
-    plans.length ? <><h2 className="sr-only">{title}</h2><ul className="grid gap-4 lg:grid-cols-2">{plans.map((p) => <RequestCard key={p.id} plan={p} role={role} now={now} />)}</ul></> : <Empty>{empty}</Empty>;
+    plans.length ? <><h2 className="sr-only">{title}</h2><ul className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2">{plans.map((p) => <RequestCard key={p.id} plan={p} role={role} now={now} />)}</ul></> : <Empty>{empty}</Empty>;
   return (
     <>
       <PageTitle title={tutor ? "Yêu cầu học" : "Yêu cầu đã gửi"} description={tutor ? "Học sinh muốn học với bạn. Lịch chỉ được giữ khi bạn nhận yêu cầu." : "Theo dõi phản hồi của gia sư và thanh toán để chốt lịch."}>
@@ -51,10 +53,11 @@ function RequestCard({ plan: p, role, now }: { plan: PlanCard; role: Role; now: 
   const wants = [p.sessionsPerWeek && `${p.sessionsPerWeek} buổi/tuần`, p.weeks && `${p.weeks} tuần`, p.startDate && `từ ${fmtDate(p.startDate)}`].filter(Boolean).join(", ");
   const late = p.status === "REQUESTED" && p.startDate !== null && p.startDate < isoToday();
   const held = p.status === "PROPOSED" && isHeld(p, now);
-  const [href, label] = held && !tutor ? [`/learner/plans/${p.id}/payment`, "Thanh toán"] : [`${tutor ? "/tutor" : "/learner"}/plans/${p.id}`, tutor && p.status === "REQUESTED" ? "Trả lời yêu cầu" : "Xem chi tiết"];
+  const [href, label] = held && !tutor ? [`/learner/plans/${p.id}/payment`, mayUrge(p) ? "Thanh toán" : "Xem thanh toán"] : [`${tutor ? "/tutor" : "/learner"}/plans/${p.id}`, tutor && p.status === "REQUESTED" ? "Trả lời yêu cầu" : "Xem chi tiết"];
   const act = label !== "Xem chi tiết";
+  const turn = turnText(p, role, now);
   return (
-    <li className="grid content-start gap-3 rounded-xl border bg-white p-4">
+    <li className="grid grid-cols-[minmax(0,1fr)] content-start gap-3 rounded-xl border bg-white p-4">
       <div className="flex items-start gap-3">
         <Avatar name={p.partner.learner?.studentName ?? p.partner.name} src={avatarSrc(p)} />
         <div className="min-w-0 flex-1">
@@ -69,8 +72,9 @@ function RequestCard({ plan: p, role, now }: { plan: PlanCard; role: Role; now: 
       <div className="grid gap-1 text-sm">
         {wants && <p>{wants}</p>}
         {p.weekly.length > 0 && <p>{p.status === "REQUESTED" ? "Muốn học" : "Lịch"}: <span className="tabular-nums">{weekText(p.weekly)}</span></p>}
+        {p.place && <p>Học tại: {placeArea(p.place)}</p>}
         {p.note && <p className="line-clamp-3 text-muted-foreground wrap-anywhere">“{p.note}”</p>}
-        {held && <p className="font-medium text-warning">Giữ chỗ {holdText(p, now)}</p>}
+        {turn && <p className={act ? "font-medium text-warning" : "font-medium text-heading"}>{turn}</p>}
         {late && <p className="font-medium text-warning">Ngày bắt đầu mong muốn đã qua.{!tutor && " Bạn có thể hủy và gửi yêu cầu mới."}</p>}
         {p.rejectReason && <p className="wrap-anywhere">Lý do: {p.rejectReason}</p>}
       </div>

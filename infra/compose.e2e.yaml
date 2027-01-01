@@ -1,0 +1,20 @@
+# The app with its own data, ports and images, for end-to-end tests: it can run them, be thrown away and leave the "giasu" stack as it is.
+# Start: docker compose --env-file infra/e2e.env -f infra/compose.yaml -f infra/compose.e2e.yaml --profile app up -d --build
+# Throw away (this project only): the same command with "down -v".
+# Web 13000, gateway 18090, partner 19000, Mailpit 18025. Stop the "giasu" stack first when memory is short.
+name: lumi-e2e
+services:
+  redis:
+    ports: !override []
+  kafka:
+    ports: !override []
+  mailpit:
+    ports: !override ["127.0.0.1:18025:8025"]
+  payment-provider:
+    ports: !override ["127.0.0.1:19000:9000"]
+  api-gateway:
+    ports: !override ["127.0.0.1:18090:8080"]
+  web:
+    ports: !override ["127.0.0.1:13000:3000"]
+  nginx:
+    ports: !override ["127.0.0.1:18088:80"]

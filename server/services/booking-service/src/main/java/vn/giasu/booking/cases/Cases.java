@@ -9,6 +9,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import vn.giasu.booking.Notifier;
+import vn.giasu.booking.Schedule;
+import vn.giasu.booking.deadlines.Checks;
+import vn.giasu.booking.deadlines.Deadlines;
 import vn.giasu.booking.makeup.Incidents;
 import vn.giasu.booking.money.MoneyOutcomes;
 import vn.giasu.booking.plans.Plans.Session;
@@ -20,7 +23,6 @@ import vn.giasu.common.web.ApiException;
 @Repository
 public class Cases {
     /** P14: the tutor has 3 days (72h) from notification to submit evidence. */
-    public static final Duration EVIDENCE_WINDOW = Duration.ofHours(72);
     static final Duration STRIKE_WINDOW = Duration.ofDays(90);
     static final Duration RESTRICTION = Duration.ofDays(30);
 
@@ -29,8 +31,12 @@ public class Cases {
     private final Incidents incidents;
     private final MoneyOutcomes money;
     private final Outbox outbox;
+    private final Deadlines deadlines;
+    private final Checks checks;
 
-    Cases(JdbcClient jdbc, Notifier notifier, Incidents incidents, MoneyOutcomes money, Outbox outbox) {
+    Cases(JdbcClient jdbc, Notifier notifier, Incidents incidents, MoneyOutcomes money, Outbox outbox, Deadlines deadlines, Checks checks) {
+        this.deadlines = deadlines;
+        this.checks = checks;
         this.outbox = outbox;
         this.incidents = incidents;
         this.money = money;
@@ -46,6 +52,7 @@ public class Cases {
         OffsetDateTime now = AppTime.now();
         // The absence or the makeup in question; a taught session has no open incident.
         UUID incident = incidents.open(s.id()).map(Incidents.Incident::id).orElse(null);
+        checks.close(s.id(), Checks.Result.CASE, by, null);
         Optional<UUID> running = undecided(s.id());
         if (running.isPresent()) {
             jdbc.sql("UPDATE cases SET before_status = ?, kind = ?, incident_id = ?, updated_at = app_now() WHERE id = ?")
@@ -55,14 +62,16 @@ public class Cases {
         }
         UUID id = UUID.randomUUID();
         jdbc.sql("""
-                INSERT INTO cases (id, session_id, plan_id, learner_id, tutor_id, kind, status, reason, evidence_deadline, opened_by, before_status, incident_id)
-                VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?)""")
-                .params(id, s.id(), s.planId(), s.learnerId(), s.tutorId(), kind, reason, now.plus(EVIDENCE_WINDOW), by, s.status(), incident).update();
+                INSERT INTO cases (id, session_id, plan_id, learner_id, tutor_id, kind, status, reason, opened_by, before_status, incident_id)
+                VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?)""")
+                .params(id, s.id(), s.planId(), s.learnerId(), s.tutorId(), kind, reason, by, s.status(), incident).update();
         event(id, "OPENED", by, reason);
         stop(s.id(), now);
-        notifier.send(s.tutorId(), "CASE_OPENED", "MAKEUP".equals(kind) ? "Admin xem lại buổi chưa xếp được lịch bù" : "Có khiếu nại về buổi học",
-                "Bạn có 72 giờ để nộp bằng chứng giải trình.", "CASE", id);
-        if ("MAKEUP".equals(kind)) {
+        deadlines.evidence(id, s.id(), s.tutorId(), kind);
+        if ("PLACE".equals(kind)) {
+            notifier.send(s.learnerId(), "CASE_OPENED", "Gia sư báo có vấn đề về địa điểm học",
+                    "Buổi " + Schedule.text(s.startAt()) + ". Bạn có thể giải thích và nộp bằng chứng trong vụ việc.", "CASE", id);
+        } else if ("MAKEUP".equals(kind)) {
             notifier.send(s.learnerId(), "CASE_OPENED", "Admin xem lại buổi chưa xếp được lịch bù", "Bạn có thể nộp bằng chứng trong vụ việc.", "CASE", id);
         }
         return id;

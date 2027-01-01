@@ -13,14 +13,16 @@ const EARLY = 15 * MINUTE;
 /** Over without a lesson, by the same list booking-service closes a period with (Plans.DONE). */
 const CALLED_OFF: SessionStatus[] = ["CANCELLED", "FAILED_TUTOR", "RELEASED"];
 const MISSED: SessionStatus[] = ["LEARNER_ABSENT", "FORFEITED"];
+/** Accepted, or taught with minutes missing that were refunded. */
+const TAUGHT: SessionStatus[] = ["CONFIRMED", "PARTIAL_REFUND"];
 /** The time in startAt no longer stands: the session waits for a new one. */
 export const UNSETTLED: SessionStatus[] = ["CANCEL_REPORTED", "MAKEUP_PENDING", "LOCKED"];
-export const isDone = (s: Pick<Session, "status">) => s.status === "CONFIRMED" || MISSED.includes(s.status) || CALLED_OFF.includes(s.status);
+export const isDone = (s: Pick<Session, "status">) => TAUGHT.includes(s.status) || MISSED.includes(s.status) || CALLED_OFF.includes(s.status);
 
 export type Progress = { total: number; taught: number; waiting: number; missed: number; calledOff: number; open: number; left: number; percent: number };
 
 export type StatusCounts = Partial<Record<SessionStatus, number>>;
-/** Only a lesson the learner accepted counts as taught; a lesson whose time has passed does not. */
+/** Only a lesson that was accepted, or judged, counts as taught; a lesson whose time has passed does not. */
 export function progressOf(sessions: readonly Pick<Session, "status">[]): Progress {
   const counts: StatusCounts = {};
   for (const s of sessions) counts[s.status] = (counts[s.status] ?? 0) + 1;
@@ -38,7 +40,7 @@ export function addCounts(all: readonly StatusCounts[]): StatusCounts {
 export function progressFrom(counts: StatusCounts): Progress {
   const count = (list: SessionStatus[]) => list.reduce((n, status) => n + (counts[status] ?? 0), 0);
   const total = Object.values(counts).reduce((n, x) => n + x, 0);
-  const taught = count(["CONFIRMED"]);
+  const taught = count(TAUGHT);
   return {
     total, taught, waiting: count(["COMPLETED_PENDING_CONFIRM"]), missed: count(MISSED), calledOff: count(CALLED_OFF),
     open: count([...UNSETTLED, "LEARNER_ABSENT_PENDING", "DISPUTED", "TUTOR_ABSENT_REPORTED"]), left: count(["HELD", "SCHEDULED", "IN_PROGRESS"]),
@@ -62,14 +64,18 @@ export function whenText(startAt: string, now: number) {
 /** mine: this person has to act; otherwise it waits for somebody else. deadline is null when the session does not carry it. */
 export type Todo = { text: string; mine: boolean; deadline: string | null; after?: string; /** Nothing to press, but it must not be overlooked. */ warn?: boolean };
 
+/** The deadline counts from the moment the notice is delivered; until then there is none. */
+const NOT_YET = "Hạn 24 giờ bắt đầu khi thông báo được gửi tới bạn.";
+
 /** which: how to call the session; a place that shows its date already says "buổi này". */
 export function todoOf(s: Session, role: Role, now: number, which = `buổi ${dayText(s.startAt)}`): Todo | null {
   const learner = role === "LEARNER";
   switch (s.status) {
     case "COMPLETED_PENDING_CONFIRM":
-      return learner ? { text: `Xác nhận ${which} đã học`, mine: true, deadline: s.confirmDeadline, after: "Quá hạn sẽ tự xác nhận." } : null;
+      return learner ? { text: `Xác nhận ${which} đã học`, mine: true, deadline: s.confirmDeadline, after: s.reportDue ? "Gia sư chưa nộp báo cáo nên buổi không tự xác nhận." : s.confirmDeadline ? "Quá hạn sẽ tự xác nhận." : NOT_YET }
+        : s.reportDue ? { text: `Nộp báo cáo ${which}`, mine: true, deadline: null, after: "Chưa có báo cáo thì buổi không được tự nghiệm thu." } : null;
     case "LEARNER_ABSENT_PENDING":
-      return learner ? { text: `Gia sư báo bạn vắng ${which}`, mine: true, deadline: s.absentDeadline, after: "Quá hạn coi như đồng ý." }
+      return learner ? { text: `Gia sư báo bạn vắng ${which}`, mine: true, deadline: s.absentDeadline, after: s.absentDeadline ? "Quá hạn coi như đồng ý." : NOT_YET }
         : { text: `Chờ học viên trả lời việc vắng ${which}`, mine: false, deadline: s.absentDeadline };
     case "CANCEL_REPORTED": {
       const after = "Không có lịch mới thì buổi bị hủy và hoàn tiền.";
@@ -86,7 +92,8 @@ export function todoOf(s: Session, role: Role, now: number, which = `buổi ${da
     case "DISPUTED":
     case "TUTOR_ABSENT_REPORTED":
       return learner ? { text: `Vụ việc về ${which} đang chờ kết luận`, mine: false, deadline: null }
-        : { text: `${s.status === "DISPUTED" ? "Học sinh phản đối" : "Học sinh báo bạn không dạy"} ${which}, hãy nộp bằng chứng`, mine: true, deadline: null };
+        // Without the learner's objection the tutor or support opened it.
+        : { text: `${s.status !== "DISPUTED" ? `Học sinh báo bạn không dạy ${which}` : s.disputeReason ? `Học sinh phản đối ${which}` : `Vụ việc về ${which} đang mở`}, hãy nộp bằng chứng`, mine: true, deadline: null };
     case "IN_PROGRESS":
       if (now < at(s.endAt)) return null;
       return learner ? { text: `Chờ gia sư kết thúc ${which}`, mine: false, deadline: null } : { text: `Kết thúc ${which}: đã hết giờ học`, mine: true, deadline: null };
@@ -100,7 +107,7 @@ export function todoOf(s: Session, role: Role, now: number, which = `buổi ${da
 }
 
 export type SessionAction = "join" | "start" | "end" | "confirm" | "agreeAbsent" | "dispute" | "reportLearner" | "reportTutor" | "arrange" | "case"
-  | "link" | "cancel" | "detail" | "support";
+  | "placeProblem" | "report" | "link" | "cancel" | "detail" | "support";
 
 type Timed = Pick<Session, "status" | "mode" | "meetLink" | "startAt" | "endAt">;
 const hasRoom = (s: Timed) => s.mode === "ONLINE" && /^https:\/\/\S+$/.test(s.meetLink ?? "");
@@ -131,13 +138,16 @@ export function actionsOf(s: Session, role: Role, now: number): { main: SessionA
   }
   if (learner && s.status === "SCHEDULED" && waited) main.push("reportTutor");
   if (learner && s.status === "COMPLETED_PENDING_CONFIRM") main.push("confirm", "dispute");
+  if (!learner && s.status === "COMPLETED_PENDING_CONFIRM" && s.reportDue) main.push("report");
+  else if (s.reportedMinutes !== null) more.push("report");
   if (learner && s.status === "LEARNER_ABSENT_PENDING") main.push("agreeAbsent", "dispute");
   if (UNSETTLED.includes(s.status)) (learner || (s.offerFrom && s.status !== "LOCKED") ? main : more).push("arrange");
   if (["DISPUTED", "TUTOR_ABSENT_REPORTED"].includes(s.status)) main.push("case");
   // A makeup nobody arranged, or a late appeal, is decided as a case too.
-  else if (["FAILED_TUTOR", "FORFEITED", "CANCELLED", "LOCKED", "MAKEUP_PENDING"].includes(s.status) || s.disputeReason !== null
+  else if (["FAILED_TUTOR", "PARTIAL_REFUND", "FORFEITED", "CANCELLED", "LOCKED", "MAKEUP_PENDING"].includes(s.status) || s.disputeReason !== null
     || (s.absentNote !== null && s.status !== "LEARNER_ABSENT_PENDING" && s.status !== "LEARNER_ABSENT")) more.push("case");
   more.push("detail");
+  if (!learner && s.mode === "OFFLINE" && (s.status === "IN_PROGRESS" || (s.status === "SCHEDULED" && !neverBegun))) more.push("placeProblem");
   if (!learner && s.mode === "ONLINE" && ["SCHEDULED", "HELD"].includes(s.status)) more.push("link");
   if (s.status === "SCHEDULED" && now < start) more.push("cancel");
   (neverBegun ? main : more).push("support");

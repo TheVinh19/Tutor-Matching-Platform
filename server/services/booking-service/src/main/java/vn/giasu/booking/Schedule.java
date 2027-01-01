@@ -22,6 +22,8 @@ public final class Schedule {
     /** A proposal must be confirmed at least this long before its first session. */
     public static final Duration CUTOFF_BEFORE_FIRST = Duration.ofHours(12);
     public static final Duration CONFIRM_WINDOW = Duration.ofHours(24);
+    /** P14: what the tutor has to answer a case with evidence. */
+    public static final Duration EVIDENCE_WINDOW = Duration.ofHours(72);
     /** The tutor's cancel report waits this long (or until the session start) for a new time, then the session is cancelled. */
     public static final Duration CANCEL_REPORT_WINDOW = Duration.ofHours(24);
     /** The learner calls a session off without a penalty this long before it starts, at most FREE_CANCELS times per session. */
@@ -42,6 +44,8 @@ public final class Schedule {
     /** A weekly slot change request waits this long (or until the first affected session) for the other party. */
     public static final Duration SLOT_CHANGE_WINDOW = Duration.ofHours(24);
     public static final int DEFAULT_WEEKS = 4;
+    /** A period has at least 28 days (DK01, NT03). */
+    public static final int MIN_WEEKS = 4;
     public static final int MAX_WEEKS = 26;
 
     private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy").withZone(ZONE);

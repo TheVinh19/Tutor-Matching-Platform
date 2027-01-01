@@ -38,6 +38,8 @@ class RecoveryController {
                     boolean appealWon, OffsetDateTime createdAt, OffsetDateTime updatedAt) {}
     record Entry(UUID recoveryId, String kind, long amount, String note, UUID adminId, OffsetDateTime at) {}
     record RecoveryView(Recovery recovery, List<Entry> entries) {}
+    /** amount: what the tutor got. at: when booking locked it again. caseId: null while an admin only checks the session. */
+    record AtRisk(UUID receiptId, UUID sessionId, UUID planId, UUID tutorId, String kind, long amount, OffsetDateTime at, UUID caseId) {}
 
     private static final String SELECT = """
             SELECT r.id, r.receipt_id, r.session_id, c.plan_id, r.tutor_id, r.direction, r.amount, r.recovered, r.status, r.appeal_won, r.created_at, r.updated_at
@@ -59,6 +61,15 @@ class RecoveryController {
                 .map(r -> new RecoveryView(r, entries.stream().filter(e -> e.recoveryId().equals(r.id())).toList())).toList();
     }
 
+    /** Money the tutor already has while the session is under review again (P11, P14): nothing moves before the decision, but it may have to come back. */
+    @GetMapping("/api/v1/payments/admin/at-risk")
+    List<AtRisk> atRisk() {
+        return jdbc.sql("""
+                SELECT f.receipt_id, f.session_id, o.plan_id, f.tutor_id, f.kind, (f.amount * (100 - f.fee_percent) + 50) / 100 AS amount, o.at, o.case_id
+                FROM session_funds f JOIN outcomes o ON o.subject_id = f.subject_id
+                WHERE f.status = 'PAID_OUT' AND f.returned_at IS NULL AND o.outcome = 'LOCKED' ORDER BY o.at, f.session_id""").query(AtRisk.class).list();
+    }
+
     @PostMapping("/api/v1/payments/admin/recoveries/{id}/entries")
     @Transactional
     List<RecoveryView> add(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody EntryRequest e) {
@@ -70,18 +81,24 @@ class RecoveryController {
             // What the tutor gave back before was already owed back to them; more would be owed too, and nothing would record it.
             throw new ApiException(HttpStatus.CONFLICT, "APPEAL_WON", "Gia sư đã thắng kháng nghị, không thu thêm. Ghi khó thu hồi để kết thúc");
         }
-        if ("TO_TUTOR".equals(r.direction()) != (e.kind() == Kind.SETTLED)) {
+        boolean toTutor = "TO_TUTOR".equals(r.direction());
+        boolean overpaid = toTutor && r.recovered() > r.amount(); // paid by hand, then a new decision left the tutor less
+        if ((toTutor && !overpaid) != (e.kind() == Kind.SETTLED)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "WRONG_KIND", "Cách xử lý không hợp với khoản này");
         }
-        long rest = r.amount() - r.recovered();
+        long rest = Math.abs(r.amount() - r.recovered());
         long amount = e.kind() == Kind.RECOVERED && e.amount() != null ? e.amount() : rest;
         if (amount > rest) throw new ApiException(HttpStatus.BAD_REQUEST, "TOO_MUCH", "Số tiền vượt quá phần còn phải thu");
-        State from = e.kind() == Kind.RECOVERED ? State.EXTERNAL : State.LOSS;
-        ledger.byAdmin(from, e.kind() == Kind.SETTLED ? State.PAID_OUT : State.RECEIVABLE, amount, r.receiptId(), r.sessionId(), null, admin, e.kind().name());
+        if (!overpaid) {
+            State from = e.kind() == Kind.RECOVERED ? State.EXTERNAL : State.LOSS;
+            ledger.byAdmin(from, e.kind() == Kind.SETTLED ? State.PAID_OUT : State.RECEIVABLE, amount, r.receiptId(), r.sessionId(), null, admin, e.kind().name());
+        } else if (e.kind() == Kind.RECOVERED) { // the payment by hand undone; given up, it stays the loss it was booked as
+            ledger.byAdmin(State.PAID_OUT, State.LOSS, amount, r.receiptId(), r.sessionId(), null, admin, e.kind().name());
+        }
         jdbc.sql("INSERT INTO recovery_entries (recovery_id, kind, amount, note, admin_id) VALUES (?, ?, ?, ?, ?)")
                 .params(id, e.kind().name(), amount, e.note().strip(), admin).update();
         jdbc.sql("UPDATE recoveries SET recovered = recovered + ?, status = ?, updated_at = app_now() WHERE id = ?")
-                .params(e.kind() == Kind.RECOVERED ? amount : 0, amount < rest ? "DUE" : e.kind().name(), id).update();
+                .params(e.kind() == Kind.HARD_TO_RECOVER ? 0 : overpaid ? -amount : amount, amount < rest ? "DUE" : e.kind().name(), id).update();
         return list();
     }
 }

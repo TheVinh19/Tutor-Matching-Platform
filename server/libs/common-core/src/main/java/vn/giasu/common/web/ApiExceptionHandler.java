@@ -16,6 +16,7 @@ import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MultipartException;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
@@ -66,6 +67,7 @@ public class ApiExceptionHandler {
             String code = switch (status.value()) { case 404 -> "NOT_FOUND"; case 400 -> "VALIDATION_FAILED"; default -> "HTTP_" + status.value(); };
             return body(status, ApiError.of(req, code, framework.getBody().getTitle(), null));
         }
+        if (ex instanceof MultipartException) return unreadable(req); // a file was expected; one too large is an ErrorResponse
         ApiError error = ApiError.of(req, "INTERNAL_ERROR", "Lỗi hệ thống", null);
         log.error("Unhandled error requestId={}", error.requestId(), ex);
         return body(HttpStatus.INTERNAL_SERVER_ERROR, error);

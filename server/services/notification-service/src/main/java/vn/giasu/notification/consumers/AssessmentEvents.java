@@ -3,13 +3,13 @@ package vn.giasu.notification.consumers;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.UUID;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 import vn.giasu.common.events.ProcessedEvents;
 import vn.giasu.common.events.ProcessedEvents.Event;
+import vn.giasu.notification.delivery.Notices;
 import vn.giasu.common.time.AppTime;
 
 /** assessment.events: tells the learner about a new, withdrawn or graded exam and a published report, and the tutor about a submitted exam. */
@@ -17,11 +17,11 @@ import vn.giasu.common.time.AppTime;
 class AssessmentEvents {
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy").withZone(AppTime.VN);
 
-    private final JdbcClient jdbc;
+    private final Notices notices;
     private final ProcessedEvents processed;
 
-    AssessmentEvents(JdbcClient jdbc, ProcessedEvents processed) {
-        this.jdbc = jdbc;
+    AssessmentEvents(Notices notices, ProcessedEvents processed) {
+        this.notices = notices;
         this.processed = processed;
     }
 
@@ -61,8 +61,7 @@ class AssessmentEvents {
 
     /** refType: the page the notice opens; refField: the field with its id. */
     private void notify(JsonNode payload, String recipient, String type, String title, String body, String refType, String refField) {
-        jdbc.sql("INSERT INTO notifications (id, recipient_id, type, title, body, ref_type, ref_id) VALUES (?, ?, ?, ?, ?, ?, ?)")
-                .params(UUID.randomUUID(), UUID.fromString(payload.required(recipient).asString()), type, title, body, refType,
-                        UUID.fromString(payload.required(refField).asString())).update();
+        notices.add(UUID.randomUUID(), UUID.fromString(payload.required(recipient).asString()), type, title, body, refType,
+                        UUID.fromString(payload.required(refField).asString()));
     }
 }

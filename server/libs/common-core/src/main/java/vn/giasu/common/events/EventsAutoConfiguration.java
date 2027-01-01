@@ -5,7 +5,10 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
+import org.springframework.kafka.core.KafkaAdmin;
 import org.springframework.kafka.core.KafkaTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -29,4 +32,9 @@ public class EventsAutoConfiguration {
     @Bean
     @ConditionalOnProperty(name = "events.relay.enabled", matchIfMissing = true)
     OutboxRelay outboxRelay(JdbcClient jdbc, KafkaTemplate<String, String> kafka) { return new OutboxRelay(jdbc, kafka); }
+
+    /** Lets a jump of the demo clock wait for the events of each step. */
+    @Bean
+    @Profile("demo")
+    ListenerLag listenerLag(KafkaListenerEndpointRegistry listeners, KafkaAdmin config) { return new ListenerLag(listeners, config); }
 }

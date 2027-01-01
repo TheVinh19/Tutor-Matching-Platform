@@ -10,9 +10,10 @@ const TOMORROW = "2026-12-30";
 const zone = (dayOfWeek: number, startTime: string, endTime: string): Block => ({ dayOfWeek, startTime, endTime });
 const WIDE = [zone(1, "08:00", "13:00"), zone(3, "08:00", "13:00"), zone(5, "17:00", "22:00")];
 const TUTOR = {
-  accountId: "t1", fullName: "Nguyễn Văn An", bio: "", headline: "", experience: "", teachingMode: "FLEX" as const, rank: 1, areaCodes: ["HN-CG"], avatarUrl: null,
+  accountId: "t1", fullName: "Nguyễn Văn An", bio: "", headline: "", experience: "", teachingMode: "FLEX" as const, rank: 1, ward: "Cầu Giấy", province: "Hà Nội", avatarUrl: null,
   subjects: [{ subjectCode: "TOAN", levelCode: "THCS" }, { subjectCode: "TOAN", levelCode: "THPT" }],
 };
+const HOME = { line: "12 ngõ 5 Láng Hạ", detail: "", ward: "Phường Láng", province: "Hà Nội", lat: 21.01, lng: 105.81 };
 const settle = () => new Promise((done) => setImmediate(done));
 
 type Call = { path: string; body?: unknown };
@@ -55,6 +56,10 @@ test("step 1 needs a subject and a mode, and picks them only when there is one c
   flow.next();
   assert.equal(flow.state().step, 1);
   flow.choose({ mode: "OFFLINE" });
+  flow.next();
+  assert.equal(flow.state().step, 1);
+  assert.match(problem(1, flow.state(), TOMORROW)!, /địa điểm/);
+  flow.choose({ place: HOME });
   flow.next();
   assert.equal(flow.state().step, 2);
 
@@ -163,7 +168,7 @@ test("fewer or more sessions a week keeps the picks and asks for the difference"
 
 test("a new date, length or mode drops only the picks that no longer fit", async () => {
   const cases: [Parameters<RequestFlow["choose"]>[0], RegExp][] = [
-    [{ startDate: "2027-01-11" }, /fromDate=2027-01-11/], [{ weeks: 12 }, /weeks=12/], [{ mode: "OFFLINE" }, /mode=OFFLINE/],
+    [{ startDate: "2027-01-11" }, /fromDate=2027-01-11/], [{ weeks: 12 }, /weeks=12/], [{ mode: "OFFLINE", place: HOME }, /mode=OFFLINE/],
   ];
   for (const [patch, asked] of cases) {
     const { flow } = start({ free: (path) => (asked.test(path) ? [WIDE[0], WIDE[2]] : WIDE) });
@@ -333,7 +338,7 @@ test("a refusal goes to the step that can fix it, without technical text", async
 });
 
 const PLAN = {
-  id: "old", tutorId: "t1", subjectCode: "TOAN", levelCode: "THCS", mode: "OFFLINE", weeks: 8, startDate: "2026-11-23", endDate: "2027-01-17",
+  id: "old", tutorId: "t1", subjectCode: "TOAN", levelCode: "THCS", mode: "ONLINE", weeks: 8, startDate: "2026-11-23", endDate: "2027-01-17",
 } as Renewal["plan"];
 const OLD = [zone(1, "09:00", "11:00"), zone(3, "08:00", "10:00"), zone(5, "19:00", "21:00")];
 
@@ -342,8 +347,8 @@ test("a renewal has three steps, prefilled, and starts after the old period", as
   flow.open();
   await settle();
   assert.deepEqual([flow.first, flow.state().step], [2, 2]);
-  assert.deepEqual(flow.state().draft, { subject: { subjectCode: "TOAN", levelCode: "THCS" }, mode: "OFFLINE", perWeek: 3, startDate: "2027-01-18", weeks: 8, picked: OLD });
-  assert.match(calls[0].path, /fromDate=2027-01-18&weeks=8&mode=OFFLINE/);
+  assert.deepEqual(flow.state().draft, { subject: { subjectCode: "TOAN", levelCode: "THCS" }, mode: "ONLINE", perWeek: 3, startDate: "2027-01-18", weeks: 8, picked: OLD, place: null });
+  assert.match(calls[0].path, /fromDate=2027-01-18&weeks=8&mode=ONLINE/);
   assert.equal(oldSlots(flow.state(), OLD)!.text, "Cả 3 ca học cũ vẫn còn khả dụng trong kỳ mới.");
   flow.go(1);
   assert.equal(flow.state().step, 2, "the subject and mode are those of the old period");
@@ -486,4 +491,34 @@ test("signing out removes the drafts of this account", () => {
   keepBooking(bookingKey("you", "t1", "new"), { a: 1 });
   forget("me");
   assert.deepEqual([...store.keys()], [bookingKey("you", "t1", "new")]);
+});
+
+test("the place is sent only in person, and a refused one brings the learner back to where it is chosen", async () => {
+  const online = start();
+  await toReview(online.flow);
+  online.flow.choose({ place: HOME });
+  await online.flow.submit();
+  assert.ok(!("place" in (online.posts()[0].body as object)));
+
+  const { flow, posts } = start({ post: () => { throw new ApiError(409, "OUT_OF_TRAVEL_RANGE", "Ngoài phạm vi"); } });
+  await toReview(flow);
+  flow.choose({ mode: "OFFLINE", place: HOME });
+  await settle();
+  await flow.submit();
+  assert.deepEqual((posts()[0].body as { place: unknown }).place, HOME);
+  assert.deepEqual([flow.state().step, flow.state().error, flow.state().draft.picked.length], [1, "Ngoài phạm vi", 2]);
+});
+
+test("a renewal in person asks for the place on its first step", async () => {
+  const { flow } = start({ renew: { plan: { ...PLAN, mode: "OFFLINE" }, slots: OLD }, post: () => { throw new ApiError(409, "TRAVEL_RANGE_NOT_SET", "Chưa khai"); } });
+  flow.open();
+  await settle();
+  flow.next();
+  assert.equal(flow.state().step, 2);
+  assert.match(problem(2, flow.state(), TOMORROW)!, /địa điểm/);
+  flow.choose({ place: HOME });
+  flow.next();
+  flow.next();
+  await flow.submit();
+  assert.deepEqual([flow.state().step, flow.state().error], [2, "Chưa khai"]);
 });

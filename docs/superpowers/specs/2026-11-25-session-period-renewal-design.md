@@ -19,6 +19,7 @@ Hoàn thiện vòng đời buổi học, kỳ học và gia hạn theo tài li�
 - Phân xử (admin xử buổi bị phản đối / gia sư vắng): chờ module vụ việc. Các buổi đó để treo, kỳ chuyển `HET_KY_CON_NGHIA_VU`. (Người dùng chọn.)
 - Mức phạt và thông báo đến muộn: bổ sung sau. Bây giờ chỉ ghi `late_minutes` qua API. (Người dùng chọn.)
 - Bù giờ, báo cáo nội dung buổi, lịch sử sửa báo cáo: không làm. Chỉ ghi giờ bắt đầu và ghi chú kết thúc sớm. (Người dùng chọn.)
+  - **Thay đổi 2027-01-01:** chủ dự án đã duyệt làm lại đủ phần này (D5, D6 trong `docs/superpowers/plans/2027-01-01-phase-1-completion.md`). Thiết kế hiện hành: `docs/architecture/flows.md`, mục "Buổi ngắn hơn 120 phút".
 - Tiền hoàn, bồi hoàn 85/15, thu tiền gia hạn: chờ payment. Gia hạn xác nhận vẫn gán `PAYMENT_PENDING_MOCK` như hiện nay.
 - Nhánh hủy cả kỳ giữa chừng: cần admin + payment.
 - EXP: chỉ lưu dữ liệu đầu vào (giờ bắt đầu thực tế, cờ gia hạn đủ điều kiện), chưa cộng điểm.

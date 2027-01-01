@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ErrorBox, Skeleton } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import { MODE_LABEL } from "@/config/labels";
+import { placeName } from "@/features/places/place";
 import { EditForRequest, studentLine } from "@/features/identity/learner-edit";
 import { reloadMe } from "@/features/identity/use-me";
 import { useLoad } from "@/hooks/use-load";
@@ -75,17 +76,19 @@ export function StepReview({ tutor, names, tuition, draft, sending, flow, sees }
   const old = flow.renew?.plan;
   const before = flow.renew?.slots ?? [];
   const same = before.length === draft.picked.length && before.every((b) => draft.picked.some((p) => sameBlock(p, b)));
+  const at = <Row label="Địa điểm học">{draft.place && placeName(draft.place)}{draft.place?.detail && <span className="block font-normal text-muted-foreground">{draft.place.detail}</span>}</Row>;
   return (
     <fieldset disabled={sending} className="grid min-w-0 gap-4">
       <Group title="Môn học" onEdit={old ? undefined : () => flow.go(1)}>
         <Row label="Gia sư">{tutor.fullName}, Hạng {tutor.rank}</Row>
         <Row label="Môn và cấp học">{draft.subject && `${names.subject(draft.subject.subjectCode)} · ${names.level(draft.subject.levelCode)}`}</Row>
         <Row label="Hình thức">{draft.mode && MODE_LABEL[draft.mode]}</Row>
-        {draft.mode === "OFFLINE" && tutor.areaCodes.length > 0 && <Row label="Khu vực nhận dạy">{tutor.areaCodes.map(names.area).join("; ")}</Row>}
+        {draft.mode === "OFFLINE" && !old && at}
       </Group>
       <Group title={old ? "Kỳ học mới" : "Kế hoạch học"} onEdit={() => flow.go(2)}>
         {old?.startDate && old.endDate && <Row label="Kỳ hiện tại">{fmtDate(old.startDate)} đến {fmtDate(old.endDate)}</Row>}
         <Row label={old ? "Kỳ mới" : "Thời gian"}>{fmtDate(draft.startDate)} đến {fmtDate(endOf(draft))} ({draft.weeks} tuần)</Row>
+        {draft.mode === "OFFLINE" && old && at}
         <Row label="Số buổi">{draft.perWeek} buổi mỗi tuần, dự kiến {draft.perWeek * draft.weeks} buổi</Row>
         <Row label="Mỗi buổi">{SESSION / 60} tiếng</Row>
       </Group>

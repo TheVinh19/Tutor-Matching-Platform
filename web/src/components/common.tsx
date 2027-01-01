@@ -11,8 +11,8 @@ import { cn } from "@/lib/utils";
 
 export function PageTitle({ title, description, children }: { title: React.ReactNode; description?: string; children?: React.ReactNode }) {
   return (
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
-      <div>
+    <div className="mb-6 flex flex-wrap items-end justify-between gap-3 *:max-w-full">
+      <div className="min-w-0 wrap-anywhere">
         <h1 className="text-2xl font-bold tracking-tight text-heading">{title}</h1>
         {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
       </div>
@@ -46,14 +46,14 @@ export function StatCard({ label, value, hint, icon: Icon, tone, href }: {
   const body = (
     <>
       <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-white text-heading"><Icon className="size-5" aria-hidden /></span>
-      <span className="grid min-w-0 gap-0.5">
+      <span className="grid min-w-0 flex-1 basis-12 gap-0.5 wrap-anywhere">
         <span className="text-2xl font-bold text-heading tabular-nums">{value}</span>
         <span className="text-sm text-heading">{label}</span>
         {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
       </span>
     </>
   );
-  const className = cn("flex items-start gap-3 rounded-xl p-4", PASTEL[tone]);
+  const className = cn("flex flex-wrap items-start gap-3 rounded-xl p-4", PASTEL[tone]);
   return href ? (
     <Link href={href} className={cn(className, "ring-1 ring-transparent transition hover:ring-primary/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none")}>
       {body}
@@ -97,12 +97,17 @@ export function Skeleton({ className }: { className?: string }) {
   return <span aria-hidden className={cn("block animate-pulse rounded-md bg-border", className)} />;
 }
 
+/** One grey block in place of what is being loaded; className gives it about the same height. */
+export function Loading({ className }: { className?: string }) {
+  return <div role="status"><span className="sr-only">Đang tải…</span><Skeleton className={cn("h-32 w-full rounded-xl", className)} /></div>;
+}
+
 export function Empty({ children }: { children: React.ReactNode }) {
   return <p className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">{children}</p>;
 }
 
 export const selectClass =
-  "h-9 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
+  "h-9 w-full max-w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
 
 export function NativeSelect({ className, ...props }: React.ComponentProps<"select">) {
   return <select className={cn(selectClass, className)} {...props} />;

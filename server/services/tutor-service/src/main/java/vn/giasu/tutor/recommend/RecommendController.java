@@ -1,5 +1,6 @@
 package vn.giasu.tutor.recommend;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import java.time.LocalDate;
@@ -19,7 +20,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import vn.giasu.common.time.AppTime;
@@ -39,7 +41,9 @@ import vn.giasu.tutor.recommend.Recommender.Price;
 import vn.giasu.tutor.recommend.Recommender.Slot;
 import vn.giasu.tutor.recommend.Recommender.Tutor;
 import vn.giasu.tutor.search.SearchItem;
+import vn.giasu.tutor.search.TutorCards;
 import vn.giasu.tutor.search.TutorFilter;
+import vn.giasu.tutor.travel.Travel;
 
 /** The five tutors who suit a need best, with reasons. Loads the candidates, prices and free sessions; {@link Recommender} decides. */
 @RestController
@@ -63,58 +67,72 @@ class RecommendController {
     private final RankFlags flags;
     private final BookingClient booking;
     private final PaymentClient payment;
+    private final Travel travel;
+    private final TutorCards cards;
     /** Several queries that must see the same profiles; ends before other services are called. */
     private final TransactionTemplate snapshot;
 
-    RecommendController(JdbcClient jdbc, ProfileStore store, RankFlags flags, BookingClient booking, PaymentClient payment, PlatformTransactionManager transactions) {
+    RecommendController(JdbcClient jdbc, ProfileStore store, RankFlags flags, BookingClient booking, PaymentClient payment, Travel travel, TutorCards cards, PlatformTransactionManager transactions) {
         this.jdbc = jdbc;
         this.store = store;
         this.flags = flags;
         this.booking = booking;
         this.payment = payment;
+        this.travel = travel;
+        this.cards = cards;
         this.snapshot = new TransactionTemplate(transactions);
         snapshot.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
         snapshot.setReadOnly(true);
     }
 
-    @GetMapping("/api/v1/tutors/recommendations")
-    Result recommend(@RequestParam List<String> subjects,
+    /** POST, as a form, when the learner names a place; everything else is the same. */
+    @RequestMapping(path = "/api/v1/tutors/recommendations", method = {RequestMethod.GET, RequestMethod.POST})
+    Result recommend(HttpServletRequest request,
+                     @RequestParam List<String> subjects,
                      @RequestParam String level,
                      @RequestParam(required = false) Mode mode,
                      @RequestParam(defaultValue = "false") boolean modeFlexible,
-                     @RequestParam(required = false) String area,
+                     @RequestParam(required = false) Double lat,
+                     @RequestParam(required = false) Double lng,
                      @RequestParam(required = false) List<Integer> ranks,
                      @RequestParam(required = false) List<@Min(1) @Max(7) Integer> day,
                      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.TIME) List<LocalTime> from,
                      @RequestParam(required = false) @Min(1) Long budget) {
-        Need need = need(subjects, level, mode, modeFlexible, area, day, from, budget);
+        Travel.refuseInUrl(request);
+        Travel.Point place = Travel.point(lat, lng);
+        Need need = need(subjects, level, mode, modeFlexible, day, from, budget);
         Candidates found = snapshot.execute(tx -> candidates(need, ranks));
         Map<UUID, History> histories = found.histories();
         Map<UUID, Profile> profiles = found.profiles();
         if (profiles.isEmpty()) return new Result(List.of(), 0);
 
+        Set<UUID> near = place == null ? profiles.keySet() : Set.copyOf(travel.within(profiles.keySet(), place));
         List<Tutor> tutors = profiles.values().stream()
-                .map(p -> tutor(p, histories.get(p.accountId()), found.videos().getOrDefault(p.accountId(), Set.of()), need)).toList();
+                .map(p -> tutor(p, histories.get(p.accountId()), found.videos().getOrDefault(p.accountId(), Set.of()), need, near.contains(p.accountId()))).toList();
         LocalDate today = AppTime.today();
         List<Match> ranked = Recommender.rank(need, tutors, prices(need, tutors), free(profiles.keySet(), need, today.plusDays(1)), Recommender.WEIGHTS);
         Reasons.Names names = names(need);
-        List<Item> items = Recommender.top(ranked, today).stream().map(m -> {
+        List<Match> top = Recommender.top(ranked, today);
+        Map<UUID, Integer> km = travel.km(top.stream().filter(m -> m.mode() == Mode.OFFLINE).map(m -> m.tutor().id()).toList(), place);
+        Map<UUID, SearchItem> shown = cards.of(top.stream().map(m -> profiles.get(m.tutor().id())).toList(), km).stream()
+                .collect(Collectors.toMap(SearchItem::accountId, c -> c));
+        List<Item> items = top.stream().map(m -> {
             UUID id = m.tutor().id();
-            return new Item(SearchItem.of(profiles.get(id)), histories.get(id).newcomer(), m.newTutorPick(), m.mode(), m.score(),
+            return new Item(shown.get(id), histories.get(id).newcomer(), m.newTutorPick(), m.mode(), m.score(),
                     Reasons.reasons(m, need, Recommender.WEIGHTS, names), Reasons.notes(m, need, names));
         }).toList();
         return new Result(items, ranked.size());
     }
 
-    private Need need(List<String> subjects, String level, Mode mode, boolean modeFlexible, String area, List<Integer> day, List<LocalTime> from, Long budget) {
+    private Need need(List<String> subjects, String level, Mode mode, boolean modeFlexible, List<Integer> day, List<LocalTime> from, Long budget) {
         List<String> distinct = subjects.stream().distinct().toList();
         if (distinct.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Cần chọn ít nhất một môn");
         if (mode == Mode.FLEX || (mode == null && modeFlexible)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Hình thức phải là ONLINE hoặc OFFLINE, và bắt buộc khi chấp nhận hình thức kia");
         }
-        List<String> unknown = store.unknownCodes(distinct.stream().map(s -> new SubjectLevel(s, level)).toList(), area == null ? List.of() : List.of(area));
+        List<String> unknown = store.unknownCodes(distinct.stream().map(s -> new SubjectLevel(s, level)).toList());
         if (!unknown.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "UNKNOWN_CATALOG_CODE", "Mã danh mục không tồn tại", unknown);
-        return new Need(distinct, level, mode, modeFlexible, area, slots(day, from), budget);
+        return new Need(distinct, level, mode, modeFlexible, slots(day, from), budget);
     }
 
     /** day[i] and from[i] are one weekly session; at most one a day, so at most seven. */
@@ -170,9 +188,9 @@ class RecommendController {
                 .collect(Collectors.groupingBy(Map.Entry::getKey, Collectors.mapping(Map.Entry::getValue, Collectors.toSet())));
     }
 
-    private static Tutor tutor(Profile p, History h, Set<String> videos, Need need) {
+    private static Tutor tutor(Profile p, History h, Set<String> videos, Need need, boolean inReach) {
         Set<String> subjects = need.subjects().stream().filter(s -> p.subjects().contains(new SubjectLevel(s, need.level()))).collect(Collectors.toSet());
-        return new Tutor(p.accountId(), p.teachingMode(), p.rank(), subjects, videos, Set.copyOf(p.areaCodes()),
+        return new Tutor(p.accountId(), p.teachingMode(), p.rank(), subjects, videos, inReach,
                 h.taught(), h.failed(), h.learners(), h.renewals(), h.daysSinceApproval());
     }
 

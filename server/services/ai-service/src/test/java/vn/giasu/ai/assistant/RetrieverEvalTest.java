@@ -58,6 +58,10 @@ class RetrieverEvalTest {
             {"Thi thử ở đâu?", "POL-PRACTICE"},
             {"Tôi muốn tự luyện thêm bài", "POL-PRACTICE"},
             {"Soạn đề kiểm tra bằng AI thế nào?", "POL-AUTHORING"},
+            {"Buổi học dạy thiếu 30 phút thì sao?", "POL-SHORT"},
+            {"Gia sư cho nghỉ sớm có được bù giờ không?", "POL-SHORT"},
+            {"Tôi muốn đổi địa điểm học", "POL-PLACE"},
+            {"Gia sư có thấy địa chỉ nhà tôi không?", "POL-PLACE"},
             // about the platform, but nothing is written about it
             {"Lumi có khuyến mãi cho học viên mới không?", "NO_DATA"},
             {"Tôi quên mật khẩu đăng nhập thì sao?", "NO_DATA"},
@@ -111,7 +115,7 @@ class RetrieverEvalTest {
     @Test
     void policiesFileParses() throws IOException {
         List<Entry> policies = knowledge().stream().filter(e -> e.type() == SourceType.POLICY).toList();
-        assertEquals(21, policies.size());
+        assertEquals(23, policies.size());
         assertTrue(policies.stream().allMatch(e -> !e.answer().isBlank() && !e.tags().isBlank()));
     }
 

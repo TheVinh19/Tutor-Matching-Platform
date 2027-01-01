@@ -1,30 +1,18 @@
 "use client";
 import { useLayoutEffect, useRef, useState } from "react";
-import { FileText, Paperclip } from "lucide-react";
+import { Paperclip } from "lucide-react";
+import { Attachment } from "@/components/attachment";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { ErrorBox, useAction } from "@/components/common";
 import { FILE_TYPES, MAX_FILES_AT_ONCE, MAX_FILE_BYTES } from "@/config/support";
-import { fmtBytes, type Pending } from "@/features/care/conversation";
-import { fmtDate, fmtDateTime } from "@/lib/api";
+import type { Pending } from "@/features/care/conversation";
+import { fmtDateTime } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import type { TicketFile, TicketMessage } from "@/types/api";
+import type { TicketMessage } from "@/types/api";
 
 /** An internal note or step, shown to staff between the messages. */
 export type Note = { id: number; at: string; who: string; text: string };
-
-function Attachment({ file }: { file: TicketFile }) {
-  const href = `/bff/v1/care/files/${file.id}`;
-  const line = <span className="flex items-center gap-1.5 text-sm"><FileText className="size-4 shrink-0" aria-hidden /><span className="wrap-anywhere">{file.name}</span><span className="shrink-0 text-xs text-muted-foreground">{fmtBytes(file.size)}</span></span>;
-  if (file.purgedAt) return <div className="grid gap-1">{line}<span className="text-xs text-muted-foreground">Đã xóa ngày {fmtDate(file.purgedAt)} vì hết thời hạn lưu</span></div>;
-  return (
-    <a href={href} target="_blank" rel="noreferrer" className="grid gap-1 rounded-lg outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">
-      {/* eslint-disable-next-line @next/next/no-img-element -- behind the session cookie, so next/image cannot fetch it */}
-      {file.mime.startsWith("image/") && <img src={href} alt={file.name} loading="lazy" className="h-40 w-full max-w-64 rounded-md border bg-white object-contain" />}
-      {line}
-    </a>
-  );
-}
 
 /** The messages of a request, oldest first, kept at the end while the reader is there. mine: which side the reader writes on. */
 export function Conversation({ messages, pending, notes = [], mine, name, more, onOlder, onRetry, onDrop, className }: {
@@ -65,7 +53,7 @@ export function Conversation({ messages, pending, notes = [], mine, name, more, 
         <div key={m!.id} className={cn("grid max-w-[85%] gap-1", mine(m!.authorRole) ? "justify-self-end" : "justify-self-start")}>
           <span className={cn("text-xs text-muted-foreground", mine(m!.authorRole) && "text-right")}>{name(m!.authorRole)} · {fmtDateTime(m!.createdAt)}</span>
           <div className={cn("rounded-2xl px-3 py-2", mine(m!.authorRole) ? "justify-self-end rounded-br-sm bg-accent" : "justify-self-start rounded-bl-sm bg-muted")}>
-            {m!.file ? <Attachment file={m!.file} /> : <p className="whitespace-pre-line wrap-anywhere">{m!.body}</p>}
+            {m!.file ? <Attachment file={m!.file} src={`/bff/v1/care/files/${m!.file.id}`} /> : <p className="whitespace-pre-line wrap-anywhere">{m!.body}</p>}
           </div>
         </div>
       ))}
@@ -85,7 +73,8 @@ export function Conversation({ messages, pending, notes = [], mine, name, more, 
   );
 }
 
-function refusal(files: File[]): string | null {
+/** Why these files cannot be sent, before the server says so. */
+export function refusal(files: File[]): string | null {
   if (files.length > MAX_FILES_AT_ONCE) return `Mỗi lần gửi tối đa ${MAX_FILES_AT_ONCE} tệp`;
   const wrong = files.find((f) => !FILE_TYPES.includes(f.type));
   if (wrong) return `${wrong.name}: chỉ nhận PDF, JPG hoặc PNG`;

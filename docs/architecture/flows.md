@@ -1,6 +1,6 @@
 # Luồng hoạt động
 
-Theo code hiện tại của `booking-service`, `payment-service`, `tutor-service`, `identity-service`. Mỗi bước gửi thông báo đi qua `notification-service` (`POST /api/v1/notifications/internal`).
+Theo code hiện tại của `booking-service`, `payment-service`, `tutor-service`, `identity-service`. Mỗi bước gửi thông báo được lưu vào outbox cùng thay đổi, rồi `notification-service` nhận qua Kafka (`notification.requests`), ghi hộp thông báo và gửi email nếu loại đó cần.
 
 Bản ảnh PNG/SVG: thư mục [docs/diagrams/](../diagrams/).
 
@@ -22,7 +22,7 @@ flowchart TD
     C --> D{Vai trò?}
     D -->|LEARNER| L([Tìm gia sư])
     D -->|ADMIN| AD([Trang quản trị])
-    D -->|TUTOR| E[Khai hồ sơ: môn/cấp, khu vực, hình thức<br/>PUT /api/v1/tutors/me/profile]
+    D -->|TUTOR| E[Khai hồ sơ: môn/cấp, phạm vi dạy, hình thức<br/>PUT /api/v1/tutors/me/profile]
     E --> F[Gửi duyệt<br/>POST /me/profile/submit<br/>DRAFT sang PENDING]
     F --> G{Admin duyệt}
     G -->|approve| H[APPROVED<br/>hiện trong tìm kiếm]
@@ -36,12 +36,14 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    S([Học sinh]) --> A[Tìm gia sư<br/>GET /api/v1/tutors/search<br/>môn, cấp, Hạng, hình thức, khu vực, lịch]
+    S([Học sinh]) --> A[Tìm gia sư<br/>POST /api/v1/tutors/search<br/>môn, cấp, Hạng, hình thức, nơi học, lịch]
     A --> B[Xem hồ sơ, nhận xét]
-    B --> B1[Xem học phí dự kiến<br/>GET /api/v1/tutors/id/tuition] --> C[Gửi yêu cầu học<br/>POST /api/v1/bookings/plans<br/>số buổi/tuần, số tuần, ngày bắt đầu, ô lịch mong muốn]
+    B --> B1[Xem học phí dự kiến<br/>GET /api/v1/tutors/id/tuition] --> C[Gửi yêu cầu học<br/>POST /api/v1/bookings/plans<br/>số buổi/tuần, số tuần, ngày bắt đầu, ô lịch mong muốn,<br/>địa điểm nếu học trực tiếp]
     C --> V1{Gia sư dạy môn/cấp<br/>và hình thức này?}
     V1 -->|không| X1[Lỗi SUBJECT_NOT_OFFERED<br/>hoặc MODE_NOT_OFFERED]
-    V1 -->|có| V2{Ca trong lịch nhận dạy, mọi buổi của kỳ<br/>không trùng lịch gia sư, cách ≥ 60 phút,<br/>và không trùng lịch học sinh?}
+    V1 -->|có| V0{Học trực tiếp: nơi học<br/>trong phạm vi gia sư nhận?}
+    V0 -->|không| X0[Lỗi OUT_OF_TRAVEL_RANGE,<br/>không tạo yêu cầu] --> C
+    V0 -->|có, hoặc học online| V2{Ca trong lịch nhận dạy, mọi buổi của kỳ<br/>không trùng lịch gia sư, cách ≥ 60 phút,<br/>và không trùng lịch học sinh?}
     V2 -->|không| X3[Lỗi OUTSIDE_AVAILABILITY /<br/>SCHEDULE_CONFLICT, không tạo yêu cầu] --> C
     V2 -->|có, chưa giữ lịch| R[Plan REQUESTED<br/>báo gia sư]
     R --> T{Gia sư xử lý}
@@ -58,6 +60,18 @@ flowchart TD
     OK --> Z([Vào lịch học])
 ```
 
+### Đổi địa điểm học
+
+Người học đề nghị nơi mới từ một ngày; gia sư trả lời trong 24 giờ hoặc trước buổi đầu tiên bị ảnh hưởng, tùy mốc nào tới trước. Mỗi kỳ chỉ có một đề nghị đang mở, tính chung với đổi giờ hằng tuần. Đồng ý thì các buổi trực tiếp chưa dạy, gồm buổi đang chờ xếp bù, chuyển sang nơi mới; từ chối hoặc quá hạn thì giữ nơi cũ. Học phí không đổi.
+
+Gia sư tới nơi mà không tìm được địa chỉ (đã bắt đầu buổi và chờ 15 phút) hoặc thấy không an toàn thì báo qua `POST /sessions/id/place-problem`: buổi chuyển DISPUTED, mở vụ việc `PLACE`, tiền được giữ và chưa ai bị phạt tới khi admin kết luận.
+
+### Bằng chứng và liên hệ khi gia sư vắng
+
+- Hai bên nộp liên kết, hoặc tệp PDF, JPG, PNG (10 MB mỗi tệp, 5 tệp mỗi lần, 30 tệp mỗi bên mỗi vụ). Chỉ hai bên, CSKH và admin tải được; mỗi lần tải được ghi lại. Tệp bị xóa sau 90 ngày kể từ khi kỳ và mọi vụ của kỳ đã xong; tên tệp và lịch sử nộp còn lại.
+- Vụ `TUTOR_ABSENT` có hai mốc riêng. 24 giờ từ lúc báo: CSKH phải liên hệ gia sư ít nhất hai lần, thiếu thì CSKH và admin thấy cảnh báo. 72 giờ từ khi gia sư nhận được thông báo: hạn nộp bằng chứng. Hết mốc nào cũng không tự kết luận.
+- Admin có thể tạm chặn đơn mới của gia sư trước khi kết luận vụ việc, rồi chọn từng buổi cần hủy, kể cả buổi của kỳ gia hạn đã trả tiền. Buổi không chọn và tiền của đơn khác không đổi.
+
 ## 3. Buổi học: dạy, nghiệm thu, phản đối
 
 ```mermaid
@@ -65,20 +79,80 @@ flowchart TD
     A([Buổi SCHEDULED]) --> B{Trước giờ học}
     B -->|gia sư đổi link Meet<br/>PUT /sessions/id/meet-link| A
     B -->|một bên báo bận/hủy<br/>POST /sessions/id/cancel| CR([Sang luồng hủy và xếp bù])
-    B -->|đến giờ học, học viên không đến<br/>POST /sessions/id/learner-absent| AB[LEARNER_ABSENT_PENDING<br/>24h để phản đối]
-    AB -->|đồng ý hoặc im lặng| CR
+    B -->|đến giờ học, học viên không đến<br/>POST /sessions/id/learner-absent| AB[LEARNER_ABSENT_PENDING<br/>24h để phản đối, từ lúc giao thông báo]
+    AB -->|đồng ý, hoặc im lặng và<br/>có nhật ký liên hệ| CR
+    AB -->|quá hạn, thiếu nhật ký| X
     AB -->|phản đối| G
-    B -->|đến giờ học| C[Gia sư báo đã dạy<br/>POST /sessions/id/complete]
-    C --> D[COMPLETED_PENDING_CONFIRM<br/>hạn xác nhận 24h<br/>báo học sinh]
+    B -->|đến giờ học| C[Gia sư kết thúc buổi và nộp báo cáo<br/>POST /sessions/id/complete]
+    C --> D[COMPLETED_PENDING_CONFIRM<br/>báo học sinh, hạn xác nhận 24h<br/>tính từ lúc giao thông báo]
     D --> E{Học sinh trong 24h}
     E -->|xác nhận| F[CONFIRMED]
     E -->|phản đối + lý do| G[DISPUTED<br/>báo gia sư]
     E -->|im lặng quá 24h<br/>HoldJobs| H[CONFIRMED<br/>auto_confirmed = true]
+    D -->|gửi lỗi, email bị trả lại| X[Buổi cần xác minh<br/>tiền bị khóa, admin xem]
+    E -->|im lặng quá 24h nhưng<br/>chưa có báo cáo| X
+    X -->|gia sư nộp báo cáo<br/>tính lại 24h| D
+    H -->|email bị trả lại sau đó| X
+    X -->|giữ kết quả| F
+    X -->|cần làm rõ| G
     F --> I{Hết buổi của plan?}
     H --> I
     I -->|có| J[Plan COMPLETED<br/>học sinh được viết nhận xét<br/>POST /api/v1/tutors/reviews]
     I -->|chưa| A
 ```
+
+### Buổi ngắn hơn 120 phút
+
+Buổi ngắn không tự bị phạt hay hoàn tiền. Gia sư khai giờ dạy thực tế và lý do, rồi có thể hẹn dạy bù phần thiếu vào một buổi sau. Ba mốc giờ được lưu riêng: giờ dự kiến (`sessions.start_at`, `end_at`), giờ máy chủ lúc bấm nút (`started_at`, `completed_at`) và giờ gia sư khai (`session_reports`).
+
+```mermaid
+flowchart TD
+    A[Báo cáo dưới 120 phút] --> B[Gia sư hẹn bù vào buổi sau]
+    B --> C{Học viên}
+    C -->|đồng ý| D[Buổi sau dạy hơn 120 phút]
+    C -->|không đồng ý| B
+    D --> E[Học viên xác nhận số phút đã bù]
+    E --> F([Đủ giờ: không thêm học phí, buổi hay EXP])
+    A --> G[Học viên yêu cầu kiểm tra<br/>vụ SHORT, khóa tiền của buổi]
+    D -->|không dạy thêm| G
+    G --> H{Admin kết luận}
+    H -->|thiếu do gia sư| I[PARTIAL_REFUND<br/>hoàn giá buổi × phút thiếu / 120]
+    H -->|đủ, hoặc không do gia sư| J[CONFIRMED]
+```
+
+Xác nhận bù và kết luận hoàn khóa cùng một buổi, nên một phút chỉ được bù hoặc được hoàn.
+
+### Kết quả buổi dẫn tới đâu
+
+| Kết quả buổi | Kỳ đóng ở trạng thái | Nhận xét | EXP | Tỷ lệ lỗi gia sư (Hạng) | Tiền của buổi |
+|---|---|---|---|---|---|
+| CONFIRMED | `HOAN_TAT_NGHIA_VU` nếu mọi buổi đều vậy | Mở | +10 nếu bấm bắt đầu đúng phút dự kiến; kỳ +30, gia hạn +50 | Không tính lỗi | Trả gia sư 85% |
+| PARTIAL_REFUND | `KET_THUC_CO_HOAN_MOT_PHAN` | Mở | Không +10; kỳ không +30 và không giúp +50 | Tính một buổi lỗi | Hoàn phần thiếu, gia sư nhận 85% phần còn lại |
+| FAILED_TUTOR | `KET_THUC_CO_HOAN_MOT_PHAN` | Mở | Không cộng; kỳ không +30, +50 | Tính một buổi lỗi | Hoàn cả buổi |
+| CANCELLED | `KET_THUC_CO_HOAN_MOT_PHAN` | Mở | Không cộng; kỳ không +30, +50 | Không tính lỗi | Hoàn cả buổi |
+| LEARNER_ABSENT, FORFEITED | Không ảnh hưởng | Theo các buổi khác | Không +10 | Không tính lỗi | Trả gia sư 85% |
+| Còn vụ việc hoặc buổi cần xác minh | Chưa đóng | Chưa mở | Chưa xét buổi đó | Chặn lên Hạng | Khóa |
+
+Kháng nghị đổi kết luận thì buổi, kỳ, EXP và tiền được tính lại theo kết luận mới, chỉ chuyển phần chênh. Tiền đã hoàn cho học viên không lấy lại: phần gia sư được hưởng mà còn thiếu là khoản `TO_TUTOR`, admin trả tay, và được tính lại từ đầu ở mỗi kết luận. Nếu admin đã trả tay mà kết luận sau cho gia sư ít hơn, phần chênh thành khoản gia sư phải hoàn, admin ghi đã thu hoặc khó thu hồi.
+
+Nhận xét ở bảng trên chỉ mở khi kỳ không có buổi nào hoàn toàn bộ (FAILED_TUTOR, hoặc hủy không do học viên). Quy tắc này tính cho các kỳ đóng từ bản V18 của booking.
+
+Gia hạn mất +50 khi kỳ cũ không còn `HOAN_TAT_NGHIA_VU`, hoặc khi mọi buổi của kỳ mới đều đã hoàn cho học viên. Hoàn một phần kỳ mới thì giữ +50.
+
+### Chống gian lận EXP
+
+```mermaid
+flowchart TD
+    A[Đồng bộ EXP của một gia sư] --> B{Có dấu hiệu?<br/>chung số điện thoại, chung tài khoản nhận tiền,<br/>từ 3 lần gia hạn trong 90 ngày}
+    B -->|không| C[Cộng, đảo điểm như thường]
+    B -->|có| D[REVIEWING<br/>EXP các kỳ liên quan đứng yên, chưa lên Hạng]
+    M[Admin tự ghi] --> D
+    D -->|admin gỡ| E[DISMISSED<br/>cộng phần còn thiếu]
+    D -->|admin xác nhận| F[CONFIRMED<br/>đảo điểm, bỏ khỏi số liệu và nhận xét công khai]
+    E <-->|đổi kết luận| F
+```
+
+Mỗi service tự so dữ liệu của mình và chỉ trả id bị trùng: identity so số điện thoại, payment so tài khoản nhận tiền. Địa chỉ IP không được dùng. Tiền không bị giữ ở bước nào. Admin cũng đánh dấu được kỳ thử (`plans.is_test`): kỳ này không vào EXP, Hạng, số liệu công khai và nhận xét.
 
 ## 4. Hủy buổi, đóng phạt và xếp bù
 
@@ -202,7 +276,10 @@ stateDiagram-v2
     IN_PROGRESS --> LEARNER_ABSENT_PENDING: gia sư báo vắng
     IN_PROGRESS --> COMPLETED_PENDING_CONFIRM: gia sư báo đã dạy
     COMPLETED_PENDING_CONFIRM --> CONFIRMED: học sinh xác nhận / tự động sau 24h
-    COMPLETED_PENDING_CONFIRM --> DISPUTED: học sinh phản đối
+    COMPLETED_PENDING_CONFIRM --> DISPUTED: học sinh phản đối, hoặc yêu cầu kiểm tra thời lượng
+    DISPUTED --> PARTIAL_REFUND: thiếu giờ do gia sư
+    CONFIRMED --> PARTIAL_REFUND: thiếu giờ do gia sư
+    PARTIAL_REFUND --> [*]
     RELEASED --> [*]
     CONFIRMED --> [*]
     FORFEITED --> [*]

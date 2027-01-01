@@ -18,21 +18,27 @@ import vn.giasu.common.web.ApiException;
 /** Plan + session reads, ownership checks and plan completion; shared by plan, session and job code. */
 @Repository
 public class Plans {
+    /** reviewsOpen: a closed period takes a review of its tutor, unless a whole lesson was given back (P07) or it was a test (P13). */
     public record Plan(UUID id, UUID learnerId, UUID tutorId, String subjectCode, String levelCode, String mode, String note,
                        String status, String paymentStatus, String rejectReason, LocalDate startDate, LocalDate endDate,
                        OffsetDateTime holdExpiresAt, String meetLink, OffsetDateTime createdAt, OffsetDateTime proposedAt,
                        OffsetDateTime confirmedAt, OffsetDateTime closedAt, Integer sessionsPerWeek, Integer weeks,
-                       UUID renewedFrom, OffsetDateTime renewalQualifiedAt) {}
+                       UUID renewedFrom, OffsetDateTime renewalQualifiedAt, UUID placeId, boolean reviewsOpen) {}
 
     /** One weekly grid cell (weekday + start of a 120-minute session). */
     public record Cell(int dayOfWeek, LocalTime startTime) {}
 
+    /**
+     * checking: an admin has to look at it before it is accepted (session_checks). reportedMinutes: by the tutor's last report. reportDue: taught,
+     * and the tutor still has to report it. refundMinutes: with PARTIAL_REFUND, what was missing.
+     */
     public record Session(UUID id, UUID planId, UUID tutorId, UUID learnerId, OffsetDateTime startAt, OffsetDateTime endAt,
                           String status, String meetLink, String cancelReason, UUID cancelledBy, OffsetDateTime cancelledAt,
                           OffsetDateTime completedAt, OffsetDateTime confirmDeadline, OffsetDateTime confirmedAt,
                           boolean autoConfirmed, String disputeReason, LocalDate offerFrom, LocalDate offerTo,
                           OffsetDateTime startedAt, Integer lateMinutes, String earlyEndBy, String earlyEndNote,
-                          String absentNote, OffsetDateTime absentDeadline, OffsetDateTime cancelDeadline, Long price, String mode) {}
+                          String absentNote, OffsetDateTime absentDeadline, OffsetDateTime cancelDeadline, Long price, String mode, UUID placeId, boolean checking,
+                          Integer reportedMinutes, boolean reportDue, Integer refundMinutes) {}
 
     /** One session that was moved to a new time on its own: where it was before. A weekly slot change is not in here. */
     public record Move(UUID sessionId, OffsetDateTime fromStart, OffsetDateTime movedAt) {}
@@ -40,11 +46,15 @@ public class Plans {
     public static final String PLAN_SELECT = """
             SELECT id, learner_id, tutor_id, subject_code, level_code, mode, note, status, payment_status, reject_reason,
                    start_date, end_date, hold_expires_at, meet_link, created_at, proposed_at, confirmed_at, closed_at,
-                   sessions_per_week, weeks, renewed_from, renewal_qualified_at FROM plans""";
+                   sessions_per_week, weeks, renewed_from, renewal_qualified_at, place_id, NOT (review_closed OR is_test) AS reviews_open FROM plans""";
     public static final String SESSION_SELECT = """
             SELECT id, plan_id, tutor_id, learner_id, start_at, end_at, status, meet_link, cancel_reason, cancelled_by, cancelled_at,
                    completed_at, confirm_deadline, confirmed_at, auto_confirmed, dispute_reason, offer_from, offer_to,
-                   started_at, late_minutes, early_end_by, early_end_note, absent_note, absent_deadline, cancel_deadline, price,
+                   started_at, late_minutes, early_end_by, early_end_note, absent_note, absent_deadline, cancel_deadline, price, place_id,
+                   EXISTS (SELECT 1 FROM session_checks k WHERE k.session_id = sessions.id AND k.closed_at IS NULL) AS checking,
+                   (SELECT r.minutes FROM session_reports r WHERE r.session_id = sessions.id ORDER BY r.version DESC LIMIT 1) AS reported_minutes,
+                   status = 'COMPLETED_PENDING_CONFIRM' AND report_required AND NOT EXISTS (SELECT 1 FROM session_reports r WHERE r.session_id = sessions.id) AS report_due,
+                   refund_minutes,
                    coalesce(mode, (SELECT p.mode FROM plans p WHERE p.id = plan_id)) AS mode FROM sessions""";
 
     private final JdbcClient jdbc;
@@ -129,7 +139,7 @@ public class Plans {
     }
 
     /** Sessions that are settled for closing the period: taught and accepted, learner absent, cancelled, or never booked. */
-    static final Set<String> DONE = Set.of("CONFIRMED", "LEARNER_ABSENT", "FORFEITED", "FAILED_TUTOR", "CANCELLED", "RELEASED");
+    static final Set<String> DONE = Set.of("CONFIRMED", "LEARNER_ABSENT", "FORFEITED", "FAILED_TUTOR", "CANCELLED", "RELEASED", "PARTIAL_REFUND");
     /** Open obligations: wait for the case module (P07); the period cannot close normally while one is open. */
     static final Set<String> OPEN = Set.of("DISPUTED", "TUTOR_ABSENT_REPORTED");
     /** Waiting for a makeup or for the penalty: an obligation only once the period's last day is over. */
@@ -145,7 +155,7 @@ public class Plans {
 
     /** Something other than a makeup is still open; a makeup alone does not stop a renewal. */
     boolean disputed(UUID planId, List<Session> sessions) {
-        return sessions.stream().anyMatch(s -> OPEN.contains(s.status()))
+        return sessions.stream().anyMatch(s -> OPEN.contains(s.status()) || s.checking() && DONE.contains(s.status()))
                 || jdbc.sql("SELECT count(*) FROM cases WHERE plan_id = ? AND status <> 'DECIDED'").param(planId).query(Long.class).single() > 0;
     }
 
@@ -165,15 +175,17 @@ public class Plans {
         boolean running = sessions.stream().anyMatch(s -> !DONE.contains(s.status()) && !OPEN.contains(s.status()) && !MAKEUP.contains(s.status()));
         if (sessions.isEmpty() || running && !wasClosed || disputed && wasClosed) return;
         if (makeup && !disputed && !wasClosed && plan.endDate() != null && !Schedule.today().isAfter(plan.endDate())) return;
+        boolean givenBack = sessions.stream().anyMatch(s -> "FAILED_TUTOR".equals(s.status()) || "CANCELLED".equals(s.status()) && !plan.learnerId().equals(s.cancelledBy()));
         String next;
         if (disputed || makeup || running) {
             next = "HET_KY_CON_NGHIA_VU";
-        } else if (sessions.stream().anyMatch(s -> "FAILED_TUTOR".equals(s.status())
-                || "CANCELLED".equals(s.status()) && !plan.learnerId().equals(s.cancelledBy()))) {
+        } else if (givenBack || sessions.stream().anyMatch(s -> "PARTIAL_REFUND".equals(s.status()))) {
             next = "KET_THUC_CO_HOAN_MOT_PHAN";
         } else {
             next = "HOAN_TAT_NGHIA_VU";
         }
+        if (plan.renewedFrom() != null) qualifyRenewal(plan.renewedFrom());
+        jdbc.sql("UPDATE plans SET review_closed = :closed WHERE id = :id AND review_closed <> :closed").param("closed", givenBack).param("id", planId).update();
         if (next.equals(plan.status())) return;
         boolean closed = CLOSED.contains(next);
         jdbc.sql("UPDATE plans SET status = ?, closed_at = CASE WHEN ? THEN coalesce(closed_at, app_now()) ELSE closed_at END, updated_at = app_now() WHERE id = ?")
@@ -181,11 +193,12 @@ public class Plans {
         if ("HOAN_TAT_NGHIA_VU".equals(next)) {
             qualifyRenewal(planId);
         } else {
-            jdbc.sql("UPDATE plans SET renewal_qualified_at = NULL WHERE renewed_from = ? AND renewal_qualified_at IS NOT NULL").param(planId).update();
+            jdbc.sql("UPDATE plans SET renewal_qualified_at = NULL, updated_at = app_now() WHERE renewed_from = ? AND renewal_qualified_at IS NOT NULL").param(planId).update();
         }
         if (plan.closedAt() != null) return; // told once
         if (closed) {
-            notifier.send(plan.learnerId(), "PLAN_COMPLETED", "Kỳ học đã kết thúc", "Bạn có 14 ngày để gửi nhận xét về gia sư.", "PLAN", planId);
+            notifier.send(plan.learnerId(), "PLAN_COMPLETED", "Kỳ học đã kết thúc",
+                    givenBack ? "Kỳ học có buổi đã hoàn tiền toàn bộ." : "Bạn có 14 ngày để gửi nhận xét về gia sư.", "PLAN", planId);
             notifier.send(plan.tutorId(), "PLAN_COMPLETED", "Kỳ học đã kết thúc",
                     "HOAN_TAT_NGHIA_VU".equals(next) ? "Kỳ học đã hoàn tất nghĩa vụ." : "Kỳ học kết thúc, có phần hoàn tiền buổi đã hủy.", "PLAN", planId);
         } else {
@@ -194,12 +207,22 @@ public class Plans {
         }
     }
 
-    /** Renewal counts (+50 EXP input) once the old period is HOAN_TAT_NGHIA_VU and the new one is paid; idempotent. */
+    /** Of plan n: a lesson that was not refunded in full. */
+    private static final String SOMETHING_KEPT = """
+            EXISTS (SELECT 1 FROM sessions s WHERE s.plan_id = n.id AND s.status <> 'FAILED_TUTOR'
+                    AND NOT (s.status = 'CANCELLED' AND s.cancelled_by IS DISTINCT FROM n.learner_id))""";
+
+    /**
+     * Renewal counts (+50 EXP input) once the old period is HOAN_TAT_NGHIA_VU and the new one is paid; idempotent.
+     * It no longer does when every lesson of the new one was given back to the learner (K27); a part of them changes nothing.
+     */
     public void qualifyRenewal(UUID oldPlanId) {
+        jdbc.sql("UPDATE plans n SET renewal_qualified_at = NULL, updated_at = app_now() WHERE n.renewed_from = ? AND n.renewal_qualified_at IS NOT NULL AND NOT " + SOMETHING_KEPT)
+                .param(oldPlanId).update();
         jdbc.sql("""
                 UPDATE plans n SET renewal_qualified_at = app_now(), updated_at = app_now() FROM plans o
                 WHERE n.renewed_from = o.id AND o.id = ? AND o.status = 'HOAN_TAT_NGHIA_VU' AND n.renewal_qualified_at IS NULL
-                  AND n.status IN ('CONFIRMED', 'HOAN_TAT_NGHIA_VU', 'KET_THUC_CO_HOAN_MOT_PHAN', 'HET_KY_CON_NGHIA_VU')""")
+                  AND n.status IN ('CONFIRMED', 'HOAN_TAT_NGHIA_VU', 'KET_THUC_CO_HOAN_MOT_PHAN', 'HET_KY_CON_NGHIA_VU')""" + " AND " + SOMETHING_KEPT)
                 .param(oldPlanId).update();
     }
 }

@@ -115,7 +115,7 @@ class ProfileExtrasController {
             throw new ApiException(HttpStatus.CONFLICT, "PROFILE_NOT_APPROVED", "Hồ sơ chưa duyệt: thêm môn trong phần hồ sơ");
         }
         List<SubjectLevel> subject = List.of(new SubjectLevel(r.subjectCode(), r.levelCode()));
-        if (!store.unknownCodes(subject, List.of()).isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "UNKNOWN_CATALOG_CODE", "Mã danh mục không tồn tại");
+        if (!store.unknownCodes(subject).isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "UNKNOWN_CATALOG_CODE", "Mã danh mục không tồn tại");
         if (!store.notPrimarySchool(subject).isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "LEVEL_NOT_ALLOWED", "Tiểu học chỉ nhận Toán, Ngữ văn, Tiếng Anh");
         }
@@ -172,12 +172,6 @@ class ProfileExtrasController {
     List<ItemDecision> decisions(@PathVariable UUID accountId) {
         return jdbc.sql("SELECT item_type, item_id, status, reason, actor_email, created_at FROM item_decisions WHERE account_id = ? ORDER BY id DESC")
                 .param(accountId).query(ItemDecision.class).list();
-    }
-
-    @GetMapping("/api/v1/tutors/admin/review-queue")
-    @PreAuthorize("hasRole('ADMIN')")
-    List<Profile> queue() {
-        return store.findWithPendingItems();
     }
 
     @PostMapping("/api/v1/tutors/admin/evidence/{id}/approve")

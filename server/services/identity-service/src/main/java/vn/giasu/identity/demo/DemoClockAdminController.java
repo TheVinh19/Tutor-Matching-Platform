@@ -3,7 +3,9 @@ package vn.giasu.identity.demo;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.Function;
 import javax.sql.DataSource;
 import org.springframework.beans.factory.annotation.Value;
@@ -32,13 +34,17 @@ import vn.giasu.common.web.ApiException;
 class DemoClockAdminController {
     record ClockView(Instant now, long shiftSeconds, Instant nextDue) {}
     record JumpRequest(Long advanceMinutes, Instant to) {}
-    record JumpResult(Instant now, long shiftSeconds, int steps) {}
+    /** emailsWaiting: refused once by the mail server; what depends on them happens only after they are sent. */
+    record JumpResult(Instant now, long shiftSeconds, int steps, long emailsWaiting) {}
     record ShiftRequest(long shiftMillis) {}
+    record Backlog(long waiting, long delayed) {}
 
     private static final int MAX_STEPS = 2000;
     private static final Duration MAX_JUMP = Duration.ofDays(400);
     /** A step runs all jobs due at that time, which can take minutes. */
     private static final Duration RUN_JOBS = Duration.ofMinutes(10);
+    /** How long the events of one step may take before the jump stops there. */
+    private static final Duration SETTLE = Duration.ofSeconds(60);
 
     /** Job order at each step: booking first, so services reading its results see them. */
     private final Map<String, RestClient> services = new LinkedHashMap<>();
@@ -94,6 +100,8 @@ class DemoClockAdminController {
             throw new ApiException(HttpStatus.BAD_REQUEST, "CLOCK_JUMP_TOO_FAR", "Mỗi lần tua tối đa 400 ngày");
         }
         requireNoOpenSepayInvoice();
+        // A deadline may still be on its way: a lesson completed a second ago.
+        long emailsWaiting = settle();
         int steps = 0;
         while (true) {
             Instant next = nextDue(target);
@@ -103,6 +111,7 @@ class DemoClockAdminController {
                     .retrieve().body(ClockView.class)));
             services.keySet().forEach(name -> call(name, c -> c.post().uri("/internal/demo/jobs/run?last={last}", last)
                     .retrieve().body(ClockView.class)));
+            emailsWaiting = settle();
             steps++;
             if (last) break;
             if (steps >= MAX_STEPS) {
@@ -110,7 +119,23 @@ class DemoClockAdminController {
             }
         }
         ClockView done = clock("booking");
-        return new JumpResult(done.now(), done.shiftSeconds(), steps);
+        return new JumpResult(done.now(), done.shiftSeconds(), steps, emailsWaiting);
+    }
+
+    /** Waits until no service has an event to send, to read or an email to try for the first time. Twice in a row: one's last event is another's first. */
+    private long settle() {
+        long until = System.nanoTime() + SETTLE.toNanos();
+        for (int quiet = 0; ; ) {
+            List<Backlog> all = services.keySet().stream()
+                    .map(name -> call(name, c -> c.post().uri("/internal/demo/settle").retrieve().body(Backlog.class))).toList();
+            quiet = all.stream().allMatch(b -> b.waiting() == 0) ? quiet + 1 : 0;
+            if (quiet == 2) return all.stream().mapToLong(Backlog::delayed).sum();
+            if (System.nanoTime() > until) {
+                throw new ApiException(HttpStatus.CONFLICT, "CLOCK_EVENTS_WAITING",
+                        "Các dịch vụ chưa xử lý xong sự kiện của mốc hiện tại nên đồng hồ dừng ở đây. Thử tua lại sau ít phút");
+            }
+            if (quiet == 0) LockSupport.parkNanos(Duration.ofMillis(100).toNanos());
+        }
     }
 
     /** SePay and VNPAY run on real time (spec 2026-12-10, mục 7): payment refuses here while a learner can still transfer, and takes no new one meanwhile. */

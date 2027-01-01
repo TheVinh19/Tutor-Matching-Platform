@@ -1,5 +1,6 @@
 package vn.giasu.tutor.search;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import java.time.LocalDate;
@@ -12,7 +13,8 @@ import java.util.UUID;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import vn.giasu.common.time.AppTime;
@@ -21,9 +23,10 @@ import vn.giasu.tutor.BookingClient;
 import vn.giasu.tutor.profiles.ProfileStore;
 import vn.giasu.tutor.profiles.ProfileStore.Mode;
 import vn.giasu.tutor.profiles.ProfileStore.Profile;
+import vn.giasu.tutor.travel.Travel;
 
 /**
- * P01 search: many subjects (match at least one, each tutor once), level, ranks, mode, area, weekly schedule.
+ * P01 search: many subjects (match at least one, each tutor once), level, ranks, mode, place, weekly schedule.
  * No price filter and no ranking algorithm: the learner picks one of the plain orders in {@link Sort}. Best matches: recommend package.
  */
 @RestController
@@ -37,7 +40,8 @@ class SearchController {
         NEWEST("(SELECT min(h.created_at) FROM approval_history h WHERE h.account_id = p.account_id AND h.action = 'APPROVE') DESC NULLS LAST, "),
         EXPERIENCE("coalesce(st.taught_sessions, 0) DESC, "),
         RANK_DESC("p.rank DESC, "),
-        RANK_ASC("p.rank, ");
+        RANK_ASC("p.rank, "),
+        NEAREST(Travel.KM + ", ");
 
         final String orderBy;
 
@@ -47,19 +51,25 @@ class SearchController {
     private final JdbcClient jdbc;
     private final ProfileStore store;
     private final BookingClient booking;
+    private final Travel travel;
+    private final TutorCards cards;
 
-    SearchController(JdbcClient jdbc, ProfileStore store, BookingClient booking) {
+    SearchController(JdbcClient jdbc, ProfileStore store, BookingClient booking, Travel travel, TutorCards cards) {
         this.jdbc = jdbc;
         this.store = store;
         this.booking = booking;
+        this.travel = travel;
+        this.cards = cards;
     }
 
-    @GetMapping("/api/v1/tutors/search")
-    Page search(@RequestParam(required = false) List<String> subjects,
+    /** POST, as a form, when the learner names a place; everything else is the same. */
+    @RequestMapping(path = "/api/v1/tutors/search", method = {RequestMethod.GET, RequestMethod.POST})
+    Page search(HttpServletRequest request, @RequestParam(required = false) List<String> subjects,
                 @RequestParam(required = false) String level,
                 @RequestParam(required = false) List<Integer> ranks,
                 @RequestParam(required = false) Mode mode,
-                @RequestParam(required = false) String area,
+                @RequestParam(required = false) Double lat,
+                @RequestParam(required = false) Double lng,
                 @RequestParam(required = false) List<@Min(1) @Max(7) Integer> day,
                 @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.TIME) List<LocalTime> from,
                 @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.TIME) List<LocalTime> to,
@@ -68,6 +78,12 @@ class SearchController {
                 @RequestParam(defaultValue = "NAME") Sort sort,
                 @RequestParam(defaultValue = "0") @Min(0) int page,
                 @RequestParam(defaultValue = "20") @Min(1) @Max(50) int size) {
+        Travel.refuseInUrl(request);
+        // Only lessons in person have a place.
+        Travel.Point place = mode == Mode.OFFLINE ? Travel.point(lat, lng) : null;
+        if (sort == Sort.NEAREST && place == null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "LOCATION_REQUIRED", "Chọn học trực tiếp và địa điểm học để xếp theo khoảng cách");
+        }
         TutorFilter base = TutorFilter.of(subjects, level, ranks);
         StringBuilder where = new StringBuilder(base.where());
         Map<String, Object> params = new HashMap<>(base.params());
@@ -77,10 +93,11 @@ class SearchController {
             where.append(" AND p.teaching_mode IN (:modes)");
             params.put("modes", List.of(mode.name(), Mode.FLEX.name()));
         }
-        // Area matters only for in-person teaching, so online-only tutors are not excluded by it.
-        if (area != null) {
-            where.append(" AND (p.teaching_mode = 'ONLINE' OR EXISTS (SELECT 1 FROM tutor_areas a WHERE a.account_id = p.account_id AND a.area_code = :area))");
-            params.put("area", area);
+        // A tutor who has not set a range is left out: nobody knows whether they would come.
+        if (place != null) {
+            where.append(" AND ").append(Travel.WITHIN);
+            params.put("lat", place.lat());
+            params.put("lng", place.lng());
         }
         // Each (day[i], from[i], to[i]) is one weekly session; the tutor must be free for all of them.
         if (day != null || from != null || to != null) {
@@ -94,9 +111,10 @@ class SearchController {
             if (end.isBefore(start)) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_SCHEDULE_FILTER", "Ngày kết thúc trước ngày bắt đầu");
             }
-            List<UUID> available = new ArrayList<>(booking.tutorsAvailable(day.get(0), from.get(0), to.get(0), start, end));
+            Mode wanted = mode == Mode.FLEX ? null : mode;
+            List<UUID> available = new ArrayList<>(booking.tutorsAvailable(day.get(0), from.get(0), to.get(0), start, end, wanted));
             for (int i = 1; i < n && !available.isEmpty(); i++) {
-                available.retainAll(booking.tutorsAvailable(day.get(i), from.get(i), to.get(i), start, end));
+                available.retainAll(booking.tutorsAvailable(day.get(i), from.get(i), to.get(i), start, end, wanted));
             }
             if (available.isEmpty()) return new Page(List.of(), page, size, 0);
             where.append(" AND p.account_id IN (:available)");
@@ -107,6 +125,7 @@ class SearchController {
         List<Profile> rows = jdbc.sql("SELECT p.* FROM tutor_profiles p LEFT JOIN tutor_stats st ON st.account_id = p.account_id" + where
                 + sort.orderBy + " LIMIT :limit OFFSET :offset")
                 .params(params).param("limit", size).param("offset", (long) page * size).query(store::row).list();
-        return new Page(store.withDetails(rows).stream().map(SearchItem::of).toList(), page, size, total);
+        Map<UUID, Integer> km = travel.km(rows.stream().map(Profile::accountId).toList(), place);
+        return new Page(cards.of(store.withDetails(rows), km), page, size, total);
     }
 }

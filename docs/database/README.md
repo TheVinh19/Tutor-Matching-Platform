@@ -2,7 +2,7 @@
 
 Mỗi service sở hữu database và role riêng. `infra/postgres/init.sql` và `infra/postgres/init-p16-p18.sql` tạo role/database khi PostgreSQL khởi tạo volume mới; bảng nghiệp vụ do Flyway của từng service tạo. Volume cũ chạy lại `init-p16-p18.sql` theo README gốc.
 
-| Service | Database | Role | Dữ liệu thuộc phạm vi thiết kế |
+| Service | Database | Role | Dữ liệu |
 |---|---|---|---|
 | identity-service | account_db | account_app | Tài khoản, xác minh email, thông tin đăng nhập, phiên, vai trò và hạn chế truy cập |
 | tutor-service | tutor_db | tutor_app | Hồ sơ, danh mục, video, duyệt, nhận xét, sổ EXP và Hạng |
@@ -13,11 +13,11 @@ Mỗi service sở hữu database và role riêng. `infra/postgres/init.sql` và
 | care-service | care_db | care_app | Yêu cầu hỗ trợ, tin nhắn, tệp, ghi chú nội bộ, FAQ, khoảng trống FAQ, đánh giá hỗ trợ, nhật ký tra cứu. Các bảng `care_*` và `contact_views` là dữ liệu cũ, không ghi nữa |
 | ai-service | ai_db | ai_app | Lượt hỏi đáp của trợ lý, phản hồi hữu ích, yêu cầu đã chuyển CSKH, cấu hình AI, nhật ký gọi mô hình, lượt dùng theo ngày |
 
-Khi thiết kế, lưu ERD tại `docs/database/erd.md` và thêm migration tại `server/services/<service>/src/main/resources/db/migration`.
+Bảng và khóa ngoại hiện có ở [erd.md](erd.md). Thêm migration tại `server/services/<service>/src/main/resources/db/migration`.
 
-Không tạo foreign key xuyên database. Lưu ID tham chiếu và snapshot cần thiết, kiểm tra liên service qua contract. Thiết kế outbox, chống lặp và khóa xung đột lịch cùng domain; không thêm bảng mẫu thiếu mục đích.
+Không tạo foreign key xuyên database. Lưu ID tham chiếu và snapshot cần thiết, kiểm tra liên service qua contract. Mỗi database có bảng `outbox` và `processed_events` riêng khi service phát hoặc nhận sự kiện.
 
-Các ràng buộc phải xét khi triển khai:
+Các ràng buộc phải giữ:
 
 - Kế hoạch có phiên bản, trên 0 buổi và tổng tiền trên 0 theo P02/P03.
 - Lịch giữ/chốt đồng thời không trùng; booking sở hữu toàn bộ quyết định lịch theo P08.

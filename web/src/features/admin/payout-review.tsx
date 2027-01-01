@@ -1,14 +1,15 @@
 "use client";
 import { useState } from "react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Empty, ErrorBox, PageTitle, Skeleton, StatusBadge, useAction } from "@/components/common";
+import { Empty, ErrorBox, Loading, PageTitle, Skeleton, StatusBadge, useAction } from "@/components/common";
 import { FUND_KIND, PAYOUT_STATUS, payoutLine, RECOVERY_STATUS, shortId } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtDate, fmtDateTime, fmtMoney, fmtMonth, fmtUsd } from "@/lib/api";
-import type { PayoutBatch, PayoutBatchDetail, RecoveryKind, RecoveryView } from "@/types/api";
+import type { AtRisk, PayoutBatch, PayoutBatchDetail, RecoveryKind, RecoveryView } from "@/types/api";
 
 /** /admin/payouts: the monthly lists (closed on the 8th, paid on the 10th) and what has to come back afterwards (TASK 6.8). */
 export function PayoutReview({ batch }: { batch?: string }) {
@@ -41,6 +42,7 @@ export function PayoutReview({ batch }: { batch?: string }) {
             {current && <Batch key={current} id={current} onChange={reload} />}
           </div>
         )}
+        <AtRiskList />
         <Recoveries />
       </div>
     </>
@@ -51,7 +53,7 @@ function Batch({ id, onChange }: { id: string; onChange: () => Promise<void> }) 
   const { data, error, reload } = useLoad<PayoutBatchDetail>(`/v1/payments/admin/payout-batches/${id}`);
   const { pending, error: retryError, run } = useAction();
   if (error) return <ErrorBox error={error} onRetry={reload} />;
-  if (!data) return <p className="text-muted-foreground">Đang tải…</p>;
+  if (!data) return <Loading className="h-64" />;
   const { batch: b } = data;
   return (
     <Card>
@@ -109,6 +111,29 @@ function Batch({ id, onChange }: { id: string; onChange: () => Promise<void> }) 
   );
 }
 
+/** Paid already, and an admin is looking at the session again: nothing moves yet, but the money may have to come back (P11). */
+function AtRiskList() {
+  const { data, error, reload } = useLoad<AtRisk[]>("/v1/payments/admin/at-risk");
+  if (!data?.length && !error) return null;
+  return (
+    <Card>
+      <CardHeader><CardTitle>Đã chi, đang xem lại</CardTitle></CardHeader>
+      <CardContent className="grid gap-3 text-sm">
+        <p className="text-muted-foreground">Gia sư đã nhận các khoản này nhưng buổi học đang bị khiếu nại hoặc cần xác minh. Chưa thu lại gì trước khi có kết luận.</p>
+        <ErrorBox error={error} onRetry={reload} />
+        <ul className="grid gap-2">
+          {data?.map((r) => (
+            <li key={`${r.receiptId}-${r.sessionId}-${r.kind}`} className="flex flex-wrap items-center justify-between gap-2">
+              <span>Gia sư {shortId(r.tutorId)}: <span className="font-medium">{fmtMoney(r.amount)}</span> <span className="text-muted-foreground">· khóa lại lúc {fmtDateTime(r.at)}</span></span>
+              <Link className="text-primary underline" href={r.caseId ? `/admin/cases?case=${r.caseId}` : "/admin/cases?tab=checks"}>{r.caseId ? "Xem vụ việc" : "Buổi cần xác minh"}</Link>
+            </li>
+          ))}
+        </ul>
+      </CardContent>
+    </Card>
+  );
+}
+
 /** Paid to the tutor and refunded to the learner afterwards, or the other way round: an admin settles it outside the monthly payout. */
 function Recoveries() {
   const { data, error, reload } = useLoad<RecoveryView[]>("/v1/payments/admin/recoveries");
@@ -128,7 +153,10 @@ function Recoveries() {
 const ENTRY: Record<RecoveryKind, string> = { RECOVERED: "Đã thu", HARD_TO_RECOVER: "Ghi khó thu hồi", SETTLED: "Đã trả gia sư" };
 
 function RecoveryItem({ view: { recovery: r, entries }, onDone }: { view: RecoveryView; onDone: () => Promise<void> }) {
-  const rest = r.amount - r.recovered;
+  // Paid by hand, then a new decision left the tutor less: the difference comes back.
+  const overpaid = r.direction === "TO_TUTOR" && r.recovered > r.amount;
+  const take = r.direction === "FROM_TUTOR" || overpaid;
+  const rest = Math.abs(r.amount - r.recovered);
   const [amount, setAmount] = useState(String(rest));
   const [note, setNote] = useState("");
   const { pending, error, run } = useAction();
@@ -140,10 +168,11 @@ function RecoveryItem({ view: { recovery: r, entries }, onDone }: { view: Recove
   return (
     <li className="grid gap-2 rounded-md border p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="font-medium">{r.direction === "FROM_TUTOR" ? "Thu lại từ gia sư" : "Trả bù cho gia sư"} {shortId(r.tutorId)}: {fmtMoney(r.amount)}{r.recovered > 0 && rest > 0 && `, còn ${fmtMoney(rest)}`}</span>
+        <span className="font-medium">{take ? "Thu lại từ gia sư" : "Trả bù cho gia sư"} {shortId(r.tutorId)}: {fmtMoney(overpaid ? rest : r.amount)}{!overpaid && r.recovered > 0 && rest > 0 && `, còn ${fmtMoney(rest)}`}</span>
         <StatusBadge value={RECOVERY_STATUS[r.status]} />
       </div>
       <p className="text-xs text-muted-foreground">Buổi <span className="font-mono">{shortId(r.sessionId)}</span> · {fmtDateTime(r.createdAt)}</p>
+      {overpaid && <p className="text-muted-foreground">Lumi đã trả bù {fmtMoney(r.recovered)}, kết luận mới chỉ còn {fmtMoney(r.amount)}.</p>}
       {r.appealWon && r.direction === "FROM_TUTOR" && r.status === "DUE" && <p className="text-warning">Gia sư đã thắng kháng nghị sau đó: không cần thu nữa. Ghi chú rồi bấm "Khó thu hồi, Lumi chịu" để kết thúc.</p>}
       {entries.length > 0 && (
         <ul className="grid gap-0.5 text-xs text-muted-foreground">
@@ -151,18 +180,18 @@ function RecoveryItem({ view: { recovery: r, entries }, onDone }: { view: Recove
         </ul>
       )}
       {r.status === "DUE" && (
-        <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); void add(r.direction === "FROM_TUTOR" ? (r.appealWon ? "HARD_TO_RECOVER" : "RECOVERED") : "SETTLED"); }}>
+        <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); void add(take ? (r.appealWon ? "HARD_TO_RECOVER" : "RECOVERED") : "SETTLED"); }}>
           <Textarea aria-label="Ghi chú xử lý" required maxLength={1000} placeholder="Đã liên hệ và nhận hoặc chuyển tiền thế nào" value={note} onChange={(e) => setNote(e.target.value)} />
           <ErrorBox error={error} />
           <div className="flex flex-wrap items-center gap-2">
             {/* After the tutor won the appeal nothing more is recovered: only closing it is left. */}
-            {r.direction === "FROM_TUTOR" && !r.appealWon && (
+            {take && !r.appealWon && (
               <Input aria-label="Số tiền đã thu" type="number" min={1} max={rest} step={1} required className="w-40" value={amount} onChange={(e) => setAmount(e.target.value)} />
             )}
             {!(r.direction === "FROM_TUTOR" && r.appealWon) && (
-              <Button size="sm" type="submit" disabled={pending || !note.trim()}>{r.direction === "FROM_TUTOR" ? "Ghi đã thu" : "Ghi đã trả"}</Button>
+              <Button size="sm" type="submit" disabled={pending || !note.trim()}>{take ? "Ghi đã thu" : "Ghi đã trả"}</Button>
             )}
-            {r.direction === "FROM_TUTOR" && <Button size="sm" type="button" variant="outline" disabled={pending || !note.trim()} onClick={() => add("HARD_TO_RECOVER")}>Khó thu hồi, Lumi chịu</Button>}
+            {take && <Button size="sm" type="button" variant="outline" disabled={pending || !note.trim()} onClick={() => add("HARD_TO_RECOVER")}>Khó thu hồi, Lumi chịu</Button>}
           </div>
         </form>
       )}

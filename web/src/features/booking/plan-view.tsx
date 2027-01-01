@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { LifeBuoy, Repeat } from "lucide-react";
+import { LifeBuoy, MapPin, Repeat } from "lucide-react";
 import { Avatar } from "@/components/avatar";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -11,18 +11,21 @@ import { Modal } from "@/components/modal";
 import { describeBlocks } from "@/components/time-grid";
 import { UrlTabs } from "@/components/url-tabs";
 import { CLOSED_PLAN, planLabel, STARTED_PLAN } from "@/config/labels";
+import { useKeptText } from "@/hooks/use-kept-text";
+import { useOnReturn } from "@/hooks/use-on-return";
 import { useLoad } from "@/hooks/use-load";
 import { useNow } from "@/hooks/use-now";
 import { api, fmtDate, mediaSrc } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { NextSessionCard, PendingActions, PlanProgress } from "@/features/booking/plan/plan-overview";
+import { PlaceChangeForm } from "@/features/booking/plan/place-change";
 import { PeriodsList } from "@/features/booking/plan/periods-list";
 import { ContactCard, Ended, PlanInfo } from "@/features/booking/plan/plan-info";
 import { ProposeForm } from "@/features/booking/plan/propose-form";
 import { ReviewForm } from "@/features/booking/plan/review-form";
 import { weeklySlots } from "@/features/booking/plan/schedule";
 import { ScheduleSummary } from "@/features/booking/plan/schedule-summary";
-import { isDone, progressOf, type Role } from "@/features/booking/plan/session-state";
+import { isDone, progressOf, UNSETTLED, type Role } from "@/features/booking/plan/session-state";
 import { SlotChangeForm } from "@/features/booking/plan/slot-change";
 import { WeeklySessions, type Focus } from "@/features/booking/plan/weekly-sessions";
 import { RenewButton } from "@/features/booking/request/renew-button";
@@ -31,13 +34,19 @@ import { Gradebook } from "@/features/assessment/gradebook";
 import { PeriodIncome } from "@/features/payments/income-view";
 import { PaymentStatus, PayCard } from "@/features/payments/plan-payment";
 import type { PlanPage, Session } from "@/types/api";
-import { cameToNothing, guardianOf, periodsInOrder, personOf } from "./courses";
+import { useLastPayments } from "./use-my-plans";
+import { cameToNothing, guardianOf, periodsInOrder, personOf, turnText } from "./courses";
 
 const REVIEW_DAYS = 14; // tutor-service closes the review then
 
 /** One period of a course, or a request that is not paid yet. */
 export function PlanView({ id, role }: { id: string; role: Role }) {
-  const { data, error, reload } = useLoad<PlanPage>(`/v1/bookings/plans/${id}`);
+  const { data: page, error, reload: reloadPage } = useLoad<PlanPage>(`/v1/bookings/plans/${id}`);
+  const toPay = role === "LEARNER" && page?.plan.status === "PROPOSED";
+  const { payments, reload: reloadPayment } = useLastPayments(toPay ? [id] : []);
+  const reload = async () => { reloadPayment(); await reloadPage(); };
+  useOnReturn(() => void reloadPage());
+  const data = page && (toPay ? { ...page, plan: { ...page.plan, lastPayment: payments[id] ?? "unknown" } } : page);
   if (!data) return <><h1 className="sr-only">Kế hoạch học</h1>{error ? <ErrorBox error={error} onRetry={reload} /> : <PlanSkeleton />}</>;
   const started = STARTED_PLAN.includes(data.plan.status);
   return (
@@ -53,38 +62,41 @@ type Part = { data: PlanPage; role: Role; reload: () => Promise<void> };
 const baseOf = (role: Role) => (role === "TUTOR" ? "/tutor" : "/learner");
 
 /** Who and what, then the period to look at and the renewal. */
-function Header({ data: { plan, partner, periods, sessions }, role, started }: { data: PlanPage; role: Role; started: boolean }) {
+function Header({ data: { plan, partner, periods, sessions, places }, role, started }: { data: PlanPage; role: Role; started: boolean }) {
   const { subjectLevel } = useCatalog();
   const now = useNow();
   const base = baseOf(role);
   const person = partner && personOf(partner, role);
   const guardian = partner && guardianOf(partner);
   // The backend takes one renewal of a period.
+  const turn = role === "LEARNER" && plan.status === "PROPOSED" ? null : turnText(plan, role, now); // the payment card says it, and knows more
   const renewed = periods.some((p) => p.renewedFrom === plan.id && !cameToNothing(p));
+  const [list] = useKeptText("courses-list");
   return (
     <div className="grid gap-4">
       <div>
-        <Link href={started ? `${base}/courses` : `${base}/requests`} className="max-md:tap text-sm text-muted-foreground hover:text-primary">
+        <Link href={started ? `${base}/courses${list}` : `${base}/requests`} className="max-md:tap text-sm text-muted-foreground hover:text-primary">
           ← {started ? (role === "TUTOR" ? "Lớp học của tôi" : "Khóa học của tôi") : "Yêu cầu"}
         </Link>
         <div className="mt-2 flex items-start gap-3">
           <Avatar name={partner?.learner?.studentName ?? partner?.name} src={mediaSrc(partner?.avatarUrl)} className="size-12" />
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <h1 className="text-2xl font-semibold wrap-anywhere">{subjectLevel(plan)}</h1>
+              <h1 className="text-2xl font-bold tracking-tight text-heading wrap-anywhere">{subjectLevel(plan)}</h1>
               <StatusBadge value={planLabel(plan, role, now)} />
             </div>
             <p className="mt-0.5 text-sm text-muted-foreground wrap-anywhere">
               {role === "LEARNER" ? <>Gia sư <Link href={`/tutors/${plan.tutorId}`} className="font-medium text-foreground hover:text-primary hover:underline">{partner?.name ?? "của bạn"}</Link></>
                 : <><span className="font-medium text-foreground">{person}</span>{guardian && ` · Phụ huynh: ${guardian}`}</>}
             </p>
+            {turn && <p className="mt-1 text-sm font-medium text-heading">{turn}</p>}
           </div>
         </div>
       </div>
       {started && (
         <div className="flex flex-wrap items-center gap-3 empty:hidden">
           <PeriodPicker periods={periods} planId={plan.id} base={base} />
-          {role === "LEARNER" && !renewed && <RenewButton key={`${plan.id}:${describeBlocks(weeklySlots(sessions))}`} renewal={{ plan, slots: weeklySlots(sessions) }} />}
+          {role === "LEARNER" && !renewed && <RenewButton key={`${plan.id}:${describeBlocks(weeklySlots(sessions))}`} renewal={{ plan, slots: weeklySlots(sessions), place: places.find((p) => p.id === plan.placeId)?.address }} />}
         </div>
       )}
     </div>
@@ -111,11 +123,15 @@ function CourseTabs({ data, role, reload }: Part) {
   const asked = useSearchParams().get("session");
   const [focus, setFocus] = useState<Focus | null>(null);
   const [changing, setChanging] = useState<{ session?: Session } | null>(null);
+  const [moving, setMoving] = useState(false);
+  const mover = useRef<HTMLButtonElement>(null);
   const changer = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (asked) setFocus({ id: asked, at: 0 }); }, [asked]);
   const base = baseOf(role);
   const closed = CLOSED_PLAN.includes(plan.status);
-  const canChangeSlot = plan.status === "CONFIRMED" && !data.pendingSlotChange && sessions.some((s) => s.status === "SCHEDULED");
+  const asking = data.pendingSlotChange ?? data.pendingPlaceChange; // one at a time
+  const canChangePlace = role === "LEARNER" && !closed && !asking && sessions.some((s) => s.mode === "OFFLINE" && ["SCHEDULED", ...UNSETTLED].includes(s.status));
+  const canChangeSlot = plan.status === "CONFIRMED" && !asking && sessions.some((s) => s.status === "SCHEDULED");
   const changes = data.pendingSlotChange ? [data.pendingSlotChange] : [];
   const show = (session: string) => {
     window.history.pushState(null, "", "?tab=lich");
@@ -137,8 +153,10 @@ function CourseTabs({ data, role, reload }: Part) {
         </Card>
       </div>
       <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-4">
-        {role === "LEARNER" && closed && plan.closedAt && now < new Date(plan.closedAt).getTime() + REVIEW_DAYS * 86_400_000 && <ReviewForm planId={plan.id} closedAt={plan.closedAt} />}
-        <PlanInfo detail={data} learner={data.partner?.learner} role={role} base={base} />
+        {role === "LEARNER" && closed && plan.reviewsOpen && plan.closedAt && now < new Date(plan.closedAt).getTime() + REVIEW_DAYS * 86_400_000 && <ReviewForm planId={plan.id} closedAt={plan.closedAt} />}
+        <PlanInfo detail={data} learner={data.partner?.learner} role={role} base={base}>
+          {canChangePlace && <Button ref={mover} size="sm" variant="outline" className="w-fit" onClick={() => setMoving(true)}><MapPin aria-hidden /> {plan.placeId ? "Đổi địa điểm học" : "Thêm địa điểm học"}</Button>}
+        </PlanInfo>
         <ContactCard planId={plan.id} role={role} />
         <SupportLink planId={plan.id} base={base} text="Hỗ trợ về kỳ học này" />
       </div>
@@ -185,7 +203,10 @@ function CourseTabs({ data, role, reload }: Part) {
         { id: "cac-ky", title: "Các kỳ", content: <PeriodsList periods={periods} planId={plan.id} role={role} now={now} /> },
       ]} />
       <Modal title="Đổi giờ học hằng tuần" wide open={changing !== null} onClose={() => setChanging(null)} focusAfter={() => changer.current}>
-        {changing && <SlotChangeForm detail={data} session={changing.session} onDone={() => { setChanging(null); void reload(); }} onClose={() => setChanging(null)} />}
+        {changing && <SlotChangeForm detail={data} role={role} session={changing.session} onDone={() => { setChanging(null); void reload(); }} onClose={() => setChanging(null)} />}
+      </Modal>
+      <Modal title={plan.placeId ? "Đổi địa điểm học" : "Thêm địa điểm học"} open={moving} onClose={() => setMoving(false)} focusAfter={() => mover.current}>
+        {moving && <PlaceChangeForm detail={data} onDone={() => { setMoving(false); void reload(); }} onClose={() => setMoving(false)} />}
       </Modal>
     </>
   );
@@ -197,6 +218,8 @@ function RequestBody({ data, role, reload }: Part) {
   const action = useAction();
   const base = baseOf(role);
   const answering = role === "TUTOR" && plan.status === "REQUESTED";
+  // Beside the form while answering: the place counts for the answer.
+  const info = <PlanInfo detail={data} learner={data.partner?.learner} role={role} base={base} />;
   const post = (path: string, body?: unknown) => action.run(async () => {
     await api(`/v1/bookings/plans/${plan.id}/${path}`, { method: "POST", body });
     await reload();
@@ -212,6 +235,7 @@ function RequestBody({ data, role, reload }: Part) {
             {plan.status === "REQUESTED" && preferredSlots.length > 0 && <p className="text-sm text-muted-foreground">Đây là giờ học sinh muốn học. Lịch chỉ được giữ khi gia sư nhận yêu cầu.</p>}
           </CardContent>
         </Card>
+        {answering && info}
       </div>
       <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-4">
         <ErrorBox error={action.error} />
@@ -222,7 +246,7 @@ function RequestBody({ data, role, reload }: Part) {
             <ReasonAction label="Từ chối yêu cầu" variant="destructive" placeholder="Lý do từ chối, VD: các ca này em đã kín" onSubmit={(reason) => post("reject", { reason })} />
           </>
         )}
-        <PlanInfo detail={data} learner={data.partner?.learner} role={role} base={base} />
+        {!answering && info}
         {role === "LEARNER" && plan.status !== "REQUESTED" && plan.status !== "REJECTED" && (
           <Link href={`/learner/plans/${plan.id}/payment`} className="max-md:tap w-fit text-sm text-primary hover:underline">Trạng thái thanh toán</Link>
         )}

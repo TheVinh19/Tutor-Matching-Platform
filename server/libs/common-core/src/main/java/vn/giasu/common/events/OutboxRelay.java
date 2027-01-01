@@ -8,9 +8,10 @@ import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
+import vn.giasu.common.time.DemoBacklog;
 
 /** Sends unsent outbox rows to Kafka in order and marks them sent. At-least-once: a crash between send and mark resends. */
-public class OutboxRelay {
+public class OutboxRelay implements DemoBacklog {
     private static final Logger log = LoggerFactory.getLogger(OutboxRelay.class);
 
     record Row(UUID id, String topic, String eventKey, String body) {}
@@ -24,7 +25,7 @@ public class OutboxRelay {
     }
 
     @Scheduled(fixedDelayString = "${events.relay.delay:500}")
-    public void relay() {
+    public synchronized void relay() { // the clock's settle() calls it too, and the order must hold
         List<Row> rows = jdbc.sql("SELECT id, topic, event_key, body FROM outbox WHERE sent_at IS NULL ORDER BY created_at, id LIMIT 100")
                 .query(Row.class).list();
         for (Row row : rows) {
@@ -37,5 +38,11 @@ public class OutboxRelay {
             }
             jdbc.sql("UPDATE outbox SET sent_at = now() WHERE id = ?").param(row.id()).update();
         }
+    }
+
+    @Override
+    public long waiting() {
+        relay();
+        return jdbc.sql("SELECT count(*) FROM outbox WHERE sent_at IS NULL").query(Long.class).single();
     }
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { TicketMessage } from "@/types/api";
-import { addText, dueText, hasHidden, matches, mergeMessages, pollDelay, putDraft, stillPending, ticketNo } from "./conversation.ts";
+import { addText, dueLevel, dueText, hasHidden, matches, mergeMessages, pollDelay, putDraft, stillPending, ticketNo } from "./conversation.ts";
 
 const message = (id: number, clientId: string | null = null): TicketMessage => ({ id, clientId, authorRole: "LEARNER", body: `${id}`, createdAt: "", file: null });
 
@@ -43,4 +43,6 @@ test("small texts", () => {
   const now = Date.parse("2026-12-26T03:00:00Z");
   assert.equal(dueText("2026-12-26T05:00:00Z", now), "còn 2 giờ");
   assert.equal(dueText("2026-12-26T02:30:00Z", now), "quá hạn 30 phút");
+  assert.equal(dueText("2026-12-26T03:20:00Z", now), "sắp quá hạn, còn 20 phút");
+  assert.deepEqual(["02:59:50", "03:00:00", "03:59:59", "04:00:00"].map((t) => dueLevel(`2026-12-26T${t}Z`, now)), ["late", "soon", "soon", "later"]);
 });

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
-  Bell, CalendarClock, CalendarDays, CalendarX, CheckCheck, ChevronDown, ClipboardList, GraduationCap, LifeBuoy, ReceiptText, Repeat, Scale, UserRound, type LucideIcon,
+  Bell, CalendarClock, CalendarDays, CalendarX, CheckCheck, ChevronDown, ClipboardList, GraduationCap, LifeBuoy, MapPin, ReceiptText, Repeat, Scale, UserRound, Video, type LucideIcon,
 } from "lucide-react";
 import { Empty, ErrorBox, PageTitle, Skeleton, TabBar, useAction } from "@/components/common";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 import type { Notice } from "@/types/api";
 import { bucketOf, BUCKETS, groupNotices, markRead, mergeNotices, readable, refreshNotices, withNames, type NoticeGroup } from "./notices";
 import { TodoList } from "./todo-list";
-import { linkOf, type Live } from "./todos";
+import { linkOf, reminderLinks, type Live } from "./todos";
 import { useUnread } from "./unread";
 import { useLive } from "./use-live";
 
@@ -25,6 +25,7 @@ type Tab = "ALL" | "UNREAD" | "TODO";
 /** What a notice is about, by its type first and what it points at second. */
 function iconOf(n: Notice): LucideIcon {
   if (/^(PAYMENT|REFUND|PAYOUT|PENALTY)_|_PAYMENT$/.test(n.type)) return ReceiptText;
+  if (n.type.startsWith("PLACE_CHANGE_")) return MapPin;
   if (n.type.startsWith("SLOT_CHANGE_") || n.type.startsWith("SESSION_RESCHEDULE")) return Repeat;
   if (/REMINDER$/.test(n.type)) return CalendarClock;
   if (n.refType === "TUTOR_PROFILE" || n.refType === "TEACHING_PROFILE") return UserRound;
@@ -206,6 +207,7 @@ function Group({ group, open, onOpen, clock, role, now, live, name, busy, onRead
   const unread = group.notices.filter((n) => !n.readAt).map((n) => n.id);
   const olderUnread = older.filter((n) => !n.readAt).length;
   const link = linkOf(top, role, now, live);
+  const lesson = reminderLinks(top, role, now, live);
   const Icon = iconOf(top);
   const when = clock ? fmtClock(top.createdAt) : fmtDateTime(top.createdAt);
   const text = (n: Notice) => readable(withNames(n, name));
@@ -224,9 +226,11 @@ function Group({ group, open, onOpen, clock, role, now, live, name, busy, onRead
           {!clock && <time dateTime={top.createdAt} className="text-xs text-muted-foreground tabular-nums sm:hidden">{when}</time>}
           {top.body && <p className="text-sm break-words text-muted-foreground">{text(top)}</p>}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+            {lesson?.room && <a href={lesson.room} target="_blank" rel="noreferrer" className={buttonVariants({ size: "sm" })}><Video aria-hidden /> Vào lớp học</a>}
             {link && (
               <Link href={link.href} onClick={() => { if (!top.readAt) onRead([top.id]); }} className={link.act ? buttonVariants({ size: "sm" }) : "py-1.5 max-md:py-2 font-medium text-primary hover:underline"}>{link.label}</Link>
             )}
+            {lesson && <Link href={lesson.support} className="py-1.5 max-md:py-2 text-muted-foreground hover:text-foreground hover:underline">Liên hệ hỗ trợ</Link>}
             {older.length > 0 && (
               <button type="button" aria-expanded={open} aria-controls={id} onClick={() => onOpen(!open)} className="flex items-center gap-1 py-1.5 max-md:py-2 text-muted-foreground hover:text-foreground">
                 {older.length} cập nhật trước đó{olderUnread > 0 && <><span className="sr-only">, {olderUnread} chưa đọc</span><span aria-hidden className="size-2 rounded-full bg-primary" /></>} <ChevronDown aria-hidden className={cn("size-4 transition-transform", open && "rotate-180")} />

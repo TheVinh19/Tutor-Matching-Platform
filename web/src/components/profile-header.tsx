@@ -22,7 +22,7 @@ export function ProfileHeader({ name, title, verified, headline, tags, facts, av
     <Card className="gap-0 py-0">
       <ProfileCover {...cover}>{coverAction}</ProfileCover>
       <div className="px-4 pb-5 md:px-8 md:pb-7">
-        <div className="flex items-start justify-between gap-4">
+        <div className="flex flex-wrap items-start justify-between gap-x-4">
           <div className="relative -mt-13 shrink-0 md:-mt-19">
             <Avatar name={name} src={avatar} className="size-26 border-4 border-white text-4xl md:size-38 md:border-5 md:text-[54px]" />
             {avatarAction && <div className="absolute -right-1 -bottom-0.5 md:right-1.5 md:bottom-1.5">{avatarAction}</div>}

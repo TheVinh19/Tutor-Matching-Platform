@@ -2,16 +2,15 @@
 import { Badge } from "@/components/ui/badge";
 import { StatusBadge } from "@/components/common";
 import { PARTY_LABEL, TICKET_CATEGORY, TICKET_PRIORITY, TICKET_STATUS } from "@/config/labels";
-import { dueText } from "@/features/care/conversation";
+import { DUE_CLASS, dueLevel, dueText } from "@/features/care/conversation";
 import { appNow } from "@/lib/app-time";
 import { cn } from "@/lib/utils";
 import type { TicketLine } from "@/types/api";
 
 /** One request in a list of staff or of an admin. */
 export function TicketLineView({ line: t }: { line: TicketLine }) {
-  const late = !!t.replyDueAt && new Date(t.replyDueAt).getTime() < appNow();
   return (
-    <span className="grid gap-1 text-left text-sm">
+    <span className="grid grid-cols-[minmax(0,1fr)] gap-1 text-left text-sm wrap-anywhere">
       <span className="flex items-start gap-2">
         <span className="min-w-0 flex-1 font-medium text-heading wrap-anywhere">{t.subject}</span>
         {t.unread > 0 && <Badge aria-label={`${t.unread} tin chưa đọc`}>{t.unread}</Badge>}
@@ -21,7 +20,7 @@ export function TicketLineView({ line: t }: { line: TicketLine }) {
       <span className="flex flex-wrap items-center gap-1.5">
         <StatusBadge value={TICKET_STATUS[t.status]} />
         {t.priority !== "NORMAL" && <StatusBadge value={TICKET_PRIORITY[t.priority]} />}
-        {t.replyDueAt && <span className={cn("text-xs", late ? "font-semibold text-destructive" : "text-muted-foreground")}>{dueText(t.replyDueAt, appNow())}</span>}
+        {t.replyDueAt && <span className={cn("text-xs", DUE_CLASS[dueLevel(t.replyDueAt, appNow())])}>{dueText(t.replyDueAt, appNow())}</span>}
       </span>
     </span>
   );
