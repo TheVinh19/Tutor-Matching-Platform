@@ -6,6 +6,8 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.Random;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -36,6 +38,17 @@ public class QuestionBank {
     public boolean usable(UUID question, String subject, String level, UUID tutor) {
         return jdbc.sql("SELECT count(*) FROM questions WHERE id = :id AND " + USABLE).param("id", question).param("subject", subject)
                 .param("level", level).param("tutor", tutor).query(Integer.class).single() > 0;
+    }
+
+    public record Copy(String content, List<String> options, String correct, String explanation) {}
+
+    /** The text of a question this tutor may use. subject, level null: any. */
+    public Optional<Copy> copy(UUID question, String subject, String level, UUID tutor) {
+        return jdbc.sql("SELECT content, option_a, option_b, option_c, option_d, correct, explanation, subject_code, level_code FROM questions"
+                        + " WHERE id = ? AND status = 'APPROVED' AND (owner_tutor_id IS NULL OR owner_tutor_id = ?)").params(question, tutor)
+                .query((rs, n) -> subject != null && !subject.equals(rs.getString("subject_code")) || level != null && !level.equals(rs.getString("level_code")) ? null
+                        : new Copy(rs.getString("content"), List.of(rs.getString("option_a"), rs.getString("option_b"), rs.getString("option_c"), rs.getString("option_d")),
+                                rs.getString("correct"), rs.getString("explanation"))).list().stream().filter(Objects::nonNull).findFirst();
     }
 
     /** Puts a copy of a complete draft question into the shared bank, waiting for an admin. Null when the bank already has it, waiting or approved. */

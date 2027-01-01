@@ -35,19 +35,17 @@ import vn.giasu.assessment.library.Library.Uses;
 @PreAuthorize("hasRole('TUTOR')")
 class LibraryController {
     private static final String CODE = "[A-Z0-9_]{2,32}";
-    /** Only the web over https, and no name or password before the host. */
-    static final String LINK = "https://[^\\s/?#@]+([/?#]\\S*)?";
 
     /** id: made by the browser. fileId for DOC, url for LINK, content for a template. inLibrary false: only for the class it is given to. */
     record ItemRequest(@NotNull UUID id, @NotNull @Pattern(regexp = "DOC|LINK|LESSON|HOMEWORK") String kind, UUID folderId, @NotBlank @Size(max = 160) String title,
                        @Size(max = 1000) String description, @Size(max = 300) String source, @Pattern(regexp = CODE) String subjectCode, @Pattern(regexp = CODE) String levelCode,
                        UUID topicId, @Size(max = 10) List<@NotNull @Size(max = 30) String> tags, Boolean inLibrary, UUID fileId,
-                       @Size(max = 2000) @Pattern(regexp = LINK) String url, JsonNode content) {}
+                       @Size(max = 2000) @Pattern(regexp = Library.LINK) String url, JsonNode content) {}
     /** What is left out stays. subjectCode, levelCode and topicId go together; an empty code takes it away. */
     record ItemPatch(@NotNull Integer revision, @Size(max = 160) @Pattern(regexp = "(?s).*\\S.*") String title, @Size(max = 1000) String description, @Size(max = 300) String source,
                      @Pattern(regexp = CODE + "|") String subjectCode, @Pattern(regexp = CODE + "|") String levelCode, UUID topicId,
                      @Size(max = 10) List<@NotNull @Size(max = 30) String> tags, Boolean starred, JsonNode content) {}
-    record VersionRequest(UUID fileId, @Size(max = 2000) @Pattern(regexp = LINK) String url) {}
+    record VersionRequest(UUID fileId, @Size(max = 2000) @Pattern(regexp = Library.LINK) String url) {}
     record NewId(@NotNull UUID id) {}
     /** folderId empty: the top. */
     record Place(UUID folderId) {}

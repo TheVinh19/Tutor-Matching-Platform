@@ -46,6 +46,15 @@ abstract class CourseworkPostgresTest extends ApiPostgresTest {
         return c;
     }
 
+    /** A class in a subject of its own, so its questions are nobody else's. */
+    Course course(UUID tutor, String subject) {
+        Course c = course(tutor);
+        ClassView v = booked.get(c.plan());
+        booked.put(c.plan(), new ClassView(v.planId(), v.courseId(), v.learnerId(), v.tutorId(), subject, v.levelCode(), v.status(), v.startDate(), v.endDate(), v.closedAt(), v.caseOpen(), v.sessions()));
+        book(c.plan());
+        return c;
+    }
+
     /** Adds the lesson, or changes it. */
     UUID lesson(Course c, UUID id, String status, OffsetDateTime start) {
         UUID session = id == null ? UUID.randomUUID() : id;
@@ -56,6 +65,7 @@ abstract class CourseworkPostgresTest extends ApiPostgresTest {
         List<ClassSession> all = new java.util.ArrayList<>(others);
         all.add(new ClassSession(session, at, at.plusHours(2), status, taught));
         booked.put(c.plan(), new ClassView(v.planId(), v.courseId(), v.learnerId(), v.tutorId(), v.subjectCode(), v.levelCode(), v.status(), v.startDate(), v.endDate(), v.closedAt(), v.caseOpen(), all));
+        book(c.plan());
         book(c.plan());
         return session;
     }

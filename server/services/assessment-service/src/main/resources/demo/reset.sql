@@ -15,6 +15,14 @@ DELETE FROM draft_versions;
 DELETE FROM draft_questions;
 DELETE FROM exam_drafts;
 DELETE FROM questions WHERE id::text NOT LIKE '20000000-0000-0000-0000-%';
+DELETE FROM homework_comment_reads;
+DELETE FROM homework_comments;
+UPDATE submissions SET redo_id = NULL;
+DELETE FROM redo_requests;
+DELETE FROM grade_drafts;
+DELETE FROM grade_versions;
+DELETE FROM submissions;
+DELETE FROM homework; -- its versions, drafts, events and reminders go with it
 DELETE FROM material_views;
 DELETE FROM material_shares;
 DELETE FROM session_lessons;

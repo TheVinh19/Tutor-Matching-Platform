@@ -41,6 +41,8 @@ public class Library {
     public record Fields(String title, String description, String source, String subjectCode, String levelCode, UUID topicId, List<String> tags, Boolean starred) {}
 
     static final int PAGE = 40;
+    /** Only the web over https, and no name or password before the host. */
+    public static final String LINK = "https://[^\\s/?#@]+([/?#]\\S*)?";
     static final String OLD = "deleted_at <= app_now() - interval '30 days'";
     private static final String SELECT = """
             SELECT i.*, v.id AS version_id, v.no, v.url, f.id AS file_id, f.name AS file_name, f.mime, f.size AS file_size FROM library_items i
@@ -260,7 +262,7 @@ public class Library {
                 SELECT (SELECT count(DISTINCT course_id) FROM material_shares WHERE item_id = :id AND revoked_at IS NULL)::int AS classes,
                        (SELECT count(*) FROM session_lessons WHERE tutor_id = :tutor AND (source_item_id = :id OR position(:text IN content::text) > 0))::int
                        + (SELECT count(*) FROM library_items WHERE tutor_id = :tutor AND kind = 'LESSON' AND purged_at IS NULL AND position(:text IN content::text) > 0)::int AS lessons,
-                       0 AS homework""").param("id", id).param("tutor", tutor).param("text", id.toString()).query(Uses.class).single();
+                       (SELECT count(*) FROM homework WHERE source_item_id = :id)::int AS homework""").param("id", id).param("tutor", tutor).param("text", id.toString()).query(Uses.class).single();
     }
 
     private void addVersion(UUID item, String kind, UUID tutor, UUID file, String url) {
