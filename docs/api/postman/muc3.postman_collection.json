@@ -927,7 +927,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\"tutorId\":\"{{tutorId}}\",\"subjectCode\":\"TOAN\",\"levelCode\":\"THPT\",\"mode\":\"ONLINE\",\"note\":\"Chạy từ Postman\",\"sessionsPerWeek\":1,\"startDate\":\"{{startDate}}\",\"weeks\":2,\"preferredSlots\":[{\"dayOfWeek\":{{dayOfWeek}},\"startTime\":\"18:00\"}]}",
+              "raw": "{\"tutorId\":\"{{tutorId}}\",\"subjectCode\":\"TOAN\",\"levelCode\":\"THPT\",\"mode\":\"ONLINE\",\"note\":\"Chạy từ Postman\",\"sessionsPerWeek\":1,\"startDate\":\"{{startDate}}\",\"weeks\":4,\"preferredSlots\":[{\"dayOfWeek\":{{dayOfWeek}},\"startTime\":\"18:00\"}]}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -971,7 +971,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\"tutorId\":\"{{tutorId}}\",\"subjectCode\":\"TOAN\",\"levelCode\":\"THPT\",\"mode\":\"ONLINE\",\"note\":\"Chạy từ Postman\",\"sessionsPerWeek\":1,\"startDate\":\"{{startDate}}\",\"weeks\":2,\"preferredSlots\":[{\"dayOfWeek\":{{dayOfWeek}},\"startTime\":\"09:00\"}]}",
+              "raw": "{\"tutorId\":\"{{tutorId}}\",\"subjectCode\":\"TOAN\",\"levelCode\":\"THPT\",\"mode\":\"ONLINE\",\"note\":\"Chạy từ Postman\",\"sessionsPerWeek\":1,\"startDate\":\"{{startDate}}\",\"weeks\":4,\"preferredSlots\":[{\"dayOfWeek\":{{dayOfWeek}},\"startTime\":\"09:00\"}]}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1016,7 +1016,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\"tutorId\":\"{{tutorId}}\",\"subjectCode\":\"TOAN\",\"levelCode\":\"THPT\",\"mode\":\"ONLINE\",\"note\":\"Chạy từ Postman\",\"sessionsPerWeek\":1,\"startDate\":\"{{startDate}}\",\"weeks\":2,\"preferredSlots\":[{\"dayOfWeek\":{{dayOfWeek}},\"startTime\":\"09:00\"}]}",
+              "raw": "{\"tutorId\":\"{{tutorId}}\",\"subjectCode\":\"TOAN\",\"levelCode\":\"THPT\",\"mode\":\"ONLINE\",\"note\":\"Chạy từ Postman\",\"sessionsPerWeek\":1,\"startDate\":\"{{startDate}}\",\"weeks\":4,\"preferredSlots\":[{\"dayOfWeek\":{{dayOfWeek}},\"startTime\":\"09:00\"}]}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1066,7 +1066,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
-                  "pm.test('Giữ 2 buổi', () => pm.expect(pm.response.json().sessions.filter(s => s.status === 'HELD')).to.have.length(2));"
+                  "pm.test('Giữ 4 buổi', () => pm.expect(pm.response.json().sessions.filter(s => s.status === 'HELD')).to.have.length(4));"
                 ]
               }
             }
@@ -1199,7 +1199,7 @@
                   "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
                   "const q = pm.response.json();",
                   "pm.collectionVariables.set('amount', q.amount);",
-                  "pm.test('Tiền = đơn giá × số buổi', () => pm.expect(q.amount).to.eql(q.unitPrice * 2));"
+                  "pm.test('Tiền = đơn giá × số buổi', () => pm.expect(q.amount).to.eql(q.unitPrice * 4));"
                 ]
               }
             }
@@ -1471,7 +1471,7 @@
                   "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
                   "const d = pm.response.json();",
                   "pm.test('CONFIRMED', () => pm.expect(d.plan.status).to.eql('CONFIRMED'));",
-                  "pm.test('2 buổi SCHEDULED', () => pm.expect(d.sessions.map(s => s.status)).to.eql(['SCHEDULED', 'SCHEDULED']));"
+                  "pm.test('4 buổi SCHEDULED', () => pm.expect(d.sessions.map(s => s.status)).to.eql(['SCHEDULED', 'SCHEDULED', 'SCHEDULED', 'SCHEDULED']));"
                 ]
               }
             }

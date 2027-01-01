@@ -116,6 +116,10 @@ Kênh này chỉ còn ở API (`provider: SEPAY_SANDBOX`), web không cho chọn
 
 SePay chạy giờ thật: không chọn được kênh này khi đồng hồ demo đi trước, và không tua được khi còn hóa đơn SePay đang chờ.
 
+## Hướng dẫn demo
+
+Đồng hồ demo, mô phỏng thanh toán và cách dựng từng tình huống nghiệm thu: [docs/demo-guide.md](docs/demo-guide.md).
+
 ## Demo một tháng học
 
 Script chạy qua API thật: `learner2` trả 1.600.000đ cho 8 buổi với `tutor1`, rồi đồng hồ demo đi hết 7 buổi đã nghiệm thu. Cần stack chạy với `SPRING_PROFILES_ACTIVE=demo` và Node.js trên máy. Script tua đồng hồ của cả hệ thống, nên bấm "Đặt lại demo" ở `/admin/demo` trước khi chạy; nút này xóa mọi dữ liệu ngoài dữ liệu mẫu.
@@ -184,6 +188,7 @@ Người dùng mới đăng ký bằng username, email và mật khẩu rồi nh
 | `tutor53@` … `tutor57@demo.giasu.vn` | TUTOR | 5 hồ sơ không được hiện khi tìm: chờ duyệt, bị từ chối, nháp, chưa có video, video chờ duyệt |
 | `learner1@demo.giasu.vn` | LEARNER | Kế hoạch đã chốt với tutor1, T3/T5 18:00–20:00. Khóa học ba kỳ với tutor3, T2/T4 19:00–21:00, và một lần gia hạn bị từ chối. Các kỳ mẫu này không có hóa đơn |
 | `learner2@demo.giasu.vn` | LEARNER | Trống, để demo đặt lịch |
+| `support@demo.giasu.vn` | SUPPORT | Bảy yêu cầu hỗ trợ mẫu, đủ mọi trạng thái |
 
 ## Kiểm tra
 
