@@ -43,6 +43,7 @@ public class Refunds {
     public record Waiting(UUID id, UUID sessionId, String provider, String providerTxn, long amount, OffsetDateTime paidAt, String content, String reviewReason,
                           String chargeCode, UUID planId, UUID learnerId, String refundReason) {}
     record Stuck(long amount, String status, boolean partial) {}
+    record Part(UUID id, long amount) {}
     record Payer(UUID chargeId, String code, UUID planId, UUID learnerId) {}
 
     private static final String SELECT = """
@@ -150,9 +151,12 @@ public class Refunds {
         Stuck r = jdbc.sql(row + " FOR UPDATE").param("receipt", receiptId).param("session", sessionId)
                 .query(Stuck.class).optional()
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "RECEIPT_NOT_FOUND", "Không tìm thấy giao dịch"));
+        List<Part> refused = List.of();
         if (sessionId != null && !"REVIEW".equals(r.status())) { // locked above: two admins at once order one refund
-            r = jdbc.sql("SELECT amount, 'REVIEW' AS status, true AS partial FROM (" + STUCK_PARTS + ") p WHERE receipt_id = :receipt AND session_id = :session")
-                    .param("receipt", receiptId).param("session", sessionId).query(Stuck.class).optional().orElse(r);
+            // Exactly these parts: one the partner refuses from here on waits for the next order.
+            refused = jdbc.sql("SELECT id, amount FROM refunds WHERE receipt_id = ? AND session_id = ? AND partial AND status = 'FAILED' AND retried_by IS NULL FOR UPDATE")
+                    .params(receiptId, sessionId).query(Part.class).list();
+            if (!refused.isEmpty()) r = new Stuck(refused.stream().mapToLong(Part::amount).sum(), "REVIEW", true);
         }
         if (!"REVIEW".equals(r.status())) throw new ApiException(HttpStatus.CONFLICT, "RECEIPT_NOT_WAITING", "Giao dịch này đã được xử lý");
         if (sessionId == null) {
@@ -163,8 +167,8 @@ public class Refunds {
         }
         UUID refund = order(receiptId, sessionId, r.amount(), "MANUAL", admin, note, r.partial());
         if (r.partial()) {
-            jdbc.sql("UPDATE refunds SET retried_by = ? WHERE receipt_id = ? AND session_id = ? AND partial AND status = 'FAILED' AND retried_by IS NULL")
-                    .params(refund, receiptId, sessionId).update();
+            jdbc.sql("UPDATE refunds SET retried_by = :refund WHERE id IN (:ids)").param("refund", refund)
+                    .param("ids", refused.stream().map(Part::id).toList()).update();
         }
         if (sessionId == null) ledger.wholeRefund(State.REVIEW, State.REFUNDING, r.amount(), receiptId, refund, admin, "MANUAL");
         else ledger.byAdmin(State.REVIEW, State.REFUNDING, r.amount(), receiptId, sessionId, refund, admin, "MANUAL");

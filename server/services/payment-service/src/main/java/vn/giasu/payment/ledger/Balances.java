@@ -38,7 +38,7 @@ public final class Balances {
             Map.entry("RECEIVABLE", List.of(List.of(), List.of(
                     "SELECT sum(amount - recovered) FROM recoveries WHERE direction = 'FROM_TUTOR' AND status = 'DUE'"))),
             Map.entry("LOSS", List.of(List.of(), List.of(
-                    "SELECT sum(amount - recovered) FROM recoveries WHERE status = 'HARD_TO_RECOVER'", SETTLED))));
+                    "SELECT sum(amount - recovered) FROM recoveries WHERE direction = 'FROM_TUTOR' AND status = 'HARD_TO_RECOVER'", SETTLED))));
 
     private static String funds(String status) { return "SELECT sum(amount) FROM session_funds WHERE status = '" + status + "'"; }
 

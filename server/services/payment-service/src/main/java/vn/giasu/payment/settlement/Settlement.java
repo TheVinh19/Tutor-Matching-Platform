@@ -190,23 +190,25 @@ public class Settlement {
 
     /**
      * P08: missing minutes / 120 of what the session cost, rounded once for the session and taken from its newest payment first. The rest is
-     * the tutor's. Counts what went back before, so a second decision only moves the difference.
+     * the tutor's. Counts what went back before, from whichever payment: a second decision, or a top-up confirmed late, only moves the difference.
      */
     private void shorten(List<Fund> funds, BookingClient.Outcome o) {
         long cost = funds.stream().mapToLong(f -> f.amount() + f.shortBack()).sum();
         if (o.price() != null) cost = Math.min(cost, o.price()); // cheaper since: that difference is still on its way back by itself
         long left = (cost * o.minutes() + 60) / 120;
+        long need = Math.max(0, left - funds.stream().mapToLong(Settlement::wentBack).sum());
         for (Fund f : funds) {
             long whole = f.amount() + f.shortBack();
-            long wanted = Math.min(left, whole);
+            boolean gone = gone(f);
+            long back = Math.min(need, whole - wentBack(f));
+            need -= back;
+            long wanted = Math.min(left, wentBack(f) + back);
             left -= wanted;
             if (f.status() == State.REVIEW) continue; // refused once: the admin has it
-            boolean gone = f.returnedAt() != null || List.of(State.REFUNDING, State.REFUNDED).contains(f.status());
-            long back = wanted - (gone ? whole : f.shortBack());
             // More went back before than this decision says: the learner keeps it, square() counts it for the tutor.
             if (gone) { square(f, whole - wanted, false); continue; }
             boolean paid = f.status() == State.PAID_OUT;
-            if (back == f.amount()) {
+            if (back > 0 && back == f.amount()) {
                 if (paid) takeBack(f, back, "SHORT", o);
                 else refund(f, o, "SHORT");
                 square(f, 0, false);
@@ -229,6 +231,12 @@ public class Settlement {
             square(f, whole - wanted, false);
         }
     }
+
+    private static boolean gone(Fund f) {
+        return f.returnedAt() != null || List.of(State.REFUNDING, State.REFUNDED, State.REVIEW).contains(f.status());
+    }
+
+    private static long wentBack(Fund f) { return f.shortBack() + (gone(f) ? f.amount() : 0); }
 
     private void earned(Fund f, BookingClient.Outcome o) {
         if (f.status() != State.ELIGIBLE) {
@@ -339,19 +347,25 @@ public class Settlement {
         };
         long owed = Math.max(0, share(f, earned) - has);
         if (owed > 0) log.warn("Session {} was refunded but is the tutor's: {} VND left to an admin", f.sessionId(), owed);
-        // shortcut: what was already paid by hand and is no longer owed only stays on record, build a way to take it back when that happens.
-        int known = jdbc.sql("""
-                UPDATE recoveries SET amount = greatest(:owed, recovered), status = CASE WHEN :owed > recovered THEN 'DUE' ELSE 'SETTLED' END, updated_at = app_now()
-                WHERE receipt_id = :receipt AND session_id = :session AND direction = 'TO_TUTOR' AND greatest(:owed, recovered) > 0""")
-                .param("owed", owed).param("receipt", f.receiptId()).param("session", f.sessionId()).update();
-        if (known > 0) return;
-        if (owed == 0) {
-            jdbc.sql("DELETE FROM recoveries WHERE receipt_id = ? AND session_id = ? AND direction = 'TO_TUTOR'").params(f.receiptId(), f.sessionId()).update();
-        } else {
-            jdbc.sql("INSERT INTO recoveries (receipt_id, session_id, tutor_id, direction, amount) VALUES (?, ?, ?, 'TO_TUTOR', ?)")
+        ByHand h = jdbc.sql("SELECT id, amount, recovered, status FROM recoveries WHERE receipt_id = ? AND session_id = ? AND direction = 'TO_TUTOR' FOR UPDATE")
+                .params(f.receiptId(), f.sessionId()).query(ByHand.class).optional().orElse(null);
+        if (h == null) {
+            if (owed > 0) jdbc.sql("INSERT INTO recoveries (receipt_id, session_id, tutor_id, direction, amount) VALUES (?, ?, ?, 'TO_TUTOR', ?)")
                     .params(f.receiptId(), f.sessionId(), f.tutorId(), owed).update();
+            return;
+        }
+        // Paid by hand more than is owed now: the tutor gives the difference back, unless an admin has given up that much already.
+        boolean givenUp = "HARD_TO_RECOVER".equals(h.status()) && owed >= h.amount();
+        String status = owed == h.recovered() ? "SETTLED" : owed < h.recovered() && givenUp ? "HARD_TO_RECOVER" : "DUE";
+        jdbc.sql("UPDATE recoveries SET amount = ?, status = ?, updated_at = app_now() WHERE id = ?").params(owed, status, h.id()).update();
+        if (owed < h.recovered() && owed < h.amount()) {
+            notifier.send(f.tutorId(), "PAYOUT_RECOVERY", "Cần hoàn lại " + Refunds.money(h.recovered() - owed),
+                    "Kết luận mới của vụ việc đổi khoản Lumi đã trả bù cho bạn. Quản trị viên sẽ liên hệ.", "INCOME", null);
         }
     }
+
+    /** What Lumi owes a tutor for one session by the last decision, and what they have got of it by hand; recovered above amount is theirs to give back. */
+    record ByHand(UUID id, long amount, long recovered, String status) {}
 
     private void lockInvoices(BookingClient.Outcome o) {
         jdbc.sql("SELECT id FROM charges WHERE plan_id = ? AND plan_version = ? FOR UPDATE").params(o.planId(), o.subjectId().toString())

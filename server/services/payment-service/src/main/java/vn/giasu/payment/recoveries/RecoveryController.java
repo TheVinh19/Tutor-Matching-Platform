@@ -81,18 +81,24 @@ class RecoveryController {
             // What the tutor gave back before was already owed back to them; more would be owed too, and nothing would record it.
             throw new ApiException(HttpStatus.CONFLICT, "APPEAL_WON", "Gia sư đã thắng kháng nghị, không thu thêm. Ghi khó thu hồi để kết thúc");
         }
-        if ("TO_TUTOR".equals(r.direction()) != (e.kind() == Kind.SETTLED)) {
+        boolean toTutor = "TO_TUTOR".equals(r.direction());
+        boolean overpaid = toTutor && r.recovered() > r.amount(); // paid by hand, then a new decision left the tutor less
+        if ((toTutor && !overpaid) != (e.kind() == Kind.SETTLED)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "WRONG_KIND", "Cách xử lý không hợp với khoản này");
         }
-        long rest = r.amount() - r.recovered();
+        long rest = Math.abs(r.amount() - r.recovered());
         long amount = e.kind() == Kind.RECOVERED && e.amount() != null ? e.amount() : rest;
         if (amount > rest) throw new ApiException(HttpStatus.BAD_REQUEST, "TOO_MUCH", "Số tiền vượt quá phần còn phải thu");
-        State from = e.kind() == Kind.RECOVERED ? State.EXTERNAL : State.LOSS;
-        ledger.byAdmin(from, e.kind() == Kind.SETTLED ? State.PAID_OUT : State.RECEIVABLE, amount, r.receiptId(), r.sessionId(), null, admin, e.kind().name());
+        if (!overpaid) {
+            State from = e.kind() == Kind.RECOVERED ? State.EXTERNAL : State.LOSS;
+            ledger.byAdmin(from, e.kind() == Kind.SETTLED ? State.PAID_OUT : State.RECEIVABLE, amount, r.receiptId(), r.sessionId(), null, admin, e.kind().name());
+        } else if (e.kind() == Kind.RECOVERED) { // the payment by hand undone; given up, it stays the loss it was booked as
+            ledger.byAdmin(State.PAID_OUT, State.LOSS, amount, r.receiptId(), r.sessionId(), null, admin, e.kind().name());
+        }
         jdbc.sql("INSERT INTO recovery_entries (recovery_id, kind, amount, note, admin_id) VALUES (?, ?, ?, ?, ?)")
                 .params(id, e.kind().name(), amount, e.note().strip(), admin).update();
         jdbc.sql("UPDATE recoveries SET recovered = recovered + ?, status = ?, updated_at = app_now() WHERE id = ?")
-                .params(e.kind() == Kind.HARD_TO_RECOVER ? 0 : amount, amount < rest ? "DUE" : e.kind().name(), id).update();
+                .params(e.kind() == Kind.HARD_TO_RECOVER ? 0 : overpaid ? -amount : amount, amount < rest ? "DUE" : e.kind().name(), id).update();
         return list();
     }
 }

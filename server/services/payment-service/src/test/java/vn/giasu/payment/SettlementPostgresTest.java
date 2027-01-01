@@ -5,8 +5,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -504,6 +506,107 @@ class SettlementPostgresTest {
         bookingSays("PriceDropped", "{\"planId\":\"" + plan + "\",\"changeId\":\"" + UUID.randomUUID() + "\",\"items\":[{\"sessionId\":\"" + session + "\",\"amount\":40000}]}");
         assertEquals(80000, back(session));
         assertEquals("120000", fund(session, "amount"));
+    }
+
+    /** The minutes are decided before the top-up is confirmed: 50.000đ of 200.000đ goes back, then only what 250.000đ adds to it. */
+    @Test
+    void aTopUpConfirmedAfterMissingMinutesAddsOnlyItsPart() throws Exception {
+        UUID charge = paidPlan();
+        shortBy(session, 1, 30, now);
+        assertEquals(50000, back(session));
+        UUID topUp = jdbc.sql("""
+                INSERT INTO charges (id, code, plan_id, plan_version, learner_id, tutor_id, kind, provider, amount, fee_percent, status, expires_at, plan_confirmed_at)
+                SELECT gen_random_uuid(), 'TU' || left(id::text, 8), plan_id, 'change', learner_id, tutor_id, 'TOP_UP', provider, 50000, fee_percent, 'PAID', expires_at, app_now()
+                FROM charges WHERE id = ? RETURNING id""").param(charge).query(UUID.class).single();
+        UUID receipt = jdbc.sql("""
+                INSERT INTO receipts (id, charge_id, provider, provider_txn, amount, paid_at, status)
+                SELECT gen_random_uuid(), ?, provider, 'T' || left(id::text, 20), 50000, paid_at + interval '1 minute', status FROM receipts WHERE charge_id = ? RETURNING id""")
+                .params(topUp, charge).query(UUID.class).single();
+        jdbc.sql("""
+                INSERT INTO session_funds (receipt_id, session_id, charge_id, amount, status, kind, subject_id, tutor_id, fee_percent)
+                VALUES (?, ?, ?, 50000, 'HELD', 'TOP_UP', ?, ?, 15)""").params(receipt, session, topUp, session, tutor).update();
+        jdbc.sql("INSERT INTO ledger_entries (from_state, to_state, amount, receipt_id, session_id, reason) VALUES ('EXTERNAL', 'HELD', 50000, ?, ?, 'TEST')")
+                .params(receipt, session).update();
+        new org.springframework.transaction.support.TransactionTemplate(context.getBean(org.springframework.transaction.PlatformTransactionManager.class))
+                .executeWithoutResult(t -> settlement.topUpConfirmed(topUp));
+        assertEquals(62500, back(session)); // 250.000 * 30 / 120
+        assertEquals(187500, count("SELECT sum(amount) FROM session_funds WHERE session_id = ? AND status = 'ELIGIBLE'", session));
+        assertEquals(0, owed("TO_TUTOR"));
+    }
+
+    /** Lumi paid the tutor by hand after one appeal and the next one goes against them: they give it back, in parts or not at all. */
+    @Test
+    void moneyPaidByHandIsAskedBackWhenTheNextAppealIsLost() throws Exception {
+        paidPlan();
+        says(session, 1, "REFUND", now);
+        says(session, 2, "LOCKED", now.plusSeconds(1));
+        shortBy(session, 3, 60, now.plusSeconds(2));
+        UUID admin = UUID.randomUUID();
+        String url = "/api/v1/payments/admin/recoveries/" + jdbc.sql("SELECT id FROM recoveries WHERE session_id = ?").param(session).query(UUID.class).single() + "/entries";
+        String entry = "{\"kind\":\"%s\",\"note\":\"x\"}";
+        call(post(url).contentType(MediaType.APPLICATION_JSON).content(entry.formatted("SETTLED")), admin, "ADMIN").andExpect(status().isOk());
+        says(session, 4, "LOCKED", now.plusSeconds(3));
+        says(session, 5, "REFUND", now.plusSeconds(4));
+        call(get("/api/v1/payments/tutor/income"), tutor, "TUTOR").andExpect(jsonPath("$.totals.owed").value(85000));
+        verify(notifier).send(org.mockito.ArgumentMatchers.eq(tutor), org.mockito.ArgumentMatchers.eq("PAYOUT_RECOVERY"), any(), any(), any(), any());
+        call(post(url).contentType(MediaType.APPLICATION_JSON).content(entry.formatted("SETTLED")), admin, "ADMIN").andExpect(status().isBadRequest());
+        call(post(url).contentType(MediaType.APPLICATION_JSON).content("{\"kind\":\"RECOVERED\",\"amount\":35000,\"note\":\"x\"}"), admin, "ADMIN").andExpect(status().isOk());
+        call(get("/api/v1/payments/tutor/income"), tutor, "TUTOR").andExpect(jsonPath("$.totals.owed").value(50000));
+        Books.check(jdbc);
+        call(post(url).contentType(MediaType.APPLICATION_JSON).content(entry.formatted("HARD_TO_RECOVER")), admin, "ADMIN").andExpect(status().isOk());
+        says(session, 6, "LOCKED", now.plusSeconds(5));
+        says(session, 7, "REFUND", now.plusSeconds(6)); // the same again: given up stays given up
+        assertEquals(1, count("SELECT count(*) FROM recoveries WHERE session_id = ? AND status = 'HARD_TO_RECOVER'", session));
+        Books.check(jdbc);
+        // The tutor wins in the end: 170.000đ less the 50.000đ they still have.
+        says(session, 8, "LOCKED", now.plusSeconds(7));
+        says(session, 9, "ACCEPTED", now.plusSeconds(8));
+        assertEquals(120000, count("SELECT amount - recovered FROM recoveries WHERE session_id = ? AND status = 'DUE'", session));
+        assertEquals(200000, back(session));
+    }
+
+    /** One part is refused while an admin orders the other one again: the webhook's part still waits afterwards. */
+    @Test
+    void aPartRefusedDuringTheNewOrderStillWaits() throws Exception {
+        paidPlan();
+        shortBy(session, 1, 30, now);
+        UUID first = refundOf(session);
+        says(session, 2, "LOCKED", now.plusSeconds(1));
+        shortBy(session, 3, 60, now.plusSeconds(2));
+        UUID second = jdbc.sql("SELECT id FROM refunds WHERE session_id = ? AND id <> ?").params(session, first).query(UUID.class).single();
+        refunds.answered(first, "REJECTED");
+        UUID receipt = jdbc.sql("SELECT receipt_id FROM session_funds WHERE session_id = ?").param(session).query(UUID.class).single();
+        // The notice is sent between adding up and marking: the webhook commits exactly there.
+        doAnswer(i -> { Thread t = new Thread(() -> refunds.answered(second, "REJECTED")); t.start(); t.join(); return null; })
+                .when(notifier).send(any(), org.mockito.ArgumentMatchers.eq("PAYMENT_REFUNDING"), any(), any(), any());
+        refunds.byHand(receipt, session, UUID.randomUUID(), "x");
+        assertEquals(1, count("SELECT count(*) FROM refunds WHERE id = ? AND status = 'FAILED' AND retried_by IS NULL", second));
+        assertEquals(1, count("SELECT count(*) FROM refunds WHERE id = ? AND retried_by IS NOT NULL", first));
+        Books.check(jdbc);
+    }
+
+    /** Data from before V16: two refused parts of the same amount and one new order. One of them still has to go back. */
+    @Test
+    void upgradeKeepsARefusedPartNobodyOrderedAgain() {
+        var settings = org.flywaydb.core.Flyway.configure().dataSource(context.getBean(javax.sql.DataSource.class)).schemas("upgrade").defaultSchema("upgrade")
+                .locations("classpath:db/migration");
+        settings.target("15").load().migrate();
+        UUID receipt = UUID.randomUUID();
+        jdbc.sql("INSERT INTO upgrade.receipts (id, provider, provider_txn, amount, paid_at, status) VALUES (?, 'PARTNER_MOCK', 'old', 200000, now(), 'REFUNDED')").param(receipt).update();
+        String refund = "INSERT INTO upgrade.refunds (id, receipt_id, session_id, amount, reason, status, note, partial, created_at) VALUES (?, ?, ?, 50000, ?, ?, '', true, now() + ? * interval '1 minute')";
+        UUID a = UUID.randomUUID(), b = UUID.randomUUID(), again = UUID.randomUUID();
+        jdbc.sql(refund).params(a, receipt, session, "SHORT", "FAILED", 1).update();
+        jdbc.sql(refund).params(b, receipt, session, "SHORT", "FAILED", 2).update();
+        jdbc.sql(refund).params(again, receipt, session, "MANUAL", "DONE", 3).update();
+        // And a pair where both were ordered again, the first order refused as well.
+        UUID c = UUID.randomUUID(), c1 = UUID.randomUUID(), c2 = UUID.randomUUID();
+        jdbc.sql(refund).params(c, receipt, other, "SHORT", "FAILED", 1).update();
+        jdbc.sql(refund).params(c1, receipt, other, "MANUAL", "FAILED", 2).update();
+        jdbc.sql(refund).params(c2, receipt, other, "MANUAL", "DONE", 3).update();
+        settings.target("latest").load().migrate();
+        assertEquals(List.of(b), jdbc.sql("SELECT id FROM upgrade.refunds WHERE partial AND status = 'FAILED' AND retried_by IS NULL").query(UUID.class).list());
+        assertEquals(1, count("SELECT count(*) FROM upgrade.refunds WHERE id = ? AND retried_by = ?", a, again));
+        assertEquals(1, count("SELECT count(*) FROM upgrade.refunds WHERE id = ? AND retried_by = ?", c1, c2));
     }
 
     /** Two payments for one session: rounded once over both, the newest gives first and is used up. */

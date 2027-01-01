@@ -153,7 +153,10 @@ function Recoveries() {
 const ENTRY: Record<RecoveryKind, string> = { RECOVERED: "Đã thu", HARD_TO_RECOVER: "Ghi khó thu hồi", SETTLED: "Đã trả gia sư" };
 
 function RecoveryItem({ view: { recovery: r, entries }, onDone }: { view: RecoveryView; onDone: () => Promise<void> }) {
-  const rest = r.amount - r.recovered;
+  // Paid by hand, then a new decision left the tutor less: the difference comes back.
+  const overpaid = r.direction === "TO_TUTOR" && r.recovered > r.amount;
+  const take = r.direction === "FROM_TUTOR" || overpaid;
+  const rest = Math.abs(r.amount - r.recovered);
   const [amount, setAmount] = useState(String(rest));
   const [note, setNote] = useState("");
   const { pending, error, run } = useAction();
@@ -165,10 +168,11 @@ function RecoveryItem({ view: { recovery: r, entries }, onDone }: { view: Recove
   return (
     <li className="grid gap-2 rounded-md border p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="font-medium">{r.direction === "FROM_TUTOR" ? "Thu lại từ gia sư" : "Trả bù cho gia sư"} {shortId(r.tutorId)}: {fmtMoney(r.amount)}{r.recovered > 0 && rest > 0 && `, còn ${fmtMoney(rest)}`}</span>
+        <span className="font-medium">{take ? "Thu lại từ gia sư" : "Trả bù cho gia sư"} {shortId(r.tutorId)}: {fmtMoney(overpaid ? rest : r.amount)}{!overpaid && r.recovered > 0 && rest > 0 && `, còn ${fmtMoney(rest)}`}</span>
         <StatusBadge value={RECOVERY_STATUS[r.status]} />
       </div>
       <p className="text-xs text-muted-foreground">Buổi <span className="font-mono">{shortId(r.sessionId)}</span> · {fmtDateTime(r.createdAt)}</p>
+      {overpaid && <p className="text-muted-foreground">Lumi đã trả bù {fmtMoney(r.recovered)}, kết luận mới chỉ còn {fmtMoney(r.amount)}.</p>}
       {r.appealWon && r.direction === "FROM_TUTOR" && r.status === "DUE" && <p className="text-warning">Gia sư đã thắng kháng nghị sau đó: không cần thu nữa. Ghi chú rồi bấm "Khó thu hồi, Lumi chịu" để kết thúc.</p>}
       {entries.length > 0 && (
         <ul className="grid gap-0.5 text-xs text-muted-foreground">
@@ -176,18 +180,18 @@ function RecoveryItem({ view: { recovery: r, entries }, onDone }: { view: Recove
         </ul>
       )}
       {r.status === "DUE" && (
-        <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); void add(r.direction === "FROM_TUTOR" ? (r.appealWon ? "HARD_TO_RECOVER" : "RECOVERED") : "SETTLED"); }}>
+        <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); void add(take ? (r.appealWon ? "HARD_TO_RECOVER" : "RECOVERED") : "SETTLED"); }}>
           <Textarea aria-label="Ghi chú xử lý" required maxLength={1000} placeholder="Đã liên hệ và nhận hoặc chuyển tiền thế nào" value={note} onChange={(e) => setNote(e.target.value)} />
           <ErrorBox error={error} />
           <div className="flex flex-wrap items-center gap-2">
             {/* After the tutor won the appeal nothing more is recovered: only closing it is left. */}
-            {r.direction === "FROM_TUTOR" && !r.appealWon && (
+            {take && !r.appealWon && (
               <Input aria-label="Số tiền đã thu" type="number" min={1} max={rest} step={1} required className="w-40" value={amount} onChange={(e) => setAmount(e.target.value)} />
             )}
             {!(r.direction === "FROM_TUTOR" && r.appealWon) && (
-              <Button size="sm" type="submit" disabled={pending || !note.trim()}>{r.direction === "FROM_TUTOR" ? "Ghi đã thu" : "Ghi đã trả"}</Button>
+              <Button size="sm" type="submit" disabled={pending || !note.trim()}>{take ? "Ghi đã thu" : "Ghi đã trả"}</Button>
             )}
-            {r.direction === "FROM_TUTOR" && <Button size="sm" type="button" variant="outline" disabled={pending || !note.trim()} onClick={() => add("HARD_TO_RECOVER")}>Khó thu hồi, Lumi chịu</Button>}
+            {take && <Button size="sm" type="button" variant="outline" disabled={pending || !note.trim()} onClick={() => add("HARD_TO_RECOVER")}>Khó thu hồi, Lumi chịu</Button>}
           </div>
         </form>
       )}

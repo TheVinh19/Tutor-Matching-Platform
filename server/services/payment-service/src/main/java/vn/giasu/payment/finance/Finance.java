@@ -57,7 +57,7 @@ public class Finance {
         return jdbc.sql("""
                 SELECT coalesce(sum(amount) FILTER (WHERE from_state = 'EXTERNAL' AND to_state <> 'RECEIVABLE'), 0) AS received,
                        coalesce(sum(amount) FILTER (WHERE to_state = 'REFUNDED'), 0) AS refunded,
-                       coalesce(sum(amount) FILTER (WHERE to_state = 'PAID_OUT'), 0) AS paid_out,
+                       coalesce(sum(CASE WHEN to_state = 'PAID_OUT' THEN amount ELSE -amount END) FILTER (WHERE 'PAID_OUT' IN (from_state, to_state)), 0) AS paid_out,
                        coalesce(sum(CASE WHEN to_state = 'FEE' THEN amount ELSE -amount END) FILTER (WHERE 'FEE' IN (from_state, to_state)), 0) AS fee,
                        coalesce(sum(amount) FILTER (WHERE from_state = 'EXTERNAL' AND to_state = 'RECEIVABLE'), 0) AS recovered
                 FROM ledger_entries WHERE at >= :from AND at < :to""").param("from", start(from)).param("to", start(to.plusDays(1))).query(Period.class).single();
