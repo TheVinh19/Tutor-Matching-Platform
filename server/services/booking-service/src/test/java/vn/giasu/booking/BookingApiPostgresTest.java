@@ -1814,6 +1814,31 @@ class BookingApiPostgresTest {
     }
 
     @Test
+    void daysListsWeekdaysWithRoomOnEveryWeekPerMode() throws Exception {
+        LocalDate first = Schedule.today().plusDays(1);
+        UUID tutor = UUID.randomUUID();
+        List<Integer> day = java.util.stream.IntStream.range(0, 5).mapToObj(i -> first.plusDays(i).getDayOfWeek().getValue()).toList();
+        window(tutor, day.get(0), "18:00", "20:00", "FLEX", first, null); // exactly one session
+        window(tutor, day.get(1), "18:00", "20:00", "ONLINE", first, null);
+        window(tutor, day.get(2), "18:00", "22:00", "FLEX", first, null);
+        session(tutor, first.plusDays(2).plusWeeks(1), "18:00", "HELD"); // one week of four leaves 21:00-22:00
+        window(tutor, day.get(3), "08:00", "22:00", "FLEX", first, first.plusDays(20)); // ends before the period does
+        window(tutor, day.get(4), "08:00", "13:00", "OFFLINE", first, null);
+        session(tutor, first.plusDays(4), "08:00", "CONFIRMED"); // 11:00-13:00 is left after the gap
+
+        String path = "/api/v1/bookings/internal/availability/days";
+        String json = "{\"tutorIds\":[%s],\"fromDate\":\"" + first + "\",\"weeks\":4}";
+        call(post(path), UUID.randomUUID(), "SERVICE", json.formatted("\"" + tutor + "\",\"" + UUID.randomUUID() + "\"")).andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(2)))
+                .andExpect(jsonPath("$[0].mode").value("ONLINE")).andExpect(jsonPath("$[0].days", org.hamcrest.Matchers.is(java.util.stream.Stream.of(day.get(0), day.get(1)).sorted().toList())))
+                .andExpect(jsonPath("$[1].mode").value("OFFLINE")).andExpect(jsonPath("$[1].days", org.hamcrest.Matchers.is(java.util.stream.Stream.of(day.get(0), day.get(4)).sorted().toList())));
+
+        call(post(path), UUID.randomUUID(), "LEARNER", json.formatted("\"" + tutor + "\"")).andExpect(status().isForbidden());
+        call(post(path), UUID.randomUUID(), "SERVICE", json.formatted("")).andExpect(status().isBadRequest());
+        call(post(path), UUID.randomUUID(), "SERVICE", json.formatted("\"" + tutor + "\"" + (",\"" + tutor + "\"").repeat(50))).andExpect(status().isBadRequest());
+    }
+
+    @Test
     void matchIsForServicesAndNeedsTutorsAndSessions() throws Exception {
         String path = "/api/v1/bookings/internal/availability/match";
         String json = "{\"tutorIds\":[%s],\"fromDate\":\"" + monday + "\",\"weeks\":4,\"slots\":[%s]}";

@@ -53,6 +53,10 @@ class AvailabilityController {
                         @NotEmpty @Size(max = 7) List<@Valid @NotNull WantedSlot> slots) {}
     /** The wanted sessions this tutor can teach in this mode on every week asked for. */
     record FreeSlots(UUID tutorId, Mode mode, List<WantedSlot> slots) {}
+    record DaysRequest(@NotEmpty @Size(max = 50) List<@NotNull UUID> tutorIds, @NotNull LocalDate fromDate, @NotNull @Min(1) @Max(26) Integer weeks) {}
+    /** Weekdays (1-7) in order; a tutor and mode with none has no entry. */
+    record FreeDays(UUID tutorId, Mode mode, List<Integer> days) {}
+    private record Open(UUID tutorId, Mode mode, List<Window> windows) {}
 
     private static final String SELECT = "SELECT id, tutor_id, day_of_week, start_time, end_time, mode, effective_from, effective_to FROM availability_slots";
 
@@ -192,22 +196,37 @@ class AvailabilityController {
      */
     @PostMapping("/api/v1/bookings/internal/availability/match")
     List<FreeSlots> match(@Valid @RequestBody MatchRequest r) {
-        LocalDate toDate = r.fromDate().plusWeeks(r.weeks());
-        Map<UUID, List<FreeTime.Busy>> busy = FreeTime.busy(jdbc, r.tutorIds(), r.fromDate().atStartOfDay(Schedule.ZONE).toOffsetDateTime(),
+        List<FreeSlots> result = new ArrayList<>();
+        for (Open o : open(r.tutorIds(), r.fromDate(), r.weeks())) {
+            List<WantedSlot> slots = r.slots().stream().filter(s -> o.windows().stream().anyMatch(w -> covers(w, s))).toList();
+            if (!slots.isEmpty()) result.add(new FreeSlots(o.tutorId(), o.mode(), slots));
+        }
+        return result;
+    }
+
+    /** For tutor cards: the weekdays with room for a weekly session every week of [fromDate, fromDate + weeks). Same rules as {@link #match}. */
+    @PostMapping("/api/v1/bookings/internal/availability/days")
+    List<FreeDays> days(@Valid @RequestBody DaysRequest r) {
+        return open(r.tutorIds(), r.fromDate(), r.weeks()).stream().filter(o -> !o.windows().isEmpty())
+                .map(o -> new FreeDays(o.tutorId(), o.mode(), o.windows().stream().map(Window::dayOfWeek).distinct().sorted().toList())).toList();
+    }
+
+    /** What each of these tutors can still teach in each mode on every week of the period. */
+    private List<Open> open(List<UUID> tutorIds, LocalDate fromDate, int weeks) {
+        LocalDate toDate = fromDate.plusWeeks(weeks);
+        Map<UUID, List<FreeTime.Busy>> busy = FreeTime.busy(jdbc, tutorIds, fromDate.atStartOfDay(Schedule.ZONE).toOffsetDateTime(),
                 toDate.atStartOfDay(Schedule.ZONE).toOffsetDateTime()).stream().collect(Collectors.groupingBy(FreeTime.Busy::tutorId));
         Map<UUID, List<Slot>> windows = jdbc.sql(SELECT + " " + """
                  WHERE tutor_id IN (:tutors) AND effective_from <= :from AND (effective_to IS NULL OR effective_to >= :last)""")
-                .param("tutors", r.tutorIds()).param("from", r.fromDate()).param("last", toDate.minusDays(1))
+                .param("tutors", tutorIds).param("from", fromDate).param("last", toDate.minusDays(1))
                 .query(Slot.class).list().stream().collect(Collectors.groupingBy(Slot::tutorId));
-        List<FreeSlots> result = new ArrayList<>();
+        List<Open> result = new ArrayList<>();
         windows.forEach((tutorId, own) -> {
             Map<Integer, List<int[]>> blocked = FreeTime.byWeekday(busy.getOrDefault(tutorId, List.of()), tutorId);
             for (Mode mode : List.of(Mode.ONLINE, Mode.OFFLINE)) {
-                List<Window> free = own.stream().filter(w -> w.mode() == Mode.FLEX || w.mode() == mode)
+                result.add(new Open(tutorId, mode, own.stream().filter(w -> w.mode() == Mode.FLEX || w.mode() == mode)
                         .flatMap(w -> FreeTime.remaining(w.dayOfWeek(), w.startTime(), w.endTime(), blocked.getOrDefault(w.dayOfWeek(), List.of())).stream())
-                        .toList();
-                List<WantedSlot> open = r.slots().stream().filter(s -> free.stream().anyMatch(w -> covers(w, s))).toList();
-                if (!open.isEmpty()) result.add(new FreeSlots(tutorId, mode, open));
+                        .toList()));
             }
         });
         return result;
