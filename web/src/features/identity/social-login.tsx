@@ -76,7 +76,7 @@ export function SocialLogin({ clientId, appId, creating, needsEmail, onAccount }
   }
 
   return (
-    <div className="grid gap-3">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
       {needsEmail && <Button type="button" variant="outline" disabled={!facebook} onClick={() => startFacebook(true)}>Cấp quyền email</Button>}
       {clientId ? <>
         <Script src="https://accounts.google.com/gsi/client" onReady={renderButton} onError={() => setNotice("Không tải được Google. Hãy tải lại trang, hoặc dùng email và mật khẩu.")} />
