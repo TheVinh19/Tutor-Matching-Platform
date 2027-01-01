@@ -11,6 +11,8 @@ import { authLink, bookingPath } from "@/features/identity/auth-flow";
 import { fmtKm, teachesAt } from "@/features/places/place";
 import { useReach } from "@/features/places/reach";
 import { useStudyPlace } from "@/features/places/study-place";
+import { backToList } from "@/features/tutors/list-return";
+import { parseSearch } from "@/features/tutors/search-params";
 import { api } from "@/lib/api";
 import { bookingKey } from "@/lib/keep";
 import type { Session } from "@/lib/session";
@@ -121,7 +123,10 @@ function BottomBar({ button, tuition, children }: { button: React.RefObject<HTML
 
 /** Mounted once per tutor and account (see the key on TutorDetail), and so is the draft. */
 function Book({ tutor, names, tuition, accountId }: { tutor: PublicTutor; names: Names; tuition: Tuition; accountId: string }) {
-  const [flow] = useState(() => requestFlow({ tutor, call: api, draftKey: bookingKey(accountId, tutor.accountId, "new") }));
+  const [flow] = useState(() => requestFlow({
+    tutor, call: api, draftKey: bookingKey(accountId, tutor.accountId, "new"),
+    looked: parseSearch(new URLSearchParams(backToList(tutor.accountId).split("?")[1])).filters,
+  }));
   // The button in the card, until the one in the bottom bar is used: the dialog gives the focus back to the one that opened it.
   const opener = useRef<HTMLButtonElement>(null);
   const card = useRef<HTMLButtonElement>(null);

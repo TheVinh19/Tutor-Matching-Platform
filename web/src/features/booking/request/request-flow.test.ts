@@ -18,13 +18,13 @@ const settle = () => new Promise((done) => setImmediate(done));
 
 type Call = { path: string; body?: unknown };
 /** free: the zones, or what answers each question about them. */
-function start({ tutor = TUTOR, renew, draftKey, day = TODAY, free = () => WIDE, post = () => ({ plan: { id: "p1" } }) }: {
-  tutor?: Parameters<typeof requestFlow>[0]["tutor"]; renew?: Renewal; draftKey?: string; day?: string; free?: (path: string) => Block[] | Promise<Block[]>; post?: () => unknown;
+function start({ tutor = TUTOR, renew, draftKey, looked, day = TODAY, free = () => WIDE, post = () => ({ plan: { id: "p1" } }) }: {
+  tutor?: Parameters<typeof requestFlow>[0]["tutor"]; renew?: Renewal; draftKey?: string; looked?: Parameters<typeof requestFlow>[0]["looked"]; day?: string; free?: (path: string) => Block[] | Promise<Block[]>; post?: () => unknown;
 } = {}) {
   const calls: Call[] = [];
   let today = day;
   const flow = requestFlow({
-    tutor, renew, draftKey, today: () => today,
+    tutor, renew, draftKey, looked, today: () => today,
     call: async <T>(path: string, init?: { method: string; body: unknown }) => {
       calls.push({ path, body: init?.body });
       return await (init ? post() : free(path)) as T;
@@ -67,6 +67,16 @@ test("step 1 needs a subject and a mode, and picks them only when there is one c
   only.open();
   only.next();
   assert.equal(only.state().step, 2);
+});
+
+test("what the tutor was found with is chosen already, and only when it settles one choice", () => {
+  const draft = (looked: Parameters<typeof requestFlow>[0]["looked"]) => start({ looked }).flow.state().draft;
+  const both = draft({ subjects: ["TOAN"], level: "THCS", mode: "OFFLINE" });
+  assert.deepEqual([both.subject, both.mode], [TUTOR.subjects[0], "OFFLINE"]);
+  assert.equal(draft({ subjects: ["VAN", "TOAN"], level: "THPT", mode: "" }).subject, TUTOR.subjects[1]);
+  for (const looked of [undefined, { subjects: [], level: "", mode: "" }, { subjects: ["TOAN"], level: "", mode: "" }, { subjects: ["VAN"], level: "THCS", mode: "" }]) {
+    assert.deepEqual([draft(looked).subject, draft(looked).mode], [null, null]);
+  }
 });
 
 test("step 2 needs a day from tomorrow and no more sessions than free days", async () => {
