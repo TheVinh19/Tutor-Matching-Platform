@@ -141,6 +141,8 @@ class HomeworkPostgresTest extends CourseworkPostgresTest {
         String file = file(tutor, "TUTOR");
         String template = read(as(post(CW + "/library/items"), "{\"id\":\"%s\",\"kind\":\"HOMEWORK\",\"title\":\"Mẫu\",\"content\":%s}".formatted(UUID.randomUUID(), content(file)))
                 .andExpect(status().isCreated()), "$.id");
+        as(get(CW + "/library/items/" + template + "/files"), null).andExpect(jsonPath("$[0].id").value(file)).andExpect(jsonPath("$[0].name").isNotEmpty());
+        call(get(CW + "/library/items/" + template + "/files"), UUID.randomUUID(), "TUTOR", null).andExpect(status().isNotFound());
         Course a = course(tutor);
         Course b = course(tutor);
         period(b, "HET_KY_CON_NGHIA_VU");

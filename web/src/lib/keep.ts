@@ -2,7 +2,7 @@
  * Work the server does not have yet, kept in the browser so a reload, a closed tab or a lost connection loses nothing. A key is
  * kind:account:id, so nobody sees the work of another account and signing out finds all of one's own.
  */
-const KINDS = ["draft-edits", "exam"];
+const KINDS = ["draft-edits", "exam", "homework"];
 
 /** An empty object removes the copy. False when the browser does not let the page store anything. */
 export function keep(key: string, entries: object): boolean {

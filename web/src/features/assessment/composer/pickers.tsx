@@ -30,19 +30,22 @@ function Choice({ id, note, checked, disabled, onChange, children }: {
 
 /** Questions of the shared bank and my own ones: chosen by hand or at random. */
 export function BankPicker({ open, onClose, ...rest }: {
-  open: boolean; onClose: () => void; draft: Draft; questions: DraftQuestion[]; topics: Topic[]; onAdd: DraftStore["copyFrom"]; onPick: DraftStore["pick"];
-}) {
+  open: boolean; onClose: () => void;
+} & BankProps) {
   return <Modal title="Lấy câu từ ngân hàng" open={open} onClose={onClose} wide><Bank onClose={onClose} {...rest} /></Modal>;
 }
-function Bank({ onClose, draft, questions, topics, onAdd, onPick }: {
-  onClose: () => void; draft: Draft; questions: DraftQuestion[]; topics: Topic[]; onAdd: DraftStore["copyFrom"]; onPick: DraftStore["pick"];
-}) {
+/** onPick: takes some at random; left out where that is not offered. */
+type BankProps = {
+  draft: Pick<Draft, "subjectCode" | "levelCode">; questions: Pick<DraftQuestion, "sourceQuestionId">[]; topics: Topic[]; onAdd: (ids: string[], questions: Question[]) => Promise<unknown>; onPick?: DraftStore["pick"];
+};
+function Bank({ onClose, draft, questions, topics, onAdd, onPick }: { onClose: () => void } & BankProps) {
   const [topic, setTopic] = useState("");
   const [difficulty, setDifficulty] = useState("");
   const [typed, setTyped] = useState("");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(0);
-  const [chosen, setChosen] = useState<string[]>([]);
+  const [picked, setPicked] = useState<Question[]>([]);
+  const chosen = picked.map((q) => q.id);
   const [count, setCount] = useState("10");
   const query = new URLSearchParams(Object.entries({ subject: draft.subjectCode, level: draft.levelCode, topicId: topic, difficulty, q: search, page: String(page), size: "10" }).filter(([, v]) => v));
   const { data, error } = useLoad<Page<Question>>(`/v1/assessments/questions/bank?${query}`);
@@ -68,7 +71,7 @@ function Bank({ onClose, draft, questions, topics, onAdd, onPick }: {
         <Field label="Từ trong câu hỏi" optional><Input value={typed} onChange={(e) => setTyped(e.target.value)} /></Field>
         <Button type="submit" variant="outline">Tìm</Button>
       </form>
-      <form className="flex flex-wrap items-center gap-2 rounded-lg bg-muted px-3 py-2" onSubmit={(e) => { e.preventDefault(); void run(() => onPick(Number(count), topic ? [topic] : [])); }}>
+      {onPick && <form className="flex flex-wrap items-center gap-2 rounded-lg bg-muted px-3 py-2" onSubmit={(e) => { e.preventDefault(); void run(() => onPick(Number(count), topic ? [topic] : [])); }}>
         <label className="flex items-center gap-2">
           Lấy ngẫu nhiên
           <Input type="number" required min={1} max={50} className="w-20 bg-white" value={count} onChange={(e) => setCount(e.target.value)} />
@@ -76,19 +79,19 @@ function Bank({ onClose, draft, questions, topics, onAdd, onPick }: {
         </label>
         <Button type="submit" variant="outline" disabled={add.pending}>Lấy {topic ? "từ chủ đề đang lọc" : "từ mọi chủ đề"}</Button>
         <span className="w-full text-xs text-muted-foreground">Khoảng 30% dễ, 50% trung bình, 20% khó. Không lấy câu đã có trong đề.</span>
-      </form>
+      </form>}
       <ErrorBox error={add.error ?? error} />
       <p role="status" className="text-muted-foreground">{data ? `${data.total} câu phù hợp` : "Đang tìm…"}</p>
       <ul className="grid gap-2">
         {data?.items.map((q) => (
-          <Choice key={q.id} id={q.id} checked={chosen.includes(q.id)} disabled={used.includes(q.id)} onChange={(id, on) => setChosen(toggle(chosen, id, on))}
+          <Choice key={q.id} id={q.id} checked={chosen.includes(q.id)} disabled={used.includes(q.id)} onChange={(_, on) => setPicked(on ? [...picked, q] : picked.filter((x) => x.id !== q.id))}
             note={`${q.topic} · ${DIFFICULTY_LABEL[q.difficulty]}${q.ownerTutorId ? " · Câu của tôi" : ""}${used.includes(q.id) ? " · Đã có trong đề" : ""}`}>
             <QuestionText q={{ ...q, options: LETTERS.map((l) => q[`option${l}`]) }} answers />
           </Choice>
         ))}
       </ul>
       <div className="sticky -bottom-1 flex flex-wrap items-center gap-2 border-t bg-white py-3">
-        <Button disabled={chosen.length === 0 || add.pending} onClick={() => void run(() => onAdd(chosen))}>Thêm {chosen.length > 0 && `${chosen.length} `}câu đã chọn</Button>
+        <Button disabled={chosen.length === 0 || add.pending} onClick={() => void run(() => onAdd(chosen, picked))}>Thêm {chosen.length > 0 && `${chosen.length} `}câu đã chọn</Button>
         {pages > 1 && (
           <span className="ml-auto flex items-center gap-2">
             <Button variant="outline" disabled={page === 0} onClick={() => setPage(page - 1)}>Trước</Button>

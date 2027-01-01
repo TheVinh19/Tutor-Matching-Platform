@@ -31,6 +31,7 @@ import { WeeklySessions, type Focus } from "@/features/booking/plan/weekly-sessi
 import { RenewButton } from "@/features/booking/request/renew-button";
 import { useCatalog } from "@/features/tutors/catalog";
 import { Gradebook } from "@/features/assessment/gradebook";
+import { ClassHomework } from "@/features/coursework/homework/homework-lists";
 import { ClassMaterials } from "@/features/coursework/materials/class-materials";
 import { PeriodIncome } from "@/features/payments/income-view";
 import { PaymentStatus, PayCard } from "@/features/payments/plan-payment";
@@ -199,6 +200,7 @@ function CourseTabs({ data, role, reload }: Part) {
         { id: "tong-quan", title: "Tổng quan", content: overview },
         { id: "lich", title: "Lịch và buổi học", content: schedule },
         { id: "tai-lieu", title: "Tài liệu", content: <ClassMaterials courseId={periods[0]?.planId ?? plan.id} planId={plan.id} sessions={sessions} role={role} name={data.partner ? personOf(data.partner, role) : "Lớp"} closed={closed} /> },
+        { id: "bai-tap", title: "Bài tập", content: <ClassHomework role={role} planId={plan.id} courseId={periods[0]?.planId ?? plan.id} closed={closed} /> },
         { id: "bai-kiem-tra", title: "Bài kiểm tra", content: exams },
         role === "TUTOR" ? { id: "hoc-phi", title: "Thu nhập", content: <PeriodIncome planId={plan.id} /> }
           : { id: "hoc-phi", title: "Học phí", content: <PaymentStatus planId={plan.id} within={data} /> },

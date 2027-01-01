@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { CHANNEL_LABEL, CLOSED_PLAN, MODE_LABEL, PARTY_LABEL, SESSION_STATUS, STARTED_PLAN } from "@/config/labels";
 import { Gradebook } from "@/features/assessment/gradebook";
 import { personOf } from "@/features/booking/courses";
+import { ClassHomework } from "@/features/coursework/homework/homework-lists";
 import { LearnerLessonCard } from "@/features/coursework/lessons/learner-lesson";
 import { LessonPlanCard } from "@/features/coursework/lessons/session-lesson";
 import { ClassMaterials } from "@/features/coursework/materials/class-materials";
@@ -123,6 +124,12 @@ function Lesson({ room: { session: s, marks, contacts }, plan, report, role, now
             <Card>
               <CardHeader><CardTitle><h2>Tài liệu của buổi</h2></CardTitle></CardHeader>
               <CardContent><ClassMaterials planId={s.planId} sessionId={s.id} role={role} name={plan.partner ? personOf(plan.partner, role) : "Lớp"} closed={CLOSED_PLAN.includes(plan.plan.status)} /></CardContent>
+            </Card>
+          )}
+          {plan && (
+            <Card>
+              <CardHeader><CardTitle><h2>Bài tập của buổi</h2></CardTitle></CardHeader>
+              <CardContent><ClassHomework planId={s.planId} sessionId={s.id} role={role} closed={CLOSED_PLAN.includes(plan.plan.status)} /></CardContent>
             </Card>
           )}
           {(active || marks.length > 0) && <Presence session={s} marks={marks} role={role} now={now} onChange={reload} />}

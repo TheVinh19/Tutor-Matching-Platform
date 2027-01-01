@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.JsonNode;
+import vn.giasu.assessment.files.Blobs.UsedFile;
 import vn.giasu.assessment.library.Folders.Folder;
 import vn.giasu.assessment.library.Library.Fields;
 import vn.giasu.assessment.library.Library.Filter;
@@ -72,6 +73,10 @@ class LibraryController {
 
     @GetMapping("/api/v1/coursework/library/items/{id}")
     Item get(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) { return library.item(id, caller(jwt)); }
+
+    /** The files the content of a template names; a file item has its own in version. */
+    @GetMapping("/api/v1/coursework/library/items/{id}/files")
+    List<UsedFile> files(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) { return library.files(id, caller(jwt)); }
 
     @PostMapping("/api/v1/coursework/library/items")
     @ResponseStatus(HttpStatus.CREATED)

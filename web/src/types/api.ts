@@ -784,3 +784,71 @@ export type SessionLesson = {
   sessionId: string; planId: string; startAt: string; minutes: number; sourceItemId: string | null; content: LessonPlan | null; revision: number; published: LearnerLesson | null;
   publishedAt: string | null; publishedIds: string[]; outdated: boolean; taught: string[]; materials: LessonMaterial[];
 };
+
+// ---- Homework ----
+
+/** note: of the person who attached it. purged: the content is gone, the name is all there is. */
+export type UsedFile = StoredFile & { note: string; purged: boolean };
+export type FileRef = { fileId: string; note?: string | null };
+export type AnswerMode = "TEXT" | "FILE" | "BOTH" | "CONFIRM";
+export type HomeworkGrading = "OVERALL" | "PER_QUESTION" | "COMMENT";
+/** correct: a letter. bankId: taken from that question of the bank, the server writes its text. */
+export type HomeworkQuestion = { id: string; type: "OPEN" | "MULTIPLE_CHOICE"; content: string; options: string[]; correct: string | null; explanation: string | null; points: number | null; bankId?: string | null };
+/** Either a file or a link. */
+export type HomeworkReference = { title: string; fileId: string | null; url: string | null };
+export type HomeworkContent = {
+  instructions: string; mode: AnswerMode; grading: HomeworkGrading; maxPoints: number | null; questions: HomeworkQuestion[]; files: FileRef[]; references: HomeworkReference[]; solution: string; solutionFiles: FileRef[];
+};
+/** What the learner gets. solution and the right answers are null until they are released. */
+export type LearnerContent = Omit<HomeworkContent, "files" | "solution" | "solutionFiles"> & { files: UsedFile[]; referenceFiles: UsedFile[]; solution: string | null; solutionFiles: UsedFile[] };
+export type DueMode = "NONE" | "FIXED" | "NEXT_SESSION";
+export type SolutionPolicy = "WITH_RESULT" | "AFTER_DUE" | "MANUAL";
+export type HomeworkStatus = "DRAFT" | "SCHEDULED" | "OPEN" | "CLOSED" | "ARCHIVED" | "CANCELLED";
+export type HomeworkProgress = "NOT_STARTED" | "IN_PROGRESS" | "SUBMITTED" | "GRADING" | "REDO" | "GRADED" | "DONE" | "CANCELLED";
+export type SubmissionState = "SUBMITTED" | "REPLACED" | "GRADING" | "REDO" | "RETURNED";
+export type Homework = {
+  id: string; planId: string; courseId: string; sessionId: string | null; tutorId: string; learnerId: string; sourceItemId: string | null; title: string; version: number; grading: HomeworkGrading;
+  maxPoints: number | null; answerMode: AnswerMode; maxSubmissions: number; dueMode: DueMode; dueSessionId: string | null; /** The lesson it is due at has no time at the moment. */ dueWaiting: boolean;
+  dueAt: string | null; remind: boolean; latePolicy: "REFUSE" | "ACCEPT"; lateUntil: string | null; solutionPolicy: SolutionPolicy; solutionReleasedAt: string | null; status: HomeworkStatus;
+  openAt: string | null; openedAt: string | null; closedAt: string | null; cancelledAt: string | null; replacesId: string | null; createdAt: string;
+};
+/** score: the official one. */
+export type TutorHomeworkRow = { homework: Homework; progress: HomeworkProgress; latestNo: number; latestAt: string | null; latestLate: boolean; score: number | null; redoDueAt: string | null; unread: number };
+export type LearnerHomeworkRow = {
+  id: string; planId: string; courseId: string; sessionId: string | null; title: string; status: HomeworkStatus; progress: HomeworkProgress; right: "NORMAL" | "REDO" | "NONE"; dueAt: string | null;
+  dueWaiting: boolean; lateUntil: string | null; acceptsLate: boolean; redoDueAt: string | null; latestNo: number; latestAt: string | null; latestLate: boolean; score: number | null; maxPoints: number | null;
+  openedAt: string; unread: number;
+};
+export type HomeworkRedo = { id: string; no: number; questionIds: string[]; notes: Record<string, string>; comment: string; dueAt: string | null; setAt: string };
+/** correction: it answered a request for corrections. */
+export type SubmissionLine = { no: number; versionNo: number; submittedAt: string; late: boolean; state: SubmissionState; returnedAt: string | null; correction: boolean; score: number | null; correctedAt: string | null };
+export type HomeworkNote = { version: number; note: string; createdAt: string };
+export type HomeworkFiles = { question: UsedFile[]; reference: UsedFile[]; solution: UsedFile[] };
+export type TutorHomework = {
+  homework: Homework; content: HomeworkContent; files: HomeworkFiles; progress: HomeworkProgress; canSubmit: boolean; /** The lesson it belongs to was cancelled. */ sessionStopped: boolean;
+  redo: HomeworkRedo | null; notes: HomeworkNote[]; events: { actorId: string | null; kind: string; detail: Record<string, unknown>; createdAt: string }[]; submissions: SubmissionLine[]; unread: number;
+};
+export type LearnerHomework = {
+  homework: LearnerHomeworkRow; version: number; maxSubmissions: number; attemptsLeft: number; content: LearnerContent; solutionShown: boolean; redo: HomeworkRedo | null; notes: HomeworkNote[];
+  submissions: SubmissionLine[];
+};
+/** revision 0: nothing saved yet. */
+export type HomeworkDraft = { revision: number; answers: Record<string, string>; text: string; files: UsedFile[]; savedAt: string | null };
+export type HomeworkMarks = { total: number | null; points: Record<string, number>; notes: Record<string, string>; comment: string };
+/** actorId null: the server marked it. reason: why an earlier result was corrected. */
+export type HomeworkResult = { no: number; score: number | null; marks: HomeworkMarks; actorId: string | null; reason: string | null; createdAt: string; files: UsedFile[] };
+type Handed = { no: number; versionNo: number; answers: Record<string, string>; text: string; submittedAt: string; late: boolean; state: SubmissionState; returnedAt: string | null; files: UsedFile[] };
+export type TutorSubmission = {
+  homework: Homework; submission: Handed & { id: string; autoMarks: { right: Record<string, boolean>; points: Record<string, number> } | null }; content: HomeworkContent; contentFiles: HomeworkFiles;
+  draft: { revision: number; marks: HomeworkMarks; files: UsedFile[]; savedAt: string } | null; results: HomeworkResult[]; redo: HomeworkRedo | null; latestNo: number;
+};
+/** right: which choices were right, once the solution is shown. */
+export type LearnerSubmission = Handed & { content: LearnerContent; right: Record<string, boolean> | null; results: HomeworkResult[]; redo: HomeworkRedo | null; latestNo: number };
+export type GradingRow = {
+  homeworkId: string; planId: string; learnerId: string; subjectCode: string; title: string; no: number; submittedAt: string; late: boolean; correction: boolean; state: SubmissionState; returnedAt: string | null;
+  score: number | null; maxPoints: number | null;
+};
+export type GradingQueue = { items: GradingRow[]; total: number };
+export type HomeworkComment = { id: string; submissionNo: number | null; authorId: string; body: string; createdAt: string };
+/** One class of a batch; code: why it was refused. */
+export type GiveResult = { planId: string; homeworkId: string | null; code: string | null; message: string | null };

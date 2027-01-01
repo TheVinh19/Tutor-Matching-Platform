@@ -21,6 +21,7 @@ import vn.giasu.assessment.files.Blobs;
 import vn.giasu.assessment.files.Blobs.FileRef;
 import vn.giasu.assessment.files.Blobs.StoredFile;
 import vn.giasu.assessment.files.Blobs.Use;
+import vn.giasu.assessment.files.Blobs.UsedFile;
 import vn.giasu.assessment.library.ItemContent.Checked;
 import vn.giasu.assessment.topics.Topics;
 import vn.giasu.common.web.ApiException;
@@ -69,6 +70,8 @@ public class Library {
     public Item item(UUID id, UUID tutor) {
         return jdbc.sql(SELECT + " WHERE i.id = ? AND i.tutor_id = ? AND i.purged_at IS NULL").params(id, tutor).query((rs, n) -> item(rs, true)).optional().orElseThrow(Library::notFound);
     }
+
+    List<UsedFile> files(UUID id, UUID tutor) { return blobs.list(Use.TEMPLATE, item(id, tutor).id()); }
 
     /** For giving it to a class: not from the bin. Keeps the item from being purged until the caller's transaction ends. */
     public Item forUse(UUID id, UUID tutor) {

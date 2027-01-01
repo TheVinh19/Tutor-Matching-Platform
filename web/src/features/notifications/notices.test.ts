@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ExamView, MyTicket, Notice, Plan, Session, SlotChange } from "@/types/api";
+import type { ExamView, GradingRow, LearnerHomeworkRow, MyTicket, Notice, Plan, Session, SlotChange } from "@/types/api";
 import { bucketOf, groupNotices, markRead, mergeNotices, readable, refreshNotices, withNames } from "./notices.ts";
 import { linkOf, liveTodos, reminderLinks, type Live } from "./todos.ts";
 
@@ -83,6 +83,16 @@ test("exams to do and essays to grade are on the to-do list", () => {
   const mine = [exam("later", "SCHEDULED"), exam("any", "OPEN"), exam("due", "OPEN", "2026-12-31T00:00:00Z"), exam("sent", "GRADING"), exam("missed", "MISSED")];
   assert.deepEqual(liveTodos({ ...none, exams: mine }, "LEARNER", NOW, () => "").map((t) => t.href), ["/learner/exams/due", "/learner/exams/any"]);
   assert.deepEqual(liveTodos({ ...none, exams: [exam("sent", "GRADING")] }, "TUTOR", NOW, () => "").map((t) => t.href), ["/tutor/exams/sent"]);
+});
+
+test("homework to do, to correct and to mark is on the to-do list", () => {
+  const none = { plans: [], sessions: [], changes: [], tickets: [] };
+  const work = (id: string, patch: object) => ({ id, title: id, right: "NORMAL", progress: "NOT_STARTED", dueAt: null, redoDueAt: null, dueWaiting: false, acceptsLate: false, ...patch }) as LearnerHomeworkRow;
+  const mine = [work("any", {}), work("sent", { progress: "SUBMITTED" }), work("over", { right: "NONE" }), work("redo", { right: "REDO", progress: "REDO", redoDueAt: "2026-12-31T00:00:00Z" })];
+  assert.deepEqual(liveTodos({ ...none, homework: mine }, "LEARNER", NOW, () => "").map((t) => `${t.label} ${t.href}`), ["Sửa bài /learner/homework/redo", "Làm bài /learner/homework/any"]);
+  const handed = [{ homeworkId: "h", no: 2, title: "Đạo hàm" } as GradingRow];
+  assert.deepEqual(liveTodos({ ...none, toGrade: handed }, "TUTOR", NOW, () => "").map((t) => t.href), ["/tutor/homework/h/submissions/2"]);
+  assert.equal(linkOf(notice("n", "HOMEWORK_RETURNED", "HOMEWORK", "h"), "LEARNER", NOW, null)?.href, "/learner/homework/h");
 });
 
 test("a notice asks to pay or answer only while that is still open", () => {

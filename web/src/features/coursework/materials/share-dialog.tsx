@@ -132,14 +132,14 @@ function ShareForm({ items, to, onClose, onDone, setDirty }: { items: Item[]; to
 }
 
 /** Lessons something can still be given to: those cancelled are left out, those taught stay. */
-export function LessonSelect({ planId, value, onChange, without }: { planId: string; value: string; onChange: (id: string) => void; without?: string }) {
+export function LessonSelect({ planId, value, onChange, without, optional }: { planId: string; value: string; onChange: (id: string) => void; without?: string; optional?: boolean }) {
   const plan = useLoad<PlanPage>(`/v1/bookings/plans/${planId}`);
   const now = useNow();
   if (plan.error) return <ErrorBox error={plan.error} onRetry={plan.reload} />;
   const sessions = (plan.data?.sessions ?? []).filter((s) => s.id !== without && !STOPPED.includes(s.status)).sort((a, b) => a.startAt.localeCompare(b.startAt));
   const option = (s: Session) => <option key={s.id} value={s.id}>{dayText(s.startAt)}, {fmtClock(s.startAt)}</option>;
   return (
-    <Field label="Buổi học">
+    <Field label="Buổi học" optional={optional}>
       <NativeSelect value={value} disabled={!plan.data} onChange={(e) => onChange(e.target.value)}>
         <option value="">{plan.data ? "Chọn buổi" : "Đang tải…"}</option>
         <optgroup label="Sắp tới">{sessions.filter((s) => Date.parse(s.endAt) > now).map(option)}</optgroup>

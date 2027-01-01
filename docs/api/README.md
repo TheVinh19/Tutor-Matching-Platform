@@ -449,6 +449,7 @@ Kho học liệu, tài liệu của lớp và giáo án, do assessment-service g
 | GET | `/api/v1/coursework/library?folder&kind&q&subject&level&tag&starred&trash&sort&page` | TUTOR | `{items,total}`, 40 mục mỗi trang. `folder`: id hoặc `top`; `sort`: `updated\|name\|size` |
 | POST | `/api/v1/coursework/library/items` | TUTOR | `{id,kind: DOC\|LINK\|LESSON\|HOMEWORK,folderId?,title,description?,source?,subjectCode?,levelCode?,topicId?,tags?,inLibrary?,fileId?,url?,content?}`; `id` do web tạo, gửi lại không tạo bản thứ hai |
 | GET, PATCH, DELETE | `/api/v1/coursework/library/items/{id}` | TUTOR của mục | PATCH cần `revision` (`409 ITEM_CHANGED`); trường không gửi thì giữ nguyên. DELETE đưa vào thùng rác 30 ngày |
+| GET | `/api/v1/coursework/library/items/{id}/files` | TUTOR của mục | tên các tệp mà nội dung mẫu nhắc tới |
 | POST | `/api/v1/coursework/library/items/{id}/move` | TUTOR của mục | `{folderId\|null}` |
 | POST | `/api/v1/coursework/library/items/{id}/versions` | TUTOR của mục | `{fileId}` hoặc `{url}`: bản mới; lớp đang dùng giữ bản cũ |
 | POST | `/api/v1/coursework/library/items/{id}/copy` | TUTOR của mục | `{id}` của bản sao |

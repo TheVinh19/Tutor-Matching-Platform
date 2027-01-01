@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
-  Bell, CalendarClock, CalendarDays, CalendarX, CheckCheck, ChevronDown, ClipboardList, FolderOpen, GraduationCap, LifeBuoy, MapPin, ReceiptText, Repeat, Scale, UserRound, Video, type LucideIcon,
+  Bell, CalendarClock, CalendarDays, CalendarX, CheckCheck, ChevronDown, ClipboardList, FolderOpen, NotebookPen, GraduationCap, LifeBuoy, MapPin, ReceiptText, Repeat, Scale, UserRound, Video, type LucideIcon,
 } from "lucide-react";
 import { Empty, ErrorBox, PageTitle, Skeleton, TabBar, useAction } from "@/components/common";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -35,6 +35,7 @@ function iconOf(n: Notice): LucideIcon {
     case "SESSION": return CalendarDays;
     case "EXAM": return ClipboardList;
     case "MATERIAL": return FolderOpen;
+    case "HOMEWORK": return NotebookPen;
     case "TICKET": return LifeBuoy;
     case "CASE": return Scale;
     case "PROFILE": return UserRound;

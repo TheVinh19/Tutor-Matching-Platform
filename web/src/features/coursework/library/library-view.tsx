@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useDeferredValue, useState } from "react";
-import { BookOpenText, CopyPlus, FilePlus2, FileText, Folder, FolderInput, FolderPlus, Image as Picture, Link2, NotebookPen, Pencil, RotateCcw, Share2, Star, Trash2, Upload, type LucideIcon } from "lucide-react";
+import { BookOpenText, CopyPlus, FilePlus2, FileText, Folder, FolderInput, FolderPlus, Image as Picture, Link2, NotebookPen, Pencil, RotateCcw, Send, Share2, Star, Trash2, Upload, type LucideIcon } from "lucide-react";
 import { Empty, ErrorBox, Loading, NativeSelect, PageTitle, TabBar, useAction } from "@/components/common";
 import { RowMenu } from "@/components/row-menu";
 import { useToast } from "@/components/toast";
@@ -25,7 +25,7 @@ import { FolderDialog, ItemDialog, MoveDialog, PurgeDialog, TrashDialog, UploadD
 const PAGE = 40;
 const isUuid = (v: string) => /^[0-9a-f-]{36}$/.test(v);
 const TABS = [["kho", "Trong kho"], ["thung-rac", "Thùng rác"]] as const;
-const KINDS = ["DOC", "LINK", "LESSON"] as const;
+const KINDS = ["DOC", "LINK", "LESSON", "HOMEWORK"] as const;
 const SORTS = [["updated", "Mới sửa"], ["name", "Tên A–Z"], ["size", "Dung lượng"]] as const;
 
 export const iconOf = (i: { kind: ItemKind; version?: LibraryItem["version"] }): LucideIcon =>
@@ -38,7 +38,7 @@ export function LibraryView() {
   const changed = () => setSaved((n) => n + 1);
   return (
     <>
-      <PageTitle title="Kho học liệu" description="Tài liệu, liên kết và giáo án của riêng bạn. Học sinh chỉ thấy phần bạn chia sẻ vào lớp."><StorageBar key={saved} /></PageTitle>
+      <PageTitle title="Kho học liệu" description="Tài liệu, liên kết, giáo án và bài tập mẫu của riêng bạn. Học sinh chỉ thấy phần bạn chia sẻ vào lớp."><StorageBar key={saved} /></PageTitle>
       <TabBar tabs={TABS} value={tab} onChange={setTab} />
       {tab === "kho" ? <Shelf onSaved={changed} /> : <Bin onSaved={changed} />}
     </>
@@ -104,6 +104,7 @@ function Shelf({ onSaved }: { onSaved: () => void }) {
         <Button onClick={() => setDialog({ what: "upload" })}><Upload aria-hidden /> Tải tệp lên</Button>
         <Button variant="outline" onClick={() => setDialog({ what: "link" })}><Link2 aria-hidden /> Thêm liên kết</Button>
         <Button variant="outline" disabled={act.pending} onClick={() => void newLesson()}><BookOpenText aria-hidden /> Soạn giáo án</Button>
+        <Button variant="outline" onClick={() => router.push(`/tutor/library/homework/new${inFolder ? `?thu-muc=${inFolder}` : ""}`)}><NotebookPen aria-hidden /> Soạn bài tập</Button>
         <Button variant="outline" onClick={() => setDialog({ what: "folder" })}><FolderPlus aria-hidden /> Thư mục mới</Button>
       </div>
       <div className="flex flex-wrap gap-2">
@@ -154,7 +155,7 @@ function Shelf({ onSaved }: { onSaved: () => void }) {
               <li key={i.id} className="flex items-center gap-1 bg-white pr-1 pl-3">
                 {i.kind === "LINK" ? <a href={i.version!.url!} target="_blank" rel="noopener noreferrer" className={open}>{name}</a>
                   : i.kind === "DOC" ? <button type="button" className={open} onClick={() => setViewing(files.findIndex((f) => f.file.id === i.version?.file?.id))}>{name}</button>
-                    : <Link href={`/tutor/library/lessons/${i.id}`} className={open}>{name}</Link>}
+                    : <Link href={`/tutor/library/${i.kind === "HOMEWORK" ? "homework" : "lessons"}/${i.id}`} className={open}>{name}</Link>}
                 <button type="button" aria-pressed={i.starred} aria-label={`Dấu sao cho ${i.title}`} className="flex size-9 shrink-0 items-center justify-center rounded-lg hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                   onClick={() => void act.run(async () => { await api(`/v1/coursework/library/items/${i.id}`, { method: "PATCH", body: { revision: i.revision, starred: !i.starred } }); await items.reload(); })}>
                   <Star className={cn("size-4", i.starred ? "fill-highlight text-highlight" : "text-muted-foreground")} aria-hidden />
@@ -162,6 +163,7 @@ function Shelf({ onSaved }: { onSaved: () => void }) {
                 <RowMenu label={i.title} actions={[
                   i.version && { label: "Chia sẻ vào lớp", icon: Share2, run: () => setDialog({ what: "share", item: i }) },
                   i.version && { label: "Soạn giáo án từ mục này", icon: BookOpenText, run: () => void newLesson(i) },
+                  i.kind === "HOMEWORK" && { label: "Giao cho lớp", icon: Send, run: () => router.push(`/tutor/homework/new?mau=${i.id}`) },
                   { label: "Sửa thông tin", icon: Pencil, run: () => setDialog({ what: "edit", item: i }) },
                   i.kind === "DOC" && { label: "Đăng bản mới", icon: FilePlus2, run: () => setDialog({ what: "version", item: i }) },
                   { label: "Chuyển thư mục", icon: FolderInput, run: () => setDialog({ what: "move", item: i }) },

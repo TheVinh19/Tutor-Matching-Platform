@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import type { LessonActivity, LessonMaterial, LessonPlan, LibraryItem } from "@/types/api";
 import { hostOf } from "../files/files";
 import { Viewer } from "../files/viewer";
+import { HomeworkSlot } from "./homework-slot";
 import { ItemPicker } from "../library/item-picker";
 import { moved, newActivity, timeText, totalMinutes } from "./lesson-rules";
 
@@ -29,9 +30,9 @@ export function useMaterials(ids: string[], known: LessonMaterial[]) {
   return { all, add: (items: LibraryItem[]) => setFound((f) => ({ ...f, ...Object.fromEntries(items.map((i) => [i.id, materialOf(i)])) })) };
 }
 
-/** The whole plan as a form. minutes: how long the lesson is. homework: its own picker, left out where there is none. */
-export function LessonEditor({ value, onChange, minutes, known = [], taught, onTaught, homework }: {
-  value: LessonPlan; onChange: (plan: LessonPlan) => void; minutes: number; known?: LessonMaterial[]; taught?: string[]; onTaught?: (ids: string[]) => void; homework?: React.ReactNode;
+/** The whole plan as a form. minutes: how long the lesson is. give: where the homework of this lesson is given from. */
+export function LessonEditor({ value, onChange, minutes, known = [], taught, onTaught, give }: {
+  value: LessonPlan; onChange: (plan: LessonPlan) => void; minutes: number; known?: LessonMaterial[]; taught?: string[]; onTaught?: (ids: string[]) => void; give?: (itemId: string) => string;
 }) {
   const set = (patch: Partial<LessonPlan>) => onChange({ ...value, ...patch });
   const activity = (id: string, patch: Partial<LessonActivity>) => set({ activities: value.activities.map((a) => (a.id === id ? { ...a, ...patch } : a)) });
@@ -112,7 +113,7 @@ export function LessonEditor({ value, onChange, minutes, known = [], taught, onT
           <Words label="Ghi chú riêng" max={4000} value={value.privateNotes} onChange={(privateNotes) => set({ privateNotes })} />
         </div>
       </details>
-      {homework}
+      <HomeworkSlot value={value.homeworkItemId} onChange={(homeworkItemId) => set({ homeworkItemId })} give={give} />
 
       <ItemPicker key={picking ?? "none"} title={picking ? "Gắn tài liệu vào hoạt động" : "Đính kèm tài liệu"} kinds={["DOC", "LINK"]} open={picking !== null} onClose={() => setPicking(null)}
         onPick={(items) => {

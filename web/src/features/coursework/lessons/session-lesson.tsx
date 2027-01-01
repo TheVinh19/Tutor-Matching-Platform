@@ -118,7 +118,7 @@ function Editor({ lesson: l, reload, say, onTemplate }: { lesson: SessionLesson;
         {l.published && <Button size="sm" variant="ghost" disabled={pending} onClick={() => void run(async () => { await api(`${base}/unpublish`, { method: "POST" }); await reload(); say("Học sinh không còn thấy nội dung buổi học"); })}>Thu hồi công bố</Button>}
       </div>
       {/* What is typed while it is being saved would be lost when the answer comes. */}
-      <fieldset disabled={pending} className="contents"><LessonEditor value={form.plan} minutes={l.minutes} known={l.materials} onChange={(plan) => setForm({ plan })} taught={saved ? l.taught : undefined}
+      <fieldset disabled={pending} className="contents"><LessonEditor value={form.plan} minutes={l.minutes} known={l.materials} onChange={(plan) => setForm({ plan })} taught={saved ? l.taught : undefined} give={(itemId) => `/tutor/homework/new?mau=${itemId}&lop=${l.planId}&buoi=${l.sessionId}`}
         onTaught={(activityIds) => void run(async () => { await api(`${base}/taught`, { method: "POST", body: { activityIds } }); await reload(); })} /></fieldset>
       <SaveBar dirty={dirty} wrong={planError(form.plan)} pending={pending} error={dialog ? null : error}
         onSave={() => void run(async () => { const plan = cleaned(form.plan); await api(base, { method: "PUT", body: { revision: l.revision, content: plan } }); setForm({ plan }); await reload(); say("Đã lưu giáo án"); })}>
