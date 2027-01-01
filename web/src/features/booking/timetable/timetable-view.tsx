@@ -15,7 +15,8 @@ import { useLoad } from "@/hooks/use-load";
 import { useNow } from "@/hooks/use-now";
 import { useOnReturn } from "@/hooks/use-on-return";
 import { addDays, dayOf, dayText } from "@/lib/week";
-import type { PlanCard, Session, SessionMove, Slot, SlotChange } from "@/types/api";
+import { TrialStrip } from "@/features/trials/trial-list";
+import type { PlanCard, Session, SessionMove, Slot, SlotChange, TravelLeg } from "@/types/api";
 import { DayList } from "./day-list";
 import { daysOfWeek, fitsFilter, openOn, weekTitle, type TimetableFilter } from "./layout";
 import type { About } from "./session-block";
@@ -33,7 +34,7 @@ const DATE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const WIDE = "(min-width: 1024px)";
 const useWide = () => useSyncExternalStore((tick) => { const m = matchMedia(WIDE); m.addEventListener("change", tick); return () => m.removeEventListener("change", tick); }, () => matchMedia(WIDE).matches, () => true);
 
-/** /learner/schedule, /tutor/schedule. ?xem=tuan|ngay|danh-sach, a week from 1024px and a day below it; ?ngay= the date to show, else today. */
+/** /learner/schedule, /tutor/schedule. ?xem=tuan|ngay|danh-sach, a week from 1024px and a day below it; ?ngay= the date to show, else today; ?buoi= the session to open there. */
 export function TimetableView({ role }: { role: Role }) {
   const params = useSearchParams();
   const wide = useWide();
@@ -109,7 +110,8 @@ function Calendar({ role, view, day, today, now, plans, fits, filtered, aboutOf,
   const changes = useLoad<SlotChange[]>("/v1/bookings/slot-changes/me");
   const [showOpen, setShowOpen] = useState(false);
   const open = useLoad<Slot[]>(showOpen ? "/v1/bookings/availability/me" : null);
-  const [chosen, setChosen] = useState<string | null>(null);
+  const [chosen, setChosen] = useState(useSearchParams().get("buoi"));
+  const travel = useLoad<TravelLeg[]>(role === "TUTOR" ? `/v1/bookings/travel/me?from=${days[0]}&to=${days[6]}` : null); // failing only leaves the warning out
 
   useOnReturn(() => { void reload(); void moves.reload(); void changes.reload(); });
 
@@ -120,7 +122,7 @@ function Calendar({ role, view, day, today, now, plans, fits, filtered, aboutOf,
   const session = inWeek.find((s) => s.id === chosen) ?? null;
   const next = plans?.flatMap((p) => p.nextSession ?? []).sort((a, b) => a.startAt.localeCompare(b.startAt))[0];
   const failed = error ?? moves.error ?? changes.error ?? open.error;
-  const reloadAll = () => { void reload(); void moves.reload(); void changes.reload(); void open.reload(); };
+  const reloadAll = () => { void reload(); void moves.reload(); void changes.reload(); void open.reload(); void travel.reload(); };
   const shared = { days, sessions: shown, now, about, onOpen: (s: Session) => setChosen(s.id) };
 
   return (
@@ -141,6 +143,7 @@ function Calendar({ role, view, day, today, now, plans, fits, filtered, aboutOf,
       </div>
       {showOpen && view === "tuan" && <p className="text-sm text-muted-foreground">Ô viền xanh nét đứt là giờ bạn mở nhận lớp. <Link href="/tutor/availability" className="font-medium text-primary hover:underline">Sửa lịch rảnh</Link></p>}
       {failed && <ErrorBox error={failed} onRetry={reloadAll} />}
+      <TrialStrip role={role} days={days} />
       {!data ? !error && <div role="status"><span className="sr-only">Đang tải thời khóa biểu…</span><Skeleton className="h-96" /></div> : (
         <>
           {!loading && !shown.length && (
@@ -153,7 +156,7 @@ function Calendar({ role, view, day, today, now, plans, fits, filtered, aboutOf,
             : <DayList {...shared} day={day} onDay={(ngay) => onGo({ ngay })} />}
         </>
       )}
-      <SessionPanel session={session} plan={session ? planOf(session) : undefined} about={session && about(session)} role={role} now={now} moves={moves.data ?? []} changes={changes.data ?? []}
+      <SessionPanel session={session} plan={session ? planOf(session) : undefined} about={session && about(session)} role={role} now={now} moves={moves.data ?? []} changes={changes.data ?? []} legs={travel.data ?? []}
         onChange={() => { reloadAll(); onChanged(); }} onClose={() => setChosen(null)} />
     </div>
   );

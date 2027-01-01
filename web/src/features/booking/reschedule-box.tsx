@@ -9,6 +9,7 @@ import { mondayOf, weekLimits } from "@/lib/week";
 import { AddWindow } from "@/components/add-window";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtDate } from "@/lib/api";
+import { TravelNote, useTravel } from "@/features/booking/plan/travel";
 import type { Session, WeekWindow } from "@/types/api";
 
 function WeekNav({ week, prevDisabled, nextDisabled, onGo }: { week: string; prevDisabled: boolean; nextDisabled?: boolean; onGo: (days: number) => void }) {
@@ -25,13 +26,15 @@ function WeekNav({ week, prevDisabled, nextDisabled, onGo }: { week: string; pre
  * One Monday-Sunday week of slots the caller may pick for the session (the server drops past and blocked time).
  * Learner: the tutor's free time. Tutor: inside the learner's offer, limited to its date range.
  */
-function PickWeek({ session: s, minDate, maxDate, onDone }: { session: Session; minDate: string; maxDate?: string; onDone: () => void }) {
+function PickWeek({ session: s, tutor, minDate, maxDate, onDone }: { session: Session; tutor?: boolean; minDate: string; maxDate?: string; onDone: () => void }) {
   const [week, setWeek] = useState(mondayOf(minDate));
   const [picked, setPicked] = useState<Block | null>(null);
   const { data } = useLoad<WeekWindow[]>(`/v1/bookings/sessions/${s.id}/reschedule/free?fromDate=${week}`);
   const { pending, error, run } = useAction();
   const free = data?.map(norm) ?? [];
   const date = picked && addDays(week, picked.dayOfWeek - 1);
+  const startAt = picked && `${date}T${picked.startTime}:00+07:00`;
+  const travel = useTravel(tutor && startAt ? `/v1/bookings/sessions/${s.id}/travel?startAt=${encodeURIComponent(startAt)}` : null);
   const go = (days: number) => { setWeek(addDays(week, days)); setPicked(null); };
 
   /** A 2h session at the clicked time, pulled up if it would run past the end of the free stretch. */
@@ -49,9 +52,10 @@ function PickWeek({ session: s, minDate, maxDate, onDone }: { session: Session; 
         <TimeGrid label="Ca có thể chọn" zones={free} {...weekLimits(week, maxDate)} blocks={picked ? [picked] : []} place={place} onPlace={setPicked}
           onBlockClick={() => setPicked(null)} blockHint="bấm để bỏ" />
       )}
+      <TravelNote legs={travel} />
       <ErrorBox error={error} />
       <Button size="sm" className="w-fit" disabled={!picked || pending} onClick={() => run(async () => {
-        await api(`/v1/bookings/sessions/${s.id}/reschedule`, { method: "POST", body: { startAt: `${date}T${picked!.startTime}:00+07:00` } });
+        await api(`/v1/bookings/sessions/${s.id}/reschedule`, { method: "POST", body: { startAt } });
         onDone();
       })}>
         {picked ? `Dời sang ${DAY_LABEL[picked.dayOfWeek]} ${fmtDate(date)}, ${picked.startTime}–${picked.endTime}` : "Chọn 1 ca trên lịch"}
@@ -106,7 +110,7 @@ export function RescheduleBox({ session: s, role, maxDate, onDone }: { session: 
     return (
       <div className="grid gap-2 rounded-md bg-muted/40 p-2">
         <p className="text-sm">Học viên gửi lịch có thể học từ <b>{fmtDate(s.offerFrom)}</b> đến <b>{fmtDate(s.offerTo)}</b>. Chọn 1 ca để dời buổi:</p>
-        <PickWeek session={s} minDate={s.offerFrom > today ? s.offerFrom : today} maxDate={s.offerTo} onDone={onDone} />
+        <PickWeek tutor session={s} minDate={s.offerFrom > today ? s.offerFrom : today} maxDate={s.offerTo} onDone={onDone} />
         <ErrorBox error={error} />
         <ReasonAction label="Không sắp xếp được" placeholder="Lý do (học viên sẽ gửi lại lịch khác)"
           onSubmit={(reason) => run(async () => { await api(`/v1/bookings/sessions/${s.id}/reschedule/decline`, { method: "POST", body: { reason } }); onDone(); })} />

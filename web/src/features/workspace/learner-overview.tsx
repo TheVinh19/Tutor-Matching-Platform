@@ -12,6 +12,7 @@ import { useLoad } from "@/hooks/use-load";
 import { cn } from "@/lib/utils";
 import { longDayText } from "@/lib/week";
 import type { Session, SessionMove } from "@/types/api";
+import { OpenTrials } from "@/features/trials/trial-list";
 import { Courses, Today, Todos, Waiting } from "./overview-parts";
 import { sessionsToday } from "./today";
 
@@ -51,6 +52,7 @@ export function LearnerOverview() {
                 {more && <Today sessions={today} base="/learner" empty="" {...shared} />}
               </div>
             )}
+            <OpenTrials role="LEARNER" />
             <Todos todos={todos ?? []} now={now} base="/learner" className="max-lg:order-first" />
             <Courses courses={courses} role="LEARNER" now={now} base="/learner" />
           </>

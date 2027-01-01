@@ -53,7 +53,7 @@ export function refreshNotices(list: readonly Notice[], page: readonly Notice[],
 function subjectOf(n: Notice): string | null {
   if (!n.refId || !n.refType || /^(PAYMENT|REFUND|PAYOUT)_/.test(n.type)) return null;
   if (n.refType === "PLAN") return n.type.startsWith("SLOT_CHANGE_") ? `SLOT:${n.refId}` : n.type.startsWith("PLACE_CHANGE_") ? `PLACE:${n.refId}` : n.type === "PLAN_RENEWAL_REMINDER" ? `RENEWAL:${n.refId}` : `PLAN:${n.refId}`;
-  return ["SESSION", "TICKET", "CASE", "EXAM", "PROGRESS"].includes(n.refType) ? `${n.refType}:${n.refId}` : null;
+  return ["SESSION", "TRIAL", "TICKET", "CASE", "EXAM", "PROGRESS"].includes(n.refType) ? `${n.refType}:${n.refId}` : null;
 }
 /** A plan has one open change of its weekly times or its place at a time: these end it, so an older notice is about it and a newer one is not. */
 const CHANGE_OVER = ["SLOT_CHANGE_ACCEPTED", "SLOT_CHANGE_DECLINED", "SLOT_CHANGE_EXPIRED", "SLOT_CHANGE_CANCELLED", "SLOT_CHANGE_FAILED",

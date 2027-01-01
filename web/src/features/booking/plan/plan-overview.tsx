@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useState } from "react";
 import { CalendarCheck, TriangleAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -13,7 +14,7 @@ import { dayOf, longDayText } from "@/lib/week";
 import type { Obligation, PlanDetail, Session, SessionMove, SlotChange } from "@/types/api";
 import { OpenPlaceChange } from "./place-change";
 import { movedFrom } from "./schedule";
-import { SessionActions } from "./session-actions";
+import { SessionActions, sessionPath } from "./session-actions";
 import { PlaceIcon, SessionPlace } from "./session-place";
 import { nextSession, opensText, progressOf, todoOf, whenText, type Progress, type Role, type Todo } from "./session-state";
 import { askedByMe, OpenSlotChange } from "./slot-change";
@@ -65,11 +66,12 @@ export function NextSessionCard({ sessions, role, now, moves = [], changes, name
                 {movedFrom([s], moves).size > 0 && <Badge variant="outline">Đã đổi lịch</Badge>}
               </p>
               {left > 0 && dayOf(s.startAt) === dayOf(new Date(now).toISOString()) && <p className="text-sm text-muted-foreground">Bắt đầu sau {fmtShift(left)}</p>}
-              {s.mode === "ONLINE" && !s.meetLink && <p className="text-sm text-warning">{role === "TUTOR" ? "Chưa có link học. Thêm link trong menu của buổi." : "Gia sư chưa thêm link học."}</p>}
+              {s.mode === "ONLINE" && !s.meetLink && <p className="text-sm text-warning">{role === "TUTOR" ? "Chưa có link học. Mở buổi học để thêm link." : "Gia sư chưa thêm link học."}</p>}
               {s.mode === "OFFLINE" && <div className="flex gap-2 text-sm"><PlaceIcon /><SessionPlace session={s} /></div>}
               {opens && <p className="text-sm text-muted-foreground">{opens}</p>}
             </div>
             <SessionActions session={s} role={role} now={now} moves={moves} changes={changes} onChange={onChange} />
+            <Link href={sessionPath(s.id, role)} className="max-md:tap w-fit text-sm font-medium text-primary hover:underline">Mở buổi học</Link>
           </>
         )}
       </CardContent>

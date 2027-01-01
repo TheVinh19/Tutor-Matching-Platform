@@ -6,7 +6,7 @@ import { useLoad } from "@/hooks/use-load";
 import type { PlanDetail, Session, StudyPlace } from "@/types/api";
 
 /** A place of a period as this person may see it: the whole address, or only the ward and how far it is. */
-export function PlaceText({ place: { address, ward, province, km } }: { place: StudyPlace }) {
+export function PlaceText({ place: { address, ward, province, km } }: { place: Pick<StudyPlace, "address" | "ward" | "province" | "km"> }) {
   return (
     <div className="grid gap-1">
       <p className="wrap-anywhere">{address ? placeName(address) : `${ward}, ${province}`}</p>

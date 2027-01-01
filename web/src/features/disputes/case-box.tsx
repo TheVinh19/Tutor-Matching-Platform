@@ -12,7 +12,7 @@ import { PlaceText } from "@/features/booking/plan/session-place";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtClock, fmtDate, fmtDateTime, upload } from "@/lib/api";
 import { outcomeEffect } from "./outcome-effect";
-import type { CaseDetail, CaseInfo, CaseOutcome, Channel, SessionReports } from "@/types/api";
+import type { CaseDetail, CaseInfo, CaseOutcome, Channel, SessionContact, SessionReports, SessionRoom } from "@/types/api";
 import { useNow } from "@/hooks/use-now";
 
 /** Booking writes proposals as "TUTOR_FAULT: reason"; show the outcome label instead of the code. */
@@ -100,6 +100,7 @@ export function CaseBox({ path, viewer, onChange, children }: { path: string; vi
       {!party && <p className="text-muted-foreground">Học sinh #{shortId(c.learnerId)} · Gia sư #{shortId(c.tutorId)}</p>}
       <p><span className="font-medium">Nội dung:</span> {c.reason}</p>
       {!party && data.session.reportedMinutes !== null && <ReportSummary id={data.session.id} />}
+      {!party && <AttendanceSummary id={data.session.id} />}
       {!party && place && <div className="grid gap-0.5"><span className="font-medium">Địa điểm buổi học</span><PlaceText place={place} /></div>}
       {c.status === "OPEN" && <p className="text-muted-foreground">Hạn gia sư nộp bằng chứng: {c.evidenceDeadline ? fmtDateTime(c.evidenceDeadline) : `72 giờ từ khi nhận được thông báo${data.tutorNotice && !party ? ` (${NOTICE_STATE[data.tutorNotice]})` : ""}`}{pastDeadline && " (đã quá hạn)"}</p>}
       {c.outcome && <p><span className="font-medium">Kết luận:</span> {outcomeLabel(c.kind, c.outcome)} · {c.decisionReason}</p>}
@@ -179,6 +180,26 @@ export function CaseBox({ path, viewer, onChange, children }: { path: string; vi
     </div>
   );
   return children ? <>{box}{children(c)}</> : box;
+}
+
+export function ContactNotes({ contacts }: { contacts: SessionContact[] }) {
+  return <ul className="grid gap-1">{contacts.map((c) => <li key={c.party + c.at} className="wrap-anywhere">{fmtDateTime(c.at)} · {PARTY_LABEL[c.party]} · {CHANNEL_LABEL[c.channel]}{c.note && ` · ${c.note}`}</li>)}</ul>;
+}
+
+/** What each side said about being there, and whom it says it called. Their own words, not proof. */
+function AttendanceSummary({ id }: { id: string }) {
+  const { data, error } = useLoad<SessionRoom>(`/v1/bookings/sessions/${id}/attendance`);
+  if (error) return <ErrorBox error={error} />;
+  if (!data) return null;
+  return (
+    <div className="grid gap-0.5">
+      <span className="font-medium">Điểm danh và liên hệ (hai bên tự khai)</span>
+      {data.marks.length ? data.marks.map((m) => (
+        <p key={m.party + m.kind}>{PARTY_LABEL[m.party]} báo {m.kind === "READY" ? "sẵn sàng" : "có mặt"} lúc {fmtDateTime(m.at)}{m.onBehalfOf && `, phụ huynh báo cho ${m.onBehalfOf}`}</p>
+      )) : <p className="text-muted-foreground">Không bên nào điểm danh.</p>}
+      {data.contacts.length > 0 && <ContactNotes contacts={data.contacts} />}
+    </div>
+  );
 }
 
 /** What the tutor reported and what the two agreed about missing minutes, for the people who judge. */

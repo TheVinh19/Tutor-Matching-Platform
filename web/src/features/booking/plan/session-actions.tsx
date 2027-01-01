@@ -2,8 +2,8 @@
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { Menu } from "@base-ui/react/menu";
-import { Ban, CalendarSync, ClipboardList, Ellipsis, FileText, Info, LifeBuoy, Link2, MapPinOff, Repeat, Video, type LucideIcon } from "lucide-react";
-import { ErrorBox, NativeSelect, ReasonForm, StatusBadge, useAction } from "@/components/common";
+import { Ban, CalendarSync, ClipboardList, DoorOpen, Ellipsis, FileText, Info, LifeBuoy, Link2, MapPinOff, Repeat, Video, type LucideIcon } from "lucide-react";
+import { ErrorBox, Loading, NativeSelect, ReasonForm, StatusBadge, useAction } from "@/components/common";
 import { Modal } from "@/components/modal";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,16 +11,19 @@ import { CHANNEL_LABEL, MODE_LABEL, PARTY_LABEL, SESSION_STATUS } from "@/config
 import { RescheduleBox } from "@/features/booking/reschedule-box";
 import { CancelBox, ObligationBox } from "@/features/booking/session-obligation";
 import { CaseBox } from "@/features/disputes/case-box";
-import { api, fmtClock, fmtDate, fmtDateTime } from "@/lib/api";
+import { useLoad } from "@/hooks/use-load";
+import { api, ApiError, fmtClock, fmtDate, fmtDateTime } from "@/lib/api";
 import { appNow } from "@/lib/app-time";
 import { cn } from "@/lib/utils";
 import { dayOf, dayText, longDayText } from "@/lib/week";
-import type { Channel, Session, SessionMove, SlotChange } from "@/types/api";
+import type { Channel, Session, SessionMove, SessionRoom, SlotChange } from "@/types/api";
 import { earlierTimes, pendingChangeOf } from "./schedule";
 import { SessionPlace } from "./session-place";
 import { ReportBox, ReportForm } from "./session-report";
-import { actionsOf, UNSETTLED, type Role, type SessionAction } from "./session-state";
+import { actionsOf, NOT_STARTED, UNSETTLED, type Role, type SessionAction } from "./session-state";
 import { changeText } from "./slot-change";
+
+export const sessionPath = (id: string, role: Role) => `/${role === "LEARNER" ? "learner" : "tutor"}/sessions/${id}`;
 
 /** Actions that first ask or show something, and the title of that dialog. */
 const DIALOG = {
@@ -35,9 +38,10 @@ const icon = "size-4 shrink-0";
 /**
  * What this role can do with a session: buttons for what matters now, the rest behind "…". bare: only the buttons, where the session has its
  * own row elsewhere. moves, changes: for the old and the asked-for time in the details. onChangeSlot adds the change of the weekly time to the menu.
+ * page: on the page of the lesson itself. reportVersion: the report that is read there, so that no newer one is accepted unseen.
  */
-export function SessionActions({ session: s, role, now, bare, moves = [], changes = [], onChange, onChangeSlot }: {
-  session: Session; role: Role; now: number; bare?: boolean; moves?: SessionMove[]; changes?: SlotChange[]; onChange: () => void; onChangeSlot?: (s: Session) => void;
+export function SessionActions({ session: s, role, now, bare, page, reportVersion, moves = [], changes = [], onChange, onChangeSlot }: {
+  session: Session; role: Role; now: number; bare?: boolean; page?: boolean; reportVersion?: number; moves?: SessionMove[]; changes?: SlotChange[]; onChange: () => void; onChangeSlot?: (s: Session) => void;
 }) {
   const { pending, error, run } = useAction();
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -45,6 +49,12 @@ export function SessionActions({ session: s, role, now, bare, moves = [], change
   const trigger = useRef<HTMLButtonElement>(null);
   const { main, more } = actionsOf(s, role, now);
   const post = async (action: string, body?: unknown) => { await api(`/v1/bookings/sessions/${s.id}/${action}`, { method: "POST", body }); onChange(); };
+  const confirm = () => run(async () => {
+    try { await post(reportVersion ? `confirm?reportVersion=${reportVersion}` : "confirm"); } catch (e) {
+      if (e instanceof ApiError && e.status === 409) onChange(); // changed meanwhile: show what is there now, beside the message
+      throw e;
+    }
+  });
   const close = () => setDialog(null);
   // Done, by this person or meanwhile by the other side: the action is gone, and its dialog with it.
   const open = dialog !== null && [...main, ...more].includes(dialog) ? dialog : null;
@@ -60,7 +70,7 @@ export function SessionActions({ session: s, role, now, bare, moves = [], change
       case "end":
         return <Button key={a} size="sm" variant={main.includes("join") ? "outline" : "default"} disabled={pending} onClick={() => setDialog("end")}>Kết thúc buổi học</Button>;
       case "confirm":
-        return <Button key={a} size="sm" disabled={pending} onClick={() => run(() => post("confirm"))}>Xác nhận đã học</Button>;
+        return <Button key={a} size="sm" disabled={pending} onClick={() => void confirm()}>Xác nhận đã học</Button>;
       case "agreeAbsent":
         return <Button key={a} size="sm" variant="outline" disabled={pending} onClick={() => run(() => post("confirm"))}>Đồng ý đã vắng</Button>;
       case "dispute":
@@ -110,6 +120,7 @@ export function SessionActions({ session: s, role, now, bare, moves = [], change
             <Menu.Portal>
               <Menu.Positioner sideOffset={4} align="end" className="z-50">
                 <Menu.Popup className="min-w-52 rounded-xl border bg-popover p-1 shadow-[0_12px_40px_rgb(29_59_83/0.12)] outline-none">
+                  {!page && <Menu.LinkItem className={item} render={<Link href={sessionPath(s.id, role)} />}><DoorOpen className={icon} aria-hidden /> Mở buổi học</Menu.LinkItem>}
                   {more.filter((a) => a !== "cancel" && a !== "support").map(entry)}
                   {onChangeSlot && s.status === "SCHEDULED" && now < new Date(s.startAt).getTime() && (
                     <Menu.Item className={item} onClick={() => onChangeSlot(s)}><Repeat className={icon} aria-hidden /> Đổi giờ học hằng tuần</Menu.Item>
@@ -163,9 +174,16 @@ function EndSession({ session: s, post, onClose }: { session: Session; post: (ac
 }
 
 /** P11: without how and when the tutor tried to reach the learner, the absence is never confirmed by itself. */
-function AbsentReport({ session: s, now, onSubmit, onClose }: { session: Session; now: number; onSubmit: (body: { reason: string; contactChannel: Channel; contactedAt: string }) => Promise<unknown>; onClose: () => void }) {
-  const [channel, setChannel] = useState<Channel>("PHONE");
-  const [time, setTime] = useState(fmtClock(new Date(now).toISOString()));
+function AbsentReport(props: Omit<React.ComponentProps<typeof AbsentForm>, "room">) {
+  const { data, error } = useLoad<SessionRoom>(`/v1/bookings/sessions/${props.session.id}/attendance`);
+  return data || error ? <AbsentForm {...props} room={data} /> : <Loading />; // without the notes it is filled in by hand
+}
+
+/** Starts from the tutor's last note of a call or a message. */
+function AbsentForm({ session: s, now, room, onSubmit, onClose }: { room: SessionRoom | null; session: Session; now: number; onSubmit: (body: { reason: string; contactChannel: Channel; contactedAt: string }) => Promise<unknown>; onClose: () => void }) {
+  const [last] = useState(() => room?.contacts.filter((c) => c.party === "TUTOR").sort((a, b) => b.at.localeCompare(a.at))[0]);
+  const [channel, setChannel] = useState<Channel>(last?.channel ?? "PHONE");
+  const [time, setTime] = useState(fmtClock(last?.at ?? new Date(now).toISOString()));
   return (
     <>
       <div className="grid gap-3 sm:grid-cols-2">
@@ -201,7 +219,7 @@ function PlaceProblem({ session: s, now, onSubmit, onClose }: { session: Session
   );
 }
 
-function MeetLink({ session: s, onDone, onClose }: { session: Session; onDone: () => void; onClose: () => void }) {
+export function MeetLink({ session: s, onDone, onClose }: { session: Session; onDone: () => void; onClose?: () => void }) {
   const [link, setLink] = useState(s.meetLink ?? "");
   const { pending, error, run } = useAction();
   return (
@@ -213,14 +231,14 @@ function MeetLink({ session: s, onDone, onClose }: { session: Session; onDone: (
       <ErrorBox error={error} />
       <div className="flex gap-2">
         <Button size="sm" type="submit" disabled={pending}>{pending ? "Đang lưu…" : "Lưu"}</Button>
-        <Button size="sm" type="button" variant="ghost" onClick={onClose}>Hủy</Button>
+        {onClose && <Button size="sm" type="button" variant="ghost" onClick={onClose}>Hủy</Button>}
       </div>
     </form>
   );
 }
 
-/** Everything on record about one session. */
-export function SessionInfo({ session: s, role, now, moves, changes }: { session: Session; role: Role; now: number; moves: SessionMove[]; changes: SlotChange[] }) {
+/** Everything on record about one session. narrow: in a side column, so names stand above their values. */
+export function SessionInfo({ session: s, role, now, moves, changes, narrow }: { session: Session; role: Role; now: number; moves: SessionMove[]; changes: SlotChange[]; narrow?: boolean }) {
   const waiting = UNSETTLED.includes(s.status); // the time on record no longer stands
   const earlier = earlierTimes(s.id, moves);
   const change = pendingChangeOf(s, changes, now);
@@ -242,6 +260,7 @@ export function SessionInfo({ session: s, role, now, moves, changes }: { session
   rows.push(["Hình thức", MODE_LABEL[s.mode]]);
   if (s.mode === "OFFLINE") rows.push(["Địa điểm", <SessionPlace key="p" session={s} />]);
   if (s.startedAt) rows.push(["Bắt đầu lúc", <>{fmtClock(s.startedAt)}{s.lateMinutes && <span className="font-medium text-destructive"> · muộn {s.lateMinutes} phút</span>}</>]);
+  if (s.startedAt && s.status === "IN_PROGRESS") rows.push(["Đã trôi qua", `${Math.max(0, Math.floor((now - Date.parse(s.startedAt)) / 60_000))} phút từ khi gia sư bấm bắt đầu`]);
   if (s.completedAt) rows.push(["Kết thúc lúc", fmtClock(s.completedAt)]);
   if (s.reportedMinutes !== null) rows.push(["Thực học", `${s.reportedMinutes} phút theo báo cáo của gia sư`]);
   if (s.status === "PARTIAL_REFUND") rows.push(["Hoàn một phần", `${s.refundMinutes} phút thiếu được hoàn theo giá buổi`]);
@@ -253,7 +272,7 @@ export function SessionInfo({ session: s, role, now, moves, changes }: { session
   if (s.cancelReason) rows.push(["Lý do báo bận/hủy", s.cancelReason]);
   if (s.status === "CANCEL_REPORTED" && s.cancelDeadline) rows.push(["Hạn xếp lịch mới", `${fmtDateTime(s.cancelDeadline)}. Quá hạn thì buổi bị hủy và hoàn tiền.`]);
   if (s.disputeReason) rows.push(["Lý do phản đối", s.disputeReason]);
-  if (s.status === "COMPLETED_PENDING_CONFIRM" && s.confirmDeadline) rows.push(["Hạn xác nhận", `${fmtDateTime(s.confirmDeadline)} (quá hạn sẽ tự xác nhận)`]);
+  if (s.status === "COMPLETED_PENDING_CONFIRM" && s.confirmDeadline) rows.push(["Hạn xác nhận", `${fmtDateTime(s.confirmDeadline)}. ${s.startedAt ? "Quá hạn sẽ tự xác nhận." : NOT_STARTED}`]);
   if (["COMPLETED_PENDING_CONFIRM", "LEARNER_ABSENT_PENDING"].includes(s.status) && !(s.confirmDeadline ?? s.absentDeadline) && !s.checking) {
     rows.push(["Hạn trả lời", role === "LEARNER" ? "24 giờ, tính từ khi thông báo được gửi tới bạn." : "24 giờ, tính từ khi học viên nhận được thông báo."]);
   }
@@ -261,7 +280,7 @@ export function SessionInfo({ session: s, role, now, moves, changes }: { session
   if (s.confirmedAt) rows.push(["Xác nhận lúc", `${fmtDateTime(s.confirmedAt)}${s.autoConfirmed ? " (tự xác nhận sau 24 giờ)" : ""}`]);
   return (
     <>
-      <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[150px_minmax(0,1fr)]">
+      <dl className={cn("grid gap-x-4 gap-y-2 text-sm", narrow ? "[&_dt]:-mb-1.5" : "sm:grid-cols-[150px_minmax(0,1fr)]")}>
         {rows.map(([name, value]) => <div key={name} className="contents"><dt className="text-muted-foreground">{name}</dt><dd className="break-words">{value}</dd></div>)}
       </dl>
       {s.status === "FORFEITED" && (

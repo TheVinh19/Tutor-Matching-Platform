@@ -18,25 +18,26 @@ import type { Role } from "./session-state";
  * early: the lesson ends before its planned time, so who wanted that is asked too. last: the version being corrected.
  */
 export function ReportForm({ session: s, last, early, submit, onSubmit, onLater, onClose }: {
-  session: Session; last?: SessionReport; early?: boolean; submit: string; onSubmit: (report: LessonDraft, earlyEndBy: Role) => Promise<unknown>; onLater?: () => Promise<unknown>; onClose: () => void;
+  session: Session; last?: SessionReport; early?: boolean; submit: string; onSubmit: (report: LessonDraft, earlyEndBy: Role) => Promise<unknown>; onLater?: () => Promise<unknown>; /** Left out where the form is always there. */ onClose?: () => void;
 }) {
   const [first] = useState(() => reportTimes(s, last, appNow()));
   const [content, setContent] = useState(last?.content ?? "");
   const [from, setFrom] = useState(first.from);
   const [to, setTo] = useState(first.to);
   const [by, setBy] = useState<Role>("LEARNER");
+  const [breaks, setBreaks] = useState(String(last?.breakMinutes ?? 0));
   const [lengthNote, setLengthNote] = useState(last?.lengthNote ?? s.earlyEndNote ?? "");
   const [timeNote, setTimeNote] = useState(last?.timeNote ?? "");
   const [editReason, setEditReason] = useState("");
   const { pending, error, run } = useAction();
   const iso = (time: string) => `${dayOf(s.startAt)}T${time || "00:00"}:00+07:00`;
-  const need = notesNeeded({ ...s, completedAt: s.completedAt ?? new Date(appNow()).toISOString() }, iso(from), iso(to));
+  const need = notesNeeded({ ...s, completedAt: s.completedAt ?? new Date(appNow()).toISOString() }, iso(from), iso(to), Number(breaks));
   const short = need.minutes < SESSION;
   const send = async () => {
     if (await run(() => onSubmit({
-      content: content.trim(), actualStart: iso(from), actualEnd: iso(to), lengthNote: short ? lengthNote.trim() || null : null,
+      content: content.trim(), actualStart: iso(from), actualEnd: iso(to), breakMinutes: Number(breaks), lengthNote: short ? lengthNote.trim() || null : null,
       timeNote: need.time ? timeNote.trim() || null : null, editReason: last ? editReason.trim() : null,
-    }, by))) onClose();
+    }, by))) onClose?.();
   };
   return (
     <form className="grid gap-3" onSubmit={(e) => { e.preventDefault(); void send(); }}>
@@ -57,8 +58,12 @@ export function ReportForm({ session: s, last, early, submit, onSubmit, onLater,
         <label className="grid gap-1.5 text-sm font-medium">Bắt đầu dạy lúc<Input type="time" required value={from} onChange={(e) => setFrom(e.target.value)} /></label>
         <label className="grid gap-1.5 text-sm font-medium">Dạy xong lúc<Input type="time" required value={to} onChange={(e) => setTo(e.target.value)} /></label>
       </div>
+      <label className="grid gap-1.5 text-sm font-medium">Gián đoạn (phút)
+        <Input type="number" className="w-28" required min={0} max={240} value={breaks} onChange={(e) => setBreaks(e.target.value)} />
+        <span className="font-normal text-muted-foreground">Mất mạng, nghỉ giữa giờ. Không có thì để 0.</span>
+      </label>
       <p className={need.minutes < 1 ? "text-sm text-destructive" : "text-sm text-muted-foreground"} role="status">
-        {need.minutes < 1 ? "Giờ dạy xong phải sau giờ bắt đầu." : `Thực học ${need.minutes} phút${short ? `, thiếu ${SESSION - need.minutes} phút so với ${SESSION} phút` : ""}.`}
+        {need.minutes < 1 ? "Giờ dạy xong phải sau giờ bắt đầu, và thời gian gián đoạn phải ngắn hơn buổi học." : `Thực học ${need.minutes} phút${short ? `, thiếu ${SESSION - need.minutes} phút so với ${SESSION} phút` : ""}.`}
       </p>
       {(early || short && need.minutes > 0) && (
         <label className="grid gap-1.5 text-sm font-medium">{early ? "Lý do nghỉ sớm" : "Lý do buổi ngắn hơn"}
@@ -79,8 +84,8 @@ export function ReportForm({ session: s, last, early, submit, onSubmit, onLater,
       <ErrorBox error={error} />
       <div className="flex flex-wrap gap-2">
         <Button size="sm" type="submit" disabled={pending || need.minutes < 1}>{pending ? "Đang gửi…" : submit}</Button>
-        {onLater && <Button size="sm" type="button" variant="outline" disabled={pending} onClick={async () => { if (await run(onLater)) onClose(); }}>Kết thúc, nộp báo cáo sau</Button>}
-        <Button size="sm" type="button" variant="ghost" onClick={onClose}>Hủy</Button>
+        {onLater && <Button size="sm" type="button" variant="outline" disabled={pending} onClick={async () => { if (await run(onLater)) onClose?.(); }}>Kết thúc, nộp báo cáo sau</Button>}
+        {onClose && <Button size="sm" type="button" variant="ghost" onClick={onClose}>Hủy</Button>}
       </div>
       {onLater && <p className="text-sm text-muted-foreground">Chưa có báo cáo thì buổi không được tự nghiệm thu và tiền chưa trả cho bạn.</p>}
     </form>
@@ -89,9 +94,16 @@ export function ReportForm({ session: s, last, early, submit, onSubmit, onLater,
 
 /** The report of one session for its two people: versions, minutes still missing, and what they agreed about them (P08). */
 export function ReportBox({ session: s, role, onChange }: { session: Session; role: Role; onChange: () => void }) {
-  const { data, error, reload } = useLoad<SessionReports>(`/v1/bookings/sessions/${s.id}/report`);
+  const loaded = useLoad<SessionReports>(`/v1/bookings/sessions/${s.id}/report`);
+  return <ReportView session={s} role={role} loaded={loaded} onChange={onChange} />;
+}
+
+/** The same for a page that loads the report itself. */
+export function ReportView({ session: s, role, loaded: { data, error, reload }, onChange }: {
+  session: Session; role: Role; loaded: Pick<ReturnType<typeof useLoad<SessionReports>>, "data" | "error" | "reload">; onChange: () => void;
+}) {
   const [writing, setWriting] = useState(false);
-  if (error) return <ErrorBox error={error} onRetry={reload} />;
+  if (error && !data) return <ErrorBox error={error} onRetry={reload} />;
   if (!data) return <p role="status" className="text-sm text-muted-foreground">Đang tải báo cáo…</p>;
   const done = async () => { await reload(); onChange(); };
   const last = data.reports[0];
@@ -138,7 +150,7 @@ function Version({ report: r }: { report: SessionReport }) {
   return (
     <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-[120px_minmax(0,1fr)] [&_dd]:break-words [&_dd]:whitespace-pre-line [&_dt]:text-muted-foreground">
       <dt>Nội dung</dt><dd>{r.content}</dd>
-      <dt>Giờ dạy</dt><dd className="tabular-nums">{fmtClock(r.actualStart)} – {fmtClock(r.actualEnd)} ({r.minutes} phút)</dd>
+      <dt>Giờ dạy</dt><dd className="tabular-nums">{fmtClock(r.actualStart)} – {fmtClock(r.actualEnd)} ({r.minutes} phút{r.breakMinutes > 0 && `, đã trừ ${r.breakMinutes} phút gián đoạn`})</dd>
       {r.lengthNote && <><dt>Vì sao ngắn hơn</dt><dd>{r.lengthNote}</dd></>}
       {r.timeNote && <><dt>Vì sao lệch giờ</dt><dd>{r.timeNote}</dd></>}
       {r.editReason && <><dt>Lý do sửa</dt><dd>{r.editReason}</dd></>}

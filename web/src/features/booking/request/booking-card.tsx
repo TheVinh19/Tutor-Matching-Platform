@@ -19,6 +19,7 @@ import type { Session } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { SESSION } from "@/lib/week";
 import type { PublicTutor } from "@/types/api";
+import { TrialOffer } from "@/features/trials/trial-offer";
 import { RequestDialog } from "./request-dialog";
 import { PriceSummary, useTuition, type Tuition } from "./fee";
 import { modesOf, requestFlow } from "./request-flow";
@@ -53,6 +54,7 @@ export function BookingCard({ tutor, names, account, calendarId }: { tutor: Publ
           {!account ? <Guest tutor={tutor} tuition={tuition} />
             : account.role === "LEARNER" ? <Book tutor={tutor} names={names} tuition={tuition} accountId={account.accountId} />
             : <NotLearner account={account} tutorId={tutor.accountId} />}
+          <TrialOffer tutor={tutor} names={names} role={account?.role ?? null} />
           <a href={`#${calendarId}`} className={cn(buttonVariants({ variant: "outline", size: "lg" }))}>Xem lịch trống</a>
         </div>
         <p className="text-xs text-muted-foreground">
