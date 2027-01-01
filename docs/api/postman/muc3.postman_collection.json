@@ -433,7 +433,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"fullName\": \"Gia sư Postman\",\n  \"bio\": \"Dạy Toán THPT\",\n  \"experience\": \"3 năm\",\n  \"teachingMode\": \"FLEX\",\n  \"subjects\": [\n    {\n      \"subjectCode\": \"TOAN\",\n      \"levelCode\": \"THPT\"\n    }\n  ]\n}",
+              "raw": "{\n  \"fullName\": \"Gia sư Postman\",\n  \"bio\": \"Dạy Toán THPT\",\n  \"experience\": \"3 năm\",\n  \"teachingMode\": \"FLEX\",\n  \"subjects\": [\n    {\n      \"subjectCode\": \"TOAN\",\n      \"levelCode\": \"THPT\"\n    }\n  ],\n  \"travelRange\": {\n    \"lat\": 21.03,\n    \"lng\": 105.85,\n    \"ward\": \"Phường Hoàn Kiếm\",\n    \"province\": \"Hà Nội\",\n    \"radiusKm\": 10\n  }\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1042,7 +1042,12 @@
           ],
           "request": {
             "method": "POST",
-            "header": [],
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
             "url": "{{baseUrl}}/api/v1/payments/plans/{{planId}}/charges",
             "auth": {
               "type": "bearer",
@@ -1053,6 +1058,15 @@
                   "type": "string"
                 }
               ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"provider\":\"PARTNER_MOCK\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           },
           "response": []
@@ -1239,7 +1253,12 @@
           ],
           "request": {
             "method": "POST",
-            "header": [],
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
             "url": "{{baseUrl}}/api/v1/payments/plans/{{planId}}/charges",
             "auth": {
               "type": "bearer",
@@ -1250,6 +1269,15 @@
                   "type": "string"
                 }
               ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"provider\":\"PARTNER_MOCK\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           },
           "response": []
@@ -1270,7 +1298,12 @@
           ],
           "request": {
             "method": "POST",
-            "header": [],
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
             "url": "{{baseUrl}}/api/v1/payments/plans/{{planId}}/charges",
             "auth": {
               "type": "bearer",
@@ -1281,6 +1314,15 @@
                   "type": "string"
                 }
               ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"provider\":\"PARTNER_MOCK\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           },
           "response": []
@@ -1440,7 +1482,12 @@
           ],
           "request": {
             "method": "POST",
-            "header": [],
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
             "url": "{{baseUrl}}/api/v1/payments/plans/{{planId}}/charges",
             "auth": {
               "type": "bearer",
@@ -1451,6 +1498,15 @@
                   "type": "string"
                 }
               ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"provider\":\"PARTNER_MOCK\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           },
           "response": []

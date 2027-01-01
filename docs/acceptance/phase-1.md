@@ -11,14 +11,14 @@ Trạng thái: **Đạt**, **Không đạt**, **Chưa chạy**, **Chờ người
 
 | # | Mục | Trạng thái | Bằng chứng |
 |---|---|---|---|
-| 01.01 | Dựng lại các service liên quan trên Docker, giữ nguyên dữ liệu và kiểm tra hồ sơ demo theo WS-20 và mục 16.11. | Chưa chạy |  |
-| 01.02 | Thử đăng ký, đăng nhập lần đầu và đăng nhập lại bằng tài khoản Google thật. | Chưa chạy |  |
-| 01.03 | Thử các luồng tương ứng bằng tài khoản Facebook thật. | Chưa chạy |  |
+| 01.01 | Dựng lại các service liên quan trên Docker, giữ nguyên dữ liệu và kiểm tra hồ sơ demo theo WS-20 và mục 16.11. | Chờ người dùng | `layout.spec.ts` kiểm hồ sơ demo và hồ sơ tên dài trên stack `lumi-e2e` ở 360, 768, 1024, 1280px; migration chạy đạt trên bản chép dữ liệu thật. Chưa build lại stack `giasu` |
+| 01.02 | Thử đăng ký, đăng nhập lần đầu và đăng nhập lại bằng tài khoản Google thật. | Chờ người dùng | Cần đăng nhập bằng tài khoản Google thật. Các nhánh đã có test với nguồn giả lập |
+| 01.03 | Thử các luồng tương ứng bằng tài khoản Facebook thật. | Chờ người dùng | Cần tài khoản Facebook có quyền thử nghiệm. Các nhánh đã có test với nguồn giả lập |
 | 01.04 | Kiểm tra bước xác nhận liên kết khi email đã thuộc tài khoản Lumi. Đảm bảo không tạo tài khoản trùng. | Đạt | `DemoAccountsPostgresTest` `googleCreatesOrLinksByVerifiedEmailAndReplacesUnverifiedPassword` (Google đã xác minh email nên vào thẳng tài khoản cũ), `facebookRequiresInboxProofThenUsesAppScopedId` (Facebook phải nhập mã gửi tới email). Nguồn đăng nhập được giả lập |
 | 01.05 | Kiểm tra lấy ảnh đại diện theo lựa chọn của người dùng khi đăng ký. | Đạt | `DemoAccountsPostgresTest.onlyANewLearnerWhoAgreedGetsThePictureOnce`. Nguồn đăng nhập được giả lập |
 | 01.06 | Đổi hoặc xóa ảnh trên Lumi rồi đăng nhập lại. Kiểm tra ảnh cũ không tự quay lại. | Đạt | Ảnh chỉ được chép một lần lúc tạo tài khoản: `DemoAccountsPostgresTest.onlyANewLearnerWhoAgreedGetsThePictureOnce`; xóa ảnh: `LearnerProfilePostgresTest.picturesBelongToTheirOwner` |
 | 01.07 | Thử nguồn ảnh chậm, lỗi hoặc ngoài danh sách cho phép. Người dùng vẫn tạo tài khoản và đăng nhập được. | Đạt | `ProviderPicturesTest` `anythingElseIsLeftOutWithoutAnError`, `trustsOnlyThePictureHosts` |
-| 01.08 | Tua đồng hồ demo từ 2026 sang 2027. Với năm bắt đầu dạy 2023, nhãn kinh nghiệm phải đổi từ 3 thành 4 năm. | Chưa chạy |  |
+| 01.08 | Tua đồng hồ demo từ 2026 sang 2027. Với năm bắt đầu dạy 2023, nhãn kinh nghiệm phải đổi từ 3 thành 4 năm. | Đạt | `layout.spec.ts` `the years of teaching follow the demo clock into the next year`: bắt đầu dạy trước ba năm, tua qua năm mới, nhãn từ 3 thành 4 năm |
 | 01.09 | Mở “Lớp học của tôi” với 100 kế hoạch. Đo thời gian tải và xác nhận chỉ gọi một API danh sách, không gọi API tra tên hoặc mã ảnh cho từng dòng. | Đạt | Trình duyệt, 100 kế hoạch: 155 ms tới khi thấy danh sách, 6 request, đúng một lần gọi `/bookings/plans/me`, không tra tên hay ảnh từng dòng. 500 kế hoạch của gia sư: 325 ms |
 
 ### 02. Bản đồ, địa điểm học và phạm vi nhận dạy — Rất cao
@@ -47,7 +47,7 @@ Trạng thái: **Đạt**, **Không đạt**, **Chưa chạy**, **Chờ người
 | 03.03 | Gửi lại khi thất bại, chống xử lý trùng bằng ProcessedEvents và kiểm tra khi dịch vụ hoạt động trở lại. | Đạt | `DeliveryPostgresTest`; `notices.spec.ts` tắt rồi bật máy chủ thư, gửi lại được |
 | 03.04 | Lưu trạng thái theo người nhận và kênh gửi, thời điểm thành công, số lần thử và nguyên nhân lỗi. Theo dõi các thông báo còn tồn. | Đạt | `DeliveryPostgresTest`; `notices.spec.ts` mở `/admin/notifications`, thấy lỗi và bấm gửi lại |
 | 03.05 | Kiểm tra cả hai bên nhận nhắc lịch trước 60 và 30 phút, kể cả sau khi dời lịch. | Đạt | `BookingApiPostgresTest.remindersAreSentOnce` (mốc 61, 60, 31, 30 phút), `aMovedLessonIsRemindedAgainAtItsNewTime`; `DeliveryPostgresTest` bỏ email nhắc đã trễ quá 30 phút |
-| 03.06 | Bổ sung giờ học, địa chỉ hoặc nút vào phòng online và liên hệ hỗ trợ. Chỉ hiển thị thông tin riêng cho đúng người nhận. | Chưa chạy | Test tự động đạt: nội dung nhắc lịch chỉ có phường, `notices.test.ts` cho nút vào lớp. Chưa mở thử trên trình duyệt |
+| 03.06 | Bổ sung giờ học, địa chỉ hoặc nút vào phòng online và liên hệ hỗ trợ. Chỉ hiển thị thông tin riêng cho đúng người nhận. | Đạt | `notices.spec.ts` `the reminder leads into the room, and the address stays out of notices and mail`: nút vào lớp, liên hệ hỗ trợ, địa chỉ chỉ hiện trong trang buổi học của đúng người. Test này bắt được lỗi địa chỉ bị giấu trong menu, đã sửa |
 
 ### 04. Thời hạn nghiệm thu và khiếu nại — Rất cao
 
@@ -167,13 +167,13 @@ Trạng thái: **Đạt**, **Không đạt**, **Chưa chạy**, **Chờ người
 | # | Mục | Trạng thái | Bằng chứng |
 |---|---|---|---|
 | 13.01 | Thiết lập kiểm thử trình duyệt tự động trong web/tests/e2e với dữ liệu thử tách biệt và có thể chạy lại. | Đạt | `npm --prefix web run e2e`, stack `lumi-e2e` |
-| 13.02 | Người thuê thực hiện đăng ký, tìm gia sư, đặt lịch, thanh toán, tham gia học, nghiệm thu, làm bài và đánh giá. | Chưa chạy |  |
-| 13.03 | Gia sư thực hiện gửi duyệt hồ sơ, mở lịch, nhận yêu cầu, dạy, giao bài, xử lý thay đổi và xem thu nhập. | Chưa chạy |  |
-| 13.04 | CSKH thực hiện tiếp nhận phiếu, liên hệ, chuyển vụ việc và đề xuất cách xử lý. | Chưa chạy |  |
-| 13.05 | Admin thực hiện duyệt hồ sơ, xử lý khiếu nại, quản lý Hạng, đối soát và chi trả mô phỏng. | Chưa chạy |  |
-| 13.06 | Chạy cùng một luồng trên nhiều tài khoản. Đối chiếu trạng thái, quyền thao tác, thông báo và số tiền ở từng vai trò. | Chưa chạy |  |
-| 13.07 | Lập bảng đối chiếu các tình huống NT và K01–K49 trong yêu cầu gốc. Ghi rõ kết quả, bằng chứng và mục đã thay đổi phạm vi. | Chưa chạy |  |
-| 13.08 | Ghi nhận lỗi, bổ sung test hồi quy, kiểm tra lại sau khi sửa và chạy lại các luồng chính sau mỗi lần nâng cấp lớn. | Chưa chạy |  |
+| 13.02 | Người thuê thực hiện đăng ký, tìm gia sư, đặt lịch, thanh toán, tham gia học, nghiệm thu, làm bài và đánh giá. | Đạt | `journey.spec.ts` (đăng ký tới đánh giá), `exams.spec.ts` (làm bài), `in-person.spec.ts`. Bước trả tiền đi qua đối tác giả lập bằng API, vì nút trên web mở VNPAY Sandbox thật |
+| 13.03 | Gia sư thực hiện gửi duyệt hồ sơ, mở lịch, nhận yêu cầu, dạy, giao bài, xử lý thay đổi và xem thu nhập. | Đạt | `journey.spec.ts` (gửi duyệt, nhận yêu cầu, dạy, thu nhập), `exams.spec.ts`, `in-person.spec.ts` và `reports.spec.ts` (xử lý thay đổi). Lịch nhận dạy và đề thi được tạo qua API trong test |
+| 13.04 | CSKH thực hiện tiếp nhận phiếu, liên hệ, chuyển vụ việc và đề xuất cách xử lý. | Đạt | `support.spec.ts` (tiếp nhận, trả lời, chuyển vụ việc, đề xuất), `cases.spec.ts` (hai lần liên hệ gia sư) |
+| 13.05 | Admin thực hiện duyệt hồ sơ, xử lý khiếu nại, quản lý Hạng, đối soát và chi trả mô phỏng. | Đạt | `journey.spec.ts` (duyệt hồ sơ, đối soát, chi trả), `cases.spec.ts`, `exp.spec.ts` (EXP, Hạng); `one-month.mjs --all` khớp 1.360.000đ và 240.000đ |
+| 13.06 | Chạy cùng một luồng trên nhiều tài khoản. Đối chiếu trạng thái, quyền thao tác, thông báo và số tiền ở từng vai trò. | Đạt | `journey.spec.ts` so trạng thái, thông báo và số tiền ở bốn vai trò; `permissions.spec.ts` gọi 389 endpoint bằng sai vai trò và sai chủ |
+| 13.07 | Lập bảng đối chiếu các tình huống NT và K01–K49 trong yêu cầu gốc. Ghi rõ kết quả, bằng chứng và mục đã thay đổi phạm vi. | Đạt | Hai bảng NT và K bên dưới, mỗi dòng có test |
+| 13.08 | Ghi nhận lỗi, bổ sung test hồi quy, kiểm tra lại sau khi sửa và chạy lại các luồng chính sau mỗi lần nâng cấp lớn. | Đạt | Mỗi lỗi sửa kèm test; 22 test trình duyệt chạy lại đạt sau lần sửa cuối của nhóm 13 |
 
 ### 14. Tối ưu hiệu năng và rà soát bảo mật — Cao
 
@@ -197,10 +197,10 @@ Trạng thái: **Đạt**, **Không đạt**, **Chưa chạy**, **Chờ người
 | # | Mục | Trạng thái | Bằng chứng |
 |---|---|---|---|
 | 15.01 | Cập nhật README theo phiên bản Java, Node.js, danh sách service, cấu hình Docker và lệnh chạy thực tế. | Đạt | `README.md` viết lại theo `server/pom.xml`, `web/package.json`, `infra/compose.yaml` |
-| 15.02 | Đồng bộ tài liệu API và các bộ Postman với tham số, quyền, trạng thái và mã lỗi hiện hành. | Chưa chạy |  |
+| 15.02 | Đồng bộ tài liệu API và các bộ Postman với tham số, quyền, trạng thái và mã lỗi hiện hành. | Đạt | 389 endpoint đối chiếu với `docs/api/README.md` bằng script; `muc3` 62 và `khao-thi-ai` 98 kiểm tra Postman đều đạt trên `lumi-e2e` |
 | 15.03 | Cập nhật sơ đồ kiến trúc, ranh giới service, luồng nghiệp vụ và sơ đồ dữ liệu. | Đạt | `docs/architecture`, `docs/repository-layout.md` viết lại theo code; `docs/database/erd.md` đối chiếu với schema thật của tám database, thêm 35 bảng và các cột còn thiếu |
 | 15.04 | Đối chiếu trạng thái nghiệp vụ và quyết định thay đổi phạm vi với P01–P18. Liệt kê nội dung cần sửa trong DOCX, giữ nguyên bản gốc khi chưa có yêu cầu. | Đạt | `docs/acceptance/docx-corrections.md`. DOCX giữ nguyên, chờ chủ dự án duyệt |
-| 15.05 | Đồng bộ dữ liệu demo cho các vai trò và tình huống nghiệm thu, không xóa dữ liệu đang dùng. | Chưa chạy |  |
+| 15.05 | Đồng bộ dữ liệu demo cho các vai trò và tình huống nghiệm thu, không xóa dữ liệu đang dùng. | Đạt | Seed hiện có đủ vai trò; `docs/demo-guide.md` chỉ cách dựng tình huống có hạn giờ. Không xóa, không sửa dữ liệu đang dùng |
 | 15.06 | Hoàn thiện hướng dẫn chạy, kiểm thử, sử dụng đồng hồ demo và mô phỏng thanh toán. | Đạt | `docs/demo-guide.md`, `README.md`, `web/tests/e2e/README.md`, `docs/mock-contract.md` |
 | 15.07 | Chạy lại Maven verify cho backend và đối tác giả lập với Docker, kiểm tra số test bị bỏ qua. Chạy test, typecheck, build web và các luồng E2E. | Chưa chạy |  |
 | 15.08 | Tổng hợp kết quả nghiệm thu, lỗi còn mở, tích hợp chưa xác minh và các mục đã thống nhất chuyển sang giai đoạn sau. | Chưa chạy |  |
