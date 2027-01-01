@@ -19,8 +19,16 @@ spring:
       hibernate.jdbc.time_zone: UTC
   flyway:
     enabled: true
+  # Coursework files: 10 MB each, and 1 MB for the rest of the form (nginx allows 11 MB).
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 11MB
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: assessment-service
+      auto-offset-reset: earliest
 management:
   endpoints:
     web:

@@ -83,6 +83,11 @@ spring:
               uri: ${ASSESSMENT_SERVICE_URL:http://localhost:8086}
               predicates:
                 - Path=/api/v1/assessments/**
+            # Materials, lesson plans and homework live in assessment-service under a path of their own.
+            - id: coursework-api
+              uri: ${ASSESSMENT_SERVICE_URL:http://localhost:8086}
+              predicates:
+                - Path=/api/v1/coursework/**
             - id: care-api
               uri: ${CARE_SERVICE_URL:http://localhost:8087}
               predicates:
