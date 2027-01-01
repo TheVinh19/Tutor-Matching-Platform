@@ -7,6 +7,10 @@ spring:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/tutor_db}
     username: ${DB_USERNAME:tutor_app}
     password: ${DB_PASSWORD}
+    # A refused row stays out of the log: it can hold an email, a phone number or a password hash.
+    hikari:
+      data-source-properties:
+        logServerErrorDetail: false
   jpa:
     open-in-view: false
     hibernate:

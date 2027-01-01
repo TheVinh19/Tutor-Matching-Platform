@@ -2,6 +2,8 @@ name: giasu
 services:
   postgres:
     image: postgres:17-alpine
+    # terse: an error does not repeat the refused row, which can hold personal data.
+    command: ["postgres", "-c", "log_error_verbosity=terse"]
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Copy .env.example to .env}
       ACCOUNT_DB_PASSWORD: ${ACCOUNT_DB_PASSWORD:?Required}

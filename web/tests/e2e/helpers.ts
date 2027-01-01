@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { expect, type Page } from "@playwright/test";
 
 const API = process.env.E2E_API ?? "http://localhost:18090";
@@ -80,6 +81,20 @@ export async function newTutor(name: string): Promise<User> {
   await call(admin, "POST", `/tutors/admin/profiles/${tutor.id}/approve`, {});
   await call(tutor, "PUT", "/bookings/availability/me", { windows: [1, 2, 3, 4, 5, 6, 7].map((dayOfWeek) => ({ dayOfWeek, startTime: "08:00", endTime: "22:00" })) });
   return tutor;
+}
+
+/** Four questions of the tutor's own; B is right in all of them. */
+export async function exam(tutor: User, planId: string, title: string): Promise<string> {
+  const [topic] = await call(tutor, "GET", "/assessments/topics?subject=TOAN&level=THPT");
+  const { draft: { id } } = await call(tutor, "POST", "/assessments/drafts", { planId, title, kind: "PERIODIC", grade: 10 });
+  for (const n of [1, 2, 3, 4]) {
+    await call(tutor, "POST", `/assessments/drafts/${id}/questions`, {
+      question: { topicId: topic.id, difficulty: 1, content: `Số nào bằng ${n} + 1?`, options: [`${n}`, `${n + 1}`, `${n + 2}`, `${n + 3}`], correct: "B", explanation: `${n} + 1 = ${n + 1}.` },
+    });
+  }
+  const { draft: { revision } } = await call(tutor, "PATCH", `/assessments/drafts/${id}`, { revision: (await call(tutor, "GET", `/assessments/drafts/${id}`)).draft.revision, durationMinutes: 10 });
+  const { examId } = await call(tutor, "POST", `/assessments/drafts/${id}/assign`, { clientRequestId: randomUUID(), planId, revision, shuffleOptions: false });
+  return examId;
 }
 
 export const now = async () => Date.parse((await call(await demo("admin"), "GET", "/identity/admin/demo/clock")).now);

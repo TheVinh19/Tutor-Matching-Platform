@@ -1,20 +1,6 @@
-import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import { advance, call, newTutor, newUser, now, pay, proposed, signIn, type User } from "./helpers";
+import { advance, call, exam, newTutor, newUser, now, pay, proposed, signIn, type User, until } from "./helpers";
 
-/** Four questions of the tutor's own; B is right in all of them. */
-async function exam(tutor: User, planId: string, title: string): Promise<string> {
-  const [topic] = await call(tutor, "GET", "/assessments/topics?subject=TOAN&level=THPT");
-  const { draft: { id } } = await call(tutor, "POST", "/assessments/drafts", { planId, title, kind: "PERIODIC", grade: 10 });
-  for (const n of [1, 2, 3, 4]) {
-    await call(tutor, "POST", `/assessments/drafts/${id}/questions`, {
-      question: { topicId: topic.id, difficulty: 1, content: `Số nào bằng ${n} + 1?`, options: [`${n}`, `${n + 1}`, `${n + 2}`, `${n + 3}`], correct: "B", explanation: `${n} + 1 = ${n + 1}.` },
-    });
-  }
-  const { draft: { revision } } = await call(tutor, "PATCH", `/assessments/drafts/${id}`, { revision: (await call(tutor, "GET", `/assessments/drafts/${id}`)).draft.revision, durationMinutes: 10 });
-  const { examId } = await call(tutor, "POST", `/assessments/drafts/${id}/assign`, { clientRequestId: randomUUID(), planId, revision, shuffleOptions: false });
-  return examId;
-}
 const answer = (page: Page, question: number, letter: string) => page.getByRole("radiogroup", { name: `Câu ${question}`, exact: true }).getByRole("radio", { name: new RegExp(`^${letter}\\.`) });
 const saved = (page: Page) => expect(page.getByText(/Đã lưu lúc/)).toBeVisible();
 
@@ -56,7 +42,7 @@ test("an exam survives a lost connection, a reload, a second tab and the end of 
   for (const tab of [page, other]) await tab.getByRole("button", { name: "Nộp bài" }).click();
   await Promise.all([page, other].map((tab) => tab.getByRole("button", { name: "Nộp bài" }).click()));
   for (const tab of [page, other]) await expect(tab.getByRole("button", { name: "Nộp bài" })).toHaveCount(0);
-  const result = await call(learner, "GET", `/assessments/exams/${first}/result`);
+  const result = await until("both tabs handed in", () => call(learner, "GET", `/assessments/exams/${first}/result`).catch(() => null));
   expect(result.items.filter((i: { correct: boolean | null }) => i.correct).length).toBe(3);
   await other.close();
 

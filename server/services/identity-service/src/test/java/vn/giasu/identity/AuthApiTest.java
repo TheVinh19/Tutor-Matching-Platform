@@ -144,6 +144,17 @@ class AuthApiTest {
                 .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("NOT_FOUND"));
     }
 
+    /** This test runs without the demo profile, like a real deployment. */
+    @Test
+    void theDemoClockAndResetDoNotExistOutsideTheDemo() throws Exception {
+        String admin = "Bearer " + login("admin@demo.giasu.vn", PASSWORD);
+        mvc.perform(get("/api/v1/identity/admin/demo/clock").header("Authorization", admin)).andExpect(status().isNotFound());
+        for (String path : List.of("", "/reset", "/run-jobs")) {
+            mvc.perform(post("/api/v1/identity/admin/demo/clock" + path).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON).content("{}"))
+                    .andExpect(status().isNotFound());
+        }
+    }
+
     @Test
     void registerCreatesTutorOrLearnerButNeverAdmin() throws Exception {
         when(accounts.insertIfAvailable(any(UUID.class), eq("giasu_moi"), eq("new@example.org"), anyString(), eq("TUTOR")))
