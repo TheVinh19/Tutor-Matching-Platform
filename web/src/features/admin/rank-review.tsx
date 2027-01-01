@@ -24,7 +24,7 @@ export function RankReview() {
   return (
     <>
       <PageTitle title="Xét Hạng gia sư" description="Cờ do hệ thống tính từ EXP, tỷ lệ hoàn thành, số người thuê, gia hạn và kỷ luật. Hạng chỉ đổi khi admin quyết định.">
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <NativeSelect aria-label="Lọc cờ" className="w-52" value={flag} onChange={(e) => setFlag(e.target.value as RankFlag | "")}>
             <option value="">Tất cả</option>
             {(Object.keys(RANK_FLAG) as RankFlag[]).map((f) => <option key={f} value={f}>{RANK_FLAG[f][0]}</option>)}

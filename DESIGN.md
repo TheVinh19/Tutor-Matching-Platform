@@ -59,7 +59,7 @@ Breakpoint: dưới 768px một cột, `px-4`; từ 768px `px-6`; từ 1024px hi
 
 | Component | Nơi | Quy tắc |
 |---|---|---|
-| `PageTitle` | `components/common.tsx` | Tiêu đề trang workspace, hành động chính bên phải. |
+| `PageTitle` | `components/common.tsx` | Tiêu đề trang workspace, hành động chính bên phải. Tên dài không có dấu cách thì xuống dòng, không đẩy rộng trang. |
 | `ProfileHeader` | `components/profile-header.tsx` | Đầu trang hồ sơ của chính người dùng: bìa, ảnh đè lên bìa, tên là `h1`, dấu đã duyệt, tiêu đề, `ProfileTag`, bốn ô liên hệ. Ô trống ghi "Chưa cập nhật". Không biết vai trò, trang truyền nội dung vào. Dùng thay `PageTitle`. Trên điện thoại nút chỉ còn icon hoặc nhãn ngắn. |
 | `ProfileCover` | `components/profile-cover.tsx` | Dải bìa 4:1, thấp nhất 120px; ảnh tự tải đứng trước bốn mẫu `COVERS`. Dùng chung cho hồ sơ cá nhân và trang công khai của gia sư. |
 | `ProfilePanel`, `ProfileSection` | `components/profile-section.tsx` | Một tab của hồ sơ và từng phần trong đó: tên phần, nội dung để đọc, bút chì, nhãn "Có nội dung mới chờ duyệt". `Facts` bỏ dòng trống; phần còn trống hoàn toàn có một `AddPrompt`. `PrivacyNote` ghi ai thấy gì. Tải lại hồ sơ bị lỗi thì hiện `StaleNotice` và khóa các nút sửa bằng `Locked`, vì mỗi lần lưu ghi lại cả nhóm trường. |
