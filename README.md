@@ -48,10 +48,10 @@ docker compose --env-file .env -f infra/compose.yaml --profile app down -v
 docker compose --env-file .env -f infra/compose.yaml --profile app up -d --build
 ```
 
-Cập nhật code vừa sửa, giữ nguyên dữ liệu (chỉ build lại và khởi động lại service đã đổi; ví dụ web và tutor-service, đổi tên service tương ứng):
+Cập nhật code khi stack đang chạy (ví dụ chỉ đổi web và tutor-service):
 
 ```powershell
-docker compose --env-file .env -f infra/compose.yaml --profile app up -d --build web tutor-service
+docker compose --env-file .env -f infra/compose.yaml --profile app up -d --no-deps --build web tutor-service
 docker compose --env-file .env -f infra/compose.yaml --profile app restart api-gateway
 ```
 
