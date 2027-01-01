@@ -161,6 +161,12 @@ Mở Meet không ghi gì cả. Chưa điểm danh không phải là vắng; vắ
 | 07 học thử | E1–E4 |
 | 08 kiểm thử | Đợt 4 |
 
+## Khác với kế hoạch
+
+- D2: thay `POST /travel/check` bằng `POST /plans/{id}/travel` và `GET /sessions/{id}/travel?startAt=`. Máy chủ tự tính các buổi từ lịch đang soạn hoặc đề nghị đang chờ, web không phải gửi danh sách buổi.
+- E3: `GET /trials/tutors/{id}/free` trả 7 ngày từ `fromDate`, tới 30 ngày sau. Thêm `GET /trials/{id}/contact` để số điện thoại không nằm trong danh sách.
+- C5: lịch sử các kỳ gia hạn không lặp lại trên trang buổi học, có liên kết "Về khóa học".
+
 ## Không làm
 
 - Phòng video trong Lumi, chat, theo dõi vị trí, tự phát hiện có mặt.

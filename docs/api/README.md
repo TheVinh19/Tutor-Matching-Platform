@@ -202,16 +202,20 @@ Duyệt hồ sơ `POST /api/v1/tutors/admin/profiles/{id}/approve` nhận thêm 
 | POST | `/api/v1/bookings/sessions/{id}/reschedule/offer` | Học viên | `{fromDate, toDate, windows[]}` (tối đa 56 ngày); thay lịch đã gửi trước đó |
 | POST | `/api/v1/bookings/sessions/{id}/reschedule/decline` | Gia sư | `{reason}`; xóa lịch học viên gửi, báo học viên |
 | POST | `/api/v1/bookings/sessions/{id}/start` | TUTOR | SCHEDULED, từ giờ học − 15 phút đến giờ kết thúc (409 `SESSION_OVER`) → IN_PROGRESS; `startedAt` = giờ máy chủ, không sửa; muộn > 10 phút ghi `lateMinutes` |
-| POST | `/api/v1/bookings/sessions/{id}/complete` | TUTOR | IN_PROGRESS → COMPLETED_PENDING_CONFIRM. `confirmDeadline` để trống tới khi thông báo tới học viên được giao, rồi là 24 giờ từ lúc đó (xem "Hạn tính từ thông báo"). Trước giờ kết thúc phải gửi `{earlyEndBy: LEARNER/TUTOR, earlyEndNote}` (`400 EARLY_END_NOTE_REQUIRED`). Có thể gửi kèm `report` (xem dưới); không gửi thì buổi có `reportDue: true` và không tự nghiệm thu |
+| POST | `/api/v1/bookings/sessions/{id}/complete` | TUTOR | IN_PROGRESS → COMPLETED_PENDING_CONFIRM. `confirmDeadline` để trống tới khi thông báo tới học viên được giao, rồi là 24 giờ từ lúc đó (xem "Hạn tính từ thông báo"). Trước giờ kết thúc phải gửi `{earlyEndBy: LEARNER/TUTOR, earlyEndNote}` (`400 EARLY_END_NOTE_REQUIRED`). Có thể gửi kèm `report` (xem dưới); không gửi thì buổi có `reportDue: true` và không tự nghiệm thu. Gia sư quên bấm bắt đầu: nhận cả buổi SCHEDULED đã hết giờ khi hai bên đều đã báo PRESENT, bắt buộc có `report` và giải thích (`400 LATE_REPORT_REQUIRED`); `startedAt` để trống nên buổi không tự nghiệm thu và không có EXP đúng giờ |
 | GET | `/api/v1/bookings/sessions/{id}/report` | 2 bên, SUPPORT, ADMIN | `{reports[] mới trước, promises[], missing, mayAsk}`. `missing`: số phút còn thiếu so với 120 theo bản mới nhất, trừ phần đã xác nhận bù. `mayAsk`: học viên còn yêu cầu kiểm tra được |
-| PUT | `/api/v1/bookings/sessions/{id}/report` | TUTOR của buổi | `{content, actualStart, actualEnd, lengthNote?, timeNote?, editReason?}`, khi buổi chờ xác nhận. Mỗi lần lưu là một phiên bản mới. `400`: `REPORT_TIMES_INVALID`, `LENGTH_NOTE_REQUIRED` (dưới 120 phút), `TIME_NOTE_REQUIRED` (lệch hơn 10 phút so với giờ máy chủ), `EDIT_REASON_REQUIRED` (từ bản thứ hai). `409`: `REPORT_OVERLAP`, `MINUTES_CONFIRMED`. Sửa giờ thì báo lại học viên và tính lại 24 giờ; chỉ sửa nội dung thì không |
+| GET | `/api/v1/bookings/sessions/{id}/attendance` | 2 bên, SUPPORT, ADMIN | `{session, marks[{party,kind,at,onBehalfOf}], contacts[{party,channel,note,at}]}`: buổi học hiện tại, điểm danh của giờ học hiện tại và nhật ký liên hệ. Trang buổi học đọc lại mỗi 30 giây. `onBehalfOf`: tên học sinh khi phụ huynh đứng tên |
+| POST | `/api/v1/bookings/sessions/{id}/attendance` | 2 bên, mỗi bên tự báo | `{kind: READY\|PRESENT, startAt}`; `startAt` là giờ học người bấm đang thấy, khác giờ hiện tại → `409 SESSION_MOVED`. READY từ 60 phút, PRESENT từ 15 phút trước giờ học (`409 TOO_EARLY`), cả hai tới hết giờ (`409 SESSION_OVER`). Gửi lại không đổi gì, giữ giờ đầu tiên. Không đổi trạng thái buổi, tiền hay EXP. Trả như `GET` |
+| POST | `/api/v1/bookings/sessions/{id}/contacts` | 2 bên | `{channel: PHONE\|MESSAGE\|EMAIL\|OTHER, note?}`, từ 60 phút trước giờ học tới 24 giờ sau buổi (`409 CONTACT_TIME_INVALID`), tối đa 10 lần mỗi bên (`409 TOO_MANY_CONTACTS`). Không phải là báo vắng. Trả như `GET attendance` |
+| GET | `/api/v1/bookings/sessions/{id}/travel?startAt=` | TUTOR của buổi | xem "Thời gian di chuyển" |
+| PUT | `/api/v1/bookings/sessions/{id}/report` | TUTOR của buổi | `{content, actualStart, actualEnd, breakMinutes? 0–240, lengthNote?, timeNote?, editReason?}`, khi buổi chờ xác nhận. Mỗi lần lưu là một phiên bản mới. `400`: `REPORT_TIMES_INVALID`, `LENGTH_NOTE_REQUIRED` (dưới 120 phút), `TIME_NOTE_REQUIRED` (lệch hơn 10 phút so với giờ máy chủ), `EDIT_REASON_REQUIRED` (từ bản thứ hai). `409`: `REPORT_OVERLAP`, `MINUTES_CONFIRMED`. Sửa giờ thì báo lại học viên và tính lại 24 giờ; chỉ sửa nội dung thì không |
 | POST | `/api/v1/bookings/sessions/{id}/promises` | TUTOR của buổi | `{toSession, minutes 1–119, note?}`: hẹn dạy bù phút thiếu vào một buổi sau của cùng học viên. Lời hẹn mới thay lời hẹn đang mở. `409 NOT_MISSING`, `400 WRONG_SESSION` |
 | POST | `/api/v1/bookings/promises/{id}/answer` | LEARNER chủ đơn | `{accept, note?}` |
 | POST | `/api/v1/bookings/promises/{id}/done` | LEARNER chủ đơn | `{minutes}`: xác nhận đã được bù. Buổi nhận bù phải dạy quá 120 phút ít nhất chừng đó, một phút chỉ tính cho một lời hẹn (`409 NOT_TAUGHT`, `PROMISE_CHANGED`). Không tạo học phí, buổi học hay EXP |
 | POST | `/api/v1/bookings/sessions/{id}/length-check` | LEARNER chủ đơn | `{reason}`: yêu cầu kiểm tra phút thiếu, mở vụ `SHORT` và khóa tiền của buổi. Hết phút thiếu hoặc đã kết luận → `409 NOTHING_TO_CHECK` |
 | POST | `/api/v1/bookings/sessions/{id}/learner-absent` | TUTOR | `{reason,contactChannel: PHONE\|MESSAGE\|EMAIL\|OTHER,contactedAt}`; IN_PROGRESS, đã đợi 15 phút tính từ mốc muộn hơn giữa giờ học và lúc bắt đầu → LEARNER_ABSENT_PENDING, học sinh có 24 giờ phản đối từ lúc thông báo được giao. Thiếu cả kênh và giờ liên hệ vẫn nhận nhưng không bao giờ tự xác nhận vắng; chỉ thiếu một → `400 CONTACT_LOG_INCOMPLETE`; giờ sai → `400 CONTACT_TIME_INVALID` |
 | POST | `/api/v1/bookings/sessions/{id}/tutor-absent` | LEARNER chủ đơn | `{reason}`; SCHEDULED (gia sư chưa bắt đầu), sau giờ học + 15 phút → TUTOR_ABSENT_REPORTED, chờ module vụ việc |
-| POST | `/api/v1/bookings/sessions/{id}/confirm` | LEARNER chủ đơn | COMPLETED_PENDING_CONFIRM → CONFIRMED; LEARNER_ABSENT_PENDING → LOCKED (đồng ý đã vắng: chọn đóng phạt hoặc bỏ buổi, hạn 7 ngày từ lúc gia sư báo). Sau đó xét đóng kỳ |
+| POST | `/api/v1/bookings/sessions/{id}/confirm` | LEARNER chủ đơn | `?reportVersion=` tùy chọn: bản báo cáo người học đang đọc, khác bản mới nhất → `409 REPORT_CHANGED`. COMPLETED_PENDING_CONFIRM → CONFIRMED; LEARNER_ABSENT_PENDING → LOCKED (đồng ý đã vắng: chọn đóng phạt hoặc bỏ buổi, hạn 7 ngày từ lúc gia sư báo). Sau đó xét đóng kỳ |
 | POST | `/api/v1/bookings/sessions/{id}/dispute` | LEARNER chủ đơn | `{reason}` trước `confirmDeadline` hoặc `absentDeadline`, cả khi hạn chưa bắt đầu → DISPUTED |
 | POST | `/api/v1/bookings/sessions/{id}/place-problem` | TUTOR | `{problem: NOT_FOUND\|UNSAFE, note}`, chỉ buổi trực tiếp → DISPUTED, mở vụ `PLACE`, dừng tiền của buổi. `UNSAFE` báo được ngay; `NOT_FOUND` phải đã bắt đầu buổi và chờ 15 phút như báo học viên vắng |
 | GET | `/api/v1/bookings/admin/plans?status=` | ADMIN | 100 kế hoạch mới nhất |
@@ -239,6 +243,39 @@ Duyệt hồ sơ `POST /api/v1/tutors/admin/profiles/{id}/approve` nhận thêm 
 | POST | `/api/v1/bookings/support/strike-proposals` | SUPPORT | `{learnerId,kind: SELF_CANCEL\|NO_SHOW,sessionId?,reason}` → PENDING |
 | GET | `/api/v1/bookings/admin/strike-proposals?status=PENDING` | ADMIN, SUPPORT | |
 | POST | `/api/v1/bookings/admin/strike-proposals/{id}/approve` · `/reject` | ADMIN | approve ghi vi phạm như POST strikes; reject cần `{note}` |
+
+#### Thời gian di chuyển
+
+Chỉ cảnh báo gia sư, không chặn thao tác nào. Ước tính nội bộ: đường thẳng × 1,3, 20 km/giờ, cộng 10 phút, làm tròn lên 5 phút; không gọi dịch vụ bản đồ. Mỗi lịch được so với buổi liền trước và liền sau trong ngày.
+
+| Method | Path | Quyền | Ghi chú |
+|---|---|---|---|
+| POST | `/api/v1/bookings/plans/{id}/travel` | TUTOR của kế hoạch | `{slots?[{dayOfWeek,startTime}], startDate?, change?{fromDay,fromTime,toDay,toTime,effectiveFrom,toMode?}}`. `{}`: xét yêu cầu, đề nghị đổi ca hoặc đổi địa điểm đang chờ |
+| GET | `/api/v1/bookings/sessions/{id}/travel?startAt=` | TUTOR của buổi | xét giờ mới của một buổi |
+| GET | `/api/v1/bookings/travel/me?from=&to=` | TUTOR | mọi buổi trong khoảng ngày, tối đa 62 ngày |
+
+Trả `[{sessionId, startAt, otherStart, verdict, gapMinutes, needMinutes}]`, chỉ gồm chỗ cần cảnh báo. `TIGHT`: thời gian trống ít hơn thời gian đi. `UNKNOWN`: một buổi học online hoặc thiếu tọa độ nên không ước tính, `needMinutes` là `null`. Hai buổi online không cảnh báo. Không trả tên, địa chỉ hay khoảng cách của học sinh khác.
+
+#### Học thử
+
+Một buổi 60 phút, miễn phí, không có tiền, EXP, nhận xét hay phạt. Gia sư bật mới nhận được. Mỗi cặp một lần, mỗi người học 3 lần trong 30 ngày tính theo lúc gửi; gia sư từ chối hoặc hủy, hết hạn và người học rút trước khi được nhận thì không tính.
+
+| Method | Path | Quyền | Ghi chú |
+|---|---|---|---|
+| GET | `/api/v1/bookings/trials/tutors/{tutorId}` | công khai | `{open, minutes, barredBy}`. `barredBy` chỉ có khi LEARNER đăng nhập: `ALREADY_LEARNING`, `TRIAL_USED`, `TRIAL_LIMIT` hoặc `null` |
+| GET, PUT | `/api/v1/bookings/trials/settings` | TUTOR | `{open}`; bật cần hồ sơ APPROVED. Tắt thì yêu cầu đã gửi vẫn trả lời được |
+| GET | `/api/v1/bookings/trials/tutors/{tutorId}/free?mode=&fromDate=` | LEARNER | giờ bắt đầu còn chọn được trong 7 ngày từ `fromDate`, cách nhau 30 phút, từ ngày mai tới 30 ngày sau |
+| POST | `/api/v1/bookings/trials` | LEARNER | `{tutorId,subjectCode,levelCode,mode,startAt,note?,place?}` → REQUESTED, chưa giữ chỗ, hết hạn sau 24 giờ hoặc tới giờ học. `409`: `TRIAL_CLOSED`, `SLOT_NOT_AVAILABLE`, `LEARNER_RESTRICTED`, `TUTOR_BLOCKED` và các mã `barredBy` |
+| GET | `/api/v1/bookings/trials/me` · `/trials/{id}` | 2 bên | Gia sư chỉ thấy phường và khoảng cách tới khi nhận; địa chỉ và link có khi ACCEPTED |
+| GET | `/api/v1/bookings/trials/{id}/contact` | 2 bên | `{learnerPhone,tutorPhone}`, chỉ khi ACCEPTED |
+| POST | `/api/v1/bookings/trials/{id}/accept` | TUTOR | `{meetLink?}` → ACCEPTED, giữ 60 phút và khoảng nghỉ 60 phút. Trùng lịch → `409 SCHEDULE_CONFLICT` |
+| POST | `/api/v1/bookings/trials/{id}/decline` | TUTOR | `{reason}` → DECLINED |
+| POST | `/api/v1/bookings/trials/{id}/cancel` | 2 bên | `{reason}`, trước giờ học → CANCELLED, trả chỗ ngay. Người học hủy sau khi được nhận vẫn tính một lần |
+| PUT | `/api/v1/bookings/trials/{id}/meet-link` | TUTOR | `{meetLink}`, buổi online đã nhận |
+| POST | `/api/v1/bookings/trials/{id}/feedback` | 2 bên | `{text}` sau buổi, sửa được; chỉ hai bên đọc |
+| POST | `/api/v1/bookings/trials/{id}/choice` | LEARNER | `{choice: CONTINUE\|STOP}` sau buổi, chỉ ghi lại; không tạo kỳ học |
+
+Hết giờ thì ACCEPTED → DONE. Thông báo `TRIAL_*` có `refType = TRIAL`.
 
 #### Địa điểm học
 

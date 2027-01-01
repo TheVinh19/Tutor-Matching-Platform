@@ -63,11 +63,12 @@ Module: `approval`, `catalog`, `experience`, `profiles`, `ranks`, `recommend`, `
 
 ### Booking service
 
-Module: `availability`, `cases`, `deadlines`, `holds`, `makeup`, `money`, `plans`, `reports`, `sessions`.
+Module: `availability`, `cases`, `deadlines`, `holds`, `makeup`, `money`, `plans`, `reports`, `sessions`, `trials`.
 
 - Sở hữu kết nối và trao đổi liên quan, lịch nhận dạy, kế hoạch có phiên bản, xác nhận của hai bên, lịch/buổi được sinh và các ngoại lệ.
 - Sở hữu tất cả quyết định giữ/chốt/giải phóng lịch, kể cả giữ mới trong đổi lịch. Các thao tác này dùng chung database và transaction của booking.
 - Sở hữu địa điểm học đã thỏa thuận (`study_places`, chỉ thêm, không sửa) và đề nghị đổi địa điểm. Trước khi thanh toán gia sư chỉ thấy phường và khoảng cách; sự kiện, thông báo và danh sách không có địa chỉ.
+- Sở hữu điểm danh và nhật ký liên hệ của từng buổi, buổi học thử và ước tính thời gian di chuyển giữa các buổi dạy.
 - Sở hữu trạng thái kỳ/buổi, giờ dự kiến/thực tế, báo cáo, lịch sử sửa, nghiệm thu/phản đối, cam kết bù và ngày kết thúc ban đầu/hiện hành.
 - Sở hữu sự cố, yêu cầu thay gia sư, vụ việc, hồ sơ bằng chứng, kháng nghị, quyết định nghiệp vụ và phần nghĩa vụ còn mở.
 - Sở hữu các hạn tính từ thông báo (`deadline_notices`) và danh sách buổi cần admin xác minh (`session_checks`). Còn dòng mở thì tiền của buổi bị khóa.
@@ -163,12 +164,16 @@ Mỗi service là chủ database riêng, không có transaction chung. Các lu�
 | Người thuê | `/learner`, `/learner/profile` (`?tab=`) | Việc cần làm, buổi sắp tới; hồ sơ cá nhân, nhu cầu học, tài khoản nhận hoàn tiền. |
 | Người thuê | `/learner/courses`, `/learner/requests` | Khóa học đã chốt, mỗi khóa một thẻ gồm mọi kỳ gia hạn; yêu cầu đang chờ và lịch sử yêu cầu không thành. |
 | Người thuê | `/learner/plans/[id]` (`?tab=`), `/progress`, `/payment`, `/penalties/[penaltyId]`, `/slot-changes/[changeId]` | Chi tiết một kỳ hoặc một yêu cầu: tổng quan, lịch, bài kiểm tra, học phí, các kỳ, nhận xét, gia hạn; tiến bộ; trả học phí, tiền bồi hoàn và tiền chênh khi đổi lịch. |
-| Người thuê | `/learner/schedule`, `/learner/sessions/[id]` | Thời khóa biểu theo tuần, ngày hoặc danh sách; Meet, liên hệ, đổi lịch, xác nhận, phản đối, báo sự cố. |
+| Người thuê | `/learner/schedule` (`?xem=`, `?ngay=`, `?buoi=`) | Thời khóa biểu theo tuần, ngày hoặc danh sách; `buoi` mở sẵn một buổi. |
+| Người thuê | `/learner/sessions/[id]` | Trang một buổi học: chuẩn bị, điểm danh, vào lớp, báo cáo, xác nhận hoặc phản đối. Thông báo và email dẫn tới đây. |
+| Người thuê | `/learner/trials/[id]` | Một buổi học thử. Danh sách ở `/learner/requests?tab=hoc-thu`. |
 | Người thuê | `/learner/exams`, `/learner/exams/[id]`, `/learner/practice`, `/learner/practice/[id]` | Làm bài được giao, kết quả, tự luyện. |
 | Người thuê | `/learner/cases/[id]`, `/learner/support`, `/learner/support/[id]`, `/learner/notifications` | Vụ việc, bằng chứng, kháng nghị; yêu cầu hỗ trợ; thông báo. |
 | Gia sư | `/tutor`, `/tutor/profile` (`?tab=`), `/tutor/profile/edit` | Tổng quan; hồ sơ cá nhân, tài khoản nhận tiền. Hồ sơ đã duyệt thì bản sửa chờ admin duyệt. |
 | Gia sư | `/tutor/teaching-profile` (`?muc=thong-tin\|mon-day\|minh-chung\|kiem-tra`) | Hồ sơ giảng dạy: môn và cấp học, phạm vi dạy, minh chứng và video cần xét duyệt. |
-| Gia sư | `/tutor/availability`, `/tutor/schedule`, `/tutor/sessions/[id]` | Khai lịch rảnh; thời khóa biểu; đổi lịch, Meet, giờ thực tế, báo cáo và cam kết bù. |
+| Gia sư | `/tutor/availability`, `/tutor/schedule` | Khai lịch rảnh, bật nhận học thử; thời khóa biểu kèm cảnh báo di chuyển. |
+| Gia sư | `/tutor/sessions/[id]` | Trang một buổi dạy: link học, điểm danh, bắt đầu, báo cáo, nhật ký liên hệ, báo vắng, báo cáo muộn. |
+| Gia sư | `/tutor/trials/[id]` | Một buổi học thử: nhận, từ chối, link, phản hồi riêng. |
 | Gia sư | `/tutor/courses`, `/tutor/requests`, `/tutor/plans/[id]` (`?tab=`), `/progress` | Lớp học đã chốt, yêu cầu cần trả lời; gửi kế hoạch hoặc từ chối, theo dõi từng kỳ. |
 | Gia sư | `/tutor/exams`, `/tutor/exams/drafts/[id]`, `/tutor/exams/[id]` | Đề nháp, bài đã giao, chờ chấm; trình soạn đề; kết quả và chấm bài viết. |
 | Gia sư | `/tutor/income`, `/tutor/rank`, `/tutor/reviews`, `/tutor/notifications` | Hai loại khoản hưởng và các đợt chi, EXP và Hạng, phản hồi nhận xét, thông báo. |

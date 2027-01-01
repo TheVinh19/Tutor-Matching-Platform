@@ -101,6 +101,41 @@ flowchart TD
     I -->|chưa| A
 ```
 
+### Điểm danh và trang buổi học
+
+Mỗi buổi có trang riêng `/{learner,tutor}/sessions/{id}`, dùng từ trước giờ học tới khi nghiệm thu. Bốn thao tác có nghĩa khác nhau:
+
+| Thao tác | Ai | Khi nào | Nghĩa |
+|---|---|---|---|
+| Sẵn sàng | mỗi bên tự bấm | từ 60 phút trước giờ học tới hết giờ | sẽ vào học |
+| Đã có mặt | mỗi bên tự bấm | từ 15 phút trước giờ học tới hết giờ | đã vào lớp hoặc đã tới nơi, theo lời người bấm |
+| Bắt đầu dạy | gia sư | từ 15 phút trước giờ học tới hết giờ | buổi chuyển IN_PROGRESS, ghi luôn gia sư có mặt |
+| Xác nhận đã học | người học | sau khi có báo cáo | nghiệm thu |
+
+- Mở link Meet không ghi gì. Chưa điểm danh không phải là vắng: vắng chỉ có khi một bên báo sau 15 phút. Điểm danh không đổi tiền, EXP hay trạng thái buổi.
+- Điểm danh gắn với giờ học lúc bấm, nên dời lịch thì điểm danh cũ không còn tính.
+- Nhật ký liên hệ không phải là báo vắng. Form báo vắng lấy sẵn lần liên hệ gần nhất, gia sư vẫn tự gửi.
+- Gia sư quên bấm bắt đầu: hai bên đều đã báo có mặt và đã hết giờ thì gia sư nộp được báo cáo muộn kèm giải thích. Giờ bắt đầu để trống nên buổi không tự nghiệm thu; người học im lặng quá 24 giờ thì buổi vào danh sách admin xác minh, và không có EXP đúng giờ.
+- Hệ thống nhắc gia sư một lần cho mỗi giờ học: quá giờ 10 phút mà hai bên có mặt nhưng chưa bắt đầu, và hết giờ 15 phút mà chưa kết thúc.
+- Báo cáo trừ số phút gián đoạn khỏi thời lượng thực học.
+
+### Học thử
+
+```mermaid
+flowchart TD
+    A[Gia sư bật nhận học thử] --> B[Người học chọn giờ trống<br/>REQUESTED, chưa giữ chỗ]
+    B -->|gia sư nhận| C[ACCEPTED<br/>giữ 60 phút trong lịch]
+    B -->|từ chối| D[DECLINED]
+    B -->|24 giờ hoặc tới giờ học| E[EXPIRED]
+    B -->|người học rút| F[CANCELLED]
+    C -->|một bên hủy trước giờ học| F
+    C -->|hết giờ| G[DONE<br/>phản hồi riêng hai bên]
+    G -->|học tiếp| H([Form đặt lịch bình thường])
+    G -->|dừng| I([Kết thúc])
+```
+
+Chỗ trong lịch là một dòng `sessions` trạng thái `TRIAL`, không có `plan_id`, nên ràng buộc chống trùng lịch bảo vệ cả học thử lẫn kỳ chính thức. Các truy vấn buổi của kỳ, tiền, EXP và CSKH lọc bỏ dòng này. Payment không tham gia.
+
 ### Buổi ngắn hơn 120 phút
 
 Buổi ngắn không tự bị phạt hay hoàn tiền. Gia sư khai giờ dạy thực tế và lý do, rồi có thể hẹn dạy bù phần thiếu vào một buổi sau. Ba mốc giờ được lưu riêng: giờ dự kiến (`sessions.start_at`, `end_at`), giờ máy chủ lúc bấm nút (`started_at`, `completed_at`) và giờ gia sư khai (`session_reports`).
@@ -273,6 +308,7 @@ stateDiagram-v2
     MAKEUP_PENDING --> CANCELLED: hết hạn, lỗi gia sư
     MAKEUP_PENDING --> DISPUTED: hết hạn, chưa rõ lỗi
     SCHEDULED --> IN_PROGRESS: gia sư bắt đầu
+    SCHEDULED --> COMPLETED_PENDING_CONFIRM: báo cáo muộn, hai bên đã có mặt
     IN_PROGRESS --> LEARNER_ABSENT_PENDING: gia sư báo vắng
     IN_PROGRESS --> COMPLETED_PENDING_CONFIRM: gia sư báo đã dạy
     COMPLETED_PENDING_CONFIRM --> CONFIRMED: học sinh xác nhận / tự động sau 24h
@@ -286,6 +322,8 @@ stateDiagram-v2
     CANCELLED --> [*]
     DISPUTED --> [*]: theo kết luận vụ việc
 ```
+
+`TRIAL` là chỗ giữ của buổi học thử, không thuộc kỳ nào và không đi qua sơ đồ này.
 
 ## 8. Khảo thí và AI: soạn đề, làm bài, chấm, báo cáo
 
