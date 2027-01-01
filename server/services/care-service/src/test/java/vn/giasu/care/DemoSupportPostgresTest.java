@@ -10,6 +10,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.testcontainers.junit.jupiter.Container;
@@ -21,6 +22,7 @@ import vn.giasu.common.time.DemoReset;
 /** The demo has a request in every state, also after a reset. Skipped without Docker. */
 @Testcontainers(disabledWithoutDocker = true)
 @ActiveProfiles("demo")
+@DirtiesContext // AppTime is static: a class run after this one would keep reading the clock of its stopped database
 @SpringBootTest(classes = CareApplication.class, properties = {"JWT_SECRET=test-secret-test-secret-test-secret-123", "spring.kafka.listener.auto-startup=false"})
 class DemoSupportPostgresTest {
     @Container @ServiceConnection
