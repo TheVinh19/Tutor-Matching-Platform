@@ -56,7 +56,7 @@ class PlanController {
     record CreateRequest(@NotNull UUID tutorId, @NotBlank @Size(max = 32) String subjectCode, @NotBlank @Size(max = 32) String levelCode,
                          @NotNull PlanMode mode, @Size(max = 1000) String note,
                          // Grid flow (all four or none): how often, from when, how long, and which weekly cells suit the learner.
-                         @Min(1) @Max(7) Integer sessionsPerWeek, LocalDate startDate, @Min(1) @Max(26) Integer weeks,
+                         @Min(1) @Max(7) Integer sessionsPerWeek, LocalDate startDate, @Min(Schedule.MIN_WEEKS) @Max(26) Integer weeks,
                          @Size(max = 35) List<@Valid @NotNull WeeklySlot> preferredSlots,
                          // In person only, and then required.
                          @Valid Place place) {}
@@ -70,7 +70,7 @@ class PlanController {
     record ReasonRequest(@NotBlank @Size(max = 1000) String reason) {}
     /** Renewal: same tutor, subject, level and mode as the old period; the learner picks the new weekly slots freely. */
     record RenewRequest(@Size(max = 1000) String note, @NotNull @Min(1) @Max(7) Integer sessionsPerWeek, @NotNull LocalDate startDate,
-                        @NotNull @Min(1) @Max(26) Integer weeks, @NotNull @Size(min = 1, max = 35) List<@Valid @NotNull WeeklySlot> preferredSlots, @Valid Place place) {}
+                        @NotNull @Min(Schedule.MIN_WEEKS) @Max(26) Integer weeks, @NotNull @Size(min = 1, max = 35) List<@Valid @NotNull WeeklySlot> preferredSlots, @Valid Place place) {}
     /** moves and slotChanges: how the calendar came to differ from the one agreed on, so the page need not guess. places: what placeId of the plan, a session or a change names. */
     record PlanDetail(Plan plan, List<Session> sessions, List<Plans.Cell> preferredSlots, SlotChangeController.SlotChange pendingSlotChange,
                       List<Plans.Move> moves, List<SlotChangeController.SlotChange> slotChanges, List<StudyPlaces.PlaceView> places,
@@ -250,6 +250,9 @@ class PlanController {
         if (start == null) throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DATE_RANGE", "Cần ngày bắt đầu");
         LocalDate end = r.endDate() != null ? r.endDate()
                 : r.startDate() == null && plan.endDate() != null ? plan.endDate() : start.plusWeeks(Schedule.DEFAULT_WEEKS).minusDays(1);
+        if (end.isBefore(start.plusWeeks(Schedule.MIN_WEEKS).minusDays(1))) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DATE_RANGE", "Kỳ học cần ít nhất 4 tuần (28 ngày)");
+        }
         if (grid && r.startDate() == null && start.isBefore(Schedule.today())) start = Schedule.today(); // tutor answered late: keep the end date
         if (start.isBefore(Schedule.today()) || end.isBefore(start) || end.isAfter(start.plusWeeks(Schedule.MAX_WEEKS))) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DATE_RANGE", "Ngày bắt đầu/kết thúc không hợp lệ (tối đa 26 tuần)");

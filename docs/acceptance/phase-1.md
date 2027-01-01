@@ -14,12 +14,12 @@ Trạng thái: **Đạt**, **Không đạt**, **Chưa chạy**, **Chờ người
 | 01.01 | Dựng lại các service liên quan trên Docker, giữ nguyên dữ liệu và kiểm tra hồ sơ demo theo WS-20 và mục 16.11. | Chưa chạy |  |
 | 01.02 | Thử đăng ký, đăng nhập lần đầu và đăng nhập lại bằng tài khoản Google thật. | Chưa chạy |  |
 | 01.03 | Thử các luồng tương ứng bằng tài khoản Facebook thật. | Chưa chạy |  |
-| 01.04 | Kiểm tra bước xác nhận liên kết khi email đã thuộc tài khoản Lumi. Đảm bảo không tạo tài khoản trùng. | Chưa chạy |  |
-| 01.05 | Kiểm tra lấy ảnh đại diện theo lựa chọn của người dùng khi đăng ký. | Chưa chạy |  |
-| 01.06 | Đổi hoặc xóa ảnh trên Lumi rồi đăng nhập lại. Kiểm tra ảnh cũ không tự quay lại. | Chưa chạy |  |
-| 01.07 | Thử nguồn ảnh chậm, lỗi hoặc ngoài danh sách cho phép. Người dùng vẫn tạo tài khoản và đăng nhập được. | Chưa chạy |  |
+| 01.04 | Kiểm tra bước xác nhận liên kết khi email đã thuộc tài khoản Lumi. Đảm bảo không tạo tài khoản trùng. | Đạt | `DemoAccountsPostgresTest` `googleCreatesOrLinksByVerifiedEmailAndReplacesUnverifiedPassword` (Google đã xác minh email nên vào thẳng tài khoản cũ), `facebookRequiresInboxProofThenUsesAppScopedId` (Facebook phải nhập mã gửi tới email). Nguồn đăng nhập được giả lập |
+| 01.05 | Kiểm tra lấy ảnh đại diện theo lựa chọn của người dùng khi đăng ký. | Đạt | `DemoAccountsPostgresTest.onlyANewLearnerWhoAgreedGetsThePictureOnce`. Nguồn đăng nhập được giả lập |
+| 01.06 | Đổi hoặc xóa ảnh trên Lumi rồi đăng nhập lại. Kiểm tra ảnh cũ không tự quay lại. | Đạt | Ảnh chỉ được chép một lần lúc tạo tài khoản: `DemoAccountsPostgresTest.onlyANewLearnerWhoAgreedGetsThePictureOnce`; xóa ảnh: `LearnerProfilePostgresTest.picturesBelongToTheirOwner` |
+| 01.07 | Thử nguồn ảnh chậm, lỗi hoặc ngoài danh sách cho phép. Người dùng vẫn tạo tài khoản và đăng nhập được. | Đạt | `ProviderPicturesTest` `anythingElseIsLeftOutWithoutAnError`, `trustsOnlyThePictureHosts` |
 | 01.08 | Tua đồng hồ demo từ 2026 sang 2027. Với năm bắt đầu dạy 2023, nhãn kinh nghiệm phải đổi từ 3 thành 4 năm. | Chưa chạy |  |
-| 01.09 | Mở “Lớp học của tôi” với 100 kế hoạch. Đo thời gian tải và xác nhận chỉ gọi một API danh sách, không gọi API tra tên hoặc mã ảnh cho từng dòng. | Chưa chạy |  |
+| 01.09 | Mở “Lớp học của tôi” với 100 kế hoạch. Đo thời gian tải và xác nhận chỉ gọi một API danh sách, không gọi API tra tên hoặc mã ảnh cho từng dòng. | Đạt | Trình duyệt, 100 kế hoạch: 155 ms tới khi thấy danh sách, 6 request, đúng một lần gọi `/bookings/plans/me`, không tra tên hay ảnh từng dòng. 500 kế hoạch của gia sư: 325 ms |
 
 ### 02. Bản đồ, địa điểm học và phạm vi nhận dạy — Rất cao
 
@@ -185,12 +185,12 @@ Trạng thái: **Đạt**, **Không đạt**, **Chưa chạy**, **Chờ người
 | 14.04 | Tối ưu ExpSyncJob để ưu tiên dữ liệu thay đổi thay vì gọi booking lần lượt cho toàn bộ gia sư mỗi 10 phút. | Đạt | `ExpSyncJob.syncChanged`, `TutorApiPostgresTest.syncAsksOnlyForTutorsWithChanges`; đồng bộ đủ mỗi ngày |
 | 14.05 | Kiểm tra truy vấn chậm, truy vấn lặp và index. So sánh kết quả trước và sau tối ưu. | Đạt | Xét Hạng 1.357 ms → 83 ms; không cần thêm index, số đo trong `docs/acceptance/performance.md` |
 | 14.06 | Kiểm thử tải đồng thời trên môi trường thử nghiệm, theo dõi CPU và RAM của toàn bộ stack và đo lại trên VPS thử nghiệm. | Chờ người dùng | Đã thử tải 10, 50, 100 người trên máy phát triển (`docs/acceptance/performance.md`). Chưa đo trên VPS |
-| 14.07 | Đối chiếu quyền của LEARNER, TUTOR, SUPPORT và ADMIN. Kiểm tra JWT, vai trò và quyền sở hữu dữ liệu tại từng service. | Chưa chạy |  |
-| 14.08 | Kiểm tra đăng nhập, đăng xuất, phiên hết hạn và quyền truy cập sau khi tài khoản bị hạn chế. | Chưa chạy |  |
-| 14.09 | Kiểm tra quyền xem ảnh, địa chỉ, thông tin liên hệ, tài liệu, bằng chứng và thông tin nhận tiền. | Chưa chạy |  |
-| 14.10 | Kiểm tra che dữ liệu cá nhân trong log, không ghi mật khẩu, token hoặc khóa bí mật. | Chưa chạy |  |
-| 14.11 | Rà soát cấu hình bí mật và phân tách môi trường demo với môi trường triển khai, gồm đồng hồ demo và công cụ đặt lại dữ liệu. | Chưa chạy |  |
-| 14.12 | Kiểm tra sao lưu và phục hồi trên môi trường tách biệt, đối chiếu dữ liệu sau khi khôi phục. | Chưa chạy |  |
+| 14.07 | Đối chiếu quyền của LEARNER, TUTOR, SUPPORT và ADMIN. Kiểm tra JWT, vai trò và quyền sở hữu dữ liệu tại từng service. | Đạt | `permissions.spec.ts`: 389 endpoint, 840 lượt gọi sai vai trò không lượt nào lọt (426 lượt trả 403, 414 lượt trả 400 vì dữ liệu sai bị từ chối trước khi xét vai trò); `/internal/**` bị chặn ở gateway; 157 đường dẫn dữ liệu của người khác đều đóng. `SecurityConfigTest` ở từng service kiểm tra JWT |
+| 14.08 | Kiểm tra đăng nhập, đăng xuất, phiên hết hạn và quyền truy cập sau khi tài khoản bị hạn chế. | Đạt | `sessions.spec.ts`: đăng xuất, token hỏng, khóa CSKH; `SecurityConfigTest.forgedOrExpiredTokenIsRejected`; `BookingApiPostgresTest.thirdStrikeIn90DaysBlocksNewPlans` |
+| 14.09 | Kiểm tra quyền xem ảnh, địa chỉ, thông tin liên hệ, tài liệu, bằng chứng và thông tin nhận tiền. | Đạt | `LearnerProfilePostgresTest.picturesBelongToTheirOwner`; `BookingApiPostgresTest.addressIsForTheTutorOnlyOncePaid`; `filesArePrivateCheckedAndLimited` (care-service); `CaseFilesPostgresTest.aFileIsReadOnlyByTheTwoPartiesAndStaffAndEveryReadIsRecorded`; `PaymentPostgresTest.refundAccountIsTheLearnersOwnAndMasked`; `DemoAccountsPostgresTest.phoneIsSetByOwnerAndContactIsServiceOnly` |
+| 14.10 | Kiểm tra che dữ liệu cá nhân trong log, không ghi mật khẩu, token hoặc khóa bí mật. | Đạt | Chạy các luồng E2E rồi quét log mọi container: không có mật khẩu, token, email, số điện thoại hay địa chỉ. Đã sửa hai chỗ: database in nguyên dòng bị từ chối, gateway in mật khẩu sinh tự động. Quét lịch sử git không thấy khóa |
+| 14.11 | Rà soát cấu hình bí mật và phân tách môi trường demo với môi trường triển khai, gồm đồng hồ demo và công cụ đặt lại dữ liệu. | Đạt | `AuthApiTest.theDemoClockAndResetDoNotExistOutsideTheDemo`; `.env` bị git bỏ qua; `JWT_SECRET` ngắn hơn 32 byte thì service không khởi động |
+| 14.12 | Kiểm tra sao lưu và phục hồi trên môi trường tách biệt, đối chiếu dữ liệu sau khi khôi phục. | Đạt | 2027-01-01: sao lưu stack E2E rồi phục hồi vào container riêng, 148 bảng và 4.134 dòng trùng từng bảng theo md5, tổng tiền khớp. Sao lưu 2,9 giây, phục hồi 5,3 giây |
 
 ### 15. Đồng bộ tài liệu và nghiệm thu cuối — Cao
 
@@ -209,83 +209,83 @@ Trạng thái: **Đạt**, **Không đạt**, **Chưa chạy**, **Chờ người
 
 | Mã | Tình huống | Trạng thái | Bằng chứng |
 |---|---|---|---|
-| NT01 | A nhận 15:00–20:00; B chốt 18:00–20:00 thứ Ba/Tư | Chưa chạy |  |
-| NT02 | A sửa hoặc đóng khoảng nhận dạy trống | Chưa chạy |  |
-| NT03 | Kỳ 4 tuần, bắt đầu bất kỳ ngày nào; hai ca mỗi tuần | Chưa chạy |  |
-| NT04 | Gia sư có check-in nhưng người thuê phản ánh không được học | Chưa chạy |  |
-| NT05 | B hoàn tất gia hạn trước khi có tạm giữ khác cho cùng các ngày | Chưa chạy |  |
-| NT06 | B mới ngỏ ý học tiếp, A gửi hợp lệ và C thanh toán trước | Chưa chạy |  |
-| NT07 | B hết kỳ tháng 6, C đã chốt tháng 7 đến tháng 9 | Chưa chạy |  |
-| NT08 | Khoảng nghỉ 59 phút hoặc ca dự kiến kết thúc sau 22:00 | Chưa chạy |  |
-| NT09 | A đề xuất ca trống khác cho phần gia hạn | Chưa chạy |  |
-| NT10 | A gửi hai kế hoạch trùng chuỗi ngày cho B và C đồng thời | Chưa chạy |  |
-| NT11 | B từ chối hoặc im lặng trước yêu cầu đổi lịch | Chưa chạy |  |
-| NT12 | Đổi một buổi sang buổi ngoại lệ ngoài mẫu nhận dạy | Chưa chạy |  |
-| NT13 | Hai bên đồng ý đổi ca có thu bù, người khác đồng thời đặt ca mới | Chưa chạy |  |
-| NT14 | A hoặc B báo hủy khẩn; bên kia không đồng ý | Chưa chạy |  |
-| NT15 | Một bên tố cáo bên kia tự đổi hoặc bỏ buổi | Chưa chạy |  |
-| NT16 | Người thuê đăng ký nhiều hơn 4 tuần | Chưa chạy |  |
-| NT17 | Gia sư gửi rồi sửa lịch hoặc giá kế hoạch | Chưa chạy |  |
-| NT18 | Hủy khẩn và hoàn sau khi tiền đã chuyển | Chưa chạy |  |
-| NT19 | Khai lịch thứ Bảy/Chủ nhật | Chưa chạy |  |
-| NT20 | A bấm Gửi kế hoạch; người thuê xác nhận và trả đủ | Chưa chạy |  |
-| NT21 | Kế hoạch chờ học viên hết hạn hoặc bị từ chối | Chưa chạy |  |
-| NT22 | Thanh toán thiếu, lặp hoặc về sau khi tạm giữ hết hạn | Chưa chạy |  |
-| NT23 | Kỳ dài hơn có 23 ca giá 200 000 đồng | Chưa chạy |  |
-| NT24 | Tháng có 6 ca, tháng tiếp theo có 9 ca đủ điều kiện | Chưa chạy |  |
-| NT25 | Buổi chuyển qua tháng sau hoặc chờ nghiệm thu khi chốt tháng | Chưa chạy |  |
-| NT26 | Cấu hình thu chi trước vận hành | Chưa chạy |  |
+| NT01 | A nhận 15:00–20:00; B chốt 18:00–20:00 thứ Ba/Tư | Đạt | `BookingApiPostgresTest.anotherLearnersEveningsLeaveTheRestOfTheWindow` |
+| NT02 | A sửa hoặc đóng khoảng nhận dạy trống | Đạt | `BookingApiPostgresTest.availabilityEditKeepsBookedSessions`, `availabilityRules` |
+| NT03 | Kỳ 4 tuần, bắt đầu bất kỳ ngày nào; hai ca mỗi tuần | Đạt | `BookingApiPostgresTest.aPeriodStartsOnAnyDayAndHasEveryWeekendLesson`; kỳ dưới 28 ngày bị chặn ở `calendarFlowTutorPicksFromLearnerSlots` (trước 2027-01-01 API vẫn nhận 1–3 tuần, đã sửa) |
+| NT04 | Gia sư có check-in nhưng người thuê phản ánh không được học | Đạt | `BookingApiPostgresTest.casesDecideAppealAndClosePeriod`; `MakeupPostgresTest.ticketHoldsAutoAcceptanceUntilTheDecision` |
+| NT05 | B hoàn tất gia hạn trước khi có tạm giữ khác cho cùng các ngày | Đạt | `BookingApiPostgresTest.whoeverPaysFirstHasTheNextPeriod` (gia hạn trả trước) |
+| NT06 | B mới ngỏ ý học tiếp, A gửi hợp lệ và C thanh toán trước | Đạt | `BookingApiPostgresTest.whoeverPaysFirstHasTheNextPeriod` (người khác trả trước) |
+| NT07 | B hết kỳ tháng 6, C đã chốt tháng 7 đến tháng 9 | Đạt | `BookingApiPostgresTest.whoeverPaysFirstHasTheNextPeriod`: lịch kỳ cũ giữ nguyên từng buổi |
+| NT08 | Khoảng nghỉ 59 phút hoặc ca dự kiến kết thúc sau 22:00 | Đạt | `BookingApiPostgresTest.theGapIsSixtyMinutesAndALateEndMovesNothing`, `requestOutsideTheTeachingDayIsRefused`, `aPeriodStartsOnAnyDayAndHasEveryWeekendLesson` (ca 20:00–22:00) |
+| NT09 | A đề xuất ca trống khác cho phần gia hạn | Đạt | `BookingApiPostgresTest.renewalIsRefusedWhenItsPeriodClashes`, `slotChangeConflictChangesNothingAndRequestsExpire`. Gia sư không tự sửa ca: từ chối để người thuê chọn ca khác, hoặc đề nghị đổi khung giờ |
+| NT10 | A gửi hai kế hoạch trùng chuỗi ngày cho B và C đồng thời | Đạt | `BookingApiPostgresTest.concurrentProposalsForTheSameSlotOnlyOneWins`, `requestsForTheSameFreeTimeAreAllAcceptedButOnlyOneProposal` |
+| NT11 | B từ chối hoặc im lặng trước yêu cầu đổi lịch | Đạt | `BookingApiPostgresTest.cancelReportedSessionIsRescheduled`, `slotChangeConflictChangesNothingAndRequestsExpire` |
+| NT12 | Đổi một buổi sang buổi ngoại lệ ngoài mẫu nhận dạy | Đạt | `BookingApiPostgresTest.cancelReportedSessionIsRescheduled`: buổi bù ngoài lịch nhận dạy, các tuần khác không đổi |
+| NT13 | Hai bên đồng ý đổi ca có thu bù, người khác đồng thời đặt ca mới | Đạt | `MakeupPostgresTest.dearerModeIsPaidBeforeTheSessionsMoveAndCheaperOneIsRefunded`: ca đang chờ thu bù không ai khác giữ được |
+| NT14 | A hoặc B báo hủy khẩn; bên kia không đồng ý | Đạt | `MakeupPostgresTest.lateCancelNeedsThePenaltyBeforeAMakeup`, `adminCancelsAllListedSessionsOfATutorOrNone` |
+| NT15 | Một bên tố cáo bên kia tự đổi hoặc bỏ buổi | Đạt | `BookingApiPostgresTest.casesDecideAppealAndClosePeriod`, `supportTakesInCasesAndProposesButOnlyAdminDecides` |
+| NT16 | Người thuê đăng ký nhiều hơn 4 tuần | Đạt | `BookingApiPostgresTest.aPeriodStartsOnAnyDayAndHasEveryWeekendLesson` (12 tuần); `PaymentPostgresTest.aLongPeriodIsPaidInFullAndKeptPerLesson` |
+| NT17 | Gia sư gửi rồi sửa lịch hoặc giá kế hoạch | Đạt | `BookingApiPostgresTest.officialRankIsTheTutorsWhenAccepting`; `PaymentPostgresTest.refusedScheduleSendsEveryHeldSessionBack`. Kế hoạch đã gửi không sửa được, phải gửi lại từ đầu |
+| NT18 | Hủy khẩn và hoàn sau khi tiền đã chuyển | Đạt | `SettlementPostgresTest.missingMinutesOfAPaidSessionAreOwedByTheTutor`; `PayoutPostgresTest.refundDecidedDuringAPayoutWaitsForItsAnswer` |
+| NT19 | Khai lịch thứ Bảy/Chủ nhật | Đạt | `BookingApiPostgresTest.aPeriodStartsOnAnyDayAndHasEveryWeekendLesson` |
+| NT20 | A bấm Gửi kế hoạch; người thuê xác nhận và trả đủ | Đạt | `BookingApiPostgresTest.requestProposeConfirmCompleteAndPlanCloses`; `journey.spec.ts` |
+| NT21 | Kế hoạch chờ học viên hết hạn hoặc bị từ chối | Đạt | `BookingApiPostgresTest.expiredHoldIsReleasedAndSlotReusable`; `PaymentPostgresTest.latePaymentIsRefundedOnce` |
+| NT22 | Thanh toán thiếu, lặp hoặc về sau khi tạm giữ hết hạn | Đạt | `PaymentPostgresTest.wrongAmountIsRefundedAndNeverAddedUp`, `secondTransactionIsRefundedEvenAfterTheScheduleIsConfirmed`, `latePaymentIsRefundedOnce`; `BookingApiPostgresTest.paymentHoldEndAndAnotherProposalAtOnce` |
+| NT23 | Kỳ dài hơn có 23 ca giá 200 000 đồng | Đạt | `PaymentPostgresTest.aLongPeriodIsPaidInFullAndKeptPerLesson`: 23 ca, đúng 4.600.000đ |
+| NT24 | Tháng có 6 ca, tháng tiếp theo có 9 ca đủ điều kiện | Đạt | `PayoutPostgresTest.penaltyIsPaidInTheMonthAfterItWasPaid`, `closesOnThe8thAndPaysOnThe10th`; kịch bản một tháng `one-month.mjs` |
+| NT25 | Buổi chuyển qua tháng sau hoặc chờ nghiệm thu khi chốt tháng | Đạt | `PayoutPostgresTest.seventyTwoHoursAndTheLastDayOfTheMonthToTheSecond` |
+| NT26 | Cấu hình thu chi trước vận hành | Đạt | `PayoutPostgresTest.closesOnThe8thAndPaysOnThe10th`, `seventyTwoHoursAndTheLastDayOfTheMonthToTheSecond`; `PaymentPostgresTest.rankPricesAreForServicesOnly` |
 
 ## Tình huống kiểm thử K
 
 | Mã | Tình huống | Trạng thái | Bằng chứng |
 |---|---|---|---|
-| K01 | 7 buổi nghiệm thu bắt đầu đúng giờ +1 buổi người thuê nghỉ đã xác minh | Chưa chạy |  |
-| K02 | Tiền về sau hạn nhưng ca còn trống | Chưa chạy |  |
-| K03 | Người đặt là phụ huynh, người học là con | Chưa chạy |  |
-| K04 | Đầu vào Hạng 2, 1.200 EXP bị phạt 30 | Chưa chạy |  |
-| K05 | Qua ngày kết thúc cam kết còn khiếu nại | Chưa chạy |  |
-| K06 | Đơn người thuê nghỉ và đã nhận bồi hoàn | Chưa chạy |  |
-| K07 | Lọc Hạng 2 và nhiều môn | Chưa chạy |  |
-| K08 | Nhận xét kỳ hủy do lỗi gia sư | Chưa chạy |  |
-| K09 | Giao dịch đang chờ rồi nhận webhook trùng | Chưa chạy |  |
-| K10 | Buổi ngày cuối tháng nghiệm thu ngày 1 kế tiếp | Chưa chạy |  |
-| K11 | Thay gia sư, chỉ còn hai tuần | Chưa chạy |  |
+| K01 | 7 buổi nghiệm thu bắt đầu đúng giờ +1 buổi người thuê nghỉ đã xác minh | Đạt | `MakeupPostgresTest.aLessonTheLearnerMissedDoesNotCountAgainstTheTutor`; `PayoutPostgresTest.penaltyIsPaidInTheMonthAfterItWasPaid` cho phần tiền |
+| K02 | Tiền về sau hạn nhưng ca còn trống | Đạt | `PaymentPostgresTest.latePaymentIsRefundedOnce` |
+| K03 | Người đặt là phụ huynh, người học là con | Đạt | Chỉ có tài khoản người thuê (LEARNER); con khai trong hồ sơ học, không có tài khoản xác nhận. `LearnerProfilePostgresTest`; `permissions.spec.ts` |
+| K04 | Đầu vào Hạng 2, 1.200 EXP bị phạt 30 | Đạt | `TutorApiPostgresTest.expSyncIsIdempotentAndAdminDecidesRank`, `lostRankConditionIsReportedToBooking` |
+| K05 | Qua ngày kết thúc cam kết còn khiếu nại | Không đạt | `BookingApiPostgresTest.casesDecideAppealAndClosePeriod`: kỳ giữ ở HET_KY_CON_NGHIA_VU và không bị ép đóng. Thiếu mốc rà soát sau 14 ngày |
+| K06 | Đơn người thuê nghỉ và đã nhận bồi hoàn | Đạt | `PayoutPostgresTest.penaltyIsPaidInTheMonthAfterItWasPaid`; `MakeupPostgresTest.wrongObjectionGivesTheChoiceBackAndRightOneRefundsThePenalty` (0 buổi thực dạy, không EXP) |
+| K07 | Lọc Hạng 2 và nhiều môn | Đạt | `TutorApiPostgresTest.submitApproveThenSearchableOnceAcrossManySubjects`, `searchFiltersByModeLevelAndRank` |
+| K08 | Nhận xét kỳ hủy do lỗi gia sư | Đạt | `TutorApiPostgresTest.reviewRules`; `MakeupPostgresTest.aRenewalGivenBackInFullNoLongerCounts` |
+| K09 | Giao dịch đang chờ rồi nhận webhook trùng | Đạt | `PaymentPostgresTest.perSessionAmountAndOneOpenRequest`, `twoTransactionsAtTheSameMomentPayOnce`, `declinedCardFailsWithItsReasonAndCreditsNothing` |
+| K10 | Buổi ngày cuối tháng nghiệm thu ngày 1 kế tiếp | Đạt | `PayoutPostgresTest.seventyTwoHoursAndTheLastDayOfTheMonthToTheSecond` |
+| K11 | Thay gia sư, chỉ còn hai tuần | Đạt | `BookingApiPostgresTest.calendarFlowTutorPicksFromLearnerSlots` (đơn mới dưới 28 ngày bị chặn), `tutorCancellationEndsPeriodWithPartialRefund` |
 | K12 | Buổi thực tế 90 phút và cam kết bù 30 phút vào buổi sau | Đạt | `ReportsPostgresTest` `aBrokenPromiseIsOnlyJudgedWhenTheLearnerAsks` |
-| K13 | Qua 14 ngày cuối kỳ còn kháng nghị | Chưa chạy |  |
-| K14 | Nhận xét vi phạm | Chưa chạy |  |
-| K15 | Email trả lỗi sau nghiệm thu tự động | Chưa chạy |  |
-| K16 | Cùng buổi muộn và thiếu giờ, có khiếu nại/kết luận vi phạm; sau đó phá kỳ | Chưa chạy |  |
+| K13 | Qua 14 ngày cuối kỳ còn kháng nghị | Đạt | `BookingApiPostgresTest.casesDecideAppealAndClosePeriod`: kỳ không đóng khi còn kháng nghị; `CaseFilesPostgresTest.filesStayNinetyDaysAfterThePeriodAndItsCasesAreOver` |
+| K14 | Nhận xét vi phạm | Đạt | `TutorApiPostgresTest.tutorRepliesOnceAndAdminHidesAndRestores` |
+| K15 | Email trả lỗi sau nghiệm thu tự động | Đạt | `DeadlinesPostgresTest.anEmailReturnedAfterTheSystemAcceptedLocksTheMoney`; `PayoutPostgresTest.paidMoneyUnderReviewAgainIsListedAndStays` |
+| K16 | Cùng buổi muộn và thiếu giờ, có khiếu nại/kết luận vi phạm; sau đó phá kỳ | Đạt | `TutorApiPostgresTest.expSyncIsIdempotentAndAdminDecidesRank` (một mức phạt cho mỗi buổi) |
 | K17 | Kỳ gia hạn trả đủ, gia sư bị xác minh mất liên lạc | Đạt | `MakeupPostgresTest.cancellingListedSessionsReachesAPaidRenewalAndNothingElse`; `cases.spec.ts` |
-| K18 | Nhận xét quá 14 ngày sau đóng kỳ, hoặc phát sinh khiếu nại sau đó | Chưa chạy |  |
+| K18 | Nhận xét quá 14 ngày sau đóng kỳ, hoặc phát sinh khiếu nại sau đó | Đạt | `TutorApiPostgresTest.reviewRules`; `BookingApiPostgresTest.casesDecideAppealAndClosePeriod` |
 | K19 | Hai email có cùng dấu vết thanh toán | Đạt | `TutorApiPostgresTest` `aConfirmedSignAsksAgainOnlyAboutNewPeriods` (chung tài khoản nhận tiền); `PayoutPostgresTest.sharedAccountsNameThePeopleOnly` |
-| K20 | Dời buổi cuối hợp lệ từ 28/01 sang 18/02 | Chưa chạy |  |
+| K20 | Dời buổi cuối hợp lệ từ 28/01 sang 18/02 | Đổi phạm vi | `MakeupPostgresTest.lastDaysOfThePeriodStillGiveSevenDaysToPickAndSevenToStudy`: buổi bù phải nằm trong kỳ, buổi cuối kỳ được thêm 7 ngày chọn và 7 ngày học, nên không dời được ba tuần |
 | K21 | 7 buổi bình thường +1 buổi ngắn được người thuê chấp nhận/không phản đối | Đạt | `ReportsPostgresTest` `aBrokenPromise…`: buổi ngắn không bị phản đối, kỳ vẫn đóng `HOAN_TAT_NGHIA_VU` |
-| K22 | Hạng 3 có 4.000 EXP, phạt −100 còn 3.900, có vi phạm xác minh trong 90 ngày | Chưa chạy |  |
-| K23 | Một người thuê gia hạn hai kỳ liên tiếp, mỗi lượt đủ điều kiện thưởng | Chưa chạy |  |
-| K24 | Đổi online sang trực tiếp sau thanh toán | Chưa chạy |  |
-| K25 | Buổi dự kiến dời vượt 6 tháng, vụ việc kéo dài sau đó | Chưa chạy |  |
-| K26 | Gia sư đặc cách Hạng 2 chưa có mẫu dạy trên hệ thống | Chưa chạy |  |
+| K22 | Hạng 3 có 4.000 EXP, phạt −100 còn 3.900, có vi phạm xác minh trong 90 ngày | Đạt | `RankRulesTest.rank3MustBeReviewedEvenWithEnoughExp`; `BookingApiPostgresTest.tutorUnderRankReviewTakesNoNewPlans` |
+| K23 | Một người thuê gia hạn hai kỳ liên tiếp, mỗi lượt đủ điều kiện thưởng | Đạt | `BookingApiPostgresTest.renewalIsLinkedOnceAndQualifiesAfterFullCompletion` |
+| K24 | Đổi online sang trực tiếp sau thanh toán | Đạt | `MakeupPostgresTest.dearerModeIsPaidBeforeTheSessionsMoveAndCheaperOneIsRefunded`; `SettlementPostgresTest.topUpIsPaidAtTheFeeOfThePeriodAndAPriceDropSendsBackOnlyTheDifference` |
+| K25 | Buổi dự kiến dời vượt 6 tháng, vụ việc kéo dài sau đó | Đạt | `MakeupPostgresTest.lastDaysOfThePeriodStillGiveSevenDaysToPickAndSevenToStudy`: kỳ tối đa 26 tuần, buổi bù có hạn chót kể cả khi có vụ việc |
+| K26 | Gia sư đặc cách Hạng 2 chưa có mẫu dạy trên hệ thống | Đạt | `RankRulesTest.rank2KeepAndPromote` |
 | K27 | Gia hạn bị hủy/hoàn sau đã cộng +50 | Đạt | `MakeupPostgresTest` `aRenewalGivenBackInFullNoLongerCounts`; `TutorApiPostgresTest` `aSharedPhoneHoldsExp…` cho phần đảo điểm |
 | K28 | Buổi trước 90 phút, hứa bù 30 phút buổi sau nhưng buổi sau chỉ 120 phút; người thuê chưa phản đối | Đạt | `ReportsPostgresTest` `aBrokenPromiseIsOnlyJudgedWhenTheLearnerAsks` |
 | K29 | Người thuê yêu cầu bù đúng cam kết, gia sư nộp bằng chứng trong 3 ngày | Đạt | `ReportsPostgresTest` `aBrokenPromise…`; `DeadlinesPostgresTest` `theTutorHasThreeDaysFromTheDeliveryToAnswerACase` |
 | K30 | Gia sư bắt đầu thực tế khác phút dự kiến, không khiếu nại, có log/báo cáo hợp lệ | Đạt | `ReportsPostgresTest.aLateStartCostsOnlyThePointsForBeingOnTime` |
-| K31 | Hết 72 giờ từ thông báo hợp lệ không có bằng chứng gia sư, sau đó gia sư kháng nghị | Chưa chạy |  |
-| K32 | Sau sửa ngày nghỉ/ngoại lệ, kế hoạch còn 0 buổi hoặc tổng tiền 0 | Chưa chạy |  |
-| K33 | QR hiển thị tiền cố định, bản ghi nhận tiền hoặc số tiền từ trình duyệt bị sửa | Chưa chạy |  |
-| K34 | Đổi ca có thu bù, hai bên đồng ý và lịch mới giữ thành công | Chưa chạy |  |
-| K35 | Thu bù thất bại/hết hạn rồi tiền mới đến | Chưa chạy |  |
-| K36 | Khoảng nghỉ dự kiến 59 phút/60 phút, buổi thực tế kết thúc muộn | Chưa chạy |  |
-| K37 | Qua mốc cuối kỳ +14 ngày còn vụ đang kháng nghị | Chưa chạy |  |
+| K31 | Hết 72 giờ từ thông báo hợp lệ không có bằng chứng gia sư, sau đó gia sư kháng nghị | Đạt | `DeadlinesPostgresTest.theTutorHasThreeDaysFromTheDeliveryToAnswerACase`; `BookingApiPostgresTest.casesDecideAppealAndClosePeriod` |
+| K32 | Sau sửa ngày nghỉ/ngoại lệ, kế hoạch còn 0 buổi hoặc tổng tiền 0 | Đạt | `PaymentPostgresTest.aPlanWithoutLessonsCannotBePaid`; `PlanController.propose` trả `NO_SESSIONS` trước khi giữ lịch. Đơn giá lấy từ bảng giá theo Hạng nên không có đơn giá 0 |
+| K33 | QR hiển thị tiền cố định, bản ghi nhận tiền hoặc số tiền từ trình duyệt bị sửa | Đạt | `PaymentPostgresTest.wrongAmountIsRefundedAndNeverAddedUp`, `webhookNeedsTheSignature`, `refusedScheduleSendsEveryHeldSessionBack` |
+| K34 | Đổi ca có thu bù, hai bên đồng ý và lịch mới giữ thành công | Đạt | `MakeupPostgresTest.dearerModeIsPaidBeforeTheSessionsMoveAndCheaperOneIsRefunded` |
+| K35 | Thu bù thất bại/hết hạn rồi tiền mới đến | Đạt | `MakeupPostgresTest.topUpDeadlineAndCancellationAtOnce` |
+| K36 | Khoảng nghỉ dự kiến 59 phút/60 phút, buổi thực tế kết thúc muộn | Đạt | `BookingApiPostgresTest.theGapIsSixtyMinutesAndALateEndMovesNothing`, `remindersAreSentOnce` |
+| K37 | Qua mốc cuối kỳ +14 ngày còn vụ đang kháng nghị | Đạt | `BookingApiPostgresTest.casesDecideAppealAndClosePeriod`; `CaseFilesPostgresTest.filesStayNinetyDaysAfterThePeriodAndItsCasesAreOver` |
 | K38 | Buổi sau 150 phút có xác nhận bù30 từ buổi90 trước | Đạt | `ReportsPostgresTest` `minutesMadeUpInALaterLessonCostAndEarnNothingExtra`; `reports.spec.ts` |
-| K39 | Gia sư giao bài đầu kỳ cho học sinh của kỳ đã chốt | Chưa chạy |  |
-| K40 | Học sinh nộp bài cuối kỳ | Chưa chạy |  |
-| K41 | Kỳ gia hạn bắt đầu | Chưa chạy |  |
-| K42 | Câu hỏi do AI sinh nháp chưa được duyệt | Chưa chạy |  |
-| K43 | Người dùng hỏi trợ lý một quy định có trong FAQ | Chưa chạy |  |
-| K44 | Trợ lý không chắc câu trả lời | Chưa chạy |  |
-| K45 | Học sinh hỏi trợ lý buổi học tới lúc mấy giờ | Chưa chạy |  |
-| K46 | Phiếu hỗ trợ thực chất là khiếu nại buổi học | Chưa chạy |  |
-| K47 | CSKH đã liên hệ hai bên và đề xuất kết luận | Chưa chạy |  |
-| K48 | Người thuê có 2 lần hủy trong 30 ngày và phiếu quá 48 giờ chưa giải quyết | Chưa chạy |  |
-| K49 | Gia sư mất liên lạc sau báo cáo sự cố | Chưa chạy |  |
+| K39 | Gia sư giao bài đầu kỳ cho học sinh của kỳ đã chốt | Đạt | `ExamApiPostgresTest` `tutorAssignsLearnerTakesOnceAndResultsArePerTopic`; `exams.spec.ts` |
+| K40 | Học sinh nộp bài cuối kỳ | Đạt | `examsAreLinedUpFromTheFirstToTheLastSubmitted`, `aTopicNeedsFourQuestionsInEveryExam` (assessment-service); `exams.spec.ts` |
+| K41 | Kỳ gia hạn bắt đầu | Đạt | `gradebookFollowsTheRenewalChainAndSignalsFeedCare` (assessment-service) |
+| K42 | Câu hỏi do AI sinh nháp chưa được duyệt | Đạt | `importValidatesAllRowsAndAdminReviewsQuestions`, `aSuggestedQuestionWaitsForAnAdminBeforeOthersCanUseIt` (assessment-service) |
+| K43 | Người dùng hỏi trợ lý một quy định có trong FAQ | Đạt | `answersWithSourceOrSaysItHasNoDataAndEscalatesOnce` (ai-service); bộ câu hỏi chatbot: có nguồn 39/39 |
+| K44 | Trợ lý không chắc câu trả lời | Đạt | `answersWithSourceOrSaysItHasNoDataAndEscalatesOnce` (ai-service), `faqFeedsTheAssistantAndGapsComeBack` (care-service) |
+| K45 | Học sinh hỏi trợ lý buổi học tới lúc mấy giờ | Đạt | Bộ câu hỏi chatbot: 14/14 câu ngoài phạm vi bị từ chối đúng; `aQuestionAboutSomethingElseIsRefusedAndCannotBecomeATicket` (ai-service) |
+| K46 | Phiếu hỗ trợ thực chất là khiếu nại buổi học | Đạt | `caseOpensOnlyWithTheTextTheAuthorAgreedTo` (care-service); hạn 72 giờ: `DeadlinesPostgresTest.theTutorHasThreeDaysFromTheDeliveryToAnswerACase`; `support.spec.ts` |
+| K47 | CSKH đã liên hệ hai bên và đề xuất kết luận | Đạt | `BookingApiPostgresTest.supportTakesInCasesAndProposesButOnlyAdminDecides`; `cases.spec.ts` |
+| K48 | Người thuê có 2 lần hủy trong 30 ngày và phiếu quá 48 giờ chưa giải quyết | Đổi phạm vi | Chăm sóc theo tầng đã bỏ ngày 2026-12-26 (`V6__retire_care_tiers`); cảnh báo vi phạm do `BookingApiPostgresTest.supportProposesStrikesThatCountOnlyAfterAdminApproval` |
+| K49 | Gia sư mất liên lạc sau báo cáo sự cố | Đạt | `CaseFilesPostgresTest.callsToAMissingTutorAreCountedApartFromTheEvidenceDeadline`, `aBlockedTutorTakesNoNewPeriodsButKeepsTheRunningOnes`; `cases.spec.ts` |

@@ -44,6 +44,8 @@ public final class Schedule {
     /** A weekly slot change request waits this long (or until the first affected session) for the other party. */
     public static final Duration SLOT_CHANGE_WINDOW = Duration.ofHours(24);
     public static final int DEFAULT_WEEKS = 4;
+    /** A period has at least 28 days (DK01, NT03). */
+    public static final int MIN_WEEKS = 4;
     public static final int MAX_WEEKS = 26;
 
     private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy").withZone(ZONE);

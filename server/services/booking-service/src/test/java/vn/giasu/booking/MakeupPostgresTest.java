@@ -683,6 +683,22 @@ class MakeupPostgresTest {
     static String json(List<UUID> ids) { return ids.stream().map(i -> "\"" + i + "\"").collect(Collectors.joining(",", "[", "]")); }
 
     /** P13: a test period counts nowhere and takes its renewal with it; one under review is only named. */
+    /** K01: the tutor earns for the lessons taught and the period, and a lesson the learner missed costs neither EXP nor the completion rate. */
+    @Test
+    void aLessonTheLearnerMissedDoesNotCountAgainstTheTutor() throws Exception {
+        List<UUID> ids = period();
+        for (UUID s : ids.subList(0, 3)) teach(s, true);
+        absent(ids.get(3));
+        jdbc.sql("UPDATE sessions SET absent_deadline = app_now() - interval '1 minute' WHERE id = ?").param(ids.get(3)).update();
+        jobs.runDue();
+        learner("/forfeit", ids.get(3), null).andExpect(jsonPath("$.status").value("FORFEITED"));
+        assertEquals("HOAN_TAT_NGHIA_VU", planState(ids.get(0)));
+        expSources(List.of(), List.of()).andExpect(jsonPath("$.events[?(@.type == 'SESSION_ON_TIME')]", org.hamcrest.Matchers.hasSize(3)))
+                .andExpect(jsonPath("$.events[?(@.type == 'PERIOD_COMPLETED')]", org.hamcrest.Matchers.hasSize(1)))
+                .andExpect(jsonPath("$.stats.taughtSessions").value(3)).andExpect(jsonPath("$.stats.tutorFaultFailed").value(0));
+        assertEquals("FORFEITED", money(ids.get(3)).getLast());
+    }
+
     @Test
     void testAndCheatingPeriodsCountNowhere() throws Exception {
         List<UUID> ids = period();
@@ -845,6 +861,16 @@ class MakeupPostgresTest {
                 .andExpect(jsonPath("$.pendingSlotChange.status").value("AWAITING_PAYMENT"));
         call(get("/api/v1/bookings/internal/slot-changes/" + change + "/payment-quote"), admin, "SERVICE", null)
                 .andExpect(jsonPath("$.amount").value(150_000)).andExpect(jsonPath("$.sessions.length()").value(3));
+
+        // Somebody else cannot take a time that waits for the difference to be paid.
+        OffsetDateTime taken = jdbc.sql("SELECT min(start_at) FROM sessions WHERE status = 'CHANGE_HELD' AND plan_id = ?").param(plan).query(OffsetDateTime.class).single();
+        UUID other = UUID.randomUUID();
+        jdbc.sql("INSERT INTO plans (id, learner_id, tutor_id, subject_code, level_code, mode, status) SELECT ?, ?, tutor_id, 'TOAN', 'THPT', 'ONLINE', 'PROPOSED' FROM plans WHERE id = ?")
+                .params(other, UUID.randomUUID(), plan).update();
+        org.junit.jupiter.api.Assertions.assertThrows(org.springframework.dao.DataIntegrityViolationException.class, () -> jdbc.sql("""
+                INSERT INTO sessions (id, plan_id, tutor_id, learner_id, start_at, end_at, block_until, status)
+                SELECT ?, id, tutor_id, learner_id, ?, ?, ?, 'HELD' FROM plans WHERE id = ?""")
+                .params(UUID.randomUUID(), taken.plusHours(1), taken.plusHours(3), taken.plusHours(4), other).update());
 
         UUID charge = UUID.randomUUID();
         String paid = """

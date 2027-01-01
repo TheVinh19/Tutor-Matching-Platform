@@ -169,6 +169,30 @@ class PaymentPostgresTest {
         assertEquals("PENDING", state(next));
     }
 
+    /** K32: a plan without lessons has no price and no payment page. */
+    @Test
+    void aPlanWithoutLessonsCannotBePaid() throws Exception {
+        when(booking.quote(plan)).thenReturn(new BookingClient.Quote(plan, learner, UUID.randomUUID(), "PROPOSED", "v1",
+                OffsetDateTime.now(ZoneOffset.UTC).plusHours(20), "ONLINE", 1, null, List.of()));
+        call(post("/api/v1/payments/plans/" + plan + "/charges"), learner, "LEARNER").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("NOTHING_TO_PAY"));
+        assertEquals(0L, jdbc.sql("SELECT count(*) FROM charges WHERE plan_id = ?").param(plan).query(Long.class).single());
+    }
+
+    /** NT16, NT23: a longer period is paid in full at the start, and each lesson keeps its own amount. */
+    @Test
+    void aLongPeriodIsPaidInFullAndKeptPerLesson() throws Exception {
+        OffsetDateTime first = OffsetDateTime.now(ZoneOffset.UTC).plusDays(3);
+        when(booking.quote(plan)).thenReturn(new BookingClient.Quote(plan, learner, UUID.randomUUID(), "PROPOSED", "v1",
+                OffsetDateTime.now(ZoneOffset.UTC).plusHours(20), "ONLINE", 1, null, java.util.stream.IntStream.range(0, 23)
+                .mapToObj(i -> new BookingClient.QuoteSession(UUID.randomUUID(), first.plusDays(i * 3L))).toList()));
+        call(get("/api/v1/payments/plans/" + plan + "/quote"), learner, "LEARNER")
+                .andExpect(jsonPath("$.unitPrice").value(200000)).andExpect(jsonPath("$.amount").value(4600000));
+        UUID charge = start();
+        paid(charge, 4600000);
+        assertEquals(4600000L, held(charge));
+        assertEquals(23L, jdbc.sql("SELECT count(*) FROM session_funds WHERE charge_id = ? AND amount = 200000 AND status = 'HELD'").param(charge).query(Long.class).single());
+    }
+
     @Test
     void paidInTimeIsHeldPerSessionAndReportedToBooking() throws Exception {
         UUID charge = start();
