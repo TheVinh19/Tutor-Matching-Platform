@@ -1,5 +1,7 @@
 # Lumi — Quy chuẩn giao diện
 
+> **Hướng thiết kế đã duyệt ngày 01/01/2027** — xem [mục 8](#8-hướng-thiết-kế-cho-đợt-cập-nhật-toàn-dự-án) trước khi làm mới giao diện. Các mục 1–7 mô tả hệ thống hiện tại. Mục 8 ghi những thay đổi dự kiến, chưa triển khai toàn dự án.
+
 Áp dụng cho toàn bộ `web/`. Màn mới làm theo chuẩn này; màn cũ chuyển dần khi được sửa. Đổi token, component hoặc pattern chung thì cập nhật tài liệu này trong cùng commit.
 
 ## 1. Nguyên tắc
@@ -168,3 +170,37 @@ Chip chọn được: chưa chọn nền `muted`, đã chọn nền `accent` ch�
 - Chữ thường đạt tương phản 4.5:1, viền control 3:1. Đổi màu nào thì đo lại.
 - Hình trang trí có `aria-hidden`. Popup và menu dùng Base UI (focus trap, Esc, trả focus về nút mở).
 - Chỉ hỗ trợ light theme.
+
+## 8. Hướng thiết kế cho đợt cập nhật toàn dự án
+
+[Bản mẫu tương tác](docs/superpowers/specs/lumi-ui/Lumi.html) dùng dữ liệu minh họa và tải chữ từ Google Fonts. Mở tệp bằng trình duyệt để thử các nút. Khi ngoại tuyến, dùng bốn ảnh dưới đây để đối chiếu. Bản mẫu chỉ minh họa giao diện, các thao tác lưu và tạo đề đều mô phỏng.
+
+### Những gì cần giữ
+
+- Giữ nguyên hero trang chủ và đầu trang tìm gia sư. Hai phần này là mẫu về tỷ lệ chữ, khoảng trắng, nền kem, ảnh đời thường và nét vẽ giáo dục mảnh. Giữ nút tìm kiếm màu cam ở đây.
+- Dùng Be Vietnam Pro cho nội dung, điều hướng, nhãn và nút. Mở rộng Lora 600 sang tiêu đề chính trong không gian làm việc. Chỉ nhấn nghiêng màu cam đất khi có cụm từ đáng nhấn. Nền nội dung trắng, chữ đen than. Nền kem và hình minh họa chỉ điểm nhẹ ở đầu trang phù hợp.
+- Dùng khoảng trắng và đường kẻ mảnh để nhóm thông tin. Hạn chế khung lồng nhau, nhãn màu và icon lặp lại. Giữ thông tin quan trọng, trạng thái nghiệp vụ và thao tác hiện có cho từng vai trò.
+
+### Mẫu theo màn hình
+
+| Mẫu đã duyệt | Chi tiết cần đối chiếu |
+|---|---|
+| [Hồ sơ gia sư](docs/superpowers/specs/lumi-ui/profile.png) | Giữ bìa xanh ô ly và hình học, ảnh đại diện gối lên bìa, tên Lora. Nhóm thao tác bên phải, thống kê dạng chữ và thông tin liên hệ tách bằng đường kẻ. Chỉ hiện dữ liệu riêng tư đúng quyền. |
+| [Yêu cầu đã gửi](docs/superpowers/specs/lumi-ui/requests.png) | Đầu trang kem có máy bay giấy, tab gạch dưới, lịch theo cặp nhãn và giá trị. Cảnh báo ngày đã qua có hướng xử lý. |
+| [Tự luyện](docs/superpowers/specs/lumi-ui/practice.png) | Hai lựa chọn cách làm, nhóm trường thẳng hàng, giải thích ngay cạnh nút khi chưa thể bắt đầu. |
+
+### Nút trong không gian làm việc
+
+Theo [bảng trạng thái đã duyệt](docs/superpowers/specs/lumi-ui/buttons.png), tham khảo ảnh thứ ba của [UI State Expander](https://www.figma.com/community/skill/60839/ui-state-expander). Nút thường bo tròn hai đầu, chữ đậm vừa, nền xám nhạt, bóng nhẹ. Bản mẫu dùng chiều cao 44px và đệm ngang 23px. Giữ phân cấp hành động và dấu hiệu cảnh báo cho thao tác nguy hiểm.
+
+| Trạng thái | Phản hồi |
+|---|---|
+| Mặc định | Nền `#F2F3F5`, chữ đen than |
+| Di chuột | Nền sáng hơn, bóng rõ hơn một chút |
+| Nhấn giữ | Nền `#E1E7EF`, bóng chìm, thu nhẹ còn 98% |
+| Focus bàn phím | Viền xanh 2px cách nút 2px |
+| Vô hiệu hóa | Nền và chữ nhạt, nêu lý do nếu chưa rõ |
+| Đang xử lý | Vòng xoay và nhãn tiến trình, chặn gửi lặp, giữ chiều rộng |
+| Thành công | Nền xanh bạc hà, chữ xanh đậm và dấu tích khi cần xác nhận |
+
+Khi triển khai, chỉ báo thành công sau phản hồi thật. Nếu lỗi, giữ dữ liệu, giải thích cách khắc phục và cho thử lại khi phù hợp. Kiểm tra bàn phím, trình đọc màn hình, giảm chuyển động, tương phản, nhãn dài và bố cục điện thoại. Cập nhật các mục 1–7 khi thay đổi token, phạm vi tải font và component dùng chung.
