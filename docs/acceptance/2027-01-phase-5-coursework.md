@@ -2,7 +2,7 @@
 
 Ngày 02/01/2027, nhánh `feature/phase-5-coursework`, tách từ `develop`. Chưa đẩy lên GitHub, chưa triển khai lên server.
 
-Kế hoạch: [2027-01-02-phase-5-coursework.md](../superpowers/plans/2027-01-02-phase-5-coursework.md). Yêu cầu: [task.md](../../task.md), mục 5.1 đến 5.8.
+Kế hoạch: [2027-01-02-phase-5-coursework.md](../superpowers/plans/2027-01-02-phase-5-coursework.md). Yêu cầu: `task.md` trên máy người dùng, mục 5.1 đến 5.8.
 
 Trạng thái: **Đạt** là đã chạy và thấy kết quả. **Chưa chạy** là có code nhưng chưa kiểm theo cách đó. **Chờ người dùng** cần thiết bị, tài khoản hoặc server. **Đổi phạm vi** là bỏ hoặc làm khác theo quyết định ghi trong kế hoạch.
 
@@ -31,15 +31,14 @@ Trạng thái: **Đạt** là đã chạy và thấy kết quả. **Chưa chạy
 | Học sinh không nhận lời giải, ghi chú riêng, điểm nháp | **Đạt** | `HomeworkPostgresTest`, `LessonsPostgresTest` |
 | Nhắc 24 giờ và 2 giờ, hạn nộp, thùng rác 30 ngày, xóa tệp sau 12 tháng, nhảy một lần qua nhiều mốc | **Đạt** | `coursework.spec.ts`, `RetentionPostgresTest` |
 | Dịch vụ bài tập trả 503, báo cáo buổi học vẫn gửi được | **Đạt** | `coursework.spec.ts` |
-| Tiền đang giữ và bảng điểm khảo thí không đổi sau cả luồng | **Đạt** | `coursework.spec.ts` |
+| Sửa điểm đã trả kèm lý do, hai bên cùng thấy; trang chấm ba cột ở 1600 px | **Đạt** | `coursework.spec.ts` |
+| Tiền đang giữ, bảng điểm khảo thí, EXP và Hạng không đổi sau khi giao, nộp và chấm | **Đạt** | `coursework.spec.ts` |
 | AI giả lập: soạn giáo án, bài tập, tóm tắt PDF, kết quả hỏng | **Đạt** | Test ai-service và assessment-service, xem trên trình duyệt |
 
 ## Chưa kiểm chứng
 
 | Việc | Trạng thái | Cách kiểm tra |
 |---|---|---|
-| EXP và Hạng không đổi sau luồng bài tập | **Chưa chạy** | Chạy luồng rồi so EXP trước và sau. Code bài tập không gọi tutor-service |
-| Sửa điểm đã trả, xem trang chấm từ 1536 px trên trình duyệt | **Chưa chạy** | Sửa điểm có lý do, xem bằng hai tài khoản. Phần máy chủ đã có test |
 | AI viết lại một phần, hủy giữa chừng trên trình duyệt | **Chưa chạy** | Bấm trong mẫu giáo án. Phần máy chủ đã có test |
 | Toàn luồng bài tập chỉ bằng bàn phím, và trên mạng chậm | **Chưa chạy** | Mới thử mất mạng |
 | Camera và ảnh chữ viết tay trên điện thoại thật | **Chờ người dùng** | Nộp ba trang chụp, xoay một trang, gia sư đọc được chữ |

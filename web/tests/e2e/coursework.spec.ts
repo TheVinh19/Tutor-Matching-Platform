@@ -161,6 +161,21 @@ test("one lesson plan and one homework for two classes, from the first release t
   await call(tutor, "POST", `${second}/return`, { revision: draft.revision });
   await mobile.goto(`/learner/homework/${one}?tab=ket-qua`);
   await expect(mobile.getByText("7,5/10 điểm").first()).toBeVisible();
+
+  // A mark that was returned changes only with a reason, which both sides read; on a wide screen the three panels stand together.
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto(`/tutor/homework/${one}/submissions/2`);
+  for (const name of ["Đề và đáp án", "Bài làm", "Chấm"]) await expect(page.getByRole("region", { name, exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Sửa kết quả" }).click();
+  const regrade = page.getByRole("dialog");
+  await regrade.getByLabel("Điểm câu 2").fill("4");
+  await expect(regrade.getByRole("button", { name: "Lưu kết quả mới" })).toBeDisabled();
+  await regrade.getByLabel(/^Lý do sửa/).fill("Chấm sót một ý");
+  await regrade.getByRole("button", { name: "Lưu kết quả mới" }).click();
+  await expect(page.getByText("8/10 điểm").first()).toBeVisible();
+  await mobile.reload();
+  await expect(mobile.getByText("8/10 điểm").first()).toBeVisible();
+  await expect(mobile.getByText(/Chấm sót một ý/).first()).toBeVisible();
   await mobile.goto("/learner");
   await expect(mobile.getByRole("heading", { name: "Bài tập và tài liệu" })).toBeVisible();
 
@@ -285,6 +300,8 @@ test("reminders, the deadline, the trash and the year after a class come at thei
   const [tutor, learner] = [await newTutor("Gia sư đúng giờ"), await newUser("LEARNER")];
   const plan = await start(tutor, learner);
   const before = async () => JSON.stringify([await call(learner, "GET", `/payments/plans/${plan}/funds`), await call(learner, "GET", `/assessments/plans/${plan}/gradebook`), await lessons(learner, plan)]);
+  const exp = async () => (await call(tutor, "GET", "/tutors/me/exp")).view;
+  const standing = async () => { const { stats: { syncedAt: _, ...stats }, ...rest } = await exp(); return { ...rest, stats }; };
   const untouched = await before();
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 
@@ -320,6 +337,7 @@ test("reminders, the deadline, the trash and the year after a class come at thei
 
   // The year after the class: its files go, what was written and marked stays.
   const last = await start(tutor, learner);
+  const earned = await standing();
   const keeps = await give(tutor, last, { mode: "NONE" }, { maxSubmissions: 1 });
   const mine = await upload(learner, png);
   await call(learner, "PUT", `${HW}/${keeps}/draft`, { revision: 0, answers: { [q[0]]: "2x" }, text: "", files: [{ fileId: mine, note: "" }] });
@@ -328,6 +346,7 @@ test("reminders, the deadline, the trash and the year after a class come at thei
   await call(tutor, "POST", `${one}/grading`);
   await call(tutor, "PUT", `${one}/grade`, { revision: 0, marks: { points: { [q[0]]: 4, [q[1]]: 0 }, notes: {}, comment: "" }, files: [] });
   await call(tutor, "POST", `${one}/return`, { revision: 1 });
+  expect(await standing()).toEqual(earned);
   const after = JSON.parse(await before());
   expect(JSON.stringify(after[1])).toBe(JSON.stringify(JSON.parse(untouched)[1]));
   expect(after[0].map((f: { amount: number }) => f.amount)).toEqual(JSON.parse(untouched)[0].map((f: { amount: number }) => f.amount));
