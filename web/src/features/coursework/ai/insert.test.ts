@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { intoHomework, intoLesson, pieceText, piecesOf } from "./insert.ts";
+import { intoHomework, intoLesson, pieceText, piecesOf, rewriteSource } from "./insert.ts";
 import type { LessonPlan, MaterialDraft } from "@/types/api";
 
 const plan: LessonPlan = { goals: ["Của tôi", ""], preparation: "", activities: [], examples: "Ví dụ của tôi", practice: "", homeworkItemId: null, answers: "", privateNotes: "riêng", attachments: [] };
@@ -32,4 +32,11 @@ test("homework gets a question with its solution apart", () => {
   assert.equal(intoHomework(empty, { type: "text", text: "Ôn tập" }, "x")!.instructions, "Làm bài\n\nÔn tập");
   assert.equal(intoHomework(empty, { type: "answers", text: "x = 1" }, "x")!.instructions, "Làm bài");
   assert.ok(pieceText({ type: "question", question }).includes("Lời giải: Đáp án B."));
+});
+
+test("what is written again never carries the solution or the way of teaching", () => {
+  assert.equal(rewriteSource({ type: "question", question }), "1+1?\nA. 1\nB. 2\nC. 3\nD. 4");
+  assert.equal(rewriteSource({ type: "activity", name: "Mở bài", minutes: 10, content: "Nội dung", method: "Hỏi" }), "Nội dung");
+  assert.deepEqual([rewriteSource({ type: "answers", text: "x = 1" }), rewriteSource({ type: "preparation", text: "Phiếu" })], [null, null]);
+  assert.equal(rewriteSource({ type: "text", text: "Ôn tập" }), "Ôn tập");
 });

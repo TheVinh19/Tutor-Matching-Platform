@@ -25,6 +25,7 @@ import vn.giasu.assessment.files.Blobs.UsedFile;
 import vn.giasu.assessment.library.ItemContent.Checked;
 import vn.giasu.assessment.topics.Topics;
 import vn.giasu.common.web.ApiException;
+import vn.giasu.common.web.PrivateFile;
 
 /** What a tutor collected: files, links, lesson plan templates and homework templates. */
 @Component
@@ -77,7 +78,13 @@ public class Library {
     public Item forUse(UUID id, UUID tutor) {
         jdbc.sql("SELECT id FROM library_items WHERE id = ? AND tutor_id = ? AND deleted_at IS NULL AND purged_at IS NULL FOR SHARE").params(id, tutor)
                 .query(UUID.class).optional().orElseThrow(Library::notFound);
-        return item(id, tutor);
+        return revived(item(id, tutor));
+    }
+
+    /** A file whose classes were all over has a user again, so the year begins anew. */
+    private Item revived(Item i) {
+        if (i.version() != null && !blobs.revive(Use.VERSION, i.version().id())) throw PrivateFile.purged();
+        return i;
     }
 
     /** Also of items that are gone by now, as far as they are this tutor's. */
@@ -245,6 +252,7 @@ public class Library {
     public Item forLesson(UUID id, UUID tutor, UUID file) {
         jdbc.sql("SELECT id FROM library_items WHERE id = ? AND tutor_id = ? FOR SHARE").params(id, tutor).query(UUID.class).optional().orElseThrow(Library::notFound);
         Item i = known(List.of(id), tutor).get(id);
+        if (i.version() != null) blobs.revive(Use.VERSION, i.version().id());
         if (i.purgedAt() == null || i.version() == null || i.version().file() != null || file == null) return i;
         blobs.use(tutor, Use.VERSION, i.version().id(), List.of(new FileRef(file, null)));
         return known(List.of(id), tutor).get(id);
@@ -253,7 +261,7 @@ public class Library {
     /** Puts a file that was given to a class directly into the library. */
     @Transactional
     public Item keep(UUID id, UUID tutor, UUID folder) {
-        lock(id, tutor);
+        revived(lock(id, tutor));
         requireFolder(folder, tutor);
         jdbc.sql("UPDATE library_items SET in_library = true, folder_id = ?, updated_at = app_now() WHERE id = ?").params(folder, id).update();
         return item(id, tutor);

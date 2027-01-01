@@ -193,7 +193,8 @@ public class AiService {
             Thread.interrupted(); // the caller's time may be up; the log is still written
             AiFailure failure = e instanceof AiFailure f ? f : new AiFailure(Kind.UNAVAILABLE, e.getClass().getSimpleName() + ": " + e.getMessage());
             log.warn("AI call failed: {} {}", w.step(), e instanceof AiFailure ? failure.kind() : e.getClass().getSimpleName());
-            save(w, p, reply, millisSince(start), failure.kind() == Kind.BAD_FORMAT ? Status.INVALID : Status.ERROR, failure.getMessage());
+            save(w, p, reply, millisSince(start), failure.kind() == Kind.BAD_FORMAT ? Status.INVALID : Status.ERROR,
+                    numbersOnly(w) && !(e instanceof AiFailure) ? e.getClass().getSimpleName() : failure.getMessage()); // a provider may quote the request
             throw failure;
         }
     }
@@ -203,12 +204,14 @@ public class AiService {
 
     private static int millisSince(long start) { return (int) ((System.nanoTime() - start) / 1_000_000); }
 
+    /** What a learner practises and what a tutor writes stays out of the log: masking cannot find every name in it. */
+    private static boolean numbersOnly(Work w) { return w.feature() == AiFeature.PRACTICE || w.step() == AiStep.PRACTICE_ASK || w.feature() == AiFeature.MATERIAL; }
+
     private void save(Work w, Prompt p, Reply reply, Integer millis, Status status, String error) { save(w, p, reply, millis, status, error, false); }
 
     /** A log that cannot be written must not break the feature. */
     private void save(Work w, Prompt p, Reply reply, Integer millis, Status status, String error, boolean outOfScope) {
-        // What a learner practises and what a tutor writes stays out of the log: masking cannot find every name in it.
-        boolean numbersOnly = w.feature() == AiFeature.PRACTICE || w.step() == AiStep.PRACTICE_ASK || w.feature() == AiFeature.MATERIAL;
+        boolean numbersOnly = numbersOnly(w);
         String reason = numbersOnly && status == Status.INVALID ? null : PiiMasker.mask(error); // it may quote the answer
         Function<String, String> mask = p.schema() == null ? PiiMasker::mask : PiiMasker::maskQuestion;
         try {

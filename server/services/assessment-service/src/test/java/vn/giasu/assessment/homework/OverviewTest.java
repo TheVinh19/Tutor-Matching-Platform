@@ -25,9 +25,11 @@ import vn.giasu.assessment.homework.Overview.Share;
 class OverviewTest {
     private static final OffsetDateTime NOW = OffsetDateTime.parse("2027-01-10T08:00:00Z");
 
-    private static Row row(Status status, OffsetDateTime due, Integer max, Tries tries, String score) {
+    private static Row row(Status status, OffsetDateTime due, Integer max, Tries tries, String score) { return row(status, due, false, max, tries, score); }
+
+    private static Row row(Status status, OffsetDateTime due, boolean waiting, Integer max, Tries tries, String score) {
         Homework h = new Homework(UUID.randomUUID(), null, null, null, null, null, null, null, "x", 1, max == null ? Grading.COMMENT : Grading.OVERALL, max == null ? null : BigDecimal.valueOf(max),
-                AnswerMode.BOTH, 1, due == null ? DueMode.NONE : DueMode.FIXED, null, false, due, NOW.minusDays(9), true, LatePolicy.ACCEPT, null, SolutionPolicy.MANUAL, null, status, null,
+                AnswerMode.BOTH, 1, due == null ? DueMode.NONE : DueMode.FIXED, null, waiting, due, NOW.minusDays(9), true, LatePolicy.ACCEPT, null, SolutionPolicy.MANUAL, null, status, null,
                 NOW.minusDays(9), null, null, null, NOW.minusDays(9));
         return new Row(h, tries, false, score == null ? null : new BigDecimal(score));
     }
@@ -52,6 +54,7 @@ class OverviewTest {
     void withoutADeadlineItIsNeitherInTimeNorOverdue() {
         Overview o = of(row(Status.OPEN, null, 10, Tries.NONE, null), row(Status.OPEN, null, 10, sent(SubmissionState.SUBMITTED, false, null), null));
         assertEquals(new Share(0, 0), o.onTime());
+        assertEquals(new Share(0, 0), of(row(Status.OPEN, NOW.minusDays(2), true, 10, sent(SubmissionState.SUBMITTED, false, null), null)).onTime()); // its lesson waits for a new time
         assertEquals(List.of(2, 1, 0, 1), List.of(o.assigned(), o.waiting(), o.overdue(), o.toGrade()));
     }
 

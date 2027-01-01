@@ -112,7 +112,8 @@ class MaterialWriter {
             case SUMMARY, REWRITE -> source ? null : "Chưa có nội dung nguồn";
             case THEORY -> named(r) || source ? null : "Chưa có chủ đề";
             case LESSON -> !named(r) && !source ? "Chưa có chủ đề" : r.minutes() == null ? "Chưa có số phút của buổi học" : null;
-            case EXERCISES -> !named(r) && !source ? "Chưa có chủ đề" : r.form() == null ? "Chưa chọn dạng câu hỏi" : r.count() < 1 || r.count() > 20 ? "Số câu phải từ 1 tới 20" : null;
+            case EXERCISES -> !named(r) && !source ? "Chưa có chủ đề" : r.form() == null ? "Chưa chọn dạng câu hỏi" : r.count() < 1 || r.count() > 20 ? "Số câu phải từ 1 tới 20"
+                    : r.form() == Form.MIXED && r.count() < 2 ? "Cần ít nhất 2 câu để có cả hai dạng" : null;
         };
     }
 
@@ -217,6 +218,7 @@ class MaterialWriter {
         if (given == null || given.stream().anyMatch(q -> q == null || q.difficulty() == null || q.type() == null)) throw bad("Thiếu câu hỏi");
         int[] wanted = {r.easy(), r.medium(), r.hard()};
         if (given.size() != r.count() || IntStream.range(0, 3).anyMatch(d -> given.stream().filter(q -> q.difficulty() == d + 1).count() != wanted[d])) throw bad("Sai số câu hoặc độ khó");
+        if (r.form() == Form.MIXED && given.stream().map(RawQuestion::type).distinct().count() < 2) throw bad("Thiếu một dạng câu hỏi");
         return given.stream().map(q -> {
             boolean choice = q.type().equals("MULTIPLE_CHOICE");
             if (!choice && !q.type().equals("OPEN") || r.form() != Form.MIXED && !r.form().name().equals(q.type())) throw bad("Sai dạng câu hỏi");

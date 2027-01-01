@@ -69,7 +69,7 @@ class MaterialWriterTest extends AiPostgresTest {
     void whatIsMissingInTheRequestIsSaidBeforeAUseIsTaken() throws Exception {
         provider(mock::reply);
         for (String[] r : new String[][]{{"SUMMARY", ""}, {"REWRITE", ",\"source\":\" \""}, {"THEORY", ""}, {"LESSON", ",\"topic\":\"Hàm số\""}, {"EXERCISES", ",\"topic\":\"Hàm số\",\"form\":\"OPEN\""},
-                {"EXERCISES", ",\"topic\":\"Hàm số\",\"form\":\"OPEN\",\"easy\":20,\"hard\":1"}}) {
+                {"EXERCISES", ",\"topic\":\"Hàm số\",\"form\":\"OPEN\",\"easy\":20,\"hard\":1"}, {"EXERCISES", ",\"topic\":\"Hàm số\",\"form\":\"MIXED\",\"easy\":1"}}) {
             write(r[0], r[1]).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("MATERIAL_INVALID"));
         }
         assertTrue(seen.isEmpty());
@@ -84,6 +84,9 @@ class MaterialWriterTest extends AiPostgresTest {
         }
         provider(mock::reply);
         write("EXERCISES", ",\"topic\":\"Hàm số\",\"form\":\"OPEN\",\"easy\":3,\"extra\":\"#mock-thieu-cau\"").andExpect(status().isServiceUnavailable());
+        String open = "{\"type\":\"OPEN\",\"content\":\"Câu\",\"options\":[],\"correct\":-1,\"explanation\":\"Giải\",\"difficulty\":1}";
+        provider(p -> reply("{\"refusal\":\"NONE\",\"questions\":[" + open + "," + open + "]}"));
+        write("EXERCISES", ",\"topic\":\"Hàm số\",\"form\":\"MIXED\",\"easy\":2").andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("AI_BAD_FORMAT"));
         assertEquals(before, used("MATERIAL"));
         provider(p -> reply(lesson("Nội dung", 30, 36))); // ten percent is close enough
         write("LESSON", ",\"topic\":\"Hàm số\",\"minutes\":60").andExpect(status().isOk());
@@ -99,8 +102,10 @@ class MaterialWriterTest extends AiPostgresTest {
         assertFalse(seen.getLast().user().contains("0912345678"));
         provider(p -> reply("{\"refusal\": \"" + mark + "\", " + mark));
         write("SUMMARY", ",\"source\":\"" + mark + "\"").andExpect(status().isServiceUnavailable());
+        provider(p -> { throw new IllegalStateException("400 Bad Request: " + mark); });
+        write("SUMMARY", ",\"source\":\"" + mark + "\"").andExpect(status().isServiceUnavailable());
         assertEquals(0, jdbc.sql("SELECT count(*) FROM ai_logs l WHERE l::text LIKE ?").param("%" + mark + "%").query(Integer.class).single());
-        assertEquals(3, jdbc.sql("SELECT count(*) FROM ai_logs WHERE user_id = ? AND feature = 'MATERIAL' AND prompt_masked = '' AND response IS NULL").param(tutor).query(Integer.class).single());
+        assertEquals(4, jdbc.sql("SELECT count(*) FROM ai_logs WHERE user_id = ? AND feature = 'MATERIAL' AND prompt_masked = '' AND response IS NULL").param(tutor).query(Integer.class).single());
         admin(get("/api/v1/ai/admin/logs?feature=MATERIAL&size=50"), null).andExpect(status().isOk()).andExpect(jsonPath("$.items").isNotEmpty())
                 .andExpect(r -> assertFalse(r.getResponse().getContentAsString().contains(mark)));
     }

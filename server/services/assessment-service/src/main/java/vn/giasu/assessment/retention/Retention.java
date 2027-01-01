@@ -31,10 +31,15 @@ class Retention implements DemoJob {
     private static final Logger log = LoggerFactory.getLogger(Retention.class);
     private static final int MONTHS = 12;
 
-    /** Classes all of whose periods, as far as this service knows, closed before :end. */
+    /**
+     * Classes all of whose periods, as far as this service knows, closed before :end, with nothing left to mark. Nobody can mark what was handed in
+     * to cancelled homework, so that does not hold the class up.
+     */
     private static final String OVER = """
             SELECT course_id FROM class_plans GROUP BY course_id
-            HAVING bool_or(files_expired_at IS NULL) AND bool_and(status NOT IN ('CONFIRMED', 'HET_KY_CON_NGHIA_VU') AND coalesce(closed_at < :end, false))""";
+            HAVING bool_or(files_expired_at IS NULL) AND bool_and(status NOT IN ('CONFIRMED', 'HET_KY_CON_NGHIA_VU') AND coalesce(closed_at < :end, false))
+               AND NOT EXISTS (SELECT 1 FROM submissions s JOIN homework h ON h.id = s.homework_id
+                               WHERE h.course_id = class_plans.course_id AND h.status <> 'CANCELLED' AND s.state IN ('SUBMITTED', 'GRADING'))""";
 
     /**
      * Every use of a file by the classes :courses. A version counts as theirs when it is not in the library any more, no template names it, and all
@@ -83,7 +88,7 @@ class Retention implements DemoJob {
         if (courses.isEmpty()) return;
         if (!enabled) {
             Amount a = amount(courses);
-            log.info("Retention is off: {} classes with {} files ({} bytes) are past {} months", courses.size(), a.files(), a.bytes(), MONTHS);
+            log.info("Retention is off: {} classes with {} files ({} bytes) are past {} months. Before removing them booking is asked about renewals and disputes", courses.size(), a.files(), a.bytes(), MONTHS);
             return;
         }
         for (UUID course : courses) {
@@ -115,19 +120,17 @@ class Retention implements DemoJob {
                 .param("courses", courses).query(Amount.class).single();
     }
 
-    /** Returns how many files went. Booking is asked first: a renewal or a dispute may not have reached this service. */
+    /** Returns how many files went. Booking is asked first: a renewal or a dispute may not have reached this service. A period it does not know says neither, so everything stays. */
     private int clear(UUID course) {
         classes.refreshCourse(course);
-        for (Period p : classes.ofCourse(course)) if (booking.classView(p.planId()).filter(BookingClient.ClassView::caseOpen).isPresent()) return 0;
+        for (Period p : classes.ofCourse(course)) if (booking.classView(p.planId()).filter(v -> !v.caseOpen()).isEmpty()) return 0;
         return tx.execute(t -> {
             jdbc.sql("SELECT plan_id FROM class_plans WHERE course_id = ? ORDER BY plan_id FOR NO KEY UPDATE").param(course).query(UUID.class).list();
             // The lock a share and "put it into the library" take: whichever comes second sees the other.
             jdbc.sql("SELECT id FROM library_items WHERE id IN (SELECT item_id FROM material_shares WHERE course_id = ?) ORDER BY id FOR UPDATE").param(course).query(UUID.class).list();
+            // And the one handing in takes.
+            jdbc.sql("SELECT id FROM homework WHERE course_id = ? ORDER BY id FOR UPDATE").param(course).query(UUID.class).list();
             if (!over().contains(course)) return 0;
-            // Nobody can mark what was handed in to cancelled homework, so that does not hold the class up.
-            if (jdbc.sql("""
-                    SELECT EXISTS (SELECT 1 FROM submissions s JOIN homework h ON h.id = s.homework_id
-                                   WHERE h.course_id = ? AND h.status <> 'CANCELLED' AND s.state IN ('SUBMITTED', 'GRADING'))""").param(course).query(Boolean.class).single()) return 0;
             homeworks.closeCourse(course);
             List<UUID> files = jdbc.sql("UPDATE file_uses u SET expired_at = app_now() FROM (" + USES + ") m WHERE u.kind = m.kind AND u.ref_id = m.ref_id AND u.file_id = m.file_id RETURNING u.file_id")
                     .param("courses", List.of(course)).query(UUID.class).list();

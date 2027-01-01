@@ -78,6 +78,16 @@ public class Blobs {
                 SELECT ?, ?, u.file_id, u.position, u.note FROM file_uses u WHERE u.kind = ? AND u.ref_id = ?""").params(to.name(), toRef, from.name(), fromRef).update();
     }
 
+    /** The place counts again after its class had expired. False when a content is gone already. */
+    public boolean revive(Use kind, UUID ref) {
+        List<Boolean> gone = jdbc.sql("""
+                SELECT f.purged_at IS NOT NULL FROM file_uses u JOIN files f ON f.id = u.file_id
+                WHERE u.kind = ? AND u.ref_id = ? AND u.expired_at IS NOT NULL ORDER BY f.id FOR SHARE OF f""").params(kind.name(), ref).query(Boolean.class).list();
+        if (gone.contains(true)) return false;
+        if (!gone.isEmpty()) jdbc.sql("UPDATE file_uses SET expired_at = NULL WHERE kind = ? AND ref_id = ?").params(kind.name(), ref).update();
+        return true;
+    }
+
     public void release(Use kind, UUID ref) { jdbc.sql("DELETE FROM file_uses WHERE kind = ? AND ref_id = ?").params(kind.name(), ref).update(); }
 
     public List<UsedFile> list(Use kind, UUID ref) {

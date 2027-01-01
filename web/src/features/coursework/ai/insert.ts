@@ -27,9 +27,16 @@ export function piecesOf(d: MaterialDraft): Piece[] {
 const asked = (q: MaterialQuestion) => [q.content, ...q.options.map((o, i) => `${"ABCDEF"[i]}. ${o}`)].join("\n");
 const solved = (q: MaterialQuestion) => [q.correct && `Đáp án ${q.correct}.`, q.explanation].filter(Boolean).join(" ");
 
-/** What the tutor sees of a piece, and what AI is given to write it again. */
+/** What the tutor sees of a piece. */
 export const pieceText = (p: Piece): string =>
   p.type === "activity" ? [p.content, p.method && `Cách dạy: ${p.method}`].filter(Boolean).join("\n\n") : p.type === "goals" ? p.goals.join("\n") : p.type === "question" ? `${asked(p.question)}\n\nLời giải: ${solved(p.question)}` : p.text;
+
+/**
+ * What AI is given to write a piece again, without what the learner must not read: the result is plain text, which goes where learners see it.
+ * null: the whole piece is for the tutor only.
+ */
+export const rewriteSource = (p: Piece): string | null =>
+  p.type === "answers" || p.type === "preparation" ? null : p.type === "activity" ? p.content : p.type === "question" ? asked(p.question) : pieceText(p);
 
 const join = (old: string, more: string) => (old.trim() ? `${old.trimEnd()}\n\n${more}` : more);
 

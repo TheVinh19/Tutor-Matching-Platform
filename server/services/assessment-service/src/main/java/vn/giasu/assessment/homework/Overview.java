@@ -40,7 +40,7 @@ record Overview(int assigned, int waiting, int overdue, int toGrade, int redo, S
                 case GRADED, DONE -> done++;
                 case CANCELLED -> {}
             }
-            if (h.dueAt() != null && (t.firstAt() != null || h.isLate(now))) {
+            if (h.dueAt() != null && !h.dueWaiting() && (t.firstAt() != null || h.isLate(now))) {
                 dated++;
                 if (t.firstAt() != null && !t.firstLate()) inTime++;
             }

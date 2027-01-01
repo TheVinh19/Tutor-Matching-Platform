@@ -135,6 +135,78 @@ class RetentionPostgresTest extends CourseworkPostgresTest {
         assertTrue(gone(file));
     }
 
+    String shareOnly(String item, Course c) throws Exception {
+        return read(call(post(CW + "/shares"), tutor, "TUTOR", """
+                {"batchId":"%s","itemIds":["%s"],"scope":"PLAN","mode":"NOW","canDownload":true,"targets":[{"planId":"%s"}]}""".formatted(UUID.randomUUID(), item, c.plan()))
+                .andExpect(status().is2xxSuccessful()).andExpect(jsonPath("$[0].code").isEmpty()), "$[0].shareIds[0]");
+    }
+
+    /** The class is over, but another use kept the content: taken up again it stays also when that other use ends. */
+    @Test
+    void aFileTakenUpAgainAfterItsClassWasClearedStays() throws Exception {
+        Course a = course(tutor), b = course(tutor), c = course(tutor);
+        List<String> files = List.of(file(tutor, "TUTOR"), file(tutor, "TUTOR")), items = new java.util.ArrayList<>(), shares = new java.util.ArrayList<>();
+        for (Course each : List.of(a, c)) told(each);
+        for (String f : files) {
+            String item = doc(tutor, "Riêng", f);
+            jdbc.sql("UPDATE library_items SET in_library = false WHERE id = ?::uuid").param(item).update();
+            items.add(item);
+            shares.add(shareOnly(item, a));
+            give(f, b);
+        }
+        ended(a, year(-60), false);
+        told(a);
+        job().runDue();
+        assertEquals(2, jdbc.sql("SELECT count(*) FROM file_uses WHERE kind = 'VERSION' AND expired_at IS NOT NULL AND file_id IN (?::uuid, ?::uuid)").params(files.toArray()).query(Integer.class).single());
+        call(post(CW + "/shares/" + shares.get(0) + "/keep"), tutor, "TUTOR", "{}").andExpect(status().is2xxSuccessful());
+        shareOnly(items.get(1), c);
+        ended(b, year(-60), false);
+        told(b);
+        job().runDue();
+        assertFalse(gone(files.get(0)) || gone(files.get(1)));
+        ended(c, year(-60), false);
+        told(c);
+        job().runDue();
+        assertFalse(gone(files.get(0)));
+        assertTrue(gone(files.get(1)));
+        call(post(CW + "/shares/" + shares.get(1) + "/keep"), tutor, "TUTOR", "{}").andExpect(status().isGone()).andExpect(jsonPath("$.code").value("FILE_PURGED"));
+    }
+
+    /** The learner hands in while the files of the class are about to go. */
+    @Test
+    void whatIsHandedInAtThatMomentIsKept(@Autowired org.springframework.transaction.support.TransactionTemplate tx) throws Exception {
+        Course c = course(tutor);
+        String work = file(c.learner(), "LEARNER"), homework = give(file(tutor, "TUTOR"), c);
+        ended(c, year(-60), false);
+        told(c);
+        Thread cleaning = new Thread(job()::runDue);
+        tx.executeWithoutResult(t -> {
+            try {
+                handIn(c, homework, work);
+                cleaning.start();
+                cleaning.join(2000); // it has to wait for this one
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        cleaning.join(20_000);
+        assertFalse(gone(work));
+    }
+
+    @Test
+    void whenTurnedOffItCountsOnlyWhatWouldGo() throws Exception {
+        Course c = course(tutor);
+        String homework = give(file(tutor, "TUTOR"), c);
+        handIn(c, homework, file(c.learner(), "LEARNER"));
+        ended(c, year(-60), false);
+        told(c);
+        List<UUID> over = ReflectionTestUtils.invokeMethod(job(), "over");
+        assertFalse(over.contains(c.course()));
+        jdbc.sql("UPDATE submissions SET state = 'RETURNED', returned_at = now() WHERE homework_id = ?::uuid").param(homework).update();
+        over = ReflectionTestUtils.invokeMethod(job(), "over");
+        assertTrue(over.contains(c.course()));
+    }
+
     /** What this service knows may be old, so booking is asked once more before anything goes. */
     @Test
     void aDisputeARenewalOrASilentBookingKeepsTheFiles() throws Exception {
@@ -150,6 +222,8 @@ class RetentionPostgresTest extends CourseworkPostgresTest {
         ended(disputed, year(-60), true);
         course(tutor, renewed.learner(), renewed.course()); // its event never came
         isDown(unknown);
+        job().runDue();
+        org.mockito.Mockito.doReturn(java.util.Optional.empty()).when(booking).classView(unknown.plan()); // or does not know it any more
         job().runDue();
         assertFalse(gone(one) || gone(two) || gone(three));
         ended(disputed, year(-60), false);

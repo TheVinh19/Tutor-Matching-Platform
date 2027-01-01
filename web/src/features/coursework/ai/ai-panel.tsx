@@ -15,7 +15,7 @@ import { api, fmtDateTime } from "@/lib/api";
 import type { HomeworkContent, LessonPlan, LibraryItem, MaterialKind, MaterialTask } from "@/types/api";
 import { fileSrc } from "../files/files";
 import { ItemPicker } from "../library/item-picker";
-import { PIECE_LABEL, pieceText, piecesOf, type Piece } from "./insert";
+import { PIECE_LABEL, pieceText, piecesOf, rewriteSource, type Piece } from "./insert";
 import { pdfText } from "./pdf-text";
 
 const KINDS: Record<MaterialKind, string> = { LESSON: "Giáo án theo hoạt động", THEORY: "Lý thuyết và ví dụ", EXERCISES: "Bài tập kèm lời giải", SUMMARY: "Tóm tắt tài liệu", REWRITE: "Viết lại, đổi độ khó" };
@@ -67,7 +67,7 @@ export function AiPanel({ item, subject, level, minutes = 90, locked, onInsert }
   const needsSource = form.kind === "SUMMARY" || form.kind === "REWRITE";
   const count = form.easy + form.medium + form.hard;
   const wrong = !subject || !level ? "Chọn môn và cấp ở trên trước" : needsSource && !form.sourceText.trim() ? "Dán hoặc lấy nội dung nguồn trước" : !needsSource && !form.topic.trim() && !form.sourceText.trim() ? "Nhập chủ đề"
-    : form.kind === "LESSON" && !(form.minutes >= 15 && form.minutes <= 600) ? "Thời lượng phải từ 15 tới 600 phút" : form.kind === "EXERCISES" && !(count >= 1 && count <= 20) ? "Số câu phải từ 1 tới 20" : "";
+    : form.kind === "LESSON" && !(form.minutes >= 15 && form.minutes <= 600) ? "Thời lượng phải từ 15 tới 600 phút" : form.kind === "EXERCISES" && !(count >= 1 && count <= 20) ? "Số câu phải từ 1 tới 20" : form.kind === "EXERCISES" && form.form === "MIXED" && count < 2 ? "Cần ít nhất 2 câu để có cả hai dạng" : "";
   const write = () => run(async () => {
     setNote("");
     const { kind, topic, ability, goals, extra, sourceText } = form;
@@ -114,7 +114,7 @@ export function AiPanel({ item, subject, level, minutes = 90, locked, onInsert }
       setInserted((now) => [...now, key(i)]);
     }
   };
-  const again = (p: Piece) => { set({ kind: "REWRITE", sourceText: pieceText(p).slice(0, MAX_SOURCE) }); setNote("Ghi điều muốn đổi vào ô Yêu cầu thêm rồi bấm Viết nháp."); top.current?.scrollIntoView({ block: "start" }); };
+  const again = (source: string) => { set({ kind: "REWRITE", sourceText: source.slice(0, MAX_SOURCE) }); setNote("Chỉ phần học sinh được xem được viết lại. Ghi điều muốn đổi vào ô Yêu cầu thêm rồi bấm Viết nháp."); top.current?.scrollIntoView({ block: "start" }); };
   const rest = pieces.flatMap((_, i) => (inserted.includes(key(i)) ? [] : [i]));
   const number = (label: string, name: "easy" | "medium" | "hard") => <Field label={label}><Input type="number" inputMode="numeric" min={0} max={20} value={form[name]} onChange={(e) => set({ [name]: Math.max(0, Math.round(Number(e.target.value))) })} /></Field>;
   return (
@@ -165,7 +165,7 @@ export function AiPanel({ item, subject, level, minutes = 90, locked, onInsert }
                 <li key={key(i)} className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-lg border p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h4 className="min-w-0 font-medium text-heading">{p.type === "activity" ? `${p.name}${p.minutes ? `, ${p.minutes} phút` : ""}` : p.type === "question" ? `${PIECE_LABEL.question} (${DIFFICULTY[p.question.difficulty - 1]})` : PIECE_LABEL[p.type]}</h4>
-                    <div className="flex gap-2"><Button type="button" size="sm" variant="ghost" disabled={running} onClick={() => again(p)}><RefreshCw aria-hidden /> Viết lại</Button><Button type="button" size="sm" variant="outline" disabled={locked} onClick={() => insert([i])}><Plus aria-hidden /> {inserted.includes(key(i)) ? "Chèn lần nữa" : "Chèn"}</Button></div>
+                    <div className="flex gap-2">{rewriteSource(p) && <Button type="button" size="sm" variant="ghost" disabled={running} onClick={() => again(rewriteSource(p)!)}><RefreshCw aria-hidden /> Viết lại</Button>}<Button type="button" size="sm" variant="outline" disabled={locked} onClick={() => insert([i])}><Plus aria-hidden /> {inserted.includes(key(i)) ? "Chèn lần nữa" : "Chèn"}</Button></div>
                   </div>
                   <MathText text={pieceText(p)} />
                 </li>
