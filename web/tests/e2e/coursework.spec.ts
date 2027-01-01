@@ -363,3 +363,34 @@ test("reminders, the deadline, the trash and the year after a class come at thei
   await until("the files to go", async () => (await code(learner, `/coursework/files/${mine}`)) === 410);
   expect((await call(learner, "GET", one)).results[0].score).toBe(4);
 });
+
+test("the assistant writes drafts only: what fails or is written again leaves the tutor's own text alone", async ({ page }) => {
+  const tutor = await newTutor("Gia sư dùng AI");
+  const item = await call(tutor, "POST", "/coursework/library/items", {
+    id: randomUUID(), kind: "LESSON", title: "Hằng đẳng thức", subjectCode: "TOAN", levelCode: "THPT",
+    content: { goals: ["Mục tiêu tôi tự viết"], activities: [], attachments: [] },
+  });
+  const stored = async () => JSON.stringify((await call(tutor, "GET", `/coursework/library/items/${item.id}`)).content);
+  await signIn(page, tutor.login);
+  await page.goto(`/tutor/library/lessons/${item.id}`);
+  await page.getByText("Soạn nháp với AI").click();
+  const write = page.getByRole("button", { name: "Viết nháp" });
+  await page.getByLabel(/^Chủ đề/).last().fill("Hằng đẳng thức");
+  await page.getByLabel(/^Yêu cầu thêm/).fill("#mock-sai-dinh-dang");
+  await write.click();
+  await expect(page.getByText(/Nội dung bạn đang soạn không bị ảnh hưởng/)).toBeVisible({ timeout: 60_000 });
+  await page.getByLabel(/^Yêu cầu thêm/).fill("");
+  await write.click();
+  const draft = page.getByRole("region", { name: "Bản nháp của AI" });
+  await expect(draft).toBeVisible({ timeout: 60_000 });
+  const before = await stored();
+  expect(before).toContain("Mục tiêu tôi tự viết");
+  await draft.getByRole("button", { name: "Viết lại" }).first().click();
+  await expect(page.getByLabel("Nội dung nguồn")).not.toHaveValue("");
+  await page.getByLabel(/^Yêu cầu thêm/).fill("Dễ hơn");
+  await write.click();
+  await expect(draft.getByRole("heading", { name: /Bản nháp viết lại/ })).toBeVisible({ timeout: 60_000 });
+  await draft.getByRole("button", { name: "Chèn", exact: true }).first().click();
+  await expect(draft.getByRole("button", { name: "Chèn lần nữa" })).toBeVisible();
+  expect(await stored()).toBe(before);
+});

@@ -33,13 +33,13 @@ Trạng thái: **Đạt** là đã chạy và thấy kết quả. **Chưa chạy
 | Dịch vụ bài tập trả 503, báo cáo buổi học vẫn gửi được | **Đạt** | `coursework.spec.ts` |
 | Sửa điểm đã trả kèm lý do, hai bên cùng thấy; trang chấm ba cột ở 1600 px | **Đạt** | `coursework.spec.ts` |
 | Tiền đang giữ, bảng điểm khảo thí, EXP và Hạng không đổi sau khi giao, nộp và chấm | **Đạt** | `coursework.spec.ts` |
-| AI giả lập: soạn giáo án, bài tập, tóm tắt PDF, kết quả hỏng | **Đạt** | Test ai-service và assessment-service, xem trên trình duyệt |
+| AI giả lập: soạn giáo án, bài tập, tóm tắt PDF, viết lại một phần; kết quả hỏng không đụng phần gia sư đã viết | **Đạt** | `coursework.spec.ts`, test ai-service và assessment-service |
 
 ## Chưa kiểm chứng
 
 | Việc | Trạng thái | Cách kiểm tra |
 |---|---|---|
-| AI viết lại một phần, hủy giữa chừng trên trình duyệt | **Chưa chạy** | Bấm trong mẫu giáo án. Phần máy chủ đã có test |
+| Dừng AI giữa chừng trên trình duyệt | **Chưa chạy** | Bấm "Dừng" khi AI đang viết. Phần máy chủ đã có test |
 | Toàn luồng bài tập chỉ bằng bàn phím, và trên mạng chậm | **Chưa chạy** | Mới thử mất mạng |
 | Camera và ảnh chữ viết tay trên điện thoại thật | **Chờ người dùng** | Nộp ba trang chụp, xoay một trang, gia sư đọc được chữ |
 | Nhà cung cấp AI thật | **Chờ người dùng** | Mọi kết quả AI ở trên là giả lập |
