@@ -104,7 +104,7 @@ function Lesson({ room: { session: s, marks, contacts }, plan, report, role, now
                 </div>
               ))}
               {phase === "BEFORE" && <ul className="list-disc pl-5 text-sm text-muted-foreground">{checklist(s, role).map((x) => <li key={x}>{x}</li>)}</ul>}
-              <SessionActions page session={s} role={role} now={now} moves={plan?.moves} changes={changes} onChange={changed} reportVersion={report.data?.reports[0]?.version} />
+              <SessionActions page session={s} role={role} now={now} moves={plan?.moves} changes={changes} onChange={changed} reportVersion={report.data ? report.data.reports[0]?.version ?? 0 : undefined} />
             </CardContent>
           </Card>
           {lateReport && (

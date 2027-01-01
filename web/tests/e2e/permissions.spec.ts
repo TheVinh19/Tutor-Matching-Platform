@@ -10,12 +10,13 @@ type Endpoint = { method: string; path: string; roles: string[] | null };
 /** Open to everybody, or to anybody signed in for their own data only. A new endpoint without a role has to be added here on purpose. */
 const NO_ROLE = [
   /^POST \/api\/v1\/identity\/auth\//, /^\w+ \/api\/v1\/payments\/webhooks\//, /^\w+ \/api\/v1\/identity\/me(\/phone)?$/, /^\w+ \/api\/v1\/notifications\/(me|\{id\}\/read)/,
-  /^GET \/api\/v1\/(ai\/status|assessments\/topics|care\/faqs|care\/support-status|tutors\/catalog)$/, /^GET \/api\/v1\/bookings\/availability\/tutors\//,
+  /^GET \/api\/v1\/(ai\/status|assessments\/topics|care\/faqs|care\/support-status|tutors\/catalog)$/, /^GET \/api\/v1\/bookings\/availability\/tutors\//, /^GET \/api\/v1\/bookings\/trials\/tutors\/\{tutorId\}$/,
   /^GET \/api\/v1\/tutors\/(photos\/\{id\}|\{\w+\}(\/tuition|\/reviews)?)$/, /^POST \/api\/v1\/tutors\/\{accountId\}\/travel$/,
 ];
 /** Checked by owner instead: see the second test. */
 const BY_OWNER = [
   "/bookings/plans/{id}", "/bookings/plans/{id}/contact", "/bookings/sessions/{id}", "/bookings/sessions/{id}/obligation", "/bookings/sessions/{id}/report",
+  "/bookings/sessions/{id}/attendance", "/bookings/trials/{id}", "/bookings/trials/{id}/contact",
   "/bookings/sessions/{sessionId}/case", "/bookings/cases/{id}", "/bookings/cases/files/{fileId}", "/assessments/exams", "/assessments/exams/{id}", "/assessments/exams/{id}/result",
   "/assessments/plans/{planId}/gradebook", "/assessments/plans/{planId}/compare", "/assessments/plans/{planId}/reports", "/assessments/reports/{id}",
 ].map((p) => `GET /api/v1${p}`);
@@ -103,7 +104,7 @@ test("somebody else's lessons, exams and cases stay closed", async () => {
   expect(plans.length && sessions.length && exams.length).toBeGreaterThan(0);
   const paths = [
     ...plans.flatMap(({ id }) => [`/bookings/plans/${id}`, `/bookings/plans/${id}/contact`, `/assessments/exams?planId=${id}`, `/assessments/plans/${id}/gradebook`, `/assessments/plans/${id}/reports`]),
-    ...sessions.flatMap(({ id }) => ["", "/obligation", "/report", "/case"].map((p) => `/bookings/sessions/${id}${p}`)),
+    ...sessions.flatMap(({ id }) => ["", "/obligation", "/report", "/case", "/attendance", "/travel?startAt=2030-01-01T02:00:00Z"].map((p) => `/bookings/sessions/${id}${p}`)),
     ...exams.flatMap(({ exam: { id } }) => ["", "/result"].map((p) => `/assessments/exams/${id}${p}`)),
   ];
   const open: string[] = [];

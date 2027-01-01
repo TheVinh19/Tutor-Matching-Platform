@@ -224,7 +224,7 @@ class AttendancePostgresTest {
         advance(Duration.ofHours(25));
         assertEquals("COMPLETED_PENDING_CONFIRM", state());
         assertEquals(List.of("ODD_TIME"), strings("SELECT reason FROM session_checks WHERE session_id = ? AND closed_at IS NULL", s));
-        session("/confirm", learner, "LEARNER", null).andExpect(jsonPath("$.status").value("CONFIRMED"));
+        session("/confirm?reportVersion=1", learner, "LEARNER", null).andExpect(jsonPath("$.status").value("CONFIRMED"));
         call(post("/api/v1/bookings/internal/tutors/" + tutor + "/exp-sources"), admin, "SERVICE", "{\"excluded\":[],\"reviewing\":[]}")
                 .andExpect(jsonPath("$.events[?(@.type == 'SESSION_ON_TIME')]").isEmpty()).andExpect(jsonPath("$.stats.taughtSessions").value(1));
         assertEquals(1, strings("SELECT outcome FROM money_outcomes WHERE subject_id = ? AND outcome = 'ACCEPTED'", s).size());
@@ -277,6 +277,7 @@ class AttendancePostgresTest {
                 .andExpect(jsonPath("$.reports[1].breakMinutes").value(30));
         assertNull(at("SELECT confirm_deadline FROM sessions WHERE id = ?", s)); // asked again, the day starts over
         session("/confirm?reportVersion=1", learner, "LEARNER", null).andExpect(code(409, "REPORT_CHANGED"));
+        session("/confirm", learner, "LEARNER", null).andExpect(code(409, "REPORT_CHANGED")); // a page that never showed the report
         session("/confirm?reportVersion=2", learner, "LEARNER", null).andExpect(jsonPath("$.status").value("CONFIRMED"));
     }
 

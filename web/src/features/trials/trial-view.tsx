@@ -97,7 +97,9 @@ export function TrialView({ id, role }: { id: string; role: Role }) {
                 {!learner && t.status === "REQUESTED" && <ReasonAction label="Từ chối" placeholder="Lý do, học sinh đọc được" onSubmit={(reason) => post("decline", { reason })} />}
                 {!begun && (t.status === "ACCEPTED" || (learner && t.status === "REQUESTED")) && (
                   <ReasonAction label={t.status === "REQUESTED" ? "Rút yêu cầu" : "Hủy buổi học thử"} variant="destructive"
-                    placeholder={learner && t.status === "ACCEPTED" ? "Lý do. Hủy lúc này vẫn tính là đã dùng lượt học thử" : "Lý do, bên kia đọc được"} onSubmit={(reason) => post("cancel", { reason })} />
+                    placeholder={learner && t.status === "ACCEPTED" ? "Lý do. Hủy lúc này vẫn tính là đã dùng lượt học thử" : "Lý do, bên kia đọc được"} onSubmit={async (reason) => {
+                      try { await post("cancel", { reason, expectedStatus: t.status }); } catch (e) { await reload(); throw e; } // accepted meanwhile: that has another price
+                    }} />
                 )}
               </div>
               {done && learner && (t.choice

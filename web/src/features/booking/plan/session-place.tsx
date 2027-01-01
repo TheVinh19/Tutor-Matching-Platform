@@ -23,11 +23,15 @@ export function PlaceText({ place: { address, ward, province, km } }: { place: P
 
 /** Where one lesson in person is. A session only names its place; the period has what this person may read of it. */
 export function SessionPlace({ session }: { session: Session }) {
-  const { data, error } = useLoad<PlanDetail>(session.placeId && `/v1/bookings/plans/${session.planId}`);
-  const place = data?.places.find((p) => p.id === session.placeId);
   if (!session.placeId) return <p className="text-warning">Kỳ học chưa có địa điểm.</p>;
-  if (error) return <p className="text-muted-foreground">Chưa tải được địa điểm học.</p>;
-  return place ? <PlaceText place={place} /> : <p className="text-muted-foreground">Đang tải địa điểm học…</p>;
+  return <PlaceOf key={session.placeId} id={session.placeId} planId={session.planId} />; // moved while the page is open: asked anew
+}
+
+function PlaceOf({ id, planId }: { id: string; planId: string }) {
+  const { data, error } = useLoad<PlanDetail>(`/v1/bookings/plans/${planId}`);
+  const place = data?.places.find((p) => p.id === id);
+  if (place) return <PlaceText place={place} />;
+  return <p className="text-muted-foreground">{error || data ? "Chưa tải được địa điểm học." : "Đang tải địa điểm học…"}</p>;
 }
 
 export const PlaceIcon = () => <MapPin className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />;

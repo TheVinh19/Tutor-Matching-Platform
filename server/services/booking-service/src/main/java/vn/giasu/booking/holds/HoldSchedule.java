@@ -72,6 +72,10 @@ class HoldSchedule implements DemoJob {
                     UNION ALL SELECT min(expires_at) FROM place_changes WHERE status = 'PENDING' AND expires_at > app_now()
                     UNION ALL SELECT min(expires_at) FROM trials WHERE status = 'REQUESTED' AND expires_at > app_now()
                     UNION ALL SELECT min(end_at) FROM trials WHERE status = 'ACCEPTED' AND end_at > app_now()
+                    UNION ALL SELECT min(start_at - interval '60 minutes') FROM trials
+                        WHERE status = 'ACCEPTED' AND reminded_60_at IS NULL AND start_at - interval '60 minutes' > app_now()
+                    UNION ALL SELECT min(start_at - interval '30 minutes') FROM trials
+                        WHERE status = 'ACCEPTED' AND reminded_30_at IS NULL AND start_at - interval '30 minutes' > app_now()
                     UNION ALL SELECT min(end_at + interval '15 minutes') FROM sessions WHERE status = 'IN_PROGRESS' AND end_at + interval '15 minutes' > app_now()
                     UNION ALL SELECT min(start_at + interval '10 minutes') FROM sessions WHERE start_at + interval '10 minutes' > app_now() AND\s
                 """ + HoldJobs.NOT_STARTED + ") d")

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { advance, call, demo, draftTutor, loginAs, mailTo, newUser, now, pay, signIn, until, type User } from "./helpers";
+import { advance, call, confirmLesson, demo, draftTutor, loginAs, mailTo, newUser, now, pay, signIn, until, type User } from "./helpers";
 
 /** The demo's own password, of infra/e2e.env. */
 const PASSWORD = "Demo@12345";
@@ -96,7 +96,7 @@ test("a period from the first visit to the tutor's payout, seen by each role", a
       await until("the lesson to be confirmed", async () => (await call(learner, "GET", `/bookings/sessions/${s.id}`)).status === "CONFIRMED");
     } else {
       await call(tutor, "POST", `/bookings/sessions/${s.id}/complete`, { report: { content: "Buổi học theo kế hoạch", actualStart: s.startAt, actualEnd: s.endAt } });
-      await call(learner, "POST", `/bookings/sessions/${s.id}/confirm`);
+      await confirmLesson(learner, s.id);
     }
   }
 

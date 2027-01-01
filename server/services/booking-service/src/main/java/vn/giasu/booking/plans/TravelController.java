@@ -30,6 +30,7 @@ import vn.giasu.booking.plans.Plans.Plan;
 import vn.giasu.booking.plans.Plans.Session;
 import vn.giasu.booking.plans.SlotChangeController.SlotChange;
 import vn.giasu.booking.plans.Travels.Leg;
+import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
 
 /** What a tutor is warned about before they agree to a time or a place. Reads only, and only for the tutor of that period or lesson. */
@@ -91,11 +92,11 @@ class TravelController {
     private List<Leg> requested(Plan plan, CheckRequest r) {
         List<WeeklySlot> slots = r.slots() != null ? r.slots()
                 : plans.preferredSlots(plan.id()).stream().map(c -> new WeeklySlot(c.dayOfWeek(), c.startTime())).toList();
-        LocalDate start = r.startDate() != null ? r.startDate() : plan.startDate();
-        if (start == null) return List.of();
-        LocalDate end = r.startDate() == null && plan.endDate() != null ? plan.endDate() : start.plusWeeks(Schedule.DEFAULT_WEEKS).minusDays(1);
-        if (end.isAfter(start.plusWeeks(Schedule.MAX_WEEKS))) end = start.plusWeeks(Schedule.MAX_WEEKS);
-        return travels.planned(plan, PlanController.generate(slots, start, end).stream().map(s -> s[0]).toList(), plan.mode(), plan.placeId());
+        if (r.startDate() == null && plan.startDate() == null) return List.of();
+        PlanController.Period period = PlanController.period(plan, r.startDate(), null);
+        LocalDate longest = period.start().plusWeeks(Schedule.MAX_WEEKS);
+        if (period.end().isAfter(longest)) period = new PlanController.Period(period.start(), longest);
+        return travels.planned(plan, PlanController.sessionsOf(plan, slots, period, AppTime.now()).stream().map(s -> s[0]).toList(), plan.mode(), plan.placeId());
     }
 
     private List<Leg> change(Plan plan, SlotMove c, UUID place) {

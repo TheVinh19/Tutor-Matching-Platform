@@ -84,7 +84,7 @@ async function teach(session) {
   await call(tutor, "POST", `/bookings/sessions/${session.id}/start`);
   await jump(new Date(session.endAt));
   await call(tutor, "POST", `/bookings/sessions/${session.id}/complete`, { report: { content: "Buổi học theo kế hoạch", actualStart: session.startAt, actualEnd: session.endAt } });
-  await call(learner, "POST", `/bookings/sessions/${session.id}/confirm`);
+  await call(learner, "POST", `/bookings/sessions/${session.id}/confirm?reportVersion=1`);
 }
 for (const s of sessions.slice(0, 7)) await teach(s);
 console.log("Đã nghiệm thu 7 buổi.");

@@ -228,7 +228,7 @@ class ReportsPostgresTest {
 
         call(get("/api/v1/bookings/sessions/" + s + "/report"), learner, "LEARNER", null).andExpect(jsonPath("$.missing").value(20)).andExpect(jsonPath("$.mayAsk").value(true));
         call(get("/api/v1/bookings/sessions/" + s + "/report"), UUID.randomUUID(), "LEARNER", null).andExpect(status().isForbidden());
-        session("/confirm", learner, "LEARNER", null).andExpect(jsonPath("$.status").value("CONFIRMED"));
+        session("/confirm?reportVersion=3", learner, "LEARNER", null).andExpect(jsonPath("$.status").value("CONFIRMED"));
         write(report(s, 0, 120, ",\"editReason\":\"x\"")).andExpect(status().isConflict());
     }
 
@@ -237,9 +237,9 @@ class ReportsPostgresTest {
     void aLateStartCostsOnlyThePointsForBeingOnTime() throws Exception {
         taught(120);
         jdbc.sql("UPDATE sessions SET started_at = start_at + interval '1 minute' WHERE id = ?").param(s).update();
-        session("/confirm", learner, "LEARNER", null).andExpect(jsonPath("$.status").value("CONFIRMED"));
+        session("/confirm?reportVersion=1", learner, "LEARNER", null).andExpect(jsonPath("$.status").value("CONFIRMED"));
         teachNext(120);
-        call(post("/api/v1/bookings/sessions/" + next + "/confirm"), learner, "LEARNER", null).andExpect(status().isOk());
+        call(post("/api/v1/bookings/sessions/" + next + "/confirm?reportVersion=1"), learner, "LEARNER", null).andExpect(status().isOk());
         assertEquals("HOAN_TAT_NGHIA_VU", planStatus());
         assertEquals(List.of("ACCEPTED", "ACCEPTED"), strings("SELECT outcome FROM money_outcomes WHERE session_id IN (?, ?)", s, next));
         exp().andExpect(jsonPath("$.stats.taughtSessions").value(2)).andExpect(jsonPath("$.stats.tutorFaultFailed").value(0))
@@ -254,14 +254,14 @@ class ReportsPostgresTest {
         UUID promise = promised();
         assertNull(confirmDeadline());
         done(promise, 30).andExpect(status().isConflict()); // not taught yet
-        session("/confirm", learner, "LEARNER", null).andExpect(status().isOk());
+        session("/confirm?reportVersion=1", learner, "LEARNER", null).andExpect(status().isOk());
         teachNext(150);
         done(promise, 31).andExpect(code(409, "NOT_TAUGHT"));
         done(promise, 30).andExpect(jsonPath("$.missing").value(0)).andExpect(jsonPath("$.mayAsk").value(false)).andExpect(jsonPath("$.promises[0].doneMinutes").value(30));
         done(promise, 30).andExpect(status().isConflict());
         session("/length-check", learner, "LEARNER", "{\"reason\":\"x\"}").andExpect(code(409, "NOTHING_TO_CHECK"));
         call(put("/api/v1/bookings/sessions/" + next + "/report"), tutor, "TUTOR", report(next, 0, 130, ",\"editReason\":\"x\"")).andExpect(code(409, "MINUTES_CONFIRMED"));
-        call(post("/api/v1/bookings/sessions/" + next + "/confirm"), learner, "LEARNER", null).andExpect(status().isOk());
+        call(post("/api/v1/bookings/sessions/" + next + "/confirm?reportVersion=1"), learner, "LEARNER", null).andExpect(status().isOk());
         assertEquals("HOAN_TAT_NGHIA_VU", planStatus());
         assertEquals(List.of("ACCEPTED", "ACCEPTED"), strings("SELECT outcome FROM money_outcomes WHERE session_id IN (?, ?)", s, next));
         exp().andExpect(jsonPath("$.stats.taughtSessions").value(2)).andExpect(jsonPath("$.events[?(@.type == 'SESSION_ON_TIME')].points", org.hamcrest.Matchers.hasSize(2)));

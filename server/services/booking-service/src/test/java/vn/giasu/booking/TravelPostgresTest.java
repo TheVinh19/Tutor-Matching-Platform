@@ -139,6 +139,12 @@ class TravelPostgresTest {
         check(asked, "{}").andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].verdict").value("TIGHT")).andExpect(jsonPath("$[0].otherStart").exists());
         check(asked, "{\"slots\":[{\"dayOfWeek\":" + (weekday % 7 + 1) + ",\"startTime\":\"11:00\"}]}").andExpect(jsonPath("$.length()").value(0));
 
+        // Answered late: the period begins today and lasts 28 days, so the lesson of a week after the asked ones counts too.
+        LocalDate today = LocalDate.now(Schedule.ZONE);
+        jdbc.sql("UPDATE plans SET sessions_per_week = 1, start_date = ?, end_date = ? WHERE id = ?").params(today.minusDays(20), today.plusDays(1), asked).update();
+        check(asked, "{}").andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].verdict").value("TIGHT"));
+        jdbc.sql("UPDATE plans SET sessions_per_week = NULL, start_date = ?, end_date = ? WHERE id = ?").params(day.toLocalDate(), day.toLocalDate().plusDays(27), asked).update();
+
         // The lesson itself is not in the way of its own new time; the one after it is.
         call(get("/api/v1/bookings/sessions/" + first + "/travel").param("startAt", day.plusHours(1).toString()), tutor, "TUTOR", null).andExpect(jsonPath("$.length()").value(0));
         call(get("/api/v1/bookings/sessions/" + first + "/travel").param("startAt", day.plusHours(3).toString()), tutor, "TUTOR", null)

@@ -7,6 +7,7 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -64,6 +65,8 @@ class TrialController {
     record AcceptRequest(@Size(max = 500) @Pattern(regexp = "https://\\S+", message = "phải là link https") String meetLink) {}
     record LinkRequest(@NotBlank @Size(max = 500) @Pattern(regexp = "https://\\S+", message = "phải là link https") String meetLink) {}
     record ReasonRequest(@NotBlank @Size(max = 500) String reason) {}
+    /** expectedStatus: what the page showed. Withdrawing a request costs nothing, letting an accepted trial go uses it up. */
+    record CancelRequest(@NotBlank @Size(max = 500) String reason, @NotBlank String expectedStatus) {}
     record FeedbackRequest(@NotBlank @Size(max = 1000) String text) {}
     enum Choice { CONTINUE, STOP }
     record ChoiceRequest(@NotNull Choice choice) {}
@@ -151,12 +154,7 @@ class TrialController {
         if (!trials.open(r.tutorId())) throw new ApiException(HttpStatus.CONFLICT, "TRIAL_CLOSED", "Gia sư này chưa nhận học thử");
         requireMayTry(me, r.tutorId(), null);
         TutorClient.TutorProfile tutor = TutorBlocks.requireCanTakeNew(jdbc, tutors, r.tutorId());
-        if (!tutor.subjects().contains(new TutorClient.SubjectLevel(r.subjectCode(), r.levelCode()))) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "SUBJECT_NOT_OFFERED", "Gia sư chưa được duyệt dạy môn/cấp học này");
-        }
-        if (!"FLEX".equals(tutor.teachingMode()) && !tutor.teachingMode().equals(r.mode().name())) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "MODE_NOT_OFFERED", "Gia sư không dạy theo hình thức này");
-        }
+        requireOffered(tutor, r.subjectCode(), r.levelCode(), r.mode().name());
         TutorClient.Travel travel = r.mode() == TrialMode.OFFLINE ? places.requireReach(r.tutorId(), r.place()) : null;
         LocalDate day = r.startAt().atZoneSameInstant(Schedule.ZONE).toLocalDate();
         if (starts(r.tutorId(), me, r.mode(), day).stream().noneMatch(t -> t.isEqual(r.startAt()))) {
@@ -200,7 +198,7 @@ class TrialController {
         return new Contact(identity.phone(t.learnerId()), identity.phone(t.tutorId()));
     }
 
-    /** Checked again from the start: other requests, lessons and the tutor's own standing may have changed since. */
+    /** Checked again from the start: other requests, lessons and what the tutor offers may have changed since. Only the switch may be off by now. */
     @PostMapping("/{id}/accept")
     @PreAuthorize("hasRole('TUTOR')")
     @Transactional
@@ -208,8 +206,14 @@ class TrialController {
         holds.releaseExpired();
         trials.lockLearner(party(jwt, id, false).learnerId());
         Row t = open(jwt, id);
-        TutorBlocks.requireCanTakeNew(jdbc, tutors, t.tutorId());
+        requireOffered(TutorBlocks.requireCanTakeNew(jdbc, tutors, t.tutorId()), t.subjectCode(), t.levelCode(), t.mode());
         requireMayTry(t.learnerId(), t.tutorId(), id);
+        if (t.placeId() != null) places.requireReach(t.tutorId(), place(t.placeId()).place());
+        LocalDateTime start = t.startAt().atZoneSameInstant(Schedule.ZONE).toLocalDateTime();
+        if (windows(t.tutorId(), t.mode(), start.toLocalDate()).stream().noneMatch(w -> !start.toLocalTime().isBefore(w.startTime())
+                && !start.toLocalTime().plus(LENGTH).isAfter(w.endTime()))) {
+            throw new ApiException(HttpStatus.CONFLICT, "OUTSIDE_AVAILABILITY", "Giờ này không còn trong lịch rảnh của bạn. Thêm lại giờ đó hoặc từ chối yêu cầu");
+        }
         UUID session = UUID.randomUUID();
         try {
             jdbc.sql("""
@@ -239,12 +243,15 @@ class TrialController {
     @PostMapping("/{id}/cancel")
     @PreAuthorize("hasAnyRole('LEARNER', 'TUTOR')")
     @Transactional
-    Trial cancel(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody ReasonRequest r) {
+    Trial cancel(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody CancelRequest r) {
         Row t = party(jwt, id, true);
         UUID me = Plans.caller(jwt);
         boolean learner = me.equals(t.learnerId());
         boolean accepted = "ACCEPTED".equals(t.status());
         Plans.requireStatus(accepted || learner && "REQUESTED".equals(t.status()), "Buổi học thử này không còn hủy được");
+        if (!r.expectedStatus().equals(t.status())) {
+            throw new ApiException(HttpStatus.CONFLICT, "TRIAL_CHANGED", "Gia sư vừa nhận buổi học thử. Hủy lúc này vẫn tính là đã dùng lượt học thử, hãy xem lại trước khi hủy");
+        }
         Plans.requireStatus(AppTime.now().isBefore(t.startAt()), "Buổi học thử đã bắt đầu nên không hủy được nữa");
         end(id, "CANCELLED", learner && accepted, r.reason(), me);
         if (t.sessionId() != null) jdbc.sql("DELETE FROM sessions WHERE id = ? AND status = 'TRIAL'").param(t.sessionId()).update();
@@ -290,6 +297,15 @@ class TrialController {
     }
 
     // ----
+
+    private static void requireOffered(TutorClient.TutorProfile tutor, String subject, String level, String mode) {
+        if (!tutor.subjects().contains(new TutorClient.SubjectLevel(subject, level))) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "SUBJECT_NOT_OFFERED", "Gia sư chưa được duyệt dạy môn/cấp học này");
+        }
+        if (!"FLEX".equals(tutor.teachingMode()) && !tutor.teachingMode().equals(mode)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "MODE_NOT_OFFERED", "Gia sư không dạy theo hình thức này");
+        }
+    }
 
     private void requireMayTry(UUID learner, UUID tutor, UUID except) {
         OffsetDateTime blocked = cases.restrictedUntil(learner);
@@ -340,11 +356,7 @@ class TrialController {
         for (LocalDate date = fromDate; date.isBefore(to); date = date.plusDays(1)) {
             if (date.isBefore(tomorrow) || date.isAfter(tomorrow.plusDays(MAX_DAYS_AHEAD))) continue;
             int day = date.getDayOfWeek().getValue();
-            List<Window> windows = jdbc.sql("""
-                    SELECT day_of_week, start_time, end_time FROM availability_slots WHERE tutor_id = :tutor AND day_of_week = :day AND mode IN (:mode, 'FLEX')
-                      AND effective_from <= :date AND (effective_to IS NULL OR effective_to >= :date) ORDER BY start_time""")
-                    .param("tutor", tutor).param("day", day).param("mode", mode.name()).param("date", date).query(Window.class).list();
-            for (Window w : windows) {
+            for (Window w : windows(tutor, mode.name(), date)) {
                 for (FreeTime.Window f : FreeTime.remaining(day, w.startTime(), w.endTime(), busy.getOrDefault(day, List.of()), LENGTH)) {
                     // On the half hour by the clock, so that a gap ending at 10:45 offers 11:00.
                     int last = FreeTime.minutes(f.endTime()) - (int) LENGTH.toMinutes();
@@ -357,6 +369,17 @@ class TrialController {
         return starts;
     }
 
+    private List<Window> windows(UUID tutor, String mode, LocalDate date) {
+        return jdbc.sql("""
+                SELECT day_of_week, start_time, end_time FROM availability_slots WHERE tutor_id = :tutor AND day_of_week = :day AND mode IN (:mode, 'FLEX')
+                  AND effective_from <= :date AND (effective_to IS NULL OR effective_to >= :date) ORDER BY start_time""")
+                .param("tutor", tutor).param("day", date.getDayOfWeek().getValue()).param("mode", mode).param("date", date).query(Window.class).list();
+    }
+
+    private PlaceRow place(UUID id) {
+        return jdbc.sql("SELECT line, detail, ward, province, lat, lng, straight_km FROM study_places WHERE id = ?").param(id).query(PlaceRow.class).single();
+    }
+
     private Trial view(Row t, UUID me) {
         return view(t, me, me.equals(t.tutorId()) ? Map.of() : tutors.cards(Set.of(t.tutorId())));
     }
@@ -365,8 +388,7 @@ class TrialController {
     private Trial view(Row t, UUID me, Map<UUID, TutorClient.Card> cards) {
         boolean tutor = me.equals(t.tutorId());
         boolean meeting = "ACCEPTED".equals(t.status());
-        PlaceRow p = t.placeId() == null ? null
-                : jdbc.sql("SELECT line, detail, ward, province, lat, lng, straight_km FROM study_places WHERE id = ?").param(t.placeId()).query(PlaceRow.class).single();
+        PlaceRow p = t.placeId() == null ? null : place(t.placeId());
         TutorClient.Card card = cards.get(t.tutorId());
         return new Trial(t.id(), t.learnerId(), t.tutorId(), tutor ? t.learnerName() : card == null ? null : card.fullName(), card == null ? null : card.avatarUrl(),
                 tutor ? new Student(t.learnerKind(), t.studentName(), t.grade(), t.goal()) : null, t.subjectCode(), t.levelCode(), t.mode(), t.startAt(), t.endAt(),

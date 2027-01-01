@@ -20,7 +20,7 @@ import type { Channel, Session, SessionMove, SessionRoom, SlotChange } from "@/t
 import { earlierTimes, pendingChangeOf } from "./schedule";
 import { SessionPlace } from "./session-place";
 import { ReportBox, ReportForm } from "./session-report";
-import { actionsOf, NOT_STARTED, UNSETTLED, type Role, type SessionAction } from "./session-state";
+import { actionsOf, unanswered, UNSETTLED, type Role, type SessionAction } from "./session-state";
 import { changeText } from "./slot-change";
 
 export const sessionPath = (id: string, role: Role) => `/${role === "LEARNER" ? "learner" : "tutor"}/sessions/${id}`;
@@ -49,8 +49,10 @@ export function SessionActions({ session: s, role, now, bare, page, reportVersio
   const trigger = useRef<HTMLButtonElement>(null);
   const { main, more } = actionsOf(s, role, now);
   const post = async (action: string, body?: unknown) => { await api(`/v1/bookings/sessions/${s.id}/${action}`, { method: "POST", body }); onChange(); };
+  // The report this person has in front of them; where there is none to read yet, 0. undefined: one exists that they have not read here.
+  const read = reportVersion ?? (s.reportedMinutes === null ? 0 : undefined);
   const confirm = () => run(async () => {
-    try { await post(reportVersion ? `confirm?reportVersion=${reportVersion}` : "confirm"); } catch (e) {
+    try { await post(`confirm?reportVersion=${read}`); } catch (e) {
       if (e instanceof ApiError && e.status === 409) onChange(); // changed meanwhile: show what is there now, beside the message
       throw e;
     }
@@ -70,7 +72,8 @@ export function SessionActions({ session: s, role, now, bare, page, reportVersio
       case "end":
         return <Button key={a} size="sm" variant={main.includes("join") ? "outline" : "default"} disabled={pending} onClick={() => setDialog("end")}>Kết thúc buổi học</Button>;
       case "confirm":
-        return <Button key={a} size="sm" disabled={pending} onClick={() => void confirm()}>Xác nhận đã học</Button>;
+        if (read === undefined && !page) return <Link key={a} href={sessionPath(s.id, role)} className={buttonVariants({ size: "sm" })}>Đọc báo cáo và xác nhận</Link>;
+        return <Button key={a} size="sm" disabled={pending || read === undefined} onClick={() => void confirm()}>Xác nhận đã học</Button>;
       case "agreeAbsent":
         return <Button key={a} size="sm" variant="outline" disabled={pending} onClick={() => run(() => post("confirm"))}>Đồng ý đã vắng</Button>;
       case "dispute":
@@ -272,7 +275,7 @@ export function SessionInfo({ session: s, role, now, moves, changes, narrow }: {
   if (s.cancelReason) rows.push(["Lý do báo bận/hủy", s.cancelReason]);
   if (s.status === "CANCEL_REPORTED" && s.cancelDeadline) rows.push(["Hạn xếp lịch mới", `${fmtDateTime(s.cancelDeadline)}. Quá hạn thì buổi bị hủy và hoàn tiền.`]);
   if (s.disputeReason) rows.push(["Lý do phản đối", s.disputeReason]);
-  if (s.status === "COMPLETED_PENDING_CONFIRM" && s.confirmDeadline) rows.push(["Hạn xác nhận", `${fmtDateTime(s.confirmDeadline)}. ${s.startedAt ? "Quá hạn sẽ tự xác nhận." : NOT_STARTED}`]);
+  if (s.status === "COMPLETED_PENDING_CONFIRM" && s.confirmDeadline) rows.push(["Hạn xác nhận", `${fmtDateTime(s.confirmDeadline)}. ${unanswered(s)}`]);
   if (["COMPLETED_PENDING_CONFIRM", "LEARNER_ABSENT_PENDING"].includes(s.status) && !(s.confirmDeadline ?? s.absentDeadline) && !s.checking) {
     rows.push(["Hạn trả lời", role === "LEARNER" ? "24 giờ, tính từ khi thông báo được gửi tới bạn." : "24 giờ, tính từ khi học viên nhận được thông báo."]);
   }

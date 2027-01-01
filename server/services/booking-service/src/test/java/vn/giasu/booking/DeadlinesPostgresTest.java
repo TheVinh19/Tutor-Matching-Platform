@@ -173,7 +173,7 @@ class DeadlinesPostgresTest {
     @Test
     void theLearnerMayAnswerBeforeTheNoticeArrives() throws Exception {
         complete();
-        session("/confirm", learner, "LEARNER", null).andExpect(jsonPath("$.status").value("CONFIRMED"));
+        session("/confirm?reportVersion=1", learner, "LEARNER", null).andExpect(jsonPath("$.status").value("CONFIRMED"));
         notice("NoticeDelivered", s, now());
         notice("NoticeReturned", s, now()); // they knew: what the email did no longer matters
         assertNull(confirmDeadline());
@@ -242,7 +242,7 @@ class DeadlinesPostgresTest {
         assertEquals("COMPLETED_PENDING_CONFIRM", state());
         assertEquals(List.of("ODD_TIME"), checks());
         assertTrue(jobs.nextDue().isEmpty(), "a check does not stop the demo clock");
-        session("/confirm", learner, "LEARNER", null).andExpect(jsonPath("$.status").value("CONFIRMED")); // the learner still may
+        session("/confirm?reportVersion=1", learner, "LEARNER", null).andExpect(jsonPath("$.status").value("CONFIRMED")); // the learner still may
         assertEquals(List.of(), checks());
         assertEquals("ACCEPTED", money().getLast());
     }

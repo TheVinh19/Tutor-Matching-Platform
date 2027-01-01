@@ -215,7 +215,7 @@ Duyệt hồ sơ `POST /api/v1/tutors/admin/profiles/{id}/approve` nhận thêm 
 | POST | `/api/v1/bookings/sessions/{id}/length-check` | LEARNER chủ đơn | `{reason}`: yêu cầu kiểm tra phút thiếu, mở vụ `SHORT` và khóa tiền của buổi. Hết phút thiếu hoặc đã kết luận → `409 NOTHING_TO_CHECK` |
 | POST | `/api/v1/bookings/sessions/{id}/learner-absent` | TUTOR | `{reason,contactChannel: PHONE\|MESSAGE\|EMAIL\|OTHER,contactedAt}`; IN_PROGRESS, đã đợi 15 phút tính từ mốc muộn hơn giữa giờ học và lúc bắt đầu → LEARNER_ABSENT_PENDING, học sinh có 24 giờ phản đối từ lúc thông báo được giao. Thiếu cả kênh và giờ liên hệ vẫn nhận nhưng không bao giờ tự xác nhận vắng; chỉ thiếu một → `400 CONTACT_LOG_INCOMPLETE`; giờ sai → `400 CONTACT_TIME_INVALID` |
 | POST | `/api/v1/bookings/sessions/{id}/tutor-absent` | LEARNER chủ đơn | `{reason}`; SCHEDULED (gia sư chưa bắt đầu), sau giờ học + 15 phút → TUTOR_ABSENT_REPORTED, chờ module vụ việc |
-| POST | `/api/v1/bookings/sessions/{id}/confirm` | LEARNER chủ đơn | `?reportVersion=` tùy chọn: bản báo cáo người học đang đọc, khác bản mới nhất → `409 REPORT_CHANGED`. COMPLETED_PENDING_CONFIRM → CONFIRMED; LEARNER_ABSENT_PENDING → LOCKED (đồng ý đã vắng: chọn đóng phạt hoặc bỏ buổi, hạn 7 ngày từ lúc gia sư báo). Sau đó xét đóng kỳ |
+| POST | `/api/v1/bookings/sessions/{id}/confirm` | LEARNER chủ đơn | `?reportVersion=`: bản báo cáo người học đã đọc, bỏ trống hoặc 0 khi buổi chưa có báo cáo; không phải bản mới nhất → `409 REPORT_CHANGED`. Đồng ý đã vắng thì không cần. COMPLETED_PENDING_CONFIRM → CONFIRMED; LEARNER_ABSENT_PENDING → LOCKED (đồng ý đã vắng: chọn đóng phạt hoặc bỏ buổi, hạn 7 ngày từ lúc gia sư báo). Sau đó xét đóng kỳ |
 | POST | `/api/v1/bookings/sessions/{id}/dispute` | LEARNER chủ đơn | `{reason}` trước `confirmDeadline` hoặc `absentDeadline`, cả khi hạn chưa bắt đầu → DISPUTED |
 | POST | `/api/v1/bookings/sessions/{id}/place-problem` | TUTOR | `{problem: NOT_FOUND\|UNSAFE, note}`, chỉ buổi trực tiếp → DISPUTED, mở vụ `PLACE`, dừng tiền của buổi. `UNSAFE` báo được ngay; `NOT_FOUND` phải đã bắt đầu buổi và chờ 15 phút như báo học viên vắng |
 | GET | `/api/v1/bookings/admin/plans?status=` | ADMIN | 100 kế hoạch mới nhất |
@@ -268,9 +268,9 @@ Một buổi 60 phút, miễn phí, không có tiền, EXP, nhận xét hay ph�
 | POST | `/api/v1/bookings/trials` | LEARNER | `{tutorId,subjectCode,levelCode,mode,startAt,note?,place?}` → REQUESTED, chưa giữ chỗ, hết hạn sau 24 giờ hoặc tới giờ học. `409`: `TRIAL_CLOSED`, `SLOT_NOT_AVAILABLE`, `LEARNER_RESTRICTED`, `TUTOR_BLOCKED` và các mã `barredBy` |
 | GET | `/api/v1/bookings/trials/me` · `/trials/{id}` | 2 bên | Gia sư chỉ thấy phường và khoảng cách tới khi nhận; địa chỉ và link có khi ACCEPTED |
 | GET | `/api/v1/bookings/trials/{id}/contact` | 2 bên | `{learnerPhone,tutorPhone}`, chỉ khi ACCEPTED |
-| POST | `/api/v1/bookings/trials/{id}/accept` | TUTOR | `{meetLink?}` → ACCEPTED, giữ 60 phút và khoảng nghỉ 60 phút. Trùng lịch → `409 SCHEDULE_CONFLICT` |
+| POST | `/api/v1/bookings/trials/{id}/accept` | TUTOR | `{meetLink?}` → ACCEPTED, giữ 60 phút và khoảng nghỉ 60 phút. Kiểm tra lại môn, hình thức, phạm vi dạy và lịch rảnh hiện tại (`400 SUBJECT_NOT_OFFERED`, `400 MODE_NOT_OFFERED`, `409 OUT_OF_TRAVEL_RANGE`, `409 OUTSIDE_AVAILABILITY`). Trùng lịch → `409 SCHEDULE_CONFLICT` |
 | POST | `/api/v1/bookings/trials/{id}/decline` | TUTOR | `{reason}` → DECLINED |
-| POST | `/api/v1/bookings/trials/{id}/cancel` | 2 bên | `{reason}`, trước giờ học → CANCELLED, trả chỗ ngay. Người học hủy sau khi được nhận vẫn tính một lần |
+| POST | `/api/v1/bookings/trials/{id}/cancel` | 2 bên | `{reason, expectedStatus: REQUESTED\|ACCEPTED}`, trước giờ học → CANCELLED, trả chỗ ngay. `expectedStatus` là trạng thái người bấm đang thấy, đã đổi thì `409 TRIAL_CHANGED`. Người học hủy sau khi được nhận vẫn tính một lần |
 | PUT | `/api/v1/bookings/trials/{id}/meet-link` | TUTOR | `{meetLink}`, buổi online đã nhận |
 | POST | `/api/v1/bookings/trials/{id}/feedback` | 2 bên | `{text}` sau buổi, sửa được; chỉ hai bên đọc |
 | POST | `/api/v1/bookings/trials/{id}/choice` | LEARNER | `{choice: CONTINUE\|STOP}` sau buổi, chỉ ghi lại; không tạo kỳ học |

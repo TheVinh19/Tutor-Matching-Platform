@@ -110,6 +110,8 @@ class TrialsPostgresTest {
 
     ResultActions accept(UUID id, UUID who) throws Exception { return trial(id, "/accept", who, "TUTOR", "{\"meetLink\":\"https://meet.google.com/abc\"}"); }
 
+    ResultActions cancel(UUID id, UUID who, String role, String seen) throws Exception { return trial(id, "/cancel", who, role, "{\"reason\":\"Đổi ý\",\"expectedStatus\":\"" + seen + "\"}"); }
+
     ResultActions read(UUID id, UUID who, String role) throws Exception { return call(get("/api/v1/bookings/trials/" + id), who, role, null); }
 
     long rows(String where) { return jdbc.sql("SELECT count(*) FROM " + where).query(Long.class).single(); }
@@ -177,6 +179,7 @@ class TrialsPostgresTest {
         advance(Duration.between(AppTime.instant(), at.plusMinutes(61).toInstant()));
         read(id, learner, "LEARNER").andExpect(jsonPath("$.status").value("DONE")).andExpect(jsonPath("$.meetLink").doesNotExist());
         assertEquals(2, sent("TRIAL_DONE"));
+        assertEquals(4, sent("TRIAL_REMINDER")); // one jump of the demo clock over both of them: two for each side
         assertEquals(0, rows("money_outcomes") + rows("session_checks") + rows("cases"));
         call(post("/api/v1/bookings/internal/tutors/" + tutor + "/exp-sources"), admin, "SERVICE", "{\"excluded\":[],\"reviewing\":[]}").andExpect(jsonPath("$.events").isEmpty()).andExpect(jsonPath("$.stats.taughtSessions").value(0));
 
@@ -192,7 +195,7 @@ class TrialsPostgresTest {
         UUID id = UUID.fromString(JsonPath.read(ask(learner, tutor, at, PLACE).andExpect(jsonPath("$.address.line").value("12 Láng Hạ")).andReturn().getResponse().getContentAsString(), "$.id"));
         read(id, tutor, "TUTOR").andExpect(jsonPath("$.address").doesNotExist()).andExpect(jsonPath("$.ward").value("Láng Hạ")).andExpect(jsonPath("$.km").value(4));
         accept(id, tutor).andExpect(jsonPath("$.address.line").value("12 Láng Hạ")).andExpect(jsonPath("$.meetLink").doesNotExist());
-        trial(id, "/cancel", tutor, "TUTOR", "{\"reason\":\"Ốm\"}").andExpect(jsonPath("$.status").value("CANCELLED")).andExpect(jsonPath("$.address").doesNotExist());
+        cancel(id, tutor, "TUTOR", "ACCEPTED").andExpect(jsonPath("$.status").value("CANCELLED")).andExpect(jsonPath("$.address").doesNotExist());
         assertEquals(0, rows("sessions"));
         ask(learner, tutor, at, "").andExpect(status().isCreated()); // the tutor's own cancellation costs the learner nothing
     }
@@ -203,16 +206,38 @@ class TrialsPostgresTest {
         ask(learner, tutor, at.plusDays(1), "").andExpect(code(409, "TRIAL_USED")); // one is waiting
         trial(declined, "/decline", tutor, "TUTOR", "{\"reason\":\"Bận\"}").andExpect(status().isOk());
         UUID withdrawn = asked(learner, tutor, at);
-        trial(withdrawn, "/cancel", learner, "LEARNER", "{\"reason\":\"Đổi ý\"}").andExpect(status().isOk());
+        cancel(withdrawn, learner, "LEARNER", "REQUESTED").andExpect(status().isOk());
         UUID late = asked(learner, tutor, at);
         advance(Duration.ofHours(25));
         read(late, learner, "LEARNER").andExpect(jsonPath("$.status").value("EXPIRED"));
         accept(late, tutor).andExpect(code(409, "INVALID_STATUS"));
         UUID kept = asked(learner, tutor, at);
         accept(kept, tutor).andExpect(status().isOk());
-        trial(kept, "/cancel", learner, "LEARNER", "{\"reason\":\"Đổi ý\"}").andExpect(status().isOk());
+        cancel(kept, learner, "LEARNER", "REQUESTED").andExpect(code(409, "TRIAL_CHANGED")); // the page still said "withdraw"
+        read(kept, learner, "LEARNER").andExpect(jsonPath("$.status").value("ACCEPTED"));
+        cancel(kept, learner, "LEARNER", "ACCEPTED").andExpect(status().isOk());
         assertEquals(0, rows("sessions"));
         ask(learner, tutor, at, "").andExpect(code(409, "TRIAL_USED"));
+    }
+
+    @Test
+    void whatTheTutorOffersIsLookedAtAgainWhenTheyAccept() throws Exception {
+        UUID id = UUID.fromString(JsonPath.read(ask(learner, tutor, at, PLACE).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.id"));
+        TutorClient.TutorProfile now = tutors.requireApproved(tutor);
+        when(tutors.requireApproved(tutor)).thenReturn(new TutorClient.TutorProfile(tutor, "Gia sư", "APPROVED", "FLEX", 1, List.of(), false));
+        accept(id, tutor).andExpect(code(400, "SUBJECT_NOT_OFFERED"));
+        when(tutors.requireApproved(tutor)).thenReturn(new TutorClient.TutorProfile(tutor, "Gia sư", "APPROVED", "ONLINE", 1, now.subjects(), false));
+        accept(id, tutor).andExpect(code(400, "MODE_NOT_OFFERED"));
+        when(tutors.requireApproved(tutor)).thenReturn(now);
+        when(tutors.travel(any(), any())).thenReturn(new TutorClient.Travel(true, false, 30));
+        accept(id, tutor).andExpect(code(409, "OUT_OF_TRAVEL_RANGE"));
+        when(tutors.travel(any(), any())).thenReturn(new TutorClient.Travel(true, true, 4));
+        jdbc.sql("UPDATE availability_slots SET start_time = '10:30', end_time = '12:30' WHERE tutor_id = ?").param(tutor).update();
+        accept(id, tutor).andExpect(code(409, "OUTSIDE_AVAILABILITY"));
+        assertEquals(0, rows("sessions"));
+        jdbc.sql("UPDATE availability_slots SET start_time = '08:00', end_time = '12:00' WHERE tutor_id = ?").param(tutor).update();
+        call(put("/api/v1/bookings/trials/settings"), tutor, "TUTOR", "{\"open\":false}").andExpect(status().isOk());
+        accept(id, tutor).andExpect(jsonPath("$.status").value("ACCEPTED")); // the switch is only about new requests
     }
 
     @Test
@@ -252,7 +277,8 @@ class TrialsPostgresTest {
         jdbc.sql("DELETE FROM trials").update();
         jdbc.sql("DELETE FROM sessions").update();
         UUID again = asked(learner, tutor, at);
-        both(() -> accept(again, tutor), () -> trial(again, "/cancel", learner, "LEARNER", "{\"reason\":\"Đổi ý\"}"));
+        both(() -> accept(again, tutor), () -> cancel(again, learner, "LEARNER", "REQUESTED"));
+        assertEquals(0, rows("trials WHERE status = 'CANCELLED' AND counts")); // withdrawing never uses the trial up, even a moment too late
         assertEquals(rows("trials WHERE status = 'ACCEPTED'"), rows("sessions")); // whoever was first, the hour is held only for an accepted one
         UUID plan = jdbc.sql("INSERT INTO plans (id, learner_id, tutor_id, subject_code, level_code, mode, status) VALUES (gen_random_uuid(), ?, ?, 'TOAN', 'THCS', 'ONLINE', 'PROPOSED') RETURNING id")
                 .params(UUID.randomUUID(), tutor).query(UUID.class).single();

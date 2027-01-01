@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { advance, call, demo, newTutor, newUser, pay, proposed, signIn, until } from "./helpers";
+import { advance, call, confirmLesson, demo, newTutor, newUser, pay, proposed, signIn, until } from "./helpers";
 
 test("a shared phone holds EXP until the admin decides, and a test period counts for nothing", async ({ page }) => {
   test.setTimeout(240_000);
@@ -13,7 +13,7 @@ test("a shared phone holds EXP until the admin decides, and a test period counts
   await call(tutor, "POST", `/bookings/sessions/${first.id}/start`);
   await advance(Date.parse(first.endAt) + 1000);
   await call(tutor, "POST", `/bookings/sessions/${first.id}/complete`, { report: { content: "Ôn hàm số", actualStart: first.startAt, actualEnd: first.endAt } });
-  await call(learner, "POST", `/bookings/sessions/${first.id}/confirm`);
+  await confirmLesson(learner, first.id);
   const exp = async () => (await call(tutor, "GET", "/tutors/me/exp")).view;
   expect(await exp()).toMatchObject({ exp: 0, verifying: true, stats: { taughtSessions: 1 } });
 

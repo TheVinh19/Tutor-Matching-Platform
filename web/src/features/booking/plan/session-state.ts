@@ -73,11 +73,15 @@ const NOT_YET = "Hạn 24 giờ bắt đầu khi thông báo được gửi tớ
 export const NOT_STARTED = "Buổi không có giờ bắt đầu nên không tự xác nhận, quá hạn Lumi sẽ kiểm tra.";
 
 /** which: how to call the session; a place that shows its date already says "buổi này". */
+/** What happens to a taught lesson the learner says nothing about (HoldJobs.autoConfirm of booking-service). */
+export const unanswered = (s: Pick<Session, "reportDue" | "startedAt">) =>
+  s.reportDue ? "Gia sư chưa nộp báo cáo nên buổi không tự xác nhận." : s.startedAt ? "Quá hạn sẽ tự xác nhận." : NOT_STARTED;
+
 export function todoOf(s: Session, role: Role, now: number, which = `buổi ${dayText(s.startAt)}`): Todo | null {
   const learner = role === "LEARNER";
   switch (s.status) {
     case "COMPLETED_PENDING_CONFIRM":
-      return learner ? { text: `Xác nhận ${which} đã học`, mine: true, deadline: s.confirmDeadline, after: s.reportDue ? "Gia sư chưa nộp báo cáo nên buổi không tự xác nhận." : !s.confirmDeadline ? NOT_YET : s.startedAt ? "Quá hạn sẽ tự xác nhận." : NOT_STARTED }
+      return learner ? { text: `Xác nhận ${which} đã học`, mine: true, deadline: s.confirmDeadline, after: s.confirmDeadline || s.reportDue ? unanswered(s) : NOT_YET }
         : s.reportDue ? { text: `Nộp báo cáo ${which}`, mine: true, deadline: null, after: "Chưa có báo cáo thì buổi không được tự nghiệm thu." } : null;
     case "LEARNER_ABSENT_PENDING":
       return learner ? { text: `Gia sư báo bạn vắng ${which}`, mine: true, deadline: s.absentDeadline, after: s.absentDeadline ? "Quá hạn coi như đồng ý." : NOT_YET }

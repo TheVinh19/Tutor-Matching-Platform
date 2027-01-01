@@ -227,6 +227,7 @@ test("a deadline that has not started is not shown as one", () => {
   const todo = (more: Partial<Session>) => todoOf(session("2026-12-30", "11:00", "COMPLETED_PENDING_CONFIRM", more), "LEARNER", now);
   assert.match(todo({ confirmDeadline: null })?.after ?? "", /bắt đầu khi thông báo được gửi/);
   assert.equal(todo({ confirmDeadline: "2026-12-31T07:00:00Z", startedAt: "2026-12-30T04:00:00Z" })?.after, "Quá hạn sẽ tự xác nhận.");
+  assert.match(todo({ confirmDeadline: "2026-12-31T07:00:00Z", startedAt: "2026-12-30T04:00:00Z", reportDue: true })!.after!, /chưa nộp báo cáo/); // an admin looks at it instead
   assert.match(todo({ confirmDeadline: "2026-12-31T07:00:00Z" })!.after!, /không tự xác nhận/); // handed in late: nobody saw it begin
 });
 

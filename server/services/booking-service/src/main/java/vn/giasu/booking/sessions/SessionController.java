@@ -273,22 +273,22 @@ class SessionController {
 
     /**
      * Accepts a taught session, or agrees to the tutor's absence report: then the penalty or the session is next. reportVersion: the report
-     * the learner read, 0 for none; a newer one has to be read first.
+     * the learner read, left out or 0 for none; one they did not read has to be read before the money moves.
      */
     @PostMapping("/api/v1/bookings/sessions/{id}/confirm")
     @PreAuthorize("hasRole('LEARNER')")
     @Transactional
     Session confirm(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @RequestParam(required = false) Integer reportVersion) {
         Session s = learnerPending(jwt, id);
-        List<Reports.Report> written = reports.of(id);
-        if (reportVersion != null && reportVersion != (written.isEmpty() ? 0 : written.getFirst().version())) {
-            throw new ApiException(HttpStatus.CONFLICT, "REPORT_CHANGED", "Gia sư vừa sửa báo cáo, hãy đọc lại trước khi xác nhận");
-        }
         if ("LEARNER_ABSENT_PENDING".equals(s.status())) {
             incidents.requireNoCase(id);
             answered(s, Purpose.ABSENT);
             incidents.absenceStands(s, AppTime.now());
         } else {
+            List<Reports.Report> written = reports.of(id);
+            if ((reportVersion == null ? 0 : reportVersion) != (written.isEmpty() ? 0 : written.getFirst().version())) {
+                throw new ApiException(HttpStatus.CONFLICT, "REPORT_CHANGED", "Gia sư đã nộp hoặc sửa báo cáo, hãy đọc bản mới nhất trước khi xác nhận");
+            }
             answered(s, Purpose.CONFIRM);
             jdbc.sql("UPDATE sessions SET status = 'CONFIRMED', confirmed_at = app_now(), updated_at = app_now() WHERE id = ?").param(id).update();
             money.session(id, AppTime.now());
