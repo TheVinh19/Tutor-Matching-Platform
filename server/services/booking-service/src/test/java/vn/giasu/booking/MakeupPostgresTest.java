@@ -252,6 +252,29 @@ class MakeupPostgresTest {
                 .map(i -> i.getArguments()).map(a -> a.length == 7 ? java.util.Arrays.copyOfRange(a, 1, 7) : a).filter(a -> who.equals(a[0]) && type.equals(a[1]) && "SESSION".equals(a[4]) && session.equals(a[5])).count());
     }
 
+    /** A waiting request has no deadline of its own; the 12 hours before the first lesson end both the tutor's answer and the hold. */
+    @Test
+    void theTwelveHoursBeforeTheFirstLessonEndTheAnswerAndTheHold() throws Exception {
+        call(post("/api/v1/bookings/availability"), tutor, "TUTOR", "{\"dayOfWeek\":1,\"startTime\":\"08:00\",\"endTime\":\"12:00\",\"mode\":\"FLEX\",\"effectiveFrom\":\""
+                + Schedule.today() + "\"}").andExpect(status().isCreated());
+        UUID plan = UUID.fromString(JsonPath.read(call(post("/api/v1/bookings/plans"), learner, "LEARNER", """
+                {"tutorId":"%s","subjectCode":"TOAN","levelCode":"THPT","mode":"ONLINE"}""".formatted(tutor)).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString(), "$.plan.id"));
+        String url = "/api/v1/bookings/plans/" + plan;
+        String slots = "{\"startDate\":\"" + monday + "\",\"slots\":[{\"dayOfWeek\":1,\"startTime\":\"08:00\"}]}";
+        Instant cutoff = monday.atTime(8, 0).atZone(Schedule.ZONE).toInstant().minus(Duration.ofHours(12));
+        advanceTo(cutoff.plusSeconds(1));
+        call(post(url + "/propose"), tutor, "TUTOR", slots).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("FIRST_SESSION_TOO_SOON"));
+        call(get(url), learner, "LEARNER", null).andExpect(jsonPath("$.plan.status").value("REQUESTED"));
+
+        clock(Duration.between(Instant.now(), cutoff.minus(Duration.ofHours(2))).toMillis());
+        call(post(url + "/propose"), tutor, "TUTOR", slots).andExpect(status().isOk());
+        assertEquals(cutoff, jdbc.sql("SELECT hold_expires_at FROM plans WHERE id = ?").param(plan).query(OffsetDateTime.class).single().toInstant()); // not 24 hours
+        advanceTo(cutoff.plus(Duration.ofMinutes(3)));
+        call(get(url), learner, "LEARNER", null).andExpect(jsonPath("$.plan.status").value("EXPIRED"));
+        assertEquals(0L, jdbc.sql("SELECT count(*) FROM sessions WHERE plan_id = ? AND status = 'HELD'").param(plan).query(Long.class).single());
+    }
+
     // ---- times in notifications
 
     @Test
