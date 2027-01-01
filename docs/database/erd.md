@@ -3,10 +3,10 @@
 Sinh từ migration Flyway (`server/services/*/src/main/resources/db/migration`). Mỗi service một database riêng trên cùng instance PostgreSQL.
 
 - Nét liền: khóa ngoại thật trong cùng database.
-- Không vẽ bảng kỹ thuật `outbox`, `processed_events`, `demo_clock`, và hai bảng cũ `webhook_events`, `charges_legacy` của payment (chỉ để đối chiếu).
+- Không vẽ bảng kỹ thuật `outbox`, `processed_events`, `demo_clock`, và hai bảng cũ `webhook_events`, `charges_legacy` của payment (chỉ để đối chiếu), các bảng cũ `care_*` của care.
 - Nét đứt: liên kết logic bằng ID, không có khóa ngoại (khác database hoặc cố ý không ràng buộc).
 
-Bản ảnh: [erd.png](../diagrams/erd.png), [erd.svg](../diagrams/erd.svg); ảnh chưa có `assessment_db` và `ai_db`. `care_db` chưa được vẽ.
+Bản ảnh: [erd.png](../diagrams/erd.png), [erd.svg](../diagrams/erd.svg); ảnh cũ hơn sơ đồ bên dưới: chưa có `assessment_db`, `ai_db`, `care_db` và các bảng thêm từ cuối tháng 12/2026.
 
 ```mermaid
 erDiagram
@@ -19,6 +19,11 @@ erDiagram
         varchar(16) role "LEARNER | TUTOR | ADMIN"
         varchar(16) status "ACTIVE | RESTRICTED"
         timestamptz created_at
+        varchar(10) phone
+        timestamptz email_verified_at
+        varchar(100) full_name
+        varchar(128) facebook_subject UK
+        date birth_date
     }
 
     saved_addresses {
@@ -34,6 +39,37 @@ erDiagram
         boolean is_default "mỗi tài khoản một"
         timestamptz created_at
         timestamptz updated_at
+    }
+    account_photos {
+        uuid id PK
+        uuid account_id FK
+        varchar(8) kind
+        bytea data
+        timestamptz created_at
+    }
+    email_codes {
+        uuid account_id PK, FK
+        varchar(16) purpose PK
+        varchar(100) code_hash
+        timestamptz created_at
+        timestamptz expires_at
+        int attempts
+    }
+    learner_profiles {
+        uuid account_id PK, FK
+        varchar(500) bio
+        varchar(100) area
+        varchar(8) learner_kind
+        varchar(100) student_name
+        smallint grade
+        varchar(500) goal
+        text[] interests
+        varchar(8) preferred_mode
+        varchar(16) cover_preset
+        timestamptz updated_at
+        varchar(120) headline
+        varchar(200) hobbies
+        varchar(120) school
     }
 
     %% ===== tutor_db (tutor-service) =====
@@ -72,11 +108,25 @@ erDiagram
         timestamptz reviewed_at
         uuid reviewed_by
         timestamptz updated_at
+        timestamptz rank_since
+        boolean entry_rank2
+        text education
+        text teaching_method
+        text[] languages
+        varchar(16) cover_preset
+        uuid avatar_id FK
+        uuid cover_id FK
+        varchar(120) headline
+        smallint teaching_since
     }
     tutor_subjects {
         uuid account_id PK, FK
         varchar(32) subject_code PK, FK
         varchar(32) level_code PK, FK
+        varchar(16) status
+        text reject_reason
+        uuid reviewed_by
+        timestamptz reviewed_at
     }
     tutor_areas {
         uuid account_id PK, FK "không còn dùng từ V13"
@@ -98,6 +148,139 @@ erDiagram
         text content "10-2000 ký tự"
         boolean hidden
         timestamptz created_at
+        text reply
+        timestamptz replied_at
+        text report_reason
+        timestamptz reported_at
+        boolean excluded
+    }
+    evidence_subjects {
+        bigint evidence_id PK, FK
+        varchar(32) subject_code PK, FK
+    }
+    exp_ledger {
+        uuid id PK
+        uuid tutor_id FK
+        varchar(100) source_key
+        varchar(24) type
+        int points
+        varchar(16) ref_type
+        uuid ref_id
+        text reason
+        uuid actor_id
+        timestamptz occurred_at
+        timestamptz created_at
+    }
+    fraud_decisions {
+        bigint id PK
+        uuid flag_id FK
+        varchar(12) outcome
+        varchar(1000) reason
+        uuid actor_id
+        timestamptz created_at
+    }
+    fraud_flag_plans {
+        uuid flag_id PK, FK
+        uuid plan_id PK
+    }
+    fraud_flags {
+        uuid id PK
+        uuid tutor_id FK
+        varchar(24) kind
+        text sign
+        varchar(1000) basis
+        varchar(12) status
+        uuid raised_by
+        timestamptz created_at
+    }
+    item_decisions {
+        bigint id PK
+        uuid account_id FK
+        varchar(16) item_type
+        varchar(80) item_id
+        varchar(16) status
+        text reason
+        uuid actor_id
+        varchar(255) actor_email
+        timestamptz created_at
+    }
+    profile_revisions {
+        bigint id PK
+        uuid account_id FK
+        varchar(100) full_name
+        text bio
+        text experience
+        text education
+        text teaching_method
+        uuid avatar_id FK
+        uuid cover_id FK
+        varchar(16) status
+        text reject_reason
+        uuid reviewed_by
+        timestamptz reviewed_at
+        timestamptz created_at
+        varchar(120) headline
+        smallint teaching_since
+    }
+    rank_decisions {
+        bigint id PK
+        uuid account_id FK
+        smallint from_rank
+        smallint to_rank
+        text reason
+        uuid actor_id
+        timestamptz created_at
+    }
+    review_moderation {
+        bigint id PK
+        uuid review_id FK
+        varchar(8) action
+        text reason
+        uuid actor_id
+        timestamptz created_at
+    }
+    tutor_evidence {
+        bigint id PK
+        uuid account_id FK
+        varchar(16) kind
+        varchar(500) url
+        text note
+        timestamptz created_at
+        varchar(150) title
+        varchar(16) status
+        text reject_reason
+        uuid reviewed_by
+        timestamptz reviewed_at
+    }
+    tutor_photos {
+        uuid id PK
+        uuid account_id
+        varchar(8) kind
+        bytea data
+        timestamptz created_at
+    }
+    tutor_stats {
+        uuid account_id PK, FK
+        int taught_sessions
+        int tutor_fault_failed
+        int distinct_learners
+        int renewals
+        int open_issues
+        timestamptz synced_at
+        int recent_learners
+    }
+    tutor_videos {
+        uuid id PK
+        uuid account_id FK
+        varchar(300) url
+        varchar(16) status
+        text reject_reason
+        uuid reviewed_by
+        timestamptz reviewed_at
+        timestamptz created_at
+        varchar(150) title
+        varchar(32) subject_code FK
+        varchar(32) level_code FK
     }
 
     %% ===== learning_db (booking-service) =====
@@ -135,6 +318,19 @@ erDiagram
         timestamptz confirmed_at
         timestamptz closed_at
         timestamptz updated_at
+        uuid renewed_from FK
+        timestamptz renewal_reminded_at
+        timestamptz renewal_qualified_at
+        smallint tutor_rank
+        text learner_name
+        varchar(10) learner_kind
+        text student_name
+        int grade
+        text goal
+        text area
+        uuid learner_avatar_id
+        boolean is_test
+        boolean review_closed
     }
     study_places {
         uuid id PK
@@ -196,6 +392,17 @@ erDiagram
         varchar(8) mode "trống: theo kế hoạch; ONLINE | OFFLINE sau khi đổi hình thức"
         uuid moves_session FK "chỉ dòng CHANGE_HELD: giờ mới giữ cho buổi này"
         timestamptz updated_at
+        timestamptz started_at
+        int late_minutes
+        varchar(8) early_end_by
+        text early_end_note
+        text absent_note
+        timestamptz absent_deadline
+        timestamptz cancel_deadline
+        timestamptz reminded_60_at
+        timestamptz reminded_30_at
+        boolean report_required
+        int refund_minutes
     }
     session_incidents {
         uuid id PK "mã nghĩa vụ phạt"
@@ -215,6 +422,9 @@ erDiagram
         timestamptz paused_at "đang có vụ việc"
         varchar(16) result "RESCHEDULED | FORFEITED | CANCELLED | WITHDRAWN"
         timestamptz closed_at
+        timestamptz created_at
+        varchar(8) contact_channel
+        timestamptz contacted_at
     }
     incident_reminders {
         uuid incident_id PK, FK
@@ -232,6 +442,8 @@ erDiagram
         date service_date
         timestamptz deadline
         uuid case_id
+        int minutes
+        bigint price
     }
     case_tickets {
         uuid ticket_id PK
@@ -242,6 +454,202 @@ erDiagram
         smallint day_of_week PK
         time start_time PK
         time end_time
+    }
+    case_contacts {
+        bigint id PK
+        uuid case_id FK
+        uuid actor_id
+        varchar(8) party
+        varchar(16) channel
+        boolean reached
+        text note
+        timestamptz created_at
+    }
+    case_events {
+        bigint id PK
+        uuid case_id FK
+        varchar(24) action
+        uuid actor_id
+        text note
+        timestamptz created_at
+    }
+    case_evidence {
+        bigint id PK
+        uuid case_id FK
+        uuid submitted_by
+        varchar(8) party
+        varchar(500) url
+        text note
+        timestamptz created_at
+    }
+    case_file_reads {
+        bigint id PK
+        uuid file_id FK
+        uuid actor_id
+        timestamptz read_at
+    }
+    case_files {
+        uuid id PK
+        bigint evidence_id FK, UK
+        uuid case_id FK
+        uuid submitted_by
+        uuid batch_id
+        uuid client_id
+        varchar(150) name
+        varchar(40) mime
+        int size
+        bytea data
+        timestamptz purged_at
+    }
+    cases {
+        uuid id PK
+        uuid session_id FK
+        uuid plan_id FK
+        uuid learner_id
+        uuid tutor_id
+        varchar(16) kind
+        varchar(16) status
+        text reason
+        timestamptz evidence_deadline
+        varchar(16) outcome
+        text decision_reason
+        uuid decided_by
+        timestamptz decided_at
+        timestamptz created_at
+        timestamptz updated_at
+        varchar(16) proposed_outcome
+        text proposal_reason
+        uuid proposed_by
+        timestamptz proposed_at
+        uuid opened_by
+        varchar(32) before_status
+        uuid incident_id FK
+    }
+    contact_views {
+        bigint id PK
+        uuid case_id FK "booking; bản của care là dữ liệu cũ"
+        uuid actor_id
+        uuid account_id
+        timestamptz created_at
+    }
+    deadline_notices {
+        uuid notice_id PK
+        varchar(8) purpose
+        uuid subject_id
+        uuid session_id FK
+        uuid recipient_id
+        varchar(9) status
+        timestamptz status_at
+        text reason
+        uuid actor_id
+        timestamptz created_at
+    }
+    learner_strikes {
+        bigint id PK
+        uuid learner_id
+        varchar(16) kind
+        uuid case_id FK
+        uuid session_id FK
+        text reason
+        uuid actor_id
+        timestamptz restricted_until
+        timestamptz revoked_at
+        timestamptz created_at
+        uuid incident_id FK
+    }
+    minute_promises {
+        uuid id PK
+        uuid from_session FK
+        uuid to_session FK
+        int minutes
+        text note
+        varchar(16) status
+        timestamptz proposed_at
+        timestamptz answered_at
+        text answer_note
+        int done_minutes
+        timestamptz done_at
+    }
+    plan_test_marks {
+        uuid id PK
+        uuid plan_id FK
+        boolean is_test
+        varchar(1000) reason
+        uuid marked_by
+        timestamptz marked_at
+    }
+    session_checks {
+        uuid id PK
+        uuid session_id FK
+        varchar(16) reason
+        timestamptz opened_at
+        timestamptz closed_at
+        varchar(8) result
+        uuid closed_by
+        text note
+    }
+    session_reports {
+        uuid session_id PK, FK
+        int version PK
+        text content
+        timestamptz actual_start
+        timestamptz actual_end
+        int minutes
+        text length_note
+        text time_note
+        text edit_reason
+        uuid author_id
+        timestamptz created_at
+    }
+    slot_change_items {
+        uuid change_id PK, FK
+        uuid session_id PK, FK
+        timestamptz old_start
+        timestamptz new_start
+        bigint amount
+    }
+    slot_changes {
+        uuid id PK
+        uuid plan_id FK
+        uuid requested_by
+        smallint from_day
+        time from_time
+        smallint to_day
+        time to_time
+        date effective_from
+        varchar(16) status
+        text decline_reason
+        timestamptz expires_at
+        timestamptz created_at
+        timestamptz decided_at
+        varchar(16) to_mode
+        bigint amount
+        uuid charge_id
+        uuid to_place_id FK
+    }
+    strike_proposals {
+        bigint id PK
+        uuid learner_id
+        varchar(16) kind
+        uuid session_id FK
+        text reason
+        uuid proposed_by
+        varchar(16) status
+        uuid decided_by
+        text decision_note
+        timestamptz created_at
+        timestamptz decided_at
+        uuid incident_id FK
+    }
+    tutor_blocks {
+        uuid id PK
+        uuid tutor_id
+        text reason
+        uuid blocked_by
+        timestamptz blocked_at
+        uuid lifted_by
+        timestamptz lifted_at
+        text lift_reason
     }
 
     %% ===== notification_db (notification-service) =====
@@ -255,6 +663,20 @@ erDiagram
         uuid ref_id
         timestamptz created_at
         timestamptz read_at
+    }
+    deliveries {
+        uuid notice_id PK, FK
+        varchar(8) channel PK
+        uuid recipient_id
+        varchar(8) status
+        int attempts
+        timestamptz next_try_at
+        timestamptz sent_at
+        varchar(32) error
+        timestamptz created_at
+        timestamptz returned_at
+        uuid returned_by
+        varchar(500) return_reason
     }
 
     %% ===== payment_db (payment-service) =====
@@ -279,6 +701,9 @@ erDiagram
         timestamptz expires_at
         varchar(24) status "PENDING | EXPIRED | FAILED | PAID | VOID"
         timestamptz plan_confirmed_at
+        timestamptz created_at
+        timestamptz updated_at
+        varchar(32) fail_reason
     }
     charge_items {
         uuid charge_id PK, FK
@@ -299,6 +724,10 @@ erDiagram
         text reference "mã ngân hàng, SePay"
         varchar(16) status "ALLOCATED | REFUNDING | REFUNDED | REVIEW"
         varchar(16) review_reason "NO_INVOICE | REFUND_FAILED"
+        text content
+        text payload
+        timestamptz created_at
+        timestamptz updated_at
     }
     refunds {
         uuid id PK "mã lệnh gửi đối tác"
@@ -309,6 +738,16 @@ erDiagram
         varchar(16) reason
         varchar(16) status "PENDING | SENT | DONE | FAILED"
         uuid requested_by "admin, nullable"
+        text note
+        timestamptz sent_at
+        timestamptz created_at
+        timestamptz updated_at
+        varchar(127) account_no
+        varchar(64) paypal_batch
+        numeric(12_2) usd
+        varchar(16) bank_code
+        varchar(100) holder
+        uuid retried_by FK
     }
     session_funds {
         uuid receipt_id PK, FK
@@ -324,6 +763,8 @@ erDiagram
         timestamptz eligible_at "mốc 72 giờ"
         uuid payout_id FK "nullable"
         timestamptz returned_at "hoàn sau khi chi"
+        timestamptz updated_at
+        bigint short_back
     }
     outcomes {
         uuid subject_id PK "buổi hoặc khoản phạt"
@@ -335,6 +776,11 @@ erDiagram
         date service_date
         timestamptz deadline
         uuid case_id
+        uuid plan_id
+        uuid learner_id
+        uuid tutor_id
+        int minutes
+        bigint price
     }
     fee_settings {
         bigint id PK "dòng cuối đang áp dụng"
@@ -348,6 +794,7 @@ erDiagram
         varchar(16) bank_code
         varchar(19) account_no
         varchar(100) holder
+        timestamptz updated_at
     }
     payout_batches {
         uuid id PK
@@ -355,6 +802,7 @@ erDiagram
         timestamptz cutoff "23h59 ngày 8"
         timestamptz pay_at "00h00 ngày 10"
         timestamptz paid_at
+        timestamptz created_at
     }
     payouts {
         uuid id PK "mã lệnh gửi đối tác"
@@ -364,6 +812,14 @@ erDiagram
         varchar(16) status "PENDING | SENT | DONE | FAILED"
         varchar(64) reference
         uuid requested_by "admin, nullable"
+        varchar(16) bank_code
+        varchar(127) account_no
+        varchar(100) holder
+        timestamptz sent_at
+        timestamptz created_at
+        timestamptz updated_at
+        varchar(64) paypal_batch
+        numeric(12_2) usd
     }
     payout_lines {
         uuid batch_id PK, FK
@@ -377,6 +833,7 @@ erDiagram
         timestamptz eligible_at
         varchar(16) result "PAYOUT | FEE_ONLY | LOCKED | CHANGED | NO_ACCOUNT"
         uuid payout_id FK
+        varchar(16) kind
     }
     recoveries {
         uuid id PK
@@ -388,6 +845,8 @@ erDiagram
         bigint recovered
         varchar(16) status "DUE | RECOVERED | HARD_TO_RECOVER | SETTLED"
         boolean appeal_won
+        timestamptz created_at
+        timestamptz updated_at
     }
     recovery_entries {
         bigint id PK
@@ -396,6 +855,7 @@ erDiagram
         bigint amount
         text note
         uuid admin_id
+        timestamptz at
     }
     ledger_entries {
         bigint id PK "chỉ thêm, không sửa"
@@ -408,6 +868,7 @@ erDiagram
         uuid refund_id FK
         uuid payout_id FK
         uuid actor_id
+        varchar(32) reason
     }
     reconciliations {
         date day PK
@@ -427,6 +888,15 @@ erDiagram
         timestamptz resolved_at
         uuid resolved_by "admin, nullable"
         text note
+        text detail
+        timestamptz found_at
+    }
+    learner_refund_accounts {
+        uuid learner_id PK
+        varchar(127) account_no
+        timestamptz updated_at
+        varchar(16) bank_code
+        varchar(100) holder
     }
 
     %% ===== assessment_db (assessment-service) =====
@@ -917,6 +1387,8 @@ erDiagram
         uuid replaces_id FK "nullable"
         timestamptz created_at
         timestamptz updated_at
+        uuid created_by
+        uuid updated_by
     }
     faq_gaps {
         bigint id PK
@@ -1017,4 +1489,62 @@ erDiagram
     ai_features ||..o{ ai_usage : "feature"
     ai_operations ||..o{ ai_logs : "operation_id"
     ai_prompts ||..o{ ai_logs : "feature, prompt_version"
+
+    %% ===== khóa ngoại khác =====
+    accounts ||--o{ account_photos : ""
+    accounts ||--o{ email_codes : ""
+    accounts ||--o{ learner_profiles : ""
+    subjects ||--o{ evidence_subjects : ""
+    tutor_evidence ||--o{ evidence_subjects : ""
+    tutor_profiles ||--o{ exp_ledger : ""
+    fraud_flags ||--o{ fraud_decisions : ""
+    fraud_flags ||--o{ fraud_flag_plans : ""
+    tutor_profiles ||--o{ fraud_flags : ""
+    tutor_profiles ||--o{ item_decisions : ""
+    tutor_photos ||--o{ profile_revisions : ""
+    tutor_profiles ||--o{ profile_revisions : ""
+    tutor_profiles ||--o{ rank_decisions : ""
+    reviews ||--o{ review_moderation : ""
+    tutor_profiles ||--o{ tutor_evidence : ""
+    tutor_photos ||--o{ tutor_profiles : ""
+    tutor_profiles ||--o{ tutor_stats : ""
+    levels ||--o{ tutor_videos : ""
+    subjects ||--o{ tutor_videos : ""
+    tutor_profiles ||--o{ tutor_videos : ""
+    plans ||--o{ plan_test_marks : ""
+    sessions ||--o{ session_checks : ""
+    study_places ||--o{ place_changes : ""
+    plans ||--o{ session_incidents : ""
+    sessions ||--o{ session_reports : ""
+    cases ||--o{ case_evidence : ""
+    sessions ||--o{ sessions : ""
+    cases ||--o{ case_tickets : ""
+    plans ||--o{ slot_changes : ""
+    cases ||--o{ case_files : ""
+    cases ||--o{ contact_views : ""
+    sessions ||--o{ minute_promises : ""
+    plans ||--o{ cases : ""
+    session_incidents ||--o{ strike_proposals : ""
+    study_places ||--o{ place_change_items : ""
+    sessions ||--o{ learner_strikes : ""
+    sessions ||--o{ slot_change_items : ""
+    cases ||--o{ case_contacts : ""
+    case_evidence ||--o{ case_files : ""
+    cases ||--o{ case_events : ""
+    cases ||--o{ learner_strikes : ""
+    study_places ||--o{ slot_changes : ""
+    plans ||--o{ plans : ""
+    sessions ||--o{ place_change_items : ""
+    session_incidents ||--o{ learner_strikes : ""
+    session_incidents ||--o{ cases : ""
+    sessions ||--o{ strike_proposals : ""
+    sessions ||--o{ deadline_notices : ""
+    case_files ||--o{ case_file_reads : ""
+    slot_changes ||--o{ slot_change_items : ""
+    sessions ||--o{ cases : ""
+    notifications ||--o{ deliveries : ""
+    refunds ||--o{ refunds : ""
+    payouts ||--o{ session_funds : ""
+    tickets ||--o{ faqs : ""
+    tickets ||--o{ ticket_files : ""
 ```

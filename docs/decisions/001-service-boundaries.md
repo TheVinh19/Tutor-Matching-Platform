@@ -22,8 +22,8 @@ Chia tính năng thành module nội bộ. Giữ lịch rảnh, giữ lịch, k�
 
 ## Hệ quả
 
-Booking có phạm vi rộng và cần module theo feature. Tách service sau này dựa vào nhu cầu thực tế và ranh giới dữ liệu. Không có transaction chung booking/payment; outbox, chống lặp và đối soát cần được triển khai khi thêm luồng lịch/tiền.
+Booking có phạm vi rộng và cần module theo feature. Tách service sau này dựa vào nhu cầu thực tế và ranh giới dữ liệu. Không có transaction chung booking/payment; luồng lịch và tiền dùng outbox, chống lặp và đối soát.
 
-Không có `admin-service`: admin thao tác qua domain đang sở hữu dữ liệu và vẫn cần kiểm tra quyền/audit. Thư viện dùng chung và monitoring mới có vị trí dành sẵn, chưa mặc định là module hoặc tích hợp chạy thật.
+Không có `admin-service`: admin thao tác qua domain đang sở hữu dữ liệu và vẫn cần kiểm tra quyền/audit. Code dùng chung nằm ở `server/libs/common-core`; chưa có hệ thống giám sát.
 
-Xem [tổng quan kiến trúc](../architecture/overview.md) để phân biệt cấu hình hiện có với phần dự kiến.
+Xem [tổng quan kiến trúc](../architecture/overview.md).

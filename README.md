@@ -1,19 +1,33 @@
 # Nền tảng gia sư
 
-Khung monorepo cho toàn dự án dựa trên 5 tài liệu trong `Tai lieu/`. Hiện có ứng dụng khởi động, cấu hình build/test và hạ tầng local; các chức năng nghiệp vụ mới là vị trí thiết kế.
+Lumi kết nối phụ huynh, học sinh với gia sư: tìm gia sư, lập kế hoạch học, thanh toán, học, nghiệm thu, chi trả, khảo thí, trợ lý AI và chăm sóc khách hàng. Nghiệp vụ theo các tài liệu trong `Tai lieu/`. Mọi khoản tiền chỉ mô phỏng hoặc đi qua sandbox.
 
-Xem [cây thư mục](docs/repository-layout.md), [kiến trúc](docs/architecture/overview.md), [bản đồ nghiệp vụ/giao diện](docs/architecture/domain-map.md), [quy ước](docs/conventions.md).
+Xem [cây thư mục](docs/repository-layout.md), [kiến trúc](docs/architecture/overview.md), [bản đồ nghiệp vụ và giao diện](docs/architecture/domain-map.md), [luồng nghiệp vụ](docs/architecture/flows.md), [API](docs/api/README.md), [quy ước](docs/conventions.md), [kết quả nghiệm thu giai đoạn 1](docs/acceptance/phase-1.md).
+
+## Phiên bản
+
+| Thành phần | Phiên bản |
+|---|---|
+| Java | 25 trở lên (LTS 25 trong image) |
+| Maven | 3.9 trở lên |
+| Spring Boot, Spring Cloud | 4.1, 2025.1 |
+| Node.js | 24 (chấp nhận 25) |
+| Next.js, React | 16, 19 |
+| PostgreSQL | 17 |
+| Docker | Docker Desktop, Compose v2 |
+
+Lỗi `release version 25 not supported` nghĩa là `JAVA_HOME` đang trỏ tới JDK cũ.
 
 ## Cấu trúc
 
-- `server/api-gateway/`: cổng vào 8080.
+- `server/api-gateway/`: cổng vào, 8080 trong Docker, 8090 trên máy.
 - `server/services/`: identity (8081), tutor (8082), booking (8083), payment (8084), notification (8085), assessment (8086), care (8087), ai (8089).
-- `server/libs/`: vị trí thư viện chung, chưa là Maven module.
-- `web/`: Next.js, React, TypeScript; ba khu vực Người thuê, Gia sư, Admin.
-- `mock/payment-provider/`: đối tác thanh toán giả lập (cổng 9000), ứng dụng Spring Boot riêng.
-- `infra/`: Compose, PostgreSQL, Kafka, Redis, Mailpit, Nginx; vị trí giám sát/storage.
-- `docs/`: kiến trúc, domain/route map, API, database, ADR, quy ước, mock contract.
-- `Tai lieu/`: 5 DOCX gốc được giữ nguyên.
+- `server/libs/common-core/`: code dùng chung gồm bảo mật, sự kiện, thời gian và lỗi API.
+- `web/`: Next.js, bốn khu vực Người thuê, Gia sư, CSKH và Admin.
+- `mock/payment-provider/`: đối tác thanh toán giả lập, cổng 9000.
+- `infra/`: Compose, PostgreSQL, Kafka, Redis, Mailpit, Nginx, script demo.
+- `docs/`: kiến trúc, API, database, quy ước, nghiệm thu, thiết kế từng chức năng.
+- `Tai lieu/`: DOCX gốc, không tự sửa.
 
 ## Chạy Docker
 
@@ -38,6 +52,7 @@ Cập nhật code vừa sửa, giữ nguyên dữ liệu (chỉ build lại và 
 
 ```powershell
 docker compose --env-file .env -f infra/compose.yaml --profile app up -d --build web tutor-service
+docker compose --env-file .env -f infra/compose.yaml --profile app restart api-gateway
 ```
 
 Chỉ xóa dữ liệu mới thêm, giữ mọi tài khoản demo (kể cả tutor3–tutor57) cùng hồ sơ, lịch rảnh và kế hoạch seed (không trả lịch rảnh hay hồ sơ demo đã sửa về mặc định): `cd infra; powershell -File postgres/clean-non-demo.ps1`.
@@ -121,7 +136,7 @@ Thêm `--all` để script tự làm cả ba bước và kiểm tra số tiền.
 
 ## Chạy từ IDE hoặc terminal
 
-Cần Java 25 (LTS), Maven 3.9+, Node.js 24 LTS (repo cũng chấp nhận Node 25). Bật hạ tầng trước, mỗi app một PowerShell riêng:
+Bật hạ tầng trước, mỗi app một PowerShell riêng:
 
 ```powershell
 $env:DB_PASSWORD = 'local_account_change_me' # Khớp ACCOUNT_DB_PASSWORD trong .env
@@ -173,19 +188,51 @@ Người dùng mới đăng ký bằng username, email và mật khẩu rồi nh
 ## Kiểm tra
 
 ```powershell
-mvn -B -f server/pom.xml clean verify
-npm --prefix web run build
+mvn -B -f server/pom.xml verify
+mvn -B -f mock/payment-provider/pom.xml verify
 npm --prefix web run typecheck
-docker compose --env-file .env.example -f infra/compose.yaml --profile app config --quiet
+npm --prefix web test
+npm --prefix web run build
 ```
 
-Backend: test route Gateway, test JWT/phân quyền cho 5 service và test API identity không cần database; test Postgres (`*PostgresTest`: đăng nhập demo, hồ sơ/duyệt/tìm kiếm/nhận xét, lịch rảnh/kế hoạch/buổi học/chống trùng đồng thời) dùng Testcontainers và tự bỏ qua khi máy không có Docker. CI chạy build/test server và build/typecheck/test web. Khi push vào `develop` và test xanh, CI đẩy 11 image `ghcr.io/thevinh19/lumi-<service>` lên GHCR với tag `develop` và mã commit; chưa tự deploy. Server đặt `IMAGE_TAG` trong `.env` bằng mã commit đầy đủ (không dùng tag `develop`, vì có thể lẫn phiên bản), rồi chạy `pull` và `up -d --no-build`. Chưa thay thế kiểm thử PostgreSQL, Kafka, email hay toàn bộ Docker.
+- `*PostgresTest` chạy trên PostgreSQL thật qua Testcontainers và tự bỏ qua khi Docker không chạy. Sửa logic lịch hoặc tiền thì phải chạy với Docker bật và xem số test bị bỏ qua bằng 0.
+- Chỉ test một service: `mvn -B -f server/pom.xml -pl services/booking-service -am test`.
+- Kiểm thử E2E chạy bằng Playwright trên stack riêng `lumi-e2e`, không đụng dữ liệu của stack `giasu`. Cách chạy ở [web/tests/e2e/README.md](web/tests/e2e/README.md).
+- Hiệu năng: số đo và cách đo lại ở [docs/acceptance/performance.md](docs/acceptance/performance.md).
+
+CI chạy test backend, đối tác giả lập và web. Khi push vào `develop` và test xanh, CI đẩy 11 image `ghcr.io/thevinh19/lumi-<service>` lên GHCR với tag `develop` và mã commit; chưa tự deploy. Server đặt `IMAGE_TAG` trong `.env` bằng mã commit đầy đủ, vì tag `develop` có thể lẫn phiên bản, rồi chạy `pull` và `up -d --no-build`.
+
+## Sao lưu và phục hồi
+
+Sao lưu mọi database cùng role vào một file, không dừng ứng dụng:
+
+```powershell
+docker compose --env-file .env -f infra/compose.yaml exec -T postgres sh -c "pg_dumpall -U postgres > /tmp/giasu.sql"
+docker compose --env-file .env -f infra/compose.yaml cp postgres:/tmp/giasu.sql giasu.sql
+docker compose --env-file .env -f infra/compose.yaml exec -T postgres rm /tmp/giasu.sql
+```
+
+File này chứa dữ liệu cá nhân và mật khẩu đã băm: không commit, không gửi cho người khác.
+
+Luôn thử phục hồi vào một PostgreSQL riêng trước, không phục hồi đè lên dữ liệu đang dùng:
+
+```powershell
+docker run -d --name lumi-restore -e POSTGRES_PASSWORD=restore postgres:17-alpine
+docker cp giasu.sql lumi-restore:/giasu.sql
+docker exec lumi-restore psql -U postgres -q -f /giasu.sql
+docker exec lumi-restore psql -U postgres -d learning_db -c "SELECT count(*) FROM plans"
+docker rm -f lumi-restore
+```
+
+Lệnh phục hồi báo `role "postgres" already exists`; đây là thông báo bình thường. Chờ vài giây sau lệnh `run` cho PostgreSQL khởi động xong.
 
 ## Phạm vi và dữ liệu
 
-Module có README trong package/features/libs/mock/monitoring là vị trí thiết kế. Chưa có OpenAPI/Swagger UI, Playwright, giám sát hoặc triển khai VPS. Chỉ thêm khi triển khai chức năng tương ứng.
+Thanh toán, hoàn và chi chỉ mô phỏng hoặc đi qua sandbox, không dùng tiền thật. Ngoài phạm vi: LMS, đăng ký khóa học, cổng tuyển dụng, lọc giá, xác minh điện thoại bằng OTP. Chưa có Swagger UI và hệ thống giám sát.
 
-Thanh toán/hoàn/chi của đồ án chỉ mô phỏng. Không giữ tiền thật; không có LMS/đăng ký khóa học, SSO, cổng tuyển dụng hoặc lọc giá. Khảo thí và AI (P16, P17) đã triển khai, kịch bản demo ở `docs/demo-khao-thi-ai.md`; chăm sóc khách hàng (P18) đã có yêu cầu hỗ trợ dạng hội thoại, tệp đính kèm, tra cứu có nhật ký, FAQ và trang trợ giúp công khai `/help` (đặt `SUPPORT_EMAIL` trong `.env` để hiện địa chỉ email). Không commit .env, bí mật hoặc bằng chứng riêng. Chỉ public asset nằm ở web/public.
+Kịch bản demo khảo thí và AI ở [docs/demo-khao-thi-ai.md](docs/demo-khao-thi-ai.md). Đặt `SUPPORT_EMAIL` trong `.env` để hiện địa chỉ email ở trang `/help`.
+
+Không commit `.env`, khóa bí mật hoặc bằng chứng riêng. Chỉ tài nguyên công khai nằm ở `web/public`.
 
 Dừng mà giữ dữ liệu:
 
@@ -193,4 +240,4 @@ Dừng mà giữ dữ liệu:
 docker compose --env-file .env -f infra/compose.yaml --profile app down
 ```
 
-Không thêm `-v` trừ khi chủ động muốn xóa dữ liệu. PostgreSQL init chỉ chạy trên volume mới; đổi mật khẩu .env không tự đổi role đã tồn tại. Repo giữ project Compose giasu, database/role và volume cũ. Chưa commit/push hoặc cấu hình remote; CODEOWNERS.example chưa gán người phụ trách.
+Không thêm `-v` trừ khi chủ động muốn xóa dữ liệu. Script khởi tạo PostgreSQL chỉ chạy trên volume mới, nên đổi mật khẩu trong `.env` không đổi mật khẩu của role đã có.

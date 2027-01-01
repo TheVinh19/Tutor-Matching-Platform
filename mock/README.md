@@ -1,5 +1,5 @@
 # mock
 
-Vị trí dự kiến cho phần mock. Chưa có code nghiệp vụ hoặc cấu hình tích hợp hoạt động. Các trách nhiệm chi tiết nằm trong bản đồ nghiệp vụ của dự án.
+`payment-provider/` là đối tác thanh toán giả lập, chạy ở cổng 9000. Cách gọi và các kịch bản lỗi ở [docs/mock-contract.md](../docs/mock-contract.md).
 
 Xem [bản đồ toàn dự án](../docs/architecture/domain-map.md).

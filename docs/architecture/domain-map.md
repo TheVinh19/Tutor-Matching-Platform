@@ -1,6 +1,6 @@
 # Ranh giới nghiệp vụ và bản đồ giao diện
 
-Tài liệu này mô tả toàn bộ phạm vi dự án ở mức thiết kế cho khung repo. Các module, route nghiệp vụ và sự kiện bên dưới là bản đồ triển khai dự kiến, chưa phải chức năng đã có. Không tạo thêm service cho mỗi tính năng và không bổ sung code nghiệp vụ trong giai đoạn dựng khung.
+Tài liệu này mô tả ranh giới giữa các service và các trang giao diện đang có.
 
 ## Nguồn và cách đối chiếu
 
@@ -12,7 +12,7 @@ Tài liệu này mô tả toàn bộ phạm vi dự án ở mức thiết kế c
 | `Bang_chung_va_chi_so_van_hanh.docx` | Dữ liệu cần lưu để kiểm chứng, cách phân biệt các chỉ số vận hành, khoản tiền, EXP, nhận xét, tranh chấp, khảo thí, hỗ trợ/chăm sóc và trợ lý AI. |
 | `Kien_truc_va_tich_hop_nen_tang_gia_su.docx` | Stack và các tích hợp của dự án, gồm service khảo thí, chăm sóc khách hàng và trợ lý AI (mô hình Google Gemini). |
 
-Các quy tắc đã thống nhất trong tài liệu nghiệp vụ. Cách chia service, tên module và route dưới đây là quyết định tổ chức khung repo; chúng không thay đổi chính sách P01–P18. Câu ghi Đề xuất hoặc Chờ chốt trong P16–P18 chưa áp dụng. Nếu cách chia phát hiện mâu thuẫn với chính sách, đối chiếu nguồn chính trước khi thêm nghiệp vụ.
+Các quy tắc đã thống nhất trong tài liệu nghiệp vụ. Cách chia service, tên module và route dưới đây là quyết định của dự án; chúng không thay đổi chính sách P01–P18. Câu ghi Đề xuất hoặc Chờ chốt trong P16–P18 chưa áp dụng. Nếu cách chia phát hiện mâu thuẫn với chính sách, đối chiếu nguồn chính trước khi thêm nghiệp vụ.
 
 ## Cấu trúc tổng thể
 
@@ -28,7 +28,7 @@ Các quy tắc đã thống nhất trong tài liệu nghiệp vụ. Cách chia s
 | `server/services/care-service/` | Chăm sóc khách hàng theo P18 (cổng 8087): yêu cầu hỗ trợ, tệp đính kèm, FAQ, nhật ký tra cứu. |
 | `server/services/ai-service/` | AI theo P17 (cổng 8089): cửa duy nhất gọi mô hình, trợ lý hỏi đáp, sinh nội dung cho khảo thí. Admin chọn provider, mặc định Mock. |
 | `web/src/app/` | Next.js App Router cho giao diện công khai và các vai trò Người thuê, Gia sư, Nhân viên CSKH, Admin. |
-| `mock/` | Giả lập nhà cung cấp thanh toán và callback khi triển khai luồng tiền. |
+| `mock/` | Giả lập nhà cung cấp thanh toán. |
 | `infra/` | Hạ tầng local, cấu hình chạy, database, Kafka, Redis, Mailpit và volume. |
 | `docs/` | Kiến trúc, phạm vi nghiệp vụ, hợp đồng tích hợp và hướng dẫn chạy/kiểm tra. |
 
@@ -38,7 +38,7 @@ Tên service mới không kéo theo đổi tên database, DB username hoặc bi�
 
 ### Identity service
 
-Module trong khung: `registration`, `verification`, `authentication`, `accounts`, `restrictions`. Phiên thuộc `authentication`; vai trò thuộc `accounts`.
+Module: `accounts`, `authentication`, `demo`.
 
 - Sở hữu sổ địa chỉ học của Người thuê (`saved_addresses`). Kỳ học giữ bản chép riêng nên sửa hay xóa địa chỉ ở đây không đổi kỳ nào.
 - Sở hữu danh tính, email, thông tin đăng nhập, vai trò, phiên và trạng thái truy cập tài khoản.
@@ -49,7 +49,7 @@ Module trong khung: `registration`, `verification`, `authentication`, `accounts`
 
 ### Tutor service
 
-Module trong khung: `profiles`, `catalog`, `approval`, `media`, `search`, `reviews`, `experience`, `ranks`.
+Module: `approval`, `catalog`, `experience`, `profiles`, `ranks`, `recommend`, `reviews`, `search`, `travel`.
 
 - Sở hữu hồ sơ gia sư, môn/cấp học, trạng thái duyệt, video minh họa, điều kiện và lịch sử Hạng.
 - Sở hữu phạm vi dạy trực tiếp: điểm xuất phát và bán kính. Chỉ service này đo khoảng cách, từ một ô lưới khoảng 220 m; tọa độ của gia sư không ra khỏi service. Booking hỏi qua API internal.
@@ -63,7 +63,7 @@ Module trong khung: `profiles`, `catalog`, `approval`, `media`, `search`, `revie
 
 ### Booking service
 
-Module trong khung: `connections`, `conversations`, `availability`, `plans`, `holds`, `periods`, `sessions`, `rescheduling`, `renewals`, `reports`, `makeup`, `cases`, `evidence`, `appeals`.
+Module: `availability`, `cases`, `deadlines`, `holds`, `makeup`, `money`, `plans`, `reports`, `sessions`.
 
 - Sở hữu kết nối và trao đổi liên quan, lịch nhận dạy, kế hoạch có phiên bản, xác nhận của hai bên, lịch/buổi được sinh và các ngoại lệ.
 - Sở hữu tất cả quyết định giữ/chốt/giải phóng lịch, kể cả giữ mới trong đổi lịch. Các thao tác này dùng chung database và transaction của booking.
@@ -88,7 +88,7 @@ Package: `charges` (hóa đơn, giao dịch thu, webhook), `fees`, `partner`, `l
 
 ### Notification service
 
-Module trong khung: `inbox`, `email`, `delivery`, `consumers`.
+Module: `consumers`, `delivery`, `email`, `inbox`.
 
 - Sở hữu hộp thông báo web, nội dung gửi, địa chỉ nhận, các lần gửi và kết quả gửi.
 - Lưu từng lần gửi theo thông báo và kênh (`deliveries`), tự thử lại email lỗi, cho admin xem và gửi lại. Không lưu địa chỉ email, hỏi identity lúc gửi.
@@ -135,7 +135,7 @@ Trợ lý AI mức 2 theo P17; mô tả trong `server/services/ai-service/README
 
 ## Trao đổi xuyên service
 
-Các tên sự kiện/API phải được đặc tả khi triển khai; bảng này mô tả điều kiện và chủ sở hữu, chưa phải hợp đồng kỹ thuật cuối cùng.
+Bảng này mô tả điều kiện và chủ sở hữu. Tên sự kiện ở [diagrams.md](diagrams.md), API ở [README API](../api/README.md).
 
 | Tình huống | Trách nhiệm phối hợp |
 |---|---|
@@ -150,55 +150,43 @@ Các tên sự kiện/API phải được đặc tả khi triển khai; bảng n
 | Khảo thí theo kỳ | Booking cung cấp kỳ đã chốt và người tham gia; assessment lưu bài, lượt làm, điểm; ai soạn nội dung khi được yêu cầu và không lưu đề hay điểm; CSKH không đọc điểm, bài làm hay báo cáo. |
 | Trợ lý AI | AI đọc FAQ từ care và quy định đã duyệt; không đọc dữ liệu riêng của người dùng; câu không trả lời được thì người dùng chuyển thành yêu cầu ở care và vào danh sách bổ sung FAQ. |
 
-Mỗi service là chủ database riêng. Không giả định transaction chung xuyên database. Khi triển khai các luồng liên quan lịch/tiền/EXP, cần outbox, xử lý lặp an toàn và đối soát. Kafka không thay thế transaction bảo vệ lịch; Redis không phải nguồn quyết định lịch hoặc tiền.
+Mỗi service là chủ database riêng, không có transaction chung. Các luồng lịch, tiền và EXP dùng outbox, chống xử lý lặp và đối soát. Kafka không thay thế transaction bảo vệ lịch; Redis không phải nguồn quyết định lịch hoặc tiền.
 
 ## Route map frontend
 
-Đây là các route dự kiến trong `web/src/app/`. Route group của Next.js có thể dùng để tổ chức layout mà không đổi URL. Bảo vệ route giao diện chỉ phục vụ trải nghiệm; backend vẫn phải kiểm tra vai trò và quyền đối với đơn/buổi/vụ việc cụ thể.
+Đây là các route trong `web/src/app/`. Route group của Next.js không xuất hiện trong URL. Bảo vệ route giao diện chỉ phục vụ trải nghiệm; backend vẫn phải kiểm tra vai trò và quyền đối với đơn/buổi/vụ việc cụ thể.
 
-| Phạm vi | URL dự kiến | Nội dung chính |
+| Phạm vi | URL | Nội dung chính |
 |---|---|---|
 | Công khai | `/`, `/tutors`, `/tutors/[tutorId]` | Giới thiệu, tìm kiếm và hồ sơ/video/nhận xét đã được phép công khai. |
 | Tài khoản | `/login`, `/register`, `/verify-email`, `/forgot-password`, `/reset-password` | Đăng ký và khôi phục mật khẩu qua mã email. Đăng nhập bằng username/email, hoặc Google và Facebook khi có cấu hình. `next` giữ trang đang xem qua mọi bước; vai trò tài khoản mới lấy từ `/register?role=TUTOR`, còn lại là người thuê. |
-| Người thuê | `/learner`, `/learner/profile` | Tổng quan và thông tin tài khoản đứng tên đơn. |
-| Người thuê | `/learner/connections`, `/learner/connections/[id]` | Yêu cầu kết nối và trao đổi với gia sư. |
+| Người thuê | `/learner`, `/learner/profile` (`?tab=`) | Việc cần làm, buổi sắp tới; hồ sơ cá nhân, nhu cầu học, tài khoản nhận hoàn tiền. |
 | Người thuê | `/learner/courses`, `/learner/requests` | Khóa học đã chốt, mỗi khóa một thẻ gồm mọi kỳ gia hạn; yêu cầu đang chờ và lịch sử yêu cầu không thành. |
-| Người thuê | `/learner/plans/[id]` (`?tab=`), `/learner/plans/[id]/payment` | Chi tiết một kỳ của khóa học hoặc một yêu cầu: tổng quan, lịch, bài kiểm tra, học phí, các kỳ; thanh toán. |
-| Người thuê | `/learner/periods`, `/learner/periods/[id]` | Theo dõi nghĩa vụ, gia hạn, đóng kỳ và nhận xét đủ điều kiện. |
-| Người thuê | `/learner/schedule`, `/learner/sessions/[id]` | Thời khóa biểu theo tuần, ngày hoặc danh sách; Meet/liên hệ, yêu cầu đổi lịch, xác nhận/phản đối và báo sự cố. |
-| Người thuê | `/learner/payments`, `/learner/payments/[id]` | Giao dịch, QR cố định số tiền và theo dõi hoàn. |
-| Người thuê | `/learner/cases`, `/learner/cases/[id]`, `/learner/notifications` | Vụ việc, bằng chứng, kháng nghị, quyết định và thông báo liên quan. |
-| Gia sư | `/tutor` | Tổng quan. |
-| Gia sư | `/tutor/profile`, `/tutor/profile/edit` | Hồ sơ cá nhân: xem, sửa cách dạy (có hiệu lực ngay), tài khoản, nhận tiền. Tên, giới thiệu, học vấn, phương pháp và ảnh sửa ở trang `edit`; hồ sơ đã duyệt thì bản sửa chờ admin duyệt. |
-| Gia sư | `/tutor/teaching-profile` (`?muc=thong-tin\|mon-day\|minh-chung\|kiem-tra`) | Hồ sơ giảng dạy: môn/cấp học, minh chứng và video cần xét duyệt. |
-| Gia sư | `/tutor/availability` | Khai/sửa phần lịch còn trống. |
-| Gia sư | `/tutor/connections`, `/tutor/connections/[id]` | Kết nối và trao đổi. |
-| Gia sư | `/tutor/courses`, `/tutor/requests`, `/tutor/plans/[id]` | Lớp học đã chốt, yêu cầu cần trả lời; lập kế hoạch hoặc từ chối, theo dõi từng kỳ. |
-| Gia sư | `/tutor/schedule`, `/tutor/sessions/[id]` | Thời khóa biểu theo tuần, ngày hoặc danh sách, kèm lịch rảnh chỉ xem; đổi lịch, Meet, giờ thực tế, báo cáo và cam kết bù. |
-| Gia sư | `/tutor/cases`, `/tutor/cases/[id]` | Báo sự cố, giải trình, bằng chứng và kháng nghị. |
-| Gia sư | `/tutor/earnings`, `/tutor/rank`, `/tutor/reviews`, `/tutor/notifications` | Hai loại khoản hưởng, đối soát, EXP/Hạng, phản hồi nhận xét và thông báo. |
-| Admin | `/admin`, `/admin/accounts` | Tổng quan và xử lý tài khoản theo quyền. |
-| Admin | `/admin/tutors`, `/admin/tutors/[id]`, `/admin/catalog` | Duyệt hồ sơ/môn/cấp học/video và quản lý danh mục. |
-| Admin | `/admin/pricing`, `/admin/ranks` | Quản lý bảng giá và xét Hạng theo toàn bộ điều kiện. |
-| Admin | `/admin/periods`, `/admin/periods/[id]`, `/admin/sessions/[id]` | Tra cứu/hỗ trợ kỳ và buổi học trong phạm vi được phép. |
-| Admin | `/admin/cases`, `/admin/cases/[id]` | Tiếp nhận, xác minh, bằng chứng, thay gia sư, quyết định và kháng nghị. |
-| Admin | `/admin/finance`, `/admin/payments`, `/admin/payouts`, `/admin/fee` | Tổng hợp giao dịch và đối soát, giao dịch chờ xử lý, chi trả và thu hồi mô phỏng, phí hệ thống. |
-| Admin | `/admin/reviews`, `/admin/reports`, `/admin/audit` | Ẩn/khôi phục nhận xét vi phạm, chỉ số và nhật ký truy vết. |
-| Admin | `/admin/questions` | Ngân hàng câu hỏi: soạn, nhập CSV, chủ đề, duyệt câu gia sư đề xuất, câu bị báo sai. |
-| Admin | `/admin/ai-config`, `/admin/ai-logs` | Provider, hạn mức, prompt, tài khoản được dùng AI; nhật ký và chi phí. |
+| Người thuê | `/learner/plans/[id]` (`?tab=`), `/progress`, `/payment`, `/penalties/[penaltyId]`, `/slot-changes/[changeId]` | Chi tiết một kỳ hoặc một yêu cầu: tổng quan, lịch, bài kiểm tra, học phí, các kỳ, nhận xét, gia hạn; tiến bộ; trả học phí, tiền bồi hoàn và tiền chênh khi đổi lịch. |
+| Người thuê | `/learner/schedule`, `/learner/sessions/[id]` | Thời khóa biểu theo tuần, ngày hoặc danh sách; Meet, liên hệ, đổi lịch, xác nhận, phản đối, báo sự cố. |
+| Người thuê | `/learner/exams`, `/learner/exams/[id]`, `/learner/practice`, `/learner/practice/[id]` | Làm bài được giao, kết quả, tự luyện. |
+| Người thuê | `/learner/cases/[id]`, `/learner/support`, `/learner/support/[id]`, `/learner/notifications` | Vụ việc, bằng chứng, kháng nghị; yêu cầu hỗ trợ; thông báo. |
+| Gia sư | `/tutor`, `/tutor/profile` (`?tab=`), `/tutor/profile/edit` | Tổng quan; hồ sơ cá nhân, tài khoản nhận tiền. Hồ sơ đã duyệt thì bản sửa chờ admin duyệt. |
+| Gia sư | `/tutor/teaching-profile` (`?muc=thong-tin\|mon-day\|minh-chung\|kiem-tra`) | Hồ sơ giảng dạy: môn và cấp học, phạm vi dạy, minh chứng và video cần xét duyệt. |
+| Gia sư | `/tutor/availability`, `/tutor/schedule`, `/tutor/sessions/[id]` | Khai lịch rảnh; thời khóa biểu; đổi lịch, Meet, giờ thực tế, báo cáo và cam kết bù. |
+| Gia sư | `/tutor/courses`, `/tutor/requests`, `/tutor/plans/[id]` (`?tab=`), `/progress` | Lớp học đã chốt, yêu cầu cần trả lời; gửi kế hoạch hoặc từ chối, theo dõi từng kỳ. |
 | Gia sư | `/tutor/exams`, `/tutor/exams/drafts/[id]`, `/tutor/exams/[id]` | Đề nháp, bài đã giao, chờ chấm; trình soạn đề; kết quả và chấm bài viết. |
-| Người thuê | `/learner/exams`, `/learner/exams/[id]`, `/learner/practice`, `/learner/support`, `/learner/support/[id]`, `/learner/cases/[id]` | Làm bài được giao, bảng điểm/tiến bộ, tự luyện, hỗ trợ. |
-| Gia sư | `/tutor/tests`, `/tutor/support`, `/tutor/support/[id]`, `/tutor/cases/[id]` | Giao bài đầu kỳ/định kỳ/cuối kỳ, xem kết quả học sinh, hỗ trợ. |
-| CSKH | `/support`, `/support/tickets?id=`, `/support/cases`, `/support/faqs` | Tổng quan, yêu cầu hỗ trợ kèm tra cứu, tiếp nhận vụ việc (đề xuất, không kết luận), kho kiến thức. |
-| Admin | `/admin/support` | Yêu cầu được chuyển lên, số liệu, nhân viên, duyệt FAQ, phản ánh, nhật ký tra cứu. |
+| Gia sư | `/tutor/income`, `/tutor/rank`, `/tutor/reviews`, `/tutor/notifications` | Hai loại khoản hưởng và các đợt chi, EXP và Hạng, phản hồi nhận xét, thông báo. |
+| Gia sư | `/tutor/cases/[id]`, `/tutor/support`, `/tutor/support/[id]` | Giải trình, bằng chứng, kháng nghị; yêu cầu hỗ trợ. |
+| CSKH | `/support`, `/support/tickets` (`?id=`), `/support/cases`, `/support/faqs`, `/support/reports` | Tổng quan, yêu cầu hỗ trợ kèm tra cứu, tiếp nhận vụ việc (đề xuất, không kết luận), kho kiến thức, số liệu của mình. |
+| Admin | `/admin`, `/admin/profiles/[id]` | Hàng đợi duyệt hồ sơ, bản sửa, môn, minh chứng và video. |
+| Admin | `/admin/cases` (`?tab=`, `?case=`), `/admin/ranks`, `/admin/reviews` | Kết luận vụ việc, kháng nghị, mốc cần kiểm tra; EXP, Hạng, dấu hiệu gian lận; nhận xét vi phạm. |
+| Admin | `/admin/finance`, `/admin/finance/charges/[id]`, `/admin/payments`, `/admin/payouts`, `/admin/fee` | Tổng hợp giao dịch và đối soát, giao dịch chờ xử lý, chi trả và thu hồi mô phỏng, phí hệ thống. |
+| Admin | `/admin/questions`, `/admin/ai-config`, `/admin/ai-logs` | Ngân hàng câu hỏi; provider, hạn mức, prompt, tài khoản được dùng AI; nhật ký và chi phí. |
+| Admin | `/admin/support`, `/admin/notifications`, `/admin/demo` | Yêu cầu được chuyển lên, nhân viên, FAQ, nhật ký tra cứu; email gửi lỗi; đồng hồ demo. |
 | Công khai | `/help` | FAQ và địa chỉ hỗ trợ cho người không đăng nhập được. |
-| Mọi vai trò | Khung chat trợ lý AI | Hỏi đáp quy định/FAQ; với học sinh và gia sư thêm giải thích bài làm và tóm tắt trình độ. |
+| Người thuê, gia sư | Khung chat trợ lý AI | Hỏi đáp quy định và FAQ. |
 
 Các thao tác xác nhận, checkout, đổi lịch, báo cáo, phản đối, gia hạn, viết nhận xét, nộp bằng chứng và kháng nghị có thể nằm trong trang chi tiết tương ứng. Không bắt buộc tạo page riêng cho từng nút thao tác. Không có vai trò hoặc khu vực giao diện thứ tư cho người học khác tài khoản Người thuê.
 
 ## Mock và tích hợp local
 
-- `mock/payment-provider/`: mô phỏng callback thanh toán thành công, hết hạn, tiền đến muộn, sai số tiền và callback lặp. Thêm kịch bản hoàn/chi giả khi triển khai các nghiệp vụ đó. Khi khung chưa có luồng tiền, chỉ cần ghi rõ giao diện và kịch bản dự kiến.
+- `mock/payment-provider/`: mô phỏng trả tiền thành công, thất bại, hết hạn, tiền đến muộn, sai số tiền, báo lặp, hoàn và chi. Xem [hợp đồng mock](../mock-contract.md).
 - Mailpit: nhận email local từ notification; không cần thêm một email mock riêng.
 - Meet: gia sư lưu/cập nhật liên kết ở kế hoạch hoặc buổi học. Không cần mock Meet hoặc tích hợp API Meet trong phạm vi hiện tại.
 - Không cần LMS/đăng ký khóa học, SSO hoặc cổng tuyển dụng. Khảo thí, trợ lý AI và chăm sóc khách hàng làm theo P16–P18 ở mức 2.
@@ -230,7 +218,3 @@ Vụ đang mở phải giữ chứng cứ và lịch sử xử lý. Không xóa 
 15. **CSKH đề xuất, admin kết luận:** CSKH tiếp nhận yêu cầu/vụ việc, liên hệ và đề xuất; chỉ admin kết luận vụ việc, xử lý kháng nghị, ghi vi phạm và quyết định tiền/Hạng/hồ sơ. CSKH chỉ xem dữ liệu của người đang có phiếu, vụ việc hoặc việc chăm sóc, mọi lần xem liên hệ có nhật ký. Nguồn: P18.
 16. **Trợ lý AI:** trả lời từ FAQ/quy định đã duyệt, có dẫn nguồn; không chắc thì mời gặp nhân viên, người dùng bấm gửi mới tạo yêu cầu; không tra dữ liệu riêng, không thao tác thay người dùng; không gửi liên hệ/thanh toán/bằng chứng sang nhà cung cấp; câu AI sinh nháp phải được duyệt trước khi vào bài kiểm tra. Nguồn: P16/P17.
 17. **Khảo thí:** gia sư chỉ giao bài và xem kết quả trong kỳ của mình; người thuê xem đơn mình đứng tên; không chép đề có bản quyền. Nguồn: P16.
-
-## Những phần chưa được khung repo quyết định
-
-ERD, ràng buộc khóa lịch cụ thể, API và event schema, lịch chạy timer, cơ chế retry/outbox, cách chứng minh thông báo bắt đầu timer, và lưu trữ file triển khai thật cần được thiết kế ở bước nghiệp vụ tương ứng. Bản đồ này xác định nơi sở hữu trách nhiệm; không thay thế các quyết định kỹ thuật hoặc kiểm thử của từng luồng.
