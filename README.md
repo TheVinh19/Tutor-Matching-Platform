@@ -76,7 +76,7 @@ Người học thanh toán trên trang VNPAY Sandbox. Thiếu cấu hình thì n
 
 1. Đăng ký merchant thử nghiệm tại `https://sandbox.vnpayment.vn/devreg/`. VNPAY gửi `vnp_TmnCode` và `vnp_HashSecret` qua email.
 2. Điền `VNPAY_TMN_CODE` và `VNPAY_HASH_SECRET` vào `.env`, rồi chạy lại `up -d payment-service`.
-3. Khai báo IPN URL với VNPAY: `https://<domain>/api/v1/payments/webhooks/vnpay`. Máy local không nhận được IPN; sau khi trả, bấm "Kiểm tra trạng thái" để Lumi hỏi VNPAY.
+3. Khai báo IPN URL với VNPAY: `https://<domain>/api/v1/payments/webhooks/vnpay`. Máy local không nhận được IPN; kết quả được ghi khi trình duyệt quay lại trang thanh toán của Lumi, nên đừng đóng trang VNPAY trước khi nó tự chuyển về.
 
 Thẻ thử và mã lỗi: mục VNPAY Sandbox trong [docs/mock-contract.md](docs/mock-contract.md). VNPAY chạy giờ thật: không thanh toán được khi đồng hồ demo đi trước, và không tua được khi còn hóa đơn VNPAY đang chờ.
 

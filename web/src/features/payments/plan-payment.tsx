@@ -19,6 +19,7 @@ import type { Charge, ChargeItem, PaymentQuote, PlanDetail, PublicTutor, Refund,
 import { fundTotals, priceLines, timeIsUp } from "./breakdown";
 import { payOnce } from "./pay";
 import { Unverified } from "./unverified";
+import { VnpayReturn } from "./vnpay-return";
 
 /** Phone: what to pay first. From 1024px it stands on the right. */
 const COLUMNS = "grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px] lg:[&>*:first-child]:order-last";
@@ -173,6 +174,7 @@ export function PaymentStatus({ planId, within }: { planId: string; within?: Pla
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
+      <VnpayReturn charge={charge} onDone={() => Promise.all([reload(), reloadFunds()])} />
       <div>
         {!within && back}
         <div className={cn("flex flex-wrap items-center gap-3", !within && "mt-2")}>
