@@ -7,7 +7,6 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -107,12 +106,7 @@ public class Charges {
 
     /** returnPath: the page of the web app the partner sends the learner back to. */
     Charge start(UUID learnerId, String kind, Quote q, String provider, String returnPath) {
-        Charge c;
-        try {
-            c = tx.execute(s -> open(learnerId, kind, q, provider));
-        } catch (DuplicateKeyException e) {
-            c = pending(q.planId(), q.planVersion()).orElseThrow(() -> e); // concurrent double click: the other request won
-        }
+        Charge c = tx.execute(s -> open(learnerId, kind, q, provider));
         if (PARTNER_MOCK.equals(c.provider()) && c.payUrl() == null) {
             String url = partner.createCharge(c.id(), c.amount(), c.expiresAt(), webUrl + returnPath, c.code());
             jdbc.sql("UPDATE charges SET pay_url = ? WHERE id = ?").params(url, c.id()).update();
@@ -127,6 +121,8 @@ public class Charges {
     }
 
     private Charge open(UUID learnerId, String kind, Quote q, String provider) {
+        // One at a time per plan, also while it has no invoice to lock: a double click gets the same one, and an answer to it is not missed.
+        jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))").param(q.planId().toString()).query((rs, i) -> 0).single();
         // Same row locks as Receipts.record: a report landing between the checks below would otherwise let a paid request look absent.
         jdbc.sql("SELECT id FROM charges WHERE plan_id = ? AND plan_version = ? FOR UPDATE").params(q.planId(), q.planVersion())
                 .query(UUID.class).list();
@@ -136,6 +132,14 @@ public class Charges {
         if (paid) {
             throw new ApiException(HttpStatus.CONFLICT, "ALREADY_PAID", PENALTY.equals(kind) ? "Khoản phạt này đã được đóng"
                     : TOP_UP.equals(kind) ? "Phần chênh này đã được đóng, đang đổi lịch học" : "Kế hoạch này đã được thanh toán, đang xác nhận lịch học");
+        }
+        // The invoice the learner is shown (latest) is being looked into: that money may have been taken already.
+        boolean unverified = latest(q.planId(), List.of("PLAN", "RENEWAL").contains(kind) ? null : UUID.fromString(q.planVersion()))
+                .filter(c -> jdbc.sql("SELECT status = 'FAILED' AND fail_reason IS NOT DISTINCT FROM ? FROM charges WHERE id = ?")
+                        .params(VnpayPayments.SUSPICIOUS, c.id()).query(Boolean.class).single()).isPresent();
+        if (unverified) {
+            throw new ApiException(HttpStatus.CONFLICT, "PAYMENT_UNVERIFIED",
+                    "VNPAY đang xác minh giao dịch trước, tiền có thể đã bị trừ. Vui lòng không trả lại lần nữa, hãy liên hệ Lumi để được kiểm tra");
         }
         // Booking may have closed the penalty since the caller looked; locked, so that closing it now also closes the invoice made here.
         if (PENALTY.equals(kind) && !jdbc.sql("SELECT outcome = 'DUE' AND deadline > app_now() FROM outcomes WHERE subject_id = ?::uuid FOR SHARE")
@@ -202,12 +206,13 @@ public class Charges {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "CHARGE_NOT_FOUND", "Không tìm thấy giao dịch"));
     }
 
-    /** The invoice that matters now, of the period itself or of one of its penalties or slot changes (version): the paid one, otherwise the latest. */
+    /** The invoice that matters now, of the period itself or of one of its penalties or slot changes (version): the paid one,
+     * otherwise one VNPAY is looking into, also when a newer one was made before VNPAY said so, otherwise the latest. */
     public Optional<Charge> latest(UUID planId, UUID version) {
         return jdbc.sql(SELECT + """
                  WHERE plan_id = :plan AND CASE WHEN :version::text IS NULL THEN kind IN ('PLAN', 'RENEWAL') ELSE plan_version = :version END
-                ORDER BY (status = 'PAID') DESC, created_at DESC, id LIMIT 1""")
-                .param("plan", planId).param("version", version == null ? null : version.toString()).query(Charge.class).optional();
+                ORDER BY (status = 'PAID') DESC, (status = 'FAILED' AND fail_reason IS NOT DISTINCT FROM :suspicious) DESC, created_at DESC, id LIMIT 1""")
+                .param("plan", planId).param("suspicious", VnpayPayments.SUSPICIOUS).param("version", version == null ? null : version.toString()).query(Charge.class).optional();
     }
 
     public List<Item> items(UUID chargeId) {
@@ -218,6 +223,17 @@ public class Charges {
     /** reason: what the checkout page reported, or null. Returns false when the invoice was no longer open. */
     boolean fail(UUID id, String reason) {
         return jdbc.sql("UPDATE charges SET status = 'FAILED', fail_reason = ?, updated_at = app_now() WHERE id = ? AND status = 'PENDING'").params(reason, id).update() > 0;
+    }
+
+    /**
+     * VNPAY may have taken the money and is looking into it. It can say so after a lookup or the deadline closed the invoice, so a closed
+     * one takes it too, unless money was already recorded for it. Returns false when nothing changed.
+     */
+    boolean suspect(UUID id) {
+        return jdbc.sql("""
+                UPDATE charges SET status = 'FAILED', fail_reason = :reason, updated_at = app_now()
+                WHERE id = :id AND status IN ('PENDING', 'EXPIRED', 'FAILED') AND (status <> 'FAILED' OR fail_reason IS DISTINCT FROM :reason)
+                  AND NOT EXISTS (SELECT 1 FROM receipts WHERE charge_id = :id)""").param("id", id).param("reason", VnpayPayments.SUSPICIOUS).update() > 0;
     }
 
     Optional<Charge> forUpdate(UUID id) {

@@ -30,7 +30,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.LockSupport;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.crypto.Mac;
@@ -53,11 +56,13 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.WebApplicationContext;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import vn.giasu.common.security.JwtIssuer;
+import vn.giasu.payment.charges.Charges;
 import vn.giasu.payment.charges.PaymentJobs;
 import vn.giasu.payment.partner.PartnerClient;
 import vn.giasu.payment.reconciliation.Reconciliation;
@@ -87,6 +92,8 @@ class VnpayPostgresTest {
     @Autowired JwtIssuer issuer;
     @Autowired JdbcClient jdbc;
     @Autowired PaymentJobs jobs;
+    @Autowired Charges charges;
+    @Autowired TransactionTemplate tx;
     @Autowired Reconciliation reconciliation;
     @MockitoBean BookingClient booking;
     @MockitoBean Notifier notifier;
@@ -243,6 +250,67 @@ class VnpayPostgresTest {
         }
         call(get("/api/v1/payments/plans/" + plan + "/charge"), learner, "LEARNER").andExpect(jsonPath("$.status").value("FAILED"));
     }
+
+    @Test
+    void nothingElseIsInvoicedWhileVnpayLooksIntoAPayment() throws Exception {
+        String code = invoice();
+        assertEquals("00", ipn(code, 400000, "07", 0, now()));
+        assertEquals("FAILED 07", state(code));
+        for (String provider : List.of("VNPAY_SANDBOX", "PARTNER_MOCK")) {
+            call(post("/api/v1/payments/plans/" + plan + "/charges").contentType(MediaType.APPLICATION_JSON).content("{\"provider\":\"" + provider + "\"}"), learner, "LEARNER")
+                    .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PAYMENT_UNVERIFIED"));
+        }
+        assertEquals(1, jdbc.sql("SELECT count(*) FROM charges WHERE plan_id = ?").param(plan).query(Integer.class).single());
+    }
+
+    /** VNPAY's lookup does not say why, and the deadline closes an invoice by itself: what the IPN says after that still counts. */
+    @Test
+    void aSuspiciousPaymentIsKeptHoweverLateVnpaySaysSo() throws Exception {
+        String code = invoice();
+        found = lookup(code, 400000, "02", 0, now(), "vnpay-secret");
+        check(code).andExpect(jsonPath("$.status").value("FAILED"));
+        String newer = invoice(); // made before the IPN
+        assertEquals("00", ipn(code, 400000, "07", 0, now()));
+        assertEquals("02", ipn(code, 400000, "07", 0, now()));
+        assertEquals("FAILED 07", state(code));
+        call(get("/api/v1/payments/plans/" + plan + "/charge"), learner, "LEARNER").andExpect(jsonPath("$.code").value(code));
+        refused();
+
+        jdbc.sql("UPDATE charges SET status = 'EXPIRED', fail_reason = NULL WHERE plan_id = ?").param(plan).update();
+        assertEquals("00", ipn(newer, 400000, "07", 0, now()));
+        refused();
+
+        jdbc.sql("UPDATE charges SET status = 'EXPIRED', fail_reason = NULL WHERE plan_id = ?").param(plan).update();
+        String looked = invoice();
+        found = lookup(looked, 400000, "07", 0, now(), "vnpay-secret"); // the lookup alone can say it too
+        check(looked).andExpect(jsonPath("$.failReason").value("07"));
+        refused();
+        assertEquals("00", ipn(looked, 400000, "00", IDS.incrementAndGet(), now())); // VNPAY let it through
+        assertEquals("PAID", state(looked).substring(0, 4));
+        assertEquals("02", ipn(looked, 400000, "07", 0, now()));
+        assertEquals("PAID", state(looked).substring(0, 4));
+    }
+
+    void refused() throws Exception { choose().andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PAYMENT_UNVERIFIED")); }
+
+    /** Two requests before the first invoice: the second one waits, so it sees what became of the first. */
+    @Test
+    void aRequestMadeTogetherWithTheFirstSeesItsResult() throws Exception {
+        CompletableFuture<ResultActions> second = tx.execute(s -> {
+            UUID first = charges.start(learner, plan, "VNPAY_SANDBOX").id();
+            CompletableFuture<ResultActions> other = CompletableFuture.supplyAsync(() -> {
+                try { return choose(); } catch (Exception e) { throw new IllegalStateException(e); }
+            });
+            for (int i = 0; i < 100 && !waiting(); i++) LockSupport.parkNanos(50_000_000);
+            assertTrue(waiting());
+            jdbc.sql("UPDATE charges SET status = 'FAILED', fail_reason = '07' WHERE id = ?").param(first).update();
+            return other;
+        });
+        second.get(20, TimeUnit.SECONDS).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PAYMENT_UNVERIFIED"));
+        assertEquals(1, jdbc.sql("SELECT count(*) FROM charges WHERE plan_id = ?").param(plan).query(Integer.class).single());
+    }
+
+    boolean waiting() { return jdbc.sql("SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted)").query(Boolean.class).single(); }
 
     @Test
     void moneyAfterTheDeadlineGoesBackThroughTheOriginalTransaction() throws Exception {

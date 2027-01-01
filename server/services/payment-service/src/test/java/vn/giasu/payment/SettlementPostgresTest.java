@@ -288,6 +288,18 @@ class SettlementPostgresTest {
         assertEquals("HELD", fund(session, "status"));
     }
 
+    @Test
+    void noSecondInvoiceOfAPenaltyWhileVnpayLooksIntoTheFirst() throws Exception {
+        paidPlan(); // the period's own invoice is paid, which says nothing about the penalty
+        due(now.plusDays(7));
+        String charges = "/api/v1/payments/penalties/" + penalty + "/charges";
+        UUID first = start(charges);
+        jdbc.sql("UPDATE charges SET status = 'FAILED', fail_reason = '07' WHERE id = ?").param(first).update();
+        call(post(charges), learner, "LEARNER").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PAYMENT_UNVERIFIED"));
+        jdbc.sql("UPDATE charges SET fail_reason = 'CANCELLED' WHERE id = ?").param(first).update();
+        start(charges);
+    }
+
     /** Both invoices of one penalty paid in time, the older one reported last: only one counts. */
     @Test
     void secondInvoiceOfTheSamePenaltyIsRefunded() throws Exception {
