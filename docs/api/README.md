@@ -56,7 +56,7 @@ Mỗi quyết định duyệt ghi một sự kiện `REVIEW_DECIDED {tutorId,ite
 | GET | `/api/v1/tutors/catalog` | công khai | môn, cấp học, địa bàn |
 | GET, POST | `/api/v1/tutors/search` | công khai | `subjects=TOAN,ANH` (khớp ≥1 môn, mỗi gia sư 1 lần), `level`, `ranks=1,2`, `mode` (ONLINE/OFFLINE/FLEX), `lat`+`lng` (xem [Địa điểm học](#địa-điểm-học-khi-tìm-gia-sư)), `day`(1–7)+`from`+`to` (HH:mm) [+`fromDate`,`toDate`], lặp bộ ba tối đa 7 lần (`day=2&from=08:00&to=10:00&day=3&from=...`) để lọc gia sư rảnh trọn mọi buổi theo đúng `mode`, `sort` (xem dưới), `page`, `size`≤50. Không lọc giá |
 | GET, POST | `/api/v1/tutors/recommendations` | công khai | tối đa 5 gia sư phù hợp nhất, kèm lý do (xem [Gợi ý gia sư](#gợi-ý-gia-sư)) |
-| GET | `/api/v1/tutors/{accountId}` | công khai | chỉ hồ sơ APPROVED có video đã duyệt. Có `education`, `teachingMethod`, `languages` (VI, EN, ZH, JA, KO, FR, DE), `avatarUrl`, `coverUrl`, `coverPreset` (dùng khi không có `coverUrl`). Có `teachingSince` (năm, gia sư tự khai). Kết quả tìm kiếm và gợi ý cũng có `avatarUrl`, `headline` |
+| GET | `/api/v1/tutors/{accountId}` | công khai | chỉ hồ sơ APPROVED có video đã duyệt. Có `education`, `teachingMethod`, `languages` (VI, EN, ZH, JA, KO, FR, DE), `avatarUrl`, `coverUrl`, `coverPreset` (dùng khi không có `coverUrl`). Có `teachingSince` (năm, gia sư tự khai). Kết quả tìm kiếm và gợi ý cũng có `avatarUrl`, `headline`, và các trường [cho thẻ gia sư](#trường-cho-thẻ-gia-sư) |
 | GET | `/api/v1/tutors/{accountId}/tuition` | công khai | Học phí dự kiến: `[{mode: ONLINE\|OFFLINE, perSession}]`, VND cho một buổi 120 phút, chỉ gồm hình thức gia sư dạy. Hạng lấy từ hồ sơ hiện tại, không nhận tham số Hạng; giá lấy từ bảng giá của payment. Chỉ hồ sơ công khai (khác → `404 TUTOR_NOT_FOUND`); payment lỗi hoặc thiếu giá → `503 PAYMENT_SERVICE_UNAVAILABLE`. Đây không phải số tiền phải đóng: học phí chính thức chốt theo Hạng lúc gia sư nhận yêu cầu |
 | GET | `/api/v1/tutors/{accountId}/reviews` | công khai | 50 nhận xét mới nhất, không lộ người viết |
 | GET/PUT | `/api/v1/tutors/me/profile` | TUTOR | PUT chỉ khi DRAFT/REJECTED (`409 PROFILE_LOCKED`), ghi lại toàn bộ hồ sơ: trường không gửi thành rỗng. Mã danh mục sai → `400 UNKNOWN_CATALOG_CODE`. Kết quả có `publicVisible` (người học mở được trang công khai) và `revision {id,status,rejectReason,createdAt,reviewedAt,content}`: bản sửa đang chờ hoặc vừa bị từ chối, không thì `null`; `contentVersion` để gửi kèm bản sửa; `stats {taughtSessions,distinctLearners,reviewCount}`. Nội dung có `headline` (≤120) và `teachingSince` (1970 đến năm nay) |
@@ -124,6 +124,20 @@ Trang `/tutors` luôn gửi `sort`, mặc định `POPULAR`. URL có giá trị 
 - Tìm kiếm chỉ xét địa điểm khi `mode=OFFLINE`: chỉ còn gia sư có khoảng cách đường thẳng không vượt bán kính của họ. Gia sư chưa khai phạm vi bị loại. Mỗi mục có `distanceKm` (làm tròn 1 km), ngoài ra là `null`.
 - `sort=NEAREST` cần `mode=OFFLINE` và địa điểm, không thì `400 LOCATION_REQUIRED`.
 - Khoảng cách tính từ điểm đã làm tròn theo lưới 0,002 độ, nên dò nhiều lần cũng chỉ ra một ô khoảng 220 m. API công khai chỉ có `ward`, `province`.
+
+#### Trường cho thẻ gia sư
+
+Mỗi gia sư trong kết quả tìm kiếm và gợi ý có thêm:
+
+| Trường | Ý nghĩa |
+|---|---|
+| `fees` | `[{mode: ONLINE\|OFFLINE, perSession}]` theo Hạng hiện tại, chỉ các hình thức gia sư dạy. Là học phí dự kiến như `/tuition`. `null` khi payment không trả lời hoặc thiếu giá |
+| `freeDays` | `[{mode, days: [1–7]}]`, mỗi hình thức gia sư dạy một dòng: các thứ còn chỗ cho một buổi 120 phút ở cả 4 tuần kể từ ngày mai. `days` rỗng là kín lịch. `null` khi booking không trả lời |
+| `reviewCount` | số nhận xét công khai (không tính nhận xét bị ẩn hoặc bị loại) |
+| `taughtSessions` | số buổi đã dạy trên Lumi |
+| `newcomer` | được duyệt lần đầu trong vòng 30 ngày |
+
+Hai trường `null` không làm hỏng danh sách. Ngược lại, giá dùng để xếp theo ngân sách và lịch dùng để lọc mà không lấy được thì cả yêu cầu vẫn trả `503` như trước.
 
 #### Gợi ý gia sư
 
@@ -235,6 +249,7 @@ Duyệt hồ sơ `POST /api/v1/tutors/admin/profiles/{id}/approve` nhận thêm 
 Tạo kế hoạch (cả gia hạn) trả `409 LEARNER_RESTRICTED` khi người thuê đang bị khóa; tạo kế hoạch và propose trả `409 RANK_UNDER_REVIEW` khi gia sư mất điều kiện giữ Hạng (cờ từ tutor-service).
 | GET | `/api/v1/bookings/internal/availability/tutors` | SERVICE | dùng cho lọc lịch khi tìm kiếm |
 | POST | `/api/v1/bookings/internal/availability/match` | SERVICE | `{tutorIds[],fromDate,weeks,slots:[{dayOfWeek,startTime}]}` → `[{tutorId,mode,slots[]}]`: các buổi 120 phút gia sư dạy được ở mọi tuần, theo từng hình thức; đã trừ buổi giữ/chốt và khoảng cách 60 phút. Không rảnh buổi nào thì không có dòng. Dùng cho gợi ý |
+| POST | `/api/v1/bookings/internal/availability/days` | SERVICE | `{tutorIds[1–50],fromDate,weeks 1–26}` → `[{tutorId,mode,days[]}]`: các thứ (1–7) còn ít nhất một khung 120 phút dùng được ở mọi tuần, tính giống `match`. Không còn thứ nào thì không có dòng. Dùng cho thẻ gia sư |
 | GET | `/api/v1/bookings/internal/plans/{id}/review-eligibility` | SERVICE | dùng cho nhận xét. `reviewsOpen` sai khi kỳ có buổi hoàn toàn bộ (tính từ lúc đóng kỳ) hoặc là kỳ thử |
 | GET | `/api/v1/bookings/internal/plans/{id}/summary` | SERVICE | `{id,learnerId,tutorId,subjectCode,levelCode,status,renewedFrom}` cho assessment và ai |
 | GET | `/api/v1/bookings/internal/plans/{id}/chain` | SERVICE | Mọi kỳ trong chuỗi gia hạn, kỳ đầu tiên trước, cùng dạng với `summary`. Dùng cho bảng điểm và `chain_id` của bài kiểm tra |
@@ -258,13 +273,13 @@ Lumi giữ tiền học; đối tác chỉ thu và hoàn tiền (spec `docs/supe
 | Method | Path | Quyền | Ghi chú |
 |---|---|---|---|
 | GET | `/api/v1/payments/plans/{planId}/quote` | LEARNER chủ đơn | Số tiền theo Hạng × hình thức, chi tiết từng buổi, hạn giữ lịch. `sepay`: `READY` chọn được, `CLOCK_AHEAD` đồng hồ demo đang đi trước, `OFF` chưa cấu hình. Kế hoạch không ở PROPOSED → `409 PLAN_NOT_PROPOSED`; hết hạn giữ → `409 HOLD_EXPIRED` |
-| POST | `/api/v1/payments/plans/{planId}/charges` | LEARNER chủ đơn | `{provider?: PARTNER_MOCK\|SEPAY_SANDBOX\|VNPAY_SANDBOX}` (mặc định `PARTNER_MOCK`; web chỉ gửi `VNPAY_SANDBOX`, hai kênh kia chỉ còn ở API) → hóa đơn hạn 10 phút, kèm `payUrl` (đối tác, VNPAY) hoặc `transfer: {bank,accountNumber,accountName,content,qrUrl}` (SePay). Gọi lại cùng kênh khi còn hạn → trả đúng hóa đơn đó; đổi kênh → hóa đơn cũ hết hạn ngay. SePay không dùng được → `409 SEPAY_UNAVAILABLE`; VNPAY chưa cấu hình hoặc đồng hồ demo đi trước → `409 VNPAY_UNAVAILABLE`. Đã trả tiền, đang chốt lịch → `409 ALREADY_PAID` |
+| POST | `/api/v1/payments/plans/{planId}/charges` | LEARNER chủ đơn | `{provider?: PARTNER_MOCK\|SEPAY_SANDBOX\|VNPAY_SANDBOX}` (mặc định `PARTNER_MOCK`; web chỉ gửi `VNPAY_SANDBOX`, hai kênh kia chỉ còn ở API) → hóa đơn hạn 10 phút, kèm `payUrl` (đối tác, VNPAY) hoặc `transfer: {bank,accountNumber,accountName,content,qrUrl}` (SePay). Gọi lại cùng kênh khi còn hạn → trả đúng hóa đơn đó; đổi kênh → hóa đơn cũ hết hạn ngay. SePay không dùng được → `409 SEPAY_UNAVAILABLE`; VNPAY chưa cấu hình hoặc đồng hồ demo đi trước → `409 VNPAY_UNAVAILABLE`. Đã trả tiền, đang chốt lịch → `409 ALREADY_PAID`. Hóa đơn gần nhất đang được VNPAY xác minh (`FAILED`, `failReason` `07`) → `409 PAYMENT_UNVERIFIED`, không tạo hóa đơn mới ở kênh nào |
 | GET | `/api/v1/payments/plans/{planId}/charge` | LEARNER chủ đơn/ADMIN | Hóa đơn cần quan tâm nhất của kế hoạch: `code`, `status` (`PENDING\|EXPIRED\|FAILED\|PAID\|VOID`), `amount`, `paidAmount`, `heldAmount`, `planConfirmedAt`, `items[]`, `refunds[]` (mọi khoản hoàn của kế hoạch; `account` là tài khoản nhận đã che, `null` khi hoàn theo giao dịch gốc), `failReason` (khi `FAILED` từ trang checkout hoặc VNPAY: `CARD_DECLINED_BALANCE\|CARD_LOCKED\|OTP_FAILED\|CANCELLED\|EXPIRED` hoặc mã lỗi gốc của VNPAY, ngoài ra `null`). Chưa có → `404 NO_CHARGE`; của người khác → `403 NOT_CHARGE_OWNER` |
 | GET | `/api/v1/payments/plans/{planId}/funds` | LEARNER chủ đơn/ADMIN | Tiền từng buổi của kế hoạch: `sessionId`, `kind` (`SESSION\|TOP_UP\|PENALTY`), `amount`, `status` (`HELD\|LOCKED\|ELIGIBLE\|PAYING\|PAID_OUT\|REFUNDING\|REFUNDED\|REVIEW`), `serviceDate`, `eligibleAt`, `returnedAt` (đã hoàn sau khi chi) |
 | GET | `/api/v1/payments/penalties/{id}` | LEARNER chủ buổi | Khoản phạt của một lần hủy hoặc vắng (`id` = mã `incident`): `penalty: {amount, outcome, deadline, payable}`, `sepay`, `charge` (hóa đơn phạt mới nhất, trống nếu chưa có). Luôn hỏi lại booking trước khi trả lời. Không có → `404 PENALTY_NOT_FOUND`; của người khác → `403 NOT_PENALTY_OWNER` |
-| POST | `/api/v1/payments/penalties/{id}/charges` | LEARNER chủ buổi | `{provider?}` → hóa đơn phạt 50% giá buổi, hạn 10 phút và không vượt hạn đóng phạt. Dùng lại hóa đơn còn hạn như kế hoạch. Không còn phải đóng → `409 PENALTY_NOT_DUE`, kể cả khi đã đóng rồi |
+| POST | `/api/v1/payments/penalties/{id}/charges` | LEARNER chủ buổi | `{provider?}` → hóa đơn phạt 50% giá buổi, hạn 10 phút và không vượt hạn đóng phạt. Dùng lại hóa đơn còn hạn như kế hoạch. Không còn phải đóng → `409 PENALTY_NOT_DUE`, kể cả khi đã đóng rồi. Hóa đơn phạt gần nhất đang được VNPAY xác minh → `409 PAYMENT_UNVERIFIED` |
 | GET | `/api/v1/payments/slot-changes/{id}` | LEARNER của kế hoạch | Khoản đóng thêm của một lần đổi lịch sang hình thức đắt hơn: `change: {amount, mode, deadline, payable, sessions[]}`, `sepay`, `charge` (hóa đơn mới nhất). Luôn hỏi lại booking. Của người khác → `403 NOT_PLAN_OWNER` |
-| POST | `/api/v1/payments/slot-changes/{id}/charges` | LEARNER của kế hoạch | `{provider?}` → hóa đơn `TOP_UP`, hạn 10 phút và không vượt hạn đổi lịch, phí Lumi theo hóa đơn gốc của kỳ. Không còn phải đóng → `409 TOP_UP_NOT_DUE` |
+| POST | `/api/v1/payments/slot-changes/{id}/charges` | LEARNER của kế hoạch | `{provider?}` → hóa đơn `TOP_UP`, hạn 10 phút và không vượt hạn đổi lịch, phí Lumi theo hóa đơn gốc của kỳ. Không còn phải đóng → `409 TOP_UP_NOT_DUE`. Hóa đơn gần nhất đang được VNPAY xác minh → `409 PAYMENT_UNVERIFIED` |
 | POST | `/api/v1/payments/charges/{id}/check` | LEARNER chủ đơn | "Kiểm tra trạng thái": hỏi đối tác, VNPAY hoặc SePay (khi có `SEPAY_API_TOKEN`) về hóa đơn, không hỏi được → `503 PARTNER_UNAVAILABLE`; với SePay hỏi cả khi hóa đơn đã trả, khoản chuyển thêm vào cùng QR được ghi nhận rồi tự hoàn `DUPLICATE`; hỏi đối tác về các lệnh hoàn đang chờ, trả hóa đơn mới nhất |
 | POST | `/api/v1/payments/webhooks/partner` | chữ ký HMAC `X-Partner-Signature` | Kết quả thanh toán và hoàn tiền từ đối tác giả lập. Sai chữ ký → `401 INVALID_SIGNATURE`. Webhook lặp → 200, không ghi thêm |
 | POST | `/api/v1/payments/webhooks/sepay` | chữ ký HMAC `X-SePay-Signature`, `X-SePay-Timestamp` | Giao dịch vào tài khoản thử nghiệm → `{"success":true}`. Sai chữ ký hoặc lệch giờ quá 5 phút → `401 INVALID_SIGNATURE`; thiếu trường → `400 INVALID_WEBHOOK` |
@@ -414,7 +429,8 @@ Trạng thái: `NEW`, `IN_PROGRESS`, `WAITING_USER`, `WAITING_ADMIN`, `RESOLVED`
 | POST | `/api/v1/care/support/presence` | SUPPORT | `{accepting?}`, web gọi mỗi phút → `{accepting,queue,mine,overdue,resolvedToday}`. Có mặt = bật nhận việc và gọi trong 90 giây qua |
 | GET | `/api/v1/care/support/stats/me` · `/support/staff` | SUPPORT · SUPPORT, ADMIN | số việc như trên · danh sách nhân viên, ai đang trực (`online`), tài khoản còn hoạt động không (`active`) |
 | GET | `/api/v1/care/support/stats/staff?from&to` | SUPPORT, ADMIN | `[{accountId,name,resolved,avgFirstResponseHours,avgStars,ratings}]` của yêu cầu tạo trong khoảng ngày, mặc định 30 ngày. SUPPORT chỉ nhận dòng của mình. Phản hồi đầu tính cho người trả lời đầu tiên; `resolved` và điểm tính cho người kết thúc lần cuối |
-| GET | `/api/v1/care/support/tickets` | SUPPORT, ADMIN | `?view=QUEUE\|MINE\|OVERDUE\|ADMIN\|ALL&status&category&priority&authorId&q&before`; `ALL` 50 dòng mỗi trang, `before` là `no` của dòng cuối; các view khác 100 dòng đầu theo thứ tự cần làm |
+| GET | `/api/v1/care/support/tickets` | SUPPORT, ADMIN | `?view=QUEUE\|MINE\|OVERDUE\|ADMIN\|ALL&status&category&priority&authorId&before`; `ALL` 50 dòng mỗi trang, `before` là `no` của dòng cuối; các view khác 100 dòng đầu theo thứ tự cần làm |
+| POST | `/api/v1/care/support/tickets/search` | SUPPORT, ADMIN | Như trên, tham số gửi bằng form và có thêm `q` (mã, tiêu đề, người gửi). Chữ tìm không nằm trong URL nên không vào log; URL có query string → `400 SEARCH_IN_URL` |
 | POST | `/api/v1/care/support/tickets/{id}/claim` | SUPPORT | hai người cùng nhận thì một người nhận `409 ALREADY_CLAIMED` |
 | POST | `/api/v1/care/support/tickets/{id}/takeover` | SUPPORT | `{version}`; chỉ khi người phụ trách mất kết nối quá 10 phút và còn nợ câu trả lời (`409 CANNOT_TAKE_OVER`) |
 | POST | `/api/v1/care/support/tickets/{id}/transfer` | SUPPORT phụ trách, ADMIN | `{version,toStaffId?,note}`; không có `toStaffId` thì trả về hàng chờ. Tài khoản đã khóa: `409 STAFF_DISABLED` |

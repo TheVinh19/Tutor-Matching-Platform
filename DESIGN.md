@@ -20,8 +20,9 @@
 | `border` | `#E8ECF1` | Viền card, đường kẻ |
 | `input` | `#8C939E` | Viền ô nhập (đạt 3:1) |
 | `page` | `#F5F7F9` | Nền vùng làm việc |
+| `cream` | `#FFF8EE` | Nền đầu trang công khai (trang chủ, `/tutors`). Chữ `primary` trên nền này đạt 4.9:1 |
 | `navy` | `#1D3B53` | Banner, footer, khối hero |
-| `highlight` | `#F7C32E` | Gạch chân tiêu đề, nhãn "Ví dụ", điểm nhấn nhỏ |
+| `highlight` | `#F7C32E` | Nhãn "Ví dụ", điểm nhấn nhỏ |
 | `pastel-1..4` | `#FEF5E4` `#ECEEF1` `#F1EEFB` `#E7F5F6` | Nền thẻ số liệu, ô icon (chỉ đặt icon, không đặt chữ màu cam lên `pastel-2`) |
 | `avatar-1..4` | `#FFE3CF` `#FDE9BF` `#E0D9F8` `#CDEBEE` | Nền chữ cái đầu khi chưa có ảnh, chữ `navy` |
 | `success` | `#047857` trên `#E7F8F3` | Đạt, xong, đã duyệt |
@@ -31,16 +32,17 @@
 | `chart-1..6` | `#F2A27C` → `#5C1A04` | Biểu đồ có thứ tự thời gian: cũ nhạt, mới đậm. Lấy bằng `chartColor(i, n)` trong `features/assessment/comparing.ts`. Không dùng cho chữ |
 | `course-1..6`, `course-1..6-soft` | `#066AC9` `#0F7B55` `#6D4BC4` `#A16207` `#0E7490` `#BE185D` | Màu của một khóa học: vạch đậm và nền nhạt cho chữ `heading`. Gán theo thứ tự chốt khóa (`coursesOf`), khóa thứ bảy lặp lại. Luôn đi kèm tên môn và người học hoặc gia sư. Lấy class qua `COURSE_COLOR` |
 
-Màu trạng thái lấy từ `web/src/config/labels.ts` (`Tone`): chờ là `warning`, đang diễn ra là `info`, xong là `success`, trung tính là `outline`, xấu là `destructive`. Badge luôn có chữ.
+Màu trạng thái lấy từ `web/src/config/labels.ts` (`Tone`): chờ là `warning`, đang diễn ra là `info`, xong là `success`, trung tính là `outline`, xấu là `destructive`. Badge luôn có chữ, xuống dòng khi hết chỗ chứ không cắt chữ.
 
 Class Tailwind phải viết tĩnh. Cần đổi theo dữ liệu thì dùng map hằng số (xem `PASTEL` trong `components/common.tsx`).
 
 ## 3. Chữ, khoảng cách, hình dạng
 
 - Font **Be Vietnam Pro** (400–800), khai báo một lần trong `app/layout.tsx`.
-- Cỡ chữ: H1 trang `text-2xl font-bold`; H1 hero `text-4xl sm:text-5xl font-extrabold`; H2 mục `text-3xl font-extrabold` (trang chủ) hoặc `text-xl font-semibold` (workspace); nội dung `text-sm`; metadata `text-xs`.
+- Font **Lora** 600 (`font-serif`) chỉ dùng cho tiêu đề lớn của trang công khai: hero, đầu trang `/tutors`, tên gia sư, H2 trang chủ. Khai báo ở `app/(public)/layout.tsx` nên không gian làm việc không tải font này. Phần nhấn trong tiêu đề viết nghiêng, màu `primary`.
+- Cỡ chữ: H1 trang `text-2xl font-bold`; H1 hero `font-serif text-4xl sm:text-5xl lg:text-6xl font-semibold`; H2 mục `font-serif text-3xl font-semibold` (trang chủ) hoặc `text-xl font-semibold` (workspace); nội dung `text-sm`; metadata `text-xs`.
 - Mỗi trang đúng một `h1`.
-- Khoảng cách theo bội số 4px. Giữa các mục lớn của trang chủ `pt-20`; giữa các card `gap-4`.
+- Khoảng cách theo bội số 4px. Giữa các mục lớn của trang chủ `pt-16`; giữa các card `gap-4`.
 - Bo góc: control 8px (`rounded-lg`), card 12px (`rounded-xl`), banner và popup 16px (`rounded-2xl`).
 - Nút: CTA chính `size="lg"` (40px); nút thường cao 36px; nút nhỏ trong bảng và danh sách `size="sm"`.
 
@@ -96,9 +98,12 @@ Breakpoint: dưới 768px một cột, `px-4`; từ 768px `px-6`; từ 1024px hi
 | `Skeleton` | `components/common.tsx` | Khung chờ; đi kèm một chữ `role="status"` cho trình đọc màn hình. |
 | `Empty` | `components/common.tsx` | Trạng thái rỗng: nêu lý do và việc nên làm tiếp. |
 | `Select`, `SelectContent`, `SelectItem` | `components/ui/select.tsx` | Danh sách chọn có kiểu riêng, chọn một hoặc nhiều; nơi dùng tự làm nút mở. Form nhập liệu thường vẫn dùng `NativeSelect`. |
-| `SearchForm` | `features/tutors/search-form.tsx` | Thanh tìm kiếm một khối, trường không viền, ngăn bằng đường kẻ. Chip và bộ lọc chỉ áp dụng khi bấm "Tìm gia sư" hoặc "Áp dụng". Chọn "Trực tiếp" thì hiện thêm dòng "Địa điểm học" (`StudyPlaceButton`); chọn xong địa điểm là áp dụng luôn cả thanh. |
+| `SearchBar` | `features/tutors/search-bar.tsx` | Thanh viên thuốc trắng ba trường Môn học, Cấp học, Hình thức, dùng cho trang chủ và `/tutors`. Trường không viền, ngăn bằng đường kẻ; dưới 1024px là khối bo góc 16px. Chỉ vẽ, nơi dùng giữ lựa chọn. |
+| `SearchForm` | `features/tutors/search-form.tsx` | `SearchBar`, chip môn phổ biến và bộ lọc nâng cao. Chip và bộ lọc chỉ áp dụng khi bấm "Tìm gia sư" hoặc "Áp dụng". Chọn "Trực tiếp" thì hiện thêm dòng "Địa điểm học" (`StudyPlaceButton`); chọn xong địa điểm là áp dụng luôn cả thanh. |
 | `SortControl` | `features/tutors/sort-control.tsx` | Nút dropdown cùng hàng với số kết quả, giống nhau ở mọi kích thước màn hình. Chỉ hiện cách xếp đang chọn; đổi là áp dụng ngay và về trang đầu. Không đưa vào cách xếp chưa có chức năng; "Gần nhất" chỉ hiện khi học trực tiếp và đã có địa điểm. |
-| `TutorCard` / `TutorCardSkeleton` | `features/tutors/tutor-card.tsx` | Chỉ dùng trường API tìm kiếm trả về. Có `match` thì thay môn dạy và giới thiệu bằng lý do (dấu tích, `success`) và lưu ý (tam giác, `warning`). |
+| `TutorCard` / `TutorCardSkeleton` | `features/tutors/tutor-card.tsx` | Chỉ dùng trường API trả về. Học phí dự kiến và các thứ còn lịch theo hình thức đang tìm; dịch vụ không trả lời thì bỏ dòng đó, không ghi 0đ hay "kín lịch" (`card-facts.ts`). Không có sao, vì học sinh viết nhận xét chứ không chấm điểm. Có `match` thì thay môn dạy và giới thiệu bằng lý do (dấu tích, `success`) và lưu ý (tam giác, `warning`). `part` để từ trang hồ sơ quay lại đúng danh sách, đúng thẻ (`list-return.ts`). |
+| `BottomBar` | `features/booking/request/booking-card.tsx` | Dưới 1024px: học phí và "Đặt lịch học" ở đáy màn hình khi nút trong thẻ không nằm trong màn hình. Thuộc tính `data-bottom-bar` làm trang chừa chỗ (`globals.css`). |
+| `Unverified` | `features/payments/unverified.tsx` | VNPAY đã trừ tiền nhưng đang xác minh (mã 07): nhãn "Đang xác minh", không có nút trả tiền, có mã hóa đơn và link hỗ trợ. Mọi chỗ trả tiền phải kiểm tra `isUnverified` trước. |
 | `Recommendations` | `features/tutors/recommendations.tsx` | Khối "Phù hợp nhất với bạn" trên danh sách, chỉ ở trang đầu và khi đã chọn môn, cấp học. Tải và báo lỗi riêng. Không hiện điểm số. |
 | `BookingCard`, `RequestDialog` | `features/booking/request/` | Đặt lịch học: thẻ tóm tắt ở trang gia sư mở một hộp thoại bốn bước. Gia hạn kỳ học (`RenewButton`) dùng chính hộp thoại này với ba bước, bỏ bước môn học vì giữ môn, cấp và hình thức của kỳ cũ; chữ khác nhau giữa hai luồng nằm trong hai bảng `NEW` và `RENEW`. Học phí luôn ghi "dự kiến"; khi chưa tải được thì hiện chỗ chờ hoặc nút "Thử lại", không hiện 0đ và không chặn đặt lịch. Đầu và chân hộp thoại đứng yên, phần giữa cuộn; dưới 768px chiếm cả màn hình; bước chọn lịch rộng 1080px, các bước khác `max-w-2xl`. Nút "Tiếp tục" không bị khóa: bấm khi còn thiếu thì nêu lý do ngay trên nút. Đóng hộp thoại vẫn giữ bản nháp; hết phiên hoặc tải lại trang cũng vậy, vì bản nháp nằm trong `sessionStorage` theo tài khoản, gia sư và thao tác tới khi gửi xong. Khách bấm "Đặt lịch học" thì đăng nhập rồi quay lại với `?book=1`, hộp thoại tự mở. Tài khoản không phải học sinh thấy lý do và nút đổi tài khoản. Mọi quy tắc nằm trong `request-flow.ts`, component chỉ vẽ. |
 | `LearnerOverview`, `TutorOverview` | `features/workspace/` | Trang chủ của hai vai trò: buổi tiếp theo hoặc lịch dạy hôm nay, tối đa 5 việc cần xử lý, tối đa 3 khóa học. Điện thoại đưa việc cần xử lý lên đầu. Khối thu nhập tải và báo lỗi riêng. Việc cần xử lý dùng chung `useLive` và `TodoList` của trang Thông báo nên hai nơi luôn khớp nhau. |
@@ -111,7 +116,10 @@ Breakpoint: dưới 768px một cột, `px-4`; từ 768px `px-6`; từ 1024px hi
 | `Expand` | `features/booking/plan/schedule-summary.tsx` | Nút mở phần chi tiết đang gập; nội dung chỉ được dựng khi mở. |
 | `DatePicker` | `components/date-picker.tsx` | Chọn ngày dạng dd/MM/yyyy với lịch tháng tiếng Việt, tuần bắt đầu từ Thứ 2, không phụ thuộc ngôn ngữ trình duyệt. Giá trị là `YYYY-MM-DD`. "Hôm nay" (viền `primary`) là ngày nghiệp vụ nên theo đồng hồ demo; ngày chọn có nền `primary`; ngày trước `min` mờ, gạch ngang và không bấm được. Bàn phím: mũi tên, Home/End, PageUp/PageDown, Enter, Esc. Dùng cho đặt lịch và gia hạn; các form khác vẫn dùng ô ngày của trình duyệt. |
 | `Options` | `features/booking/request/options.tsx` | Chọn một trong vài phương án, dạng thẻ (có dòng mô tả) hoặc ô nhỏ. Là radio thật; mục đang chọn có viền, nền `accent` và dấu tích. |
-| `TimeGrid` | `components/time-grid.tsx` | Lịch tuần. `roomy` cho chỗ rộng từ 690px: tên thứ đầy đủ và đứng yên khi cuộn, chỉ vẽ các giờ có khoảng trống, giờ bận gạch chéo, buổi đã chọn có dấu tích. Dưới 768px không ép bảy cột, dùng danh sách ca theo ngày. |
+| `TimeGrid` | `components/time-grid.tsx` | Lịch tuần. `roomy` cho chỗ rộng từ 690px: tên thứ đầy đủ và đứng yên khi cuộn, chỉ vẽ các giờ có khoảng trống, giờ bận gạch chéo, buổi đã chọn có dấu tích. Dưới 768px không ép bảy cột, dùng danh sách ca theo ngày. Vẽ khoảng (`draw`) cần chuột hoặc chạm nên luôn đi kèm `AddWindow`. |
+| `AddWindow` | `components/add-window.tsx` | Thêm một khoảng giờ bằng ba danh sách chọn Ngày, Từ, Đến: cho bàn phím và màn hình nhỏ. |
+| `ConfirmModal` | `components/confirm-modal.tsx` | Hỏi lại trước thao tác ảnh hưởng người khác mà không hoàn lại dễ dàng: đổi phí, đổi Hạng, phạt EXP. Nội dung nêu cũ thành mới, ai bị ảnh hưởng, điều gì không đổi. Lỗi hiện ngay trong hộp, không đóng được khi đang lưu. |
+| `Loading` | `components/common.tsx` | Một khung chờ kèm chữ cho trình đọc màn hình, khi nội dung chỉ là một khối. |
 
 ## 6. Trạng thái của mỗi màn có dữ liệu
 
@@ -122,11 +130,17 @@ Breakpoint: dưới 768px một cột, `px-4`; từ 768px `px-6`; từ 1024px hi
 | Rỗng | `Empty` kèm hành động, ví dụ "Xóa bộ lọc". |
 | Đang gửi | Nút đổi nhãn ("Đang đăng nhập…") và bị khoá để không gửi trùng. |
 
-Danh sách có bộ lọc phải hiện các điều kiện đang áp dụng ngay cạnh hoặc ngay dưới số kết quả. Trên `/tutors`, bộ lọc, cách sắp xếp và số trang nằm trong URL. Ngoại lệ là địa điểm học: chỉ giữ trong tab đang mở (`useStudyPlace`), gửi bằng POST, xóa khi đăng xuất. Chọn học trực tiếp mà chưa có địa điểm thì mời chọn, chưa liệt kê ai.
+Danh sách có bộ lọc phải hiện các điều kiện đang áp dụng ngay cạnh hoặc ngay dưới số kết quả; trên `/tutors` mỗi điều kiện là nút bỏ được ngay, sau đó focus về số kết quả. Trên `/tutors`, bộ lọc, cách sắp xếp và số trang nằm trong URL. Ngoại lệ là địa điểm học: chỉ giữ trong tab đang mở (`useStudyPlace`), gửi bằng POST, xóa khi đăng xuất. Chọn học trực tiếp mà chưa có địa điểm thì mời chọn, chưa liệt kê ai.
 
 Khoảng cách luôn ghi "Cách khoảng 3 km (đường thẳng)" bằng `fmtKm`, số do máy chủ làm tròn.
 
 Chip chọn được: chưa chọn nền `muted`, đã chọn nền `accent` chữ `primary`, không viền. Chip chỉ để đọc luôn dùng nền `muted`.
+
+### Bộ lọc
+
+- Bộ lọc, tab và mục đang mở của trang làm việc nằm trong URL qua `useUrlState`: tải lại và nút Back giữ nguyên, giá trị lạ về mặc định, giá trị mặc định không ghi vào URL. Mở một mục dùng `push` để Back đóng mục đó.
+- Chữ gõ trong ô tìm kiếm có thể là tên người: không đưa vào URL, giữ bằng `useKeptText` trong tab, theo tài khoản, xóa khi đăng xuất.
+- Trang danh sách và chi tiết cạnh nhau: dưới 1024px, mở một mục thì ẩn danh sách và có nút "← Danh sách".
 
 ### Danh sách dài
 
@@ -137,9 +151,15 @@ Chip chọn được: chưa chọn nền `muted`, đã chọn nền `accent` ch�
 - Số chưa đọc ở chuông và trang Thông báo dùng chung `UnreadProvider`: hỏi lại mỗi 30 giây khi tab đang hiện, dừng khi tab ẩn. Số đổi mà không do thao tác trên trang thì danh sách tự ghép thông báo mới, giữ vị trí cuộn, nhóm đang mở và bộ lọc; có từ một trang tin mới trở lên hoặc tải lỗi thì hiện nút "Tải thông báo mới" thay vì tự thay danh sách.
 - Nhãn và nút phụ thuộc giờ dùng `useNow`: cập nhật đúng mỗi nửa phút của giờ nghiệp vụ, khi đồng hồ demo đổi và khi quay lại tab.
 
+### Hạn và hệ quả
+
+- Hạn trả lời phiếu hỗ trợ có ba mức, luôn kèm chữ: "quá hạn" (`destructive`), "sắp quá hạn" khi còn dưới 1 giờ (`warning`), còn lại `muted`. Mốc 1 giờ chỉ là cách hiển thị.
+- Kết luận vụ việc hiện dòng "Khi lưu:" nói buổi học và tiền thay đổi thế nào (`outcomeEffect`), ngay trên nút lưu.
+
 ## 7. Tiếp cận
 
-- Vùng bấm tối thiểu 36px; icon thao tác có `aria-label`. Dưới 768px `Button` tự cao và rộng ít nhất 36px ở mọi cỡ; link chữ hoặc `summary` đứng riêng một dòng thêm `max-md:tap` (nới vùng bấm, không đổi hình).
+- Chuyển động dừng lại khi hệ điều hành đặt giảm chuyển động (quy tắc chung trong `globals.css`), không cần viết thêm cho từng chỗ.
+- Vùng bấm tối thiểu 36px; icon thao tác có `aria-label`. Dưới 768px hoặc trên màn cảm ứng `Button` tự cao và rộng ít nhất 36px ở mọi cỡ; link chữ hoặc `summary` đứng riêng một dòng thêm `max-md:tap` (nới vùng bấm, không đổi hình).
 - Khung cuộn ngang không có gì để focus bên trong (bảng số liệu, lưới chỉ xem) phải có `tabIndex={0}`, `role="region"` và `aria-label` để cuộn được bằng bàn phím.
 - Chữ thường đạt tương phản 4.5:1, viền control 3:1. Đổi màu nào thì đo lại.
 - Hình trang trí có `aria-hidden`. Popup và menu dùng Base UI (focus trap, Esc, trả focus về nút mở).
