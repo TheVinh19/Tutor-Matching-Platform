@@ -13,6 +13,7 @@ import { movedFrom, pendingChangeOf, weeksOf } from "./schedule";
 import { SessionActions } from "./session-actions";
 import { actionsOf, isDone, openAtFirst, todoOf, UNSETTLED, type Role } from "./session-state";
 import { changeText } from "./slot-change";
+import { SessionPlace } from "./session-place";
 
 type Filter = "ALL" | "AHEAD" | "TAUGHT" | "TODO";
 const FILTERS: [Filter, string][] = [["ALL", "Tất cả"], ["AHEAD", "Sắp tới"], ["TAUGHT", "Đã học"], ["TODO", "Cần xử lý"]];
@@ -105,7 +106,7 @@ export function WeeklySessions({ sessions, role, now, moves = [], changes = [], 
               </h3>
               <ul id={ids + w.monday} hidden={!isOpen} className="divide-y border-t">
                 {isOpen && w.sessions.map((s) => (
-                  <SessionRow key={s.id} session={s} role={role} now={now} was={from.get(s.id)} moves={moves} changes={changes} lit={lit === s.id} name={nameOf?.(s)} onChange={onChange} onChangeSlot={onChangeSlot} />
+                  <SessionRow key={s.id} session={s} role={role} now={now} was={from.get(s.id)} moves={moves} changes={changes} lit={lit === s.id} linked={focus?.id === s.id} name={nameOf?.(s)} onChange={onChange} onChangeSlot={onChangeSlot} />
                 ))}
               </ul>
             </section>
@@ -116,8 +117,8 @@ export function WeeklySessions({ sessions, role, now, moves = [], changes = [], 
   );
 }
 
-function SessionRow({ session: s, role, now, was, moves, changes, lit, name, onChange, onChangeSlot }: {
-  session: Session; role: Role; now: number; was?: string; moves: SessionMove[]; changes: SlotChange[]; lit: boolean; name?: string; onChange: () => void; onChangeSlot?: (s: Session) => void;
+function SessionRow({ session: s, role, now, was, moves, changes, lit, linked, name, onChange, onChangeSlot }: {
+  session: Session; role: Role; now: number; was?: string; moves: SessionMove[]; changes: SlotChange[]; lit: boolean; /** Opened from a notice, which sends people here for the address. */ linked: boolean; name?: string; onChange: () => void; onChangeSlot?: (s: Session) => void;
 }) {
   const waiting = UNSETTLED.includes(s.status);
   const todo = todoOf(s, role, now, "buổi này");
@@ -140,6 +141,7 @@ function SessionRow({ session: s, role, now, was, moves, changes, lit, name, onC
           {s.reportedMinutes !== null && s.reportedMinutes !== SESSION && <span className="text-muted-foreground">thực học {s.reportedMinutes} phút</span>}
           {s.lateMinutes && <span className="text-muted-foreground">muộn {s.lateMinutes} phút</span>}
         </div>
+        {linked && s.mode === "OFFLINE" && (s.status === "SCHEDULED" || s.status === "IN_PROGRESS") && <SessionPlace session={s} />}
         {was && !waiting && <p className="text-muted-foreground">Dời từ {dayText(was)}, {fmtClock(was)}</p>}
         {change && <p className="text-muted-foreground">Đề nghị {changeText(change)} chưa có hiệu lực</p>}
         {todo && <p className={todo.mine || todo.warn ? "text-warning" : "text-muted-foreground"}>{todo.text}{!todo.deadline && todo.after && `. ${todo.after}`}</p>}

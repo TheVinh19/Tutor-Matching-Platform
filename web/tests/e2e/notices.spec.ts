@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { call, container, dayIn, demo, mailTo, newTutor, newUser, pay, proposed, signIn, until, type User } from "./helpers";
+import { advance, call, container, dayIn, demo, HOME, mailTo, newTutor, newUser, pay, proposed, signIn, until, type User } from "./helpers";
 
 type Notice = { id: string; type: string; title: string };
 const inbox = async (user: User, type: string): Promise<Notice[]> => (await call<Notice[]>(user, "GET", "/notifications/me")).filter((n) => n.type === type);
@@ -39,4 +39,38 @@ test("nothing is lost while notification-service or the mail server is down", as
   await page.getByRole("button", { name: "Gửi lại: Học viên báo hủy buổi học" }).first().click();
   const report = await mailTo(tutor.login, "Học viên báo hủy buổi học");
   expect(report.Text).not.toMatch(/0912345678|Lý Thái Tổ/);
+});
+
+test("the reminder leads into the room, and the address stays out of notices and mail", async ({ page }) => {
+  test.setTimeout(240_000);
+  const [tutor, online, home] = [await newTutor("Gia sư nhắc lịch"), await newUser("LEARNER"), await newUser("LEARNER")];
+  const room = "https://meet.google.com/abc-defg-hij";
+  const day = await dayIn(3);
+  const lesson = async (learner: User, more: object, startTime: string) => {
+    const preferredSlots = [{ dayOfWeek: new Date(`${day}T00:00:00Z`).getUTCDay() || 7, startTime }];
+    const id = await proposed(learner, tutor, { preferredSlots, ...more }, day);
+    await pay(learner, id);
+    return (await call(learner, "GET", `/bookings/plans/${id}`)).sessions[0];
+  };
+  const first = await lesson(online, {}, "09:00");
+  const second = await lesson(home, { mode: "OFFLINE", place: HOME }, "14:00");
+  await call(tutor, "PUT", `/bookings/sessions/${first.id}/meet-link`, { meetLink: room });
+
+  const reminder = (user: User) => until("the reminder", async () => (await call<{ type: string; body: string }[]>(user, "GET", "/notifications/me")).find((n) => n.type === "SESSION_REMINDER"));
+  await advance(Date.parse(first.startAt) - 5 * 60_000);
+  expect((await reminder(online)).body).toContain("09:00");
+  await signIn(page, online.login);
+  await page.goto("/learner/notifications");
+  await expect(page.getByRole("link", { name: "Vào lớp học" }).first()).toHaveAttribute("href", room);
+  await expect(page.getByRole("link", { name: "Liên hệ hỗ trợ" }).first()).toHaveAttribute("href", new RegExp(`session=${first.id}`));
+
+  await advance(Date.parse(second.startAt) - 5 * 60_000);
+  const { body } = await reminder(home);
+  expect(body).toContain("Hoàn Kiếm");
+  expect(body + (await mailTo(home.login, "phút tới buổi học")).Text).not.toContain("Lý Thái Tổ");
+  await signIn(page, home.login);
+  await page.goto(`/learner/sessions/${second.id}`);
+  await expect(page.getByText(/12 Lý Thái Tổ/).first()).toBeVisible();
+  // Someone else's lesson is not theirs to read.
+  await call(online, "GET", `/bookings/sessions/${second.id}`, undefined, "FORBIDDEN");
 });

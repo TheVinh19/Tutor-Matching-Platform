@@ -106,7 +106,7 @@ export const dayIn = async (days: number) => new Date(await now() + days * 86_40
 /** A period the tutor has accepted, not paid yet. startDate: needed when a service is down, because the demo clock asks all of them. */
 export async function proposed(learner: User, tutor: User, more: object = {}, startDate?: string): Promise<string> {
   startDate ??= await dayIn(3);
-  const preferredSlots = [{ dayOfWeek: new Date(`${startDate}T00:00:00Z`).getUTCDay() || 7, startTime: "09:00" }];
+  const preferredSlots = "preferredSlots" in more ? more.preferredSlots : [{ dayOfWeek: new Date(`${startDate}T00:00:00Z`).getUTCDay() || 7, startTime: "09:00" }];
   const { plan: { id } } = await call(learner, "POST", "/bookings/plans", {
     tutorId: tutor.id, subjectCode: "TOAN", levelCode: "THPT", mode: "ONLINE", sessionsPerWeek: 1, startDate, weeks: 4, preferredSlots, ...more,
   });
