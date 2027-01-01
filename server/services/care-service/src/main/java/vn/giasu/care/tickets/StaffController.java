@@ -1,5 +1,6 @@
 package vn.giasu.care.tickets;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -100,7 +101,21 @@ class StaffController {
     @PreAuthorize("hasAnyRole('SUPPORT', 'ADMIN')")
     List<Line> list(@AuthenticationPrincipal Jwt jwt, @RequestParam(defaultValue = "ALL") View view, @RequestParam(required = false) TicketFlow.Status status,
                     @RequestParam(required = false) String category, @RequestParam(required = false) Priority priority, @RequestParam(required = false) UUID authorId,
-                    @RequestParam(required = false) String q, @RequestParam(required = false) Long before) {
+                    @RequestParam(required = false) Long before) {
+        return find(jwt, view, status, category, priority, authorId, null, before);
+    }
+
+    /** The same by a form, with q: what staff type is often a name or a phone, which must not be in a URL and so in a log. */
+    @PostMapping("/api/v1/care/support/tickets/search")
+    @PreAuthorize("hasAnyRole('SUPPORT', 'ADMIN')")
+    List<Line> search(@AuthenticationPrincipal Jwt jwt, @RequestParam(defaultValue = "ALL") View view, @RequestParam(required = false) TicketFlow.Status status,
+                      @RequestParam(required = false) String category, @RequestParam(required = false) Priority priority, @RequestParam(required = false) UUID authorId,
+                      @RequestParam(required = false) String q, @RequestParam(required = false) Long before, HttpServletRequest request) {
+        if (request.getQueryString() != null) throw new ApiException(HttpStatus.BAD_REQUEST, "SEARCH_IN_URL", "Gửi nội dung tìm kiếm trong form (POST), không đặt trên URL");
+        return find(jwt, view, status, category, priority, authorId, q, before);
+    }
+
+    private List<Line> find(Jwt jwt, View view, TicketFlow.Status status, String category, Priority priority, UUID authorId, String q, Long before) {
         return tickets.search(new Search(view.name(), Caller.of(jwt).id(), status == null ? null : status.name(), category, priority == null ? null : priority.name(),
                 authorId, q, before)).stream().map(Line::of).toList();
     }
