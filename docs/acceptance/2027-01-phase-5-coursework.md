@@ -41,6 +41,8 @@ Trạng thái: **Đạt** là đã chạy và thấy kết quả. **Chưa chạy
 |---|---|---|
 | Dừng AI giữa chừng trên trình duyệt | **Chưa chạy** | Bấm "Dừng" khi AI đang viết. Phần máy chủ đã có test |
 | Toàn luồng bài tập chỉ bằng bàn phím, và trên mạng chậm | **Chưa chạy** | Mới thử mất mạng |
+| AI tắt và hết lượt, xem từ trang mẫu giáo án | **Chưa chạy** | Admin tắt "Học liệu" hoặc đặt 0 lượt, mở mẫu: có lý do, vẫn soạn và lưu được |
+| Lọc hàng chờ chấm theo từng bài | **Chưa chạy** | Chưa làm. Có lọc theo lớp, môn, trạng thái, lần nộp, ngày nộp; trang của từng bài liệt kê bài nộp của bài đó |
 | Camera và ảnh chữ viết tay trên điện thoại thật | **Chờ người dùng** | Nộp ba trang chụp, xoay một trang, gia sư đọc được chữ |
 | Nhà cung cấp AI thật | **Chờ người dùng** | Mọi kết quả AI ở trên là giả lập |
 | RAM, ổ đĩa, kích thước sao lưu, sáu tệp 10 MB cùng lúc trên server | **Chờ người dùng** | Đo trước khi triển khai. Ổ trống phải đủ cho 3 GB tệp, WAL và một bản sao lưu |
