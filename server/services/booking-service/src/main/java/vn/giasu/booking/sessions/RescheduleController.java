@@ -37,6 +37,7 @@ import vn.giasu.booking.availability.FreeTime.Window;
 import vn.giasu.booking.makeup.Incidents;
 import vn.giasu.booking.plans.Plans;
 import vn.giasu.booking.plans.Plans.Session;
+import vn.giasu.booking.plans.Travels;
 import vn.giasu.booking.sessions.SessionController.ReasonRequest;
 import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
@@ -62,8 +63,10 @@ class RescheduleController {
     private final Plans plans;
     private final Notifier notifier;
     private final Incidents incidents;
+    private final Travels travels;
 
-    RescheduleController(JdbcClient jdbc, Plans plans, Notifier notifier, Incidents incidents) {
+    RescheduleController(JdbcClient jdbc, Plans plans, Notifier notifier, Incidents incidents, Travels travels) {
+        this.travels = travels;
         this.incidents = incidents;
         this.jdbc = jdbc;
         this.plans = plans;
@@ -102,7 +105,7 @@ class RescheduleController {
         try {
             jdbc.sql("""
                     UPDATE sessions SET status = 'SCHEDULED', start_at = ?, end_at = ?, block_until = ?, offer_from = NULL, offer_to = NULL,
-                        cancel_reason = NULL, cancelled_by = NULL, cancelled_at = NULL, cancel_deadline = NULL,
+                        started_at = NULL, late_minutes = NULL, cancel_reason = NULL, cancelled_by = NULL, cancelled_at = NULL, cancel_deadline = NULL,
                         reminded_60_at = NULL, reminded_30_at = NULL, updated_at = app_now() WHERE id = ?""")
                     .params(start, end, end.plus(Schedule.GAP), id).update();
         } catch (DataIntegrityViolationException | ConcurrencyFailureException e) {
@@ -113,8 +116,11 @@ class RescheduleController {
         jdbc.sql("DELETE FROM session_offer_windows WHERE session_id = ?").param(id).update();
         incidents.rescheduled(id, AppTime.now());
         UUID other = me.equals(s.learnerId()) ? s.tutorId() : s.learnerId();
+        // The learner picked the time without knowing where the tutor comes from; the tutor sees it before picking one.
+        boolean tight = me.equals(s.learnerId()) && travels.moved(s, start).stream().anyMatch(l -> l.verdict() == Travels.Verdict.TIGHT);
         notifier.send(other, "SESSION_RESCHEDULED", "Buổi học đã dời lịch",
-                "Buổi " + Schedule.text(s.startAt()) + " đã dời sang " + Schedule.text(start) + ".", "SESSION", id);
+                "Buổi " + Schedule.text(s.startAt()) + " đã dời sang " + Schedule.text(start) + "."
+                        + (tight ? " Ước tính thời gian di chuyển giữa hai buổi trong ngày hơi sát, hãy xem lại lịch." : ""), "SESSION", id);
         return plans.session(id, false);
     }
 

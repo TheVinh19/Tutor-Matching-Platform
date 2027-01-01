@@ -10,13 +10,12 @@ import { useStudyPlace } from "@/features/places/study-place";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import type { SavedAddress } from "@/types/api";
-import type { RequestFlow } from "./request-flow";
 
 /**
  * Where to study in person. Only a place the tutor travels to gets in. The first one is filled in: where the old period is, what was chosen while
  * searching, or the learner's usual address, whichever comes first with a street.
  */
-export function PlaceField({ tutorId, place, before, missing, choose }: { tutorId: string; place: Place | null; before?: Place | null; missing: boolean; choose: RequestFlow["choose"] }) {
+export function PlaceField({ tutorId, place, before, missing, choose, privacy = "Trước khi bạn thanh toán, gia sư chỉ thấy phường và khoảng cách. Địa chỉ đầy đủ hiện với gia sư sau khi chốt lịch." }: { tutorId: string; place: Place | null; before?: Place | null; missing: boolean; choose: (d: { place: Place | null }) => void; privacy?: string }) {
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const looked = useStudyPlace();
@@ -52,7 +51,7 @@ export function PlaceField({ tutorId, place, before, missing, choose }: { tutorI
         </div>
       ) : note ? <p role="status" className="text-warning wrap-anywhere">{note}</p> : <p className="text-muted-foreground">Chọn nơi bạn muốn gia sư tới dạy.</p>}
       <Button variant="outline" className="w-fit" onClick={() => setOpen(true)}>{place ? "Đổi địa điểm" : "Chọn địa điểm học"}</Button>
-      <p className="text-xs text-muted-foreground">Trước khi bạn thanh toán, gia sư chỉ thấy phường và khoảng cách. Địa chỉ đầy đủ hiện với gia sư sau khi chốt lịch.</p>
+      <p className="text-xs text-muted-foreground">{privacy}</p>
       <PlaceDialog title="Địa điểm học" open={open} onClose={() => setOpen(false)} need="address" saved start={place ?? looked} submit="Học tại đây"
         onPick={async (picked) => {
           const refused = await outOfReach(tutorId, picked);

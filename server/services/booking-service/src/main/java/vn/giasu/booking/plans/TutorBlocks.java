@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 import vn.giasu.booking.Notifier;
+import vn.giasu.booking.TutorClient;
 import vn.giasu.common.web.ApiException;
 
 /**
@@ -26,7 +27,7 @@ import vn.giasu.common.web.ApiException;
  */
 @RestController
 @PreAuthorize("hasRole('ADMIN')")
-class TutorBlocks {
+public class TutorBlocks {
     record Block(UUID id, String reason, UUID blockedBy, OffsetDateTime blockedAt, UUID liftedBy, OffsetDateTime liftedAt, String liftReason) {}
     record ReasonRequest(@NotBlank @Size(max = 1000) String reason) {}
 
@@ -71,5 +72,15 @@ class TutorBlocks {
 
     static boolean blocked(JdbcClient jdbc, UUID tutorId) {
         return jdbc.sql("SELECT count(*) FROM tutor_blocks WHERE tutor_id = ? AND lifted_at IS NULL").param(tutorId).query(Long.class).single() > 0;
+    }
+
+    /** P09: a tutor who lost a rank condition takes nobody new until the admin decides; confirmed periods go on. */
+    public static TutorClient.TutorProfile requireCanTakeNew(JdbcClient jdbc, TutorClient tutors, UUID tutorId) {
+        TutorClient.TutorProfile tutor = tutors.requireApproved(tutorId);
+        if (tutor.rankUnderReview()) {
+            throw new ApiException(HttpStatus.CONFLICT, "RANK_UNDER_REVIEW", "Gia sư đang chờ admin xét lại Hạng, tạm dừng nhận kế hoạch mới");
+        }
+        if (blocked(jdbc, tutorId)) throw new ApiException(HttpStatus.CONFLICT, "TUTOR_BLOCKED", "Gia sư đang tạm dừng nhận đơn mới");
+        return tutor;
     }
 }

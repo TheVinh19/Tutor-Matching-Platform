@@ -33,7 +33,9 @@ public final class Schedule {
     public static final int PENALTY_DAYS = 7;
     /** What the learner always has left after a penalty payment or a decided case. */
     public static final Duration LAST_CHANCE = Duration.ofHours(24);
-    /** The tutor may press "start" this early. */
+    /** Either side may say they are ready this early. */
+    public static final Duration READY_EARLY = Duration.ofMinutes(60);
+    /** The tutor may press "start" this early, and either side may say they are present. */
     public static final Duration START_EARLY = Duration.ofMinutes(15);
     /** Starting later than this after the planned start is recorded as late. */
     public static final Duration LATE_GRACE = Duration.ofMinutes(10);

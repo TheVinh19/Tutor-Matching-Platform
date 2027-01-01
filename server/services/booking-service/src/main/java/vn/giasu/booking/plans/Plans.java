@@ -113,8 +113,9 @@ public class Plans {
                 + " = ? AND result = 'RESCHEDULED' ORDER BY closed_at, created_at").param(id).query(Move.class).list();
     }
 
+    /** A lesson of a period; the hour of a trial is not one. */
     public Session session(UUID id, boolean forUpdate) {
-        return jdbc.sql(SESSION_SELECT + " WHERE id = ?" + (forUpdate ? " FOR UPDATE" : "")).param(id).query(Session.class).optional()
+        return jdbc.sql(SESSION_SELECT + " WHERE id = ? AND plan_id IS NOT NULL" + (forUpdate ? " FOR UPDATE" : "")).param(id).query(Session.class).optional()
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "SESSION_NOT_FOUND", "Không tìm thấy buổi học"));
     }
 

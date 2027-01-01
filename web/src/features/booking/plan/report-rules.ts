@@ -13,8 +13,8 @@ export function reportTimes(s: Pick<Session, "startAt" | "endAt" | "startedAt" |
   return { from: fmtClock(new Date(start).toISOString()), to: fmtClock(new Date(Math.max(start, end)).toISOString()) };
 }
 
-/** Whole minutes taught, and whether the tutor has to say why these are not the times the server saw. */
-export function notesNeeded(s: Pick<Session, "startedAt" | "completedAt">, from: string, to: string) {
+/** Whole minutes taught without the breaks, and whether the tutor has to say why these are not the times the server saw. */
+export function notesNeeded(s: Pick<Session, "startedAt" | "completedAt">, from: string, to: string, breakMinutes = 0) {
   const far = (said: string, seen: string | null) => !seen || Math.abs(Date.parse(said) - Date.parse(seen)) > CLOSE;
-  return { minutes: Math.floor((Date.parse(to) - Date.parse(from)) / MINUTE), time: far(from, s.startedAt) || far(to, s.completedAt) };
+  return { minutes: Math.floor((Date.parse(to) - Date.parse(from)) / MINUTE) - breakMinutes, time: far(from, s.startedAt) || far(to, s.completedAt) };
 }

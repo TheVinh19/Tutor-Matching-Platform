@@ -12,17 +12,20 @@ import { isoToday } from "@/lib/week";
 import type { PlaceChange, PlanDetail, StudyPlace } from "@/types/api";
 import { PlaceText } from "./session-place";
 import type { Role } from "./session-state";
+import { TravelNote, useTravel } from "./travel";
 
 /** MAP04: the learner's open request to study somewhere else, with what this side can do about it. */
 export function OpenPlaceChange({ change, place, role, onDone }: { change: PlaceChange; place?: StudyPlace; role: Role; onDone: () => void }) {
   const { pending, error, run } = useAction();
   const act = (path: string, body?: unknown) => run(async () => { await api(`/v1/bookings/place-changes/${change.id}/${path}`, { method: "POST", body }); onDone(); });
+  const travel = useTravel(role === "TUTOR" ? `/v1/bookings/plans/${change.planId}/travel` : null, "{}");
   return (
     <div className="grid gap-2 text-sm">
       <p className="font-medium">{role === "LEARNER" ? "Bạn" : "Học viên"} đề nghị đổi địa điểm học từ {fmtDate(change.effectiveFrom)}</p>
       {place && <PlaceText place={place} />}
       {role === "TUTOR" && place?.within === false && <p className="font-medium text-warning">Nơi này nằm ngoài phạm vi dạy bạn đã khai. Bạn vẫn có thể đồng ý.</p>}
       <p className="text-muted-foreground">Hạn trả lời: {fmtDateTime(change.expiresAt)}. Quá hạn thì học ở nơi cũ. Học phí không đổi.</p>
+      <TravelNote legs={travel} />
       <ErrorBox error={error} />
       <div className="flex flex-wrap gap-2">
         {role === "LEARNER" ? <Button size="sm" variant="outline" disabled={pending} onClick={() => act("cancel")}>Hủy đề nghị</Button> : (

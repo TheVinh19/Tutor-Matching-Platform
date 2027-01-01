@@ -12,8 +12,9 @@ class SecurityConfig {
         return ApiSecurity.stateless(http).authorizeHttpRequests(auth -> auth
                 .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                 .requestMatchers("/api/v1/bookings/internal/**").hasRole("SERVICE")
-                // Public: a tutor's weekly availability, shown on the public profile.
-                .requestMatchers(HttpMethod.GET, "/api/v1/bookings/availability/tutors/*", "/api/v1/bookings/availability/tutors/*/free").permitAll()
+                // Public: a tutor's weekly availability and whether they take trials, shown on the public profile.
+                .requestMatchers(HttpMethod.GET, "/api/v1/bookings/availability/tutors/*", "/api/v1/bookings/availability/tutors/*/free",
+                        "/api/v1/bookings/trials/tutors/*").permitAll()
                 .requestMatchers("/api/**").authenticated()
                 .anyRequest().denyAll()).build();
     }

@@ -204,7 +204,25 @@ export type Session = {
   /** Minutes taught by the tutor's last report. reportDue: a finished lesson still without one. refundMinutes: refunded by a decided case. */
   reportedMinutes: number | null; reportDue: boolean; refundMinutes: number | null;
 };
-export type LessonDraft = { content: string; actualStart: string; actualEnd: string; lengthNote: string | null; timeNote: string | null; editReason: string | null };
+/** What a side said for itself before or in a lesson. onBehalfOf: the child, when a parent holds the account. */
+export type AttendanceMark = { party: "LEARNER" | "TUTOR"; kind: "READY" | "PRESENT"; at: string; onBehalfOf: string | null };
+export type SessionContact = { party: "LEARNER" | "TUTOR"; channel: Channel; note: string; at: string };
+export type SessionRoom = { session: Session; marks: AttendanceMark[]; contacts: SessionContact[] };
+/** For a tutor: two of their lessons close to each other. UNKNOWN: one is online or has no place, so there is no needMinutes. sessionId: null for one not made yet. */
+export type TravelLeg = { sessionId: string | null; startAt: string; otherStart: string; verdict: "TIGHT" | "UNKNOWN"; gapMinutes: number; needMinutes: number | null };
+/** barredBy: why this learner cannot ask. */
+export type TrialOffer = { open: boolean; minutes: number; barredBy: "ALREADY_LEARNING" | "TRIAL_USED" | "TRIAL_LIMIT" | null };
+export type TrialStatus = "REQUESTED" | "ACCEPTED" | "DECLINED" | "CANCELLED" | "EXPIRED" | "DONE";
+/** address, meetLink: only while the two have to meet. student: for the tutor. */
+export type Trial = {
+  id: string; learnerId: string; tutorId: string; partnerName: string | null; partnerAvatarUrl: string | null;
+  student: { kind: "SELF" | "CHILD" | null; studentName: string | null; grade: number | null; goal: string | null } | null;
+  subjectCode: string; levelCode: string; mode: "ONLINE" | "OFFLINE"; startAt: string; endAt: string; note: string; status: TrialStatus; expiresAt: string;
+  ward: string | null; province: string | null; km: number | null; address: Place | null; meetLink: string | null; reason: string | null; cancelledBy: string | null;
+  learnerFeedback: string | null; tutorFeedback: string | null; choice: "CONTINUE" | "STOP" | null; createdAt: string;
+};
+/** breakMinutes: time lost in between, not taught. */
+export type LessonDraft = { content: string; actualStart: string; actualEnd: string; breakMinutes: number; lengthNote: string | null; timeNote: string | null; editReason: string | null };
 export type SessionReport = LessonDraft & { version: number; minutes: number; authorId: string; createdAt: string };
 /** Minutes missing in one lesson that the tutor offers to teach on top of a later one. Only the learner confirms them. */
 export type MinutePromise = {

@@ -1,6 +1,6 @@
 import type { Charge, CheckReason, MinutePromise, NoticeState, ChargeKind, ChargeStatus, DeliveryStatus, EvidenceKind, FundKind, FundStatus, LedgerState, OrderStatus, PayoutLineResult, PayoutStatus, PracticeMode, PracticeSession, ReceiptStatus, ReconcileKind, ReconcileSource, ReconcileStatus, RecoveryView, Refund, RefundReason, WaitingReceipt,
   AiCallStatus, AiFeature, AiMinorsRule, AiPrompt, AiProvider, AiTaskKind, AnswerPolicy, CaseInfo, CaseOutcome, Channel, DraftVersion, ExamKind, ExamState, ExpEntry, FraudFlag, FraudStatus, LearningReport, Language, Mode, PlanStatus, ProfileStatus, QuestionStatus, RankFlag, ReportSection, ReviewStatus, SessionStatus, Strike,
-  StrikeProposal, FaqStatus, LookupSection, TicketCategory, TicketPriority, TicketStatus, Topic, Trend,
+  StrikeProposal, FaqStatus, LookupSection, TicketCategory, TicketPriority, TicketStatus, Topic, Trend, TrialOffer, TrialStatus,
 } from "@/types/api";
 
 export type Tone = "default" | "secondary" | "outline" | "destructive" | "success" | "warning" | "info";
@@ -178,6 +178,14 @@ export const REVIEW_STATUS: Record<ReviewStatus, [string, Tone]> = {
   PENDING: ["Chờ duyệt", "warning"], APPROVED: ["Đã duyệt", "success"], REJECTED: ["Cần sửa", "destructive"],
 };
 export const EVIDENCE_LABEL: Record<EvidenceKind, string> = { DEGREE: "Bằng cấp / chứng chỉ", EXPERIENCE: "Kinh nghiệm dạy" };
+export const TRIAL_STATUS: Record<TrialStatus, [string, Tone]> = {
+  REQUESTED: ["Chờ gia sư trả lời", "warning"], ACCEPTED: ["Đã hẹn", "info"], DECLINED: ["Gia sư từ chối", "outline"], CANCELLED: ["Đã hủy", "outline"],
+  EXPIRED: ["Hết hạn trả lời", "outline"], DONE: ["Đã xong", "success"],
+};
+export const TRIAL_BARRED: Record<NonNullable<TrialOffer["barredBy"]>, string> = {
+  ALREADY_LEARNING: "Bạn đã học chính thức với gia sư này nên không cần học thử.", TRIAL_USED: "Bạn đã dùng lượt học thử với gia sư này.",
+  TRIAL_LIMIT: "Bạn đã dùng đủ 3 lượt học thử trong 30 ngày.",
+};
 export const PARTY_LABEL = { LEARNER: "Học sinh", TUTOR: "Gia sư" } as const;
 /** Periods that are over normally: contact stays visible, the learner may review within 14 days. */
 export const CLOSED_PLAN: PlanStatus[] = ["HOAN_TAT_NGHIA_VU", "KET_THUC_CO_HOAN_MOT_PHAN"];

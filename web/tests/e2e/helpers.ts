@@ -114,6 +114,12 @@ export async function proposed(learner: User, tutor: User, more: object = {}, st
   return id;
 }
 
+/** The learner accepts a lesson with the report they have read. */
+export async function confirmLesson(learner: User, id: string): Promise<void> {
+  const { reports } = await call(learner, "GET", `/bookings/sessions/${id}/report`);
+  await call(learner, "POST", `/bookings/sessions/${id}/confirm?reportVersion=${reports[0]?.version ?? 0}`);
+}
+
 /** Through the partner that only pretends to move money. */
 export async function pay(learner: User, planId: string): Promise<void> {
   const { payUrl } = await call(learner, "POST", `/payments/plans/${planId}/charges`, { provider: "PARTNER_MOCK" });

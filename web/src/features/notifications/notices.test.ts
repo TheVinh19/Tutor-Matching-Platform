@@ -106,6 +106,7 @@ test("a notice asks to pay or answer only while that is still open", () => {
   assert.equal(go("PAYMENT_REFUNDED", "PLAN", "on"), "Xem thanh toán /learner/plans/on/payment");
   assert.equal(go("SESSION_COMPLETED", "SESSION", "s"), "Xác nhận buổi học /learner/sessions/s !");
   assert.equal(go("SESSION_COMPLETED", "SESSION", "done"), "Xem buổi học /learner/sessions/done");
+  assert.equal(go("TRIAL_REQUESTED", "TRIAL", "x", "TUTOR"), "Xem buổi học thử /tutor/trials/x");
   assert.equal(go("PAYOUT_DONE", "INCOME", null, "TUTOR"), "Xem thu nhập /tutor/income");
   assert.equal(go("X", "INCOME", null), null);
   assert.equal(go("REVISION_REJECTED", "TUTOR_PROFILE", null, "TUTOR"), "Xem hồ sơ /tutor/profile");

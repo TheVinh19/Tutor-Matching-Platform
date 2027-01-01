@@ -1,5 +1,7 @@
 package vn.giasu.booking.reports;
 
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -32,16 +34,17 @@ public class Reports {
     /** Up to this far from the server's time the reported time needs no explanation. */
     static final Duration CLOSE = Duration.ofMinutes(10);
 
-    public record Report(int version, String content, OffsetDateTime actualStart, OffsetDateTime actualEnd, int minutes, String lengthNote, String timeNote,
+    public record Report(int version, String content, OffsetDateTime actualStart, OffsetDateTime actualEnd, int breakMinutes, int minutes, String lengthNote, String timeNote,
                          String editReason, UUID authorId, OffsetDateTime createdAt) {
         /** Only the wording changed: nobody has to look again. */
         boolean sameTimes(Report o) {
-            return actualStart.isEqual(o.actualStart) && actualEnd.isEqual(o.actualEnd) && Objects.equals(lengthNote, o.lengthNote)
+            return actualStart.isEqual(o.actualStart) && actualEnd.isEqual(o.actualEnd) && breakMinutes == o.breakMinutes && Objects.equals(lengthNote, o.lengthNote)
                     && Objects.equals(timeNote, o.timeNote);
         }
     }
+    /** breakMinutes: lost in between, when the line dropped or they paused; empty for none. */
     public record Draft(@NotBlank @Size(max = 2000) String content, @NotNull OffsetDateTime actualStart, @NotNull OffsetDateTime actualEnd,
-                        @Size(max = 500) String lengthNote, @Size(max = 500) String timeNote, @Size(max = 500) String editReason) {}
+                        @Min(0) @Max(240) Integer breakMinutes, @Size(max = 500) String lengthNote, @Size(max = 500) String timeNote, @Size(max = 500) String editReason) {}
     public record Promise(UUID id, UUID fromSession, OffsetDateTime fromStart, UUID toSession, OffsetDateTime toStart, int minutes, String note, String status,
                           OffsetDateTime proposedAt, OffsetDateTime answeredAt, String answerNote, Integer doneMinutes, OffsetDateTime doneAt) {}
 
@@ -58,7 +61,7 @@ public class Reports {
     @Transactional(propagation = Propagation.SUPPORTS)
     public List<Report> of(UUID session) {
         return jdbc.sql("""
-                SELECT version, content, actual_start, actual_end, minutes, length_note, time_note, edit_reason, author_id, created_at
+                SELECT version, content, actual_start, actual_end, break_minutes, minutes, length_note, time_note, edit_reason, author_id, created_at
                 FROM session_reports WHERE session_id = ? ORDER BY version DESC""").param(session).query(Report.class).list();
     }
 
@@ -68,8 +71,11 @@ public class Reports {
         String length = text(d.lengthNote());
         String time = text(d.timeNote());
         String reason = before.isEmpty() ? null : text(d.editReason());
-        int minutes = (int) Duration.between(d.actualStart(), d.actualEnd()).toMinutes();
-        if (minutes < 1) throw bad("REPORT_TIMES_INVALID", "Giờ kết thúc phải sau giờ bắt đầu");
+        int pause = d.breakMinutes() == null ? 0 : d.breakMinutes();
+        int whole = (int) Duration.between(d.actualStart(), d.actualEnd()).toMinutes();
+        if (whole < 1) throw bad("REPORT_TIMES_INVALID", "Giờ kết thúc phải sau giờ bắt đầu");
+        int minutes = whole - pause;
+        if (minutes < 1) throw bad("REPORT_TIMES_INVALID", "Thời gian gián đoạn phải ngắn hơn buổi học");
         if (d.actualEnd().isAfter(AppTime.now())) throw bad("REPORT_TIMES_INVALID", "Giờ kết thúc chưa tới");
         if (!day(d.actualStart()).equals(day(s.startAt()))) throw bad("REPORT_TIMES_INVALID", "Giờ bắt đầu phải trong ngày của buổi học");
         if (minutes < FULL && length == null && s.earlyEndNote() == null) {
@@ -92,9 +98,9 @@ public class Reports {
             throw new ApiException(HttpStatus.CONFLICT, "MINUTES_CONFIRMED", "Học viên đã xác nhận số phút bù theo giờ cũ nên không sửa giờ như vậy được");
         }
         jdbc.sql("""
-                INSERT INTO session_reports (session_id, version, content, actual_start, actual_end, length_note, time_note, edit_reason, author_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""")
-                .params(s.id(), before.size() + 1, d.content().strip(), d.actualStart(), d.actualEnd(), length, time, reason, author).update();
+                INSERT INTO session_reports (session_id, version, content, actual_start, actual_end, break_minutes, length_note, time_note, edit_reason, author_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
+                .params(s.id(), before.size() + 1, d.content().strip(), d.actualStart(), d.actualEnd(), pause, length, time, reason, author).update();
         // A promise of more minutes than are missing now makes no sense; the tutor makes a new one.
         jdbc.sql("UPDATE minute_promises SET status = 'WITHDRAWN' WHERE from_session = ? AND status IN ('PROPOSED', 'AGREED') AND minutes > ?")
                 .params(s.id(), missing(s.id())).update();

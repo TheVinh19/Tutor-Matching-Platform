@@ -115,7 +115,7 @@ class SlotChangeController {
         if (!r.effectiveFrom().isAfter(Schedule.today())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DATE_RANGE", "Ngày áp dụng phải từ ngày mai");
         }
-        List<Session> affected = affected(id, r.fromDay(), r.fromTime(), r.effectiveFrom());
+        List<Session> affected = affected(plans, id, r.fromDay(), r.fromTime(), r.effectiveFrom());
         String toMode = r.toMode() == null || affected.stream().allMatch(s -> r.toMode().name().equals(s.mode())) ? null : r.toMode().name();
         if (toMode == null && r.fromDay().equals(r.toDay()) && r.fromTime().equals(r.toTime())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "SAME_SLOT", "Ca mới trùng ca cũ");
@@ -176,7 +176,7 @@ class SlotChangeController {
             throw new ApiException(HttpStatus.CONFLICT, "PLACE_REQUIRED", "Đề nghị này chưa có địa điểm học, hãy từ chối và gửi đề nghị mới");
         }
         List<Item> items = c.toMode() != null ? changes.items(id)
-                : moves(affected(plan.id(), c.fromDay(), c.fromTime(), c.effectiveFrom()), c.toDay(), c.toTime());
+                : moves(affected(plans, plan.id(), c.fromDay(), c.fromTime(), c.effectiveFrom()), c.toDay(), c.toTime());
         if (!changes.intact(items)) {
             throw new ApiException(HttpStatus.CONFLICT, "SCHEDULE_CHANGED", "Lịch học đã thay đổi từ lúc gửi đề nghị, hãy từ chối và gửi đề nghị mới");
         }
@@ -231,7 +231,7 @@ class SlotChangeController {
     }
 
     /** Scheduled sessions of the old weekly slot from the date on, in start order. */
-    private List<Session> affected(UUID planId, int fromDay, LocalTime fromTime, LocalDate effectiveFrom) {
+    static List<Session> affected(Plans plans, UUID planId, int fromDay, LocalTime fromTime, LocalDate effectiveFrom) {
         return plans.sessionsOf(planId).stream().filter(s -> {
             LocalDateTime local = s.startAt().atZoneSameInstant(Schedule.ZONE).toLocalDateTime();
             return "SCHEDULED".equals(s.status()) && local.getDayOfWeek().getValue() == fromDay && local.toLocalTime().equals(fromTime)
@@ -240,7 +240,7 @@ class SlotChangeController {
     }
 
     /** The new date is the target weekday of the same Monday-Sunday week. The price stays (amount 0). */
-    private static List<Item> moves(List<Session> affected, int toDay, LocalTime toTime) {
+    static List<Item> moves(List<Session> affected, int toDay, LocalTime toTime) {
         if (affected.isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "NO_SESSIONS", "Không có buổi nào của ca này từ ngày áp dụng");
         }

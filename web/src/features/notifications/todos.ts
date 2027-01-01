@@ -99,6 +99,7 @@ export function linkOf(n: Notice, role: Role, now: number, live: Live | null): (
       const act = !!s && s.status !== "SCHEDULED" && !!todoOf(s, role, now)?.mine;
       return { href: `${base}/sessions/${id}`, label: act ? sessionLabel(s, role) : "Xem buổi học", act };
     }
+    case "TRIAL": return see(`${base}/trials/${id}`, "Xem buổi học thử");
     case "EXAM": return see(`${base}/exams/${id}`, "Xem bài kiểm tra");
     case "PROGRESS": return see(`${base}/plans/${id}/progress`, "Xem báo cáo");
     case "TICKET": return see(`${base}/support/${id}`, "Xem hội thoại");

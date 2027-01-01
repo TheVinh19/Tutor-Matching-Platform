@@ -5,7 +5,7 @@ import { ErrorBox, Skeleton, StatusBadge } from "@/components/common";
 import { MODE_LABEL, SESSION_STATUS } from "@/config/labels";
 import { CourseCard } from "@/features/booking/course-card";
 import type { Course } from "@/features/booking/courses";
-import { SessionActions } from "@/features/booking/plan/session-actions";
+import { SessionActions, sessionPath } from "@/features/booking/plan/session-actions";
 import type { Role } from "@/features/booking/plan/session-state";
 import { TodoList } from "@/features/notifications/todo-list";
 import type { LiveTodo } from "@/features/notifications/todos";
@@ -50,7 +50,7 @@ export function Today({ sessions, role, now, moves, changes, nameOf, base, empty
                   <span className="text-base font-semibold text-heading tabular-nums">{fmtClock(s.startAt)} – {fmtClock(s.endAt)}</span>
                   {s.status !== "SCHEDULED" && <StatusBadge value={SESSION_STATUS[s.status]} />}
                 </p>
-                <p className="wrap-anywhere">{nameOf(s)} <span className="text-muted-foreground">· {MODE_LABEL[s.mode]}</span></p>
+                <p className="wrap-anywhere"><Link href={sessionPath(s.id, role)} className="max-md:tap font-medium text-primary hover:underline">{nameOf(s) || "Mở buổi học"}</Link> <span className="text-muted-foreground">· {MODE_LABEL[s.mode]}</span></p>
               </div>
               <SessionActions session={s} role={role} now={now} moves={moves} changes={changes} onChange={onChange} />
             </li>

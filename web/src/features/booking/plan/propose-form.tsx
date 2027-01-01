@@ -9,6 +9,7 @@ import { addDays, block, clashes, countSessions, GAP, inside, isoToday, norm, SE
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtDate } from "@/lib/api";
 import type { PlanDetail, WeekWindow } from "@/types/api";
+import { TravelNote, useTravel } from "./travel";
 
 /**
  * Tutor ticks the weekly cells to teach. Grid-flow plans: exactly sessionsPerWeek of the learner's cells, period fixed by the learner.
@@ -39,6 +40,8 @@ export function ProposeForm({ detail, onDone }: { detail: PlanDetail; onDone: ()
     return valid.some((p) => clashes(p, b, GAP)) ? null : b;
   };
   const ready = need !== null ? valid.length === need : valid.length > 0;
+  const travel = useTravel(ready ? `/v1/bookings/plans/${plan.id}/travel` : null,
+    JSON.stringify(need !== null ? {} : { startDate, slots: valid.map((p) => ({ dayOfWeek: p.dayOfWeek, startTime: p.startTime })) }));
   const from = startDate > isoToday() ? startDate : isoToday();
   const shortest = addDays(from, 27); // answered late: the server keeps the end date, but never under 28 days
   const endDate = need !== null && plan.endDate ? (plan.endDate > shortest ? plan.endDate : shortest) : addDays(startDate, weeks * 7 - 1);
@@ -78,6 +81,7 @@ export function ProposeForm({ detail, onDone }: { detail: PlanDetail; onDone: ()
               <Input id="p-link" type="url" pattern="https://.*" placeholder="https://meet.google.com/..." value={meetLink} onChange={(e) => setMeetLink(e.target.value)} />
             </div>
           )}
+          <TravelNote legs={travel} />
           <ErrorBox error={error} />
           <Button type="submit" disabled={!ready || pending}>{pending ? "Đang gửi…" : "Gửi kế hoạch cho học sinh"}</Button>
           <p className="text-xs text-muted-foreground">Các buổi được giữ tối đa 24 giờ chờ học sinh xác nhận.</p>

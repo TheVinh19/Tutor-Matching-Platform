@@ -1,5 +1,6 @@
-import { SessionLink } from "@/features/booking/plan/session-link";
+import { LessonPage } from "@/features/booking/plan/lesson-page";
 
 export default async function Page({ params }: { params: Promise<{ id: string }> }) {
-  return <SessionLink id={(await params).id} base="/tutor" />;
+  const { id } = await params;
+  return <LessonPage key={id} id={id} role="TUTOR" />;
 }

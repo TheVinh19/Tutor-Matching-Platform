@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { advance, call, demo, newTutor, newUser, pay, proposed, signIn, until } from "./helpers";
+import { advance, call, confirmLesson, demo, newTutor, newUser, pay, proposed, signIn, until } from "./helpers";
 
 const MINUTE = 60_000;
 
@@ -31,7 +31,8 @@ test("a short lesson is made up later, or refunded for the minutes that are miss
   await expect(dialog).toBeHidden();
 
   // The tutor offers to make up for it, the learner agrees.
-  const open = async (id: string) => {
+  const open = async (id: string, role = "learner") => {
+    await page.goto(`/${role}/plans/${plan}?session=${id}`);
     const row = page.locator(`#buoi-${id}`);
     // The page scrolls to the lesson and focuses it right after it loads, which closes a menu opened that early.
     await expect(async () => {
@@ -39,27 +40,25 @@ test("a short lesson is made up later, or refunded for the minutes that are miss
       await page.getByRole("menuitem", { name: "Báo cáo buổi học" }).click({ timeout: 2_000 });
     }).toPass();
   };
-  await open(first.id);
+  await open(first.id, "tutor");
   await dialog.getByRole("button", { name: "Hẹn dạy bù" }).click();
   await expect(dialog.getByText("Chờ học viên trả lời")).toBeVisible();
   await signIn(page, learner.login);
-  await page.goto(`/learner/sessions/${first.id}`);
   await open(first.id);
   await dialog.getByRole("button", { name: "Đồng ý", exact: true }).click();
   await expect(dialog.getByText("Đã hẹn")).toBeVisible();
-  await call(learner, "POST", `/bookings/sessions/${first.id}/confirm`);
+  await confirmLesson(learner, first.id);
 
   // 150 minutes: the learner confirms the 30.
   const second = await start(1);
   const end = Date.parse(second.startAt) + 150 * MINUTE;
   await advance(end + 1000);
   await call(tutor, "POST", `/bookings/sessions/${second.id}/complete`, { report: { content: "Ôn và bù 30 phút", actualStart: second.startAt, actualEnd: new Date(end).toISOString() } });
-  await page.goto(`/learner/sessions/${first.id}`);
   await open(first.id);
   await dialog.getByRole("button", { name: "Xác nhận đã được bù" }).click();
   await expect(dialog.getByText("Đã bù")).toBeVisible();
   await expect(dialog.getByText("Còn thiếu")).toHaveCount(0);
-  await call(learner, "POST", `/bookings/sessions/${second.id}/confirm`);
+  await confirmLesson(learner, second.id);
 
   // 90 minutes again and nothing arranged: the learner asks, the admin refunds 30 of 120.
   const third = await start(2);
@@ -67,7 +66,6 @@ test("a short lesson is made up later, or refunded for the minutes that are miss
   await call(tutor, "POST", `/bookings/sessions/${third.id}/complete`, {
     earlyEndBy: "TUTOR", earlyEndNote: "Gia sư bận việc", report: { content: "Chữa đề", actualStart: third.startAt, actualEnd: new Date(Date.parse(third.startAt) + 90 * MINUTE).toISOString() },
   });
-  await page.goto(`/learner/sessions/${third.id}`);
   await open(third.id);
   await dialog.getByRole("button", { name: "Yêu cầu kiểm tra" }).click();
   await dialog.getByRole("textbox").fill("Gia sư nghỉ sớm 30 phút, không hẹn bù");
@@ -87,7 +85,7 @@ test("a short lesson is made up later, or refunded for the minutes that are miss
   expect(refund.amount).toBe((await lesson(2)).price * 30 / 120);
 
   await signIn(page, learner.login);
-  await page.goto(`/learner/sessions/${third.id}`);
+  await page.goto(`/learner/plans/${plan}?session=${third.id}`);
   await expect(page.locator(`#buoi-${third.id}`).getByText("Đã học, hoàn một phần")).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await open(third.id);

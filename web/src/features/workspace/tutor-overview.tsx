@@ -12,6 +12,7 @@ import { useLoad } from "@/hooks/use-load";
 import { fmtClock, fmtDate, fmtMoney } from "@/lib/api";
 import { dayText, longDayText } from "@/lib/week";
 import type { Income, ProfileStatus, Session, SessionMove, TutorProfile } from "@/types/api";
+import { OpenTrials } from "@/features/trials/trial-list";
 import { Courses, Today, Todos, Waiting } from "./overview-parts";
 import { sessionsToday } from "./today";
 
@@ -56,6 +57,7 @@ export function TutorOverview() {
                 </div>
               </>
             )}
+            <OpenTrials role="TUTOR" />
             <Todos todos={todos ?? []} now={now} base="/tutor" className="max-lg:order-first" />
             <Courses courses={courses} role="TUTOR" now={now} base="/tutor" />
           </>

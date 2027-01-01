@@ -151,7 +151,7 @@ class PlanController {
             throw new ApiException(HttpStatus.CONFLICT, "LEARNER_RESTRICTED", "Tài khoản bị tạm khóa đặt đơn mới đến "
                     + Schedule.text(blocked) + " (3 vi phạm trong 90 ngày)");
         }
-        TutorClient.TutorProfile tutor = requireCanTakeNew(r.tutorId());
+        TutorClient.TutorProfile tutor = TutorBlocks.requireCanTakeNew(jdbc, tutors, r.tutorId());
         if (!tutor.subjects().contains(new TutorClient.SubjectLevel(r.subjectCode(), r.levelCode()))) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "SUBJECT_NOT_OFFERED", "Gia sư chưa được duyệt dạy môn/cấp học này");
         }
@@ -233,7 +233,7 @@ class PlanController {
         if ("OFFLINE".equals(plan.mode()) && plan.placeId() == null) { // sent before places were kept
             throw new ApiException(HttpStatus.CONFLICT, "PLACE_REQUIRED", "Yêu cầu này chưa có địa điểm học. Hãy từ chối để học sinh gửi lại kèm địa điểm");
         }
-        int rank = requireCanTakeNew(plan.tutorId()).rank(); // P15: the plan is priced at the rank it was proposed with
+        int rank = TutorBlocks.requireCanTakeNew(jdbc, tutors, plan.tutorId()).rank(); // P15: the plan is priced at the rank it was proposed with
 
         boolean grid = plan.sessionsPerWeek() != null;
         if (grid) {
@@ -248,13 +248,9 @@ class PlanController {
         }
         LocalDate start = r.startDate() != null ? r.startDate() : plan.startDate();
         if (start == null) throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DATE_RANGE", "Cần ngày bắt đầu");
-        LocalDate end = r.endDate() != null ? r.endDate()
-                : r.startDate() == null && plan.endDate() != null ? plan.endDate() : start.plusWeeks(Schedule.DEFAULT_WEEKS).minusDays(1);
-        if (grid && r.startDate() == null && start.isBefore(Schedule.today())) { // tutor answered late: keep the end date, as long as 28 days are left
-            start = Schedule.today();
-            LocalDate shortest = start.plusWeeks(Schedule.MIN_WEEKS).minusDays(1);
-            if (end.isBefore(shortest)) end = shortest;
-        }
+        Period period = period(plan, r.startDate(), r.endDate());
+        start = period.start();
+        LocalDate end = period.end();
         if (end.isBefore(start.plusWeeks(Schedule.MIN_WEEKS).minusDays(1))) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DATE_RANGE", "Kỳ học cần ít nhất 4 tuần (28 ngày)");
         }
@@ -266,7 +262,7 @@ class PlanController {
         checkInsideAvailability(jdbc, plan.tutorId(), plan.mode(), r.slots(), start, end);
 
         OffsetDateTime now = AppTime.now();
-        List<OffsetDateTime[]> generated = grid ? gridSessions(r.slots(), start, end, now) : generate(r.slots(), start, end);
+        List<OffsetDateTime[]> generated = sessionsOf(plan, r.slots(), period, now);
         if (generated.isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "NO_SESSIONS", "Khoảng ngày không có buổi nào khớp các thứ đã chọn");
         }
@@ -337,16 +333,6 @@ class PlanController {
         return new Eligibility(plan.id(), plan.learnerId(), plan.tutorId(), plan.status(), plan.closedAt(), plan.reviewsOpen());
     }
 
-    /** P09: a tutor who lost a rank condition sends no new plans until the admin decides; confirmed periods go on. */
-    private TutorClient.TutorProfile requireCanTakeNew(UUID tutorId) {
-        TutorClient.TutorProfile tutor = tutors.requireApproved(tutorId);
-        if (tutor.rankUnderReview()) {
-            throw new ApiException(HttpStatus.CONFLICT, "RANK_UNDER_REVIEW", "Gia sư đang chờ admin xét lại Hạng, tạm dừng nhận kế hoạch mới");
-        }
-        if (TutorBlocks.blocked(jdbc, tutorId)) throw new ApiException(HttpStatus.CONFLICT, "TUTOR_BLOCKED", "Gia sư đang tạm dừng nhận đơn mới");
-        return tutor;
-    }
-
     private static boolean isTutor(Jwt jwt) { return "TUTOR".equals(jwt.getClaimAsString("role")); }
 
     /** Two periods of one course never overlap. */
@@ -410,7 +396,27 @@ class PlanController {
         return sessions;
     }
 
-    /** The sessions a grid plan would hold. The learner picks the start date days ahead: those now too close to confirm are left out. */
+    record Period(LocalDate start, LocalDate end) {}
+
+    /** The dates a proposal sent now would have. startDate, endDate: what the tutor chose, null for the learner's. One of them has to give a start. */
+    static Period period(Plan plan, LocalDate startDate, LocalDate endDate) {
+        LocalDate start = startDate != null ? startDate : plan.startDate();
+        LocalDate end = endDate != null ? endDate
+                : startDate == null && plan.endDate() != null ? plan.endDate() : start.plusWeeks(Schedule.DEFAULT_WEEKS).minusDays(1);
+        if (plan.sessionsPerWeek() != null && startDate == null && start.isBefore(Schedule.today())) { // tutor answered late: keep the end date, as long as 28 days are left
+            start = Schedule.today();
+            LocalDate shortest = start.plusWeeks(Schedule.MIN_WEEKS).minusDays(1);
+            if (end.isBefore(shortest)) end = shortest;
+        }
+        return new Period(start, end);
+    }
+
+    /** The sessions a plan would hold. */
+    static List<OffsetDateTime[]> sessionsOf(Plan plan, List<WeeklySlot> slots, Period period, OffsetDateTime now) {
+        return plan.sessionsPerWeek() != null ? gridSessions(slots, period.start(), period.end(), now) : generate(slots, period.start(), period.end());
+    }
+
+    /** The learner picks the start date days ahead: those now too close to confirm are left out. */
     private static List<OffsetDateTime[]> gridSessions(List<WeeklySlot> slots, LocalDate start, LocalDate end, OffsetDateTime now) {
         List<OffsetDateTime[]> sessions = generate(slots, start, end);
         sessions.removeIf(s -> !now.isBefore(s[0].minus(Schedule.CUTOFF_BEFORE_FIRST)));

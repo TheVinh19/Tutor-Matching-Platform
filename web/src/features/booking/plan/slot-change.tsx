@@ -16,6 +16,7 @@ import { cellOf } from "@/lib/week";
 import type { Plan, PlanDetail, Session, SlotChange, WeekWindow } from "@/types/api";
 import { weeklySlots } from "./schedule";
 import type { Role } from "./session-state";
+import { TravelNote, useTravel } from "./travel";
 
 export const slotLabel = (day: number, time: string) => `${DAY_LABEL[day]} ${fmtTime(time)}`;
 /** "Thứ 4 11:00 → Thứ 5 14:00, học trực tiếp" */
@@ -46,6 +47,7 @@ export function OpenSlotChange({ change, plan, role, onDone }: { change: SlotCha
   const mine = askedByMe(change, plan, role);
   const price = priceText(change.amount);
   const [agreeing, setAgreeing] = useState(false);
+  const travel = useTravel(role === "TUTOR" && !mine && change.status === "PENDING" ? `/v1/bookings/plans/${plan.id}/travel` : null, "{}");
   const facts = (
     <ChangeFacts from={slotLabel(change.fromDay, change.fromTime)} to={`${slotLabel(change.toDay, change.toTime)}${change.toMode ? `, học ${MODE_LABEL[change.toMode].toLowerCase()}` : ""}`}
       since={fmtDate(change.effectiveFrom)} fee={price ? price[0].toUpperCase() + price.slice(1) : "Không đổi"} />
@@ -72,6 +74,7 @@ export function OpenSlotChange({ change, plan, role, onDone }: { change: SlotCha
       </p>
       {facts}
       <p className="text-muted-foreground">Hạn trả lời: {fmtDateTime(change.expiresAt)}. Quá hạn giữ lịch cũ.</p>
+      <TravelNote legs={travel} />
       <ErrorBox error={error} />
       <div className="flex flex-wrap gap-2">
         {mine ? <Button size="sm" variant="outline" disabled={pending} onClick={() => act("cancel")}>Hủy đề nghị</Button> : (
@@ -86,6 +89,7 @@ export function OpenSlotChange({ change, plan, role, onDone }: { change: SlotCha
           {facts}
           <p>{change.amount > 0 ? "Lịch cũ giữ nguyên cho tới khi học viên đóng phần chênh. Sau đó, mọi buổi còn lại của ca này từ ngày áp dụng chuyển sang lịch mới."
             : "Mọi buổi còn lại của ca này từ ngày áp dụng chuyển sang lịch mới ngay."}</p>
+          <TravelNote legs={travel} />
           <ErrorBox error={error} />
           <div className="flex flex-wrap gap-2">
             <Button disabled={pending} onClick={async () => { if (await act("accept")) setAgreeing(false); }}>{pending ? "Đang gửi…" : "Đồng ý đổi"}</Button>
@@ -124,6 +128,9 @@ export function SlotChangeForm({ detail, role, session, onDone, onClose }: { det
   const weeks = plan.endDate ? Math.max(1, Math.ceil((new Date(plan.endDate).getTime() - new Date(effectiveFrom).getTime()) / (7 * 86_400_000)) + 1) : 4;
   const { data } = useLoad<WeekWindow[]>(effectiveFrom ? `/v1/bookings/availability/tutors/${plan.tutorId}/free?fromDate=${effectiveFrom}&weeks=${weeks}&mode=${toMode}` : null);
   const free = data?.map(norm) ?? [];
+  const goal = target && free.some((z) => inside(z, target)) ? target : toMode !== nowMode ? current[from] : null;
+  const travel = useTravel(role === "TUTOR" && goal && current[from] && effectiveFrom ? `/v1/bookings/plans/${plan.id}/travel` : null,
+    JSON.stringify({ change: goal && { fromDay: current[from]?.dayOfWeek, fromTime: current[from]?.startTime, toDay: goal.dayOfWeek, toTime: goal.startTime, effectiveFrom, toMode: toMode === nowMode ? null : toMode } }));
   if (!current.length) return <p className="text-sm text-muted-foreground">Không còn buổi nào có thể đổi giờ.</p>;
   const old = current[Math.min(from, current.length - 1)];
   const place = (day: number, minute: number) => {
@@ -214,6 +221,7 @@ export function SlotChangeForm({ detail, role, session, onDone, onClose }: { det
           </div>
         </div>
       )}
+      <TravelNote legs={travel} />
       <ErrorBox error={error} />
       <div className="flex gap-2">
         <Button type="submit" disabled={(!valid && !modeOnly) || stuck || pending || quoted !== null}>Gửi đề nghị</Button>

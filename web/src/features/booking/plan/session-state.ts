@@ -6,9 +6,11 @@ import type { Session, SessionStatus } from "@/types/api";
 
 export type Role = "LEARNER" | "TUTOR";
 const MINUTE = 60_000;
-const at = (iso: string) => new Date(iso).getTime();
+export const at = (iso: string) => new Date(iso).getTime();
 /** The classroom opens and the tutor can start this long before the planned time (START_EARLY of booking-service). */
-const EARLY = 15 * MINUTE;
+export const EARLY = 15 * MINUTE;
+/** Each side can say it is ready this long before (READY_EARLY). */
+export const READY = 60 * MINUTE;
 
 /** Over without a lesson, by the same list booking-service closes a period with (Plans.DONE). */
 const CALLED_OFF: SessionStatus[] = ["CANCELLED", "FAILED_TUTOR", "RELEASED"];
@@ -67,12 +69,19 @@ export type Todo = { text: string; mine: boolean; deadline: string | null; after
 /** The deadline counts from the moment the notice is delivered; until then there is none. */
 const NOT_YET = "Hạn 24 giờ bắt đầu khi thông báo được gửi tới bạn.";
 
+/** Nobody saw it begin, so silence does not accept it. */
+export const NOT_STARTED = "Buổi không có giờ bắt đầu nên không tự xác nhận, quá hạn Lumi sẽ kiểm tra.";
+
 /** which: how to call the session; a place that shows its date already says "buổi này". */
+/** What happens to a taught lesson the learner says nothing about (HoldJobs.autoConfirm of booking-service). */
+export const unanswered = (s: Pick<Session, "reportDue" | "startedAt">) =>
+  s.reportDue ? "Gia sư chưa nộp báo cáo nên buổi không tự xác nhận." : s.startedAt ? "Quá hạn sẽ tự xác nhận." : NOT_STARTED;
+
 export function todoOf(s: Session, role: Role, now: number, which = `buổi ${dayText(s.startAt)}`): Todo | null {
   const learner = role === "LEARNER";
   switch (s.status) {
     case "COMPLETED_PENDING_CONFIRM":
-      return learner ? { text: `Xác nhận ${which} đã học`, mine: true, deadline: s.confirmDeadline, after: s.reportDue ? "Gia sư chưa nộp báo cáo nên buổi không tự xác nhận." : s.confirmDeadline ? "Quá hạn sẽ tự xác nhận." : NOT_YET }
+      return learner ? { text: `Xác nhận ${which} đã học`, mine: true, deadline: s.confirmDeadline, after: s.confirmDeadline || s.reportDue ? unanswered(s) : NOT_YET }
         : s.reportDue ? { text: `Nộp báo cáo ${which}`, mine: true, deadline: null, after: "Chưa có báo cáo thì buổi không được tự nghiệm thu." } : null;
     case "LEARNER_ABSENT_PENDING":
       return learner ? { text: `Gia sư báo bạn vắng ${which}`, mine: true, deadline: s.absentDeadline, after: s.absentDeadline ? "Quá hạn coi như đồng ý." : NOT_YET }
@@ -100,7 +109,7 @@ export function todoOf(s: Session, role: Role, now: number, which = `buổi ${da
     case "SCHEDULED":
       if (now < at(s.endAt)) return null;
       return learner ? { text: `Gia sư chưa bắt đầu ${which} dù đã hết giờ`, mine: true, deadline: null, after: "Báo cho Lumi nếu buổi học không diễn ra." }
-        : { text: `Đã quá giờ ${which}, bạn không thể bắt đầu buổi học nữa`, mine: false, deadline: null, after: "Buổi học đã diễn ra mà bạn quên bấm bắt đầu? Hãy liên hệ hỗ trợ.", warn: true };
+        : { text: `Đã quá giờ ${which}, bạn không thể bắt đầu buổi học nữa`, mine: false, deadline: null, after: "Buổi học đã diễn ra mà bạn quên bấm bắt đầu? Mở buổi học để nộp báo cáo muộn hoặc liên hệ hỗ trợ.", warn: true };
     default:
       return null;
   }
@@ -127,14 +136,14 @@ export function actionsOf(s: Session, role: Role, now: number): { main: SessionA
   const more: SessionAction[] = [];
   const learner = role === "LEARNER";
   const start = at(s.startAt);
-  const waited = now >= start + 15 * MINUTE; // P11: the other side's absence can be reported 15 minutes after the planned start
+  const waited = now >= start + 15 * MINUTE; // P11: the other side's absence can be reported 15 minutes after the planned start, by a tutor who began late 15 minutes after that
   const neverBegun = s.status === "SCHEDULED" && now >= at(s.endAt);
 
   if (["SCHEDULED", "IN_PROGRESS"].includes(s.status) && hasRoom(s) && inClassTime(s, now)) main.push("join");
   if (!learner && s.status === "SCHEDULED" && inClassTime(s, now)) main.push("start");
   if (!learner && s.status === "IN_PROGRESS") {
     main.push("end");
-    if (waited) main.push("reportLearner");
+    if (now >= Math.max(start, s.startedAt ? at(s.startedAt) : 0) + 15 * MINUTE) main.push("reportLearner");
   }
   if (learner && s.status === "SCHEDULED" && waited) main.push("reportTutor");
   if (learner && s.status === "COMPLETED_PENDING_CONFIRM") main.push("confirm", "dispute");
@@ -148,7 +157,7 @@ export function actionsOf(s: Session, role: Role, now: number): { main: SessionA
     || (s.absentNote !== null && s.status !== "LEARNER_ABSENT_PENDING" && s.status !== "LEARNER_ABSENT")) more.push("case");
   more.push("detail");
   if (!learner && s.mode === "OFFLINE" && (s.status === "IN_PROGRESS" || (s.status === "SCHEDULED" && !neverBegun))) more.push("placeProblem");
-  if (!learner && s.mode === "ONLINE" && ["SCHEDULED", "HELD"].includes(s.status)) more.push("link");
+  if (!learner && s.mode === "ONLINE" && ["SCHEDULED", "HELD", "IN_PROGRESS"].includes(s.status)) more.push("link");
   if (s.status === "SCHEDULED" && now < start) more.push("cancel");
   (neverBegun ? main : more).push("support");
   return { main, more };

@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { addDays } from "../../../lib/week.ts";
-import type { Session, SessionStatus, SlotChange } from "@/types/api";
+import type { AttendanceMark, Session, SessionStatus, SlotChange } from "@/types/api";
 import { exceptionsOf } from "./exceptions.ts";
+import { mayMark, mayNote, phaseOf } from "./session-phase.ts";
 import { notesNeeded, reportTimes } from "./report-rules.ts";
 import { earlierTimes, movedFrom, pendingChangeOf, shapeOf, weeksOf, wishedGroups } from "./schedule.ts";
 import { actionsOf, addCounts, nextSession, openAtFirst, opensText, progressFrom, progressOf, todoOf, whenText } from "./session-state.ts";
@@ -123,8 +124,10 @@ test("actions are offered under the conditions of booking-service", () => {
   assert.equal(can("LEARNER", "SCHEDULED", "10:00", { mode: "OFFLINE" }), " | detail cancel support");
   assert.equal(can("TUTOR", "SCHEDULED", "10:00"), " | detail link cancel support");
   assert.equal(can("TUTOR", "SCHEDULED", "14:00"), "support | detail link");
-  assert.equal(can("TUTOR", "IN_PROGRESS", "11:05"), "join end | detail support");
-  assert.equal(can("TUTOR", "IN_PROGRESS", "11:15"), "join end reportLearner | detail support");
+  assert.equal(can("TUTOR", "IN_PROGRESS", "11:05"), "join end | detail link support");
+  assert.equal(can("TUTOR", "IN_PROGRESS", "11:15", { startedAt: "2026-12-30T04:10:00Z" }), "join end | detail link support"); // began at 11:10: waits until 11:25
+  assert.equal(can("TUTOR", "IN_PROGRESS", "11:25", { startedAt: "2026-12-30T04:10:00Z" }), "join end reportLearner | detail link support");
+  assert.equal(can("TUTOR", "IN_PROGRESS", "11:15"), "join end reportLearner | detail link support");
   assert.equal(can("LEARNER", "IN_PROGRESS", "11:15"), "join | detail support");
   assert.equal(can("LEARNER", "COMPLETED_PENDING_CONFIRM", "14:00"), "confirm dispute | detail support");
   assert.equal(can("TUTOR", "COMPLETED_PENDING_CONFIRM", "14:00"), " | detail support");
@@ -223,7 +226,9 @@ test("a deadline that has not started is not shown as one", () => {
   const now = at("2026-12-30T14:00");
   const todo = (more: Partial<Session>) => todoOf(session("2026-12-30", "11:00", "COMPLETED_PENDING_CONFIRM", more), "LEARNER", now);
   assert.match(todo({ confirmDeadline: null })?.after ?? "", /bắt đầu khi thông báo được gửi/);
-  assert.equal(todo({ confirmDeadline: "2026-12-31T07:00:00Z" })?.after, "Quá hạn sẽ tự xác nhận.");
+  assert.equal(todo({ confirmDeadline: "2026-12-31T07:00:00Z", startedAt: "2026-12-30T04:00:00Z" })?.after, "Quá hạn sẽ tự xác nhận.");
+  assert.match(todo({ confirmDeadline: "2026-12-31T07:00:00Z", startedAt: "2026-12-30T04:00:00Z", reportDue: true })!.after!, /chưa nộp báo cáo/); // an admin looks at it instead
+  assert.match(todo({ confirmDeadline: "2026-12-31T07:00:00Z" })!.after!, /không tự xác nhận/); // handed in late: nobody saw it begin
 });
 
 test("a lesson without a report waits for its tutor", () => {
@@ -244,6 +249,7 @@ test("the report form starts from what happened and asks only for what is needed
   assert.equal(notesNeeded(seen, "2026-12-30T19:11:00+07:00", "2026-12-30T21:30:00+07:00").time, true);
   assert.equal(notesNeeded({ ...seen, startedAt: null }, "2026-12-30T19:00:00+07:00", "2026-12-30T21:30:00+07:00").time, true);
   assert.equal(notesNeeded(seen, "2026-12-30T21:00:00+07:00", "2026-12-30T19:00:00+07:00").minutes, -120);
+  assert.deepEqual(notesNeeded(seen, "2026-12-30T19:00:00+07:00", "2026-12-30T21:30:00+07:00", 20), { minutes: 130, time: false }); // breaks are not taught
 });
 
 test("what waits for whom", () => {
@@ -283,4 +289,20 @@ test("only the tutor reports a problem with the place, and only of a lesson in p
   const told = (more: Partial<Session>) => todoOf({ ...s, status: "DISPUTED", ...more }, "TUTOR", at("2027-01-06T12:00"))!.text;
   assert.match(told({ disputeReason: "x" }), /Học sinh phản đối/);
   assert.doesNotMatch(told({}), /Học sinh/);
+});
+
+test("where a lesson stands, minute by minute", () => {
+  const s = session("2026-12-30");
+  const marks = (...who: ("LEARNER" | "TUTOR")[]): AttendanceMark[] => who.map((party) => ({ party, kind: "PRESENT", at: s.startAt, onBehalfOf: null }));
+  const of = (time: string, role: "LEARNER" | "TUTOR" = "TUTOR", more: Partial<Session> = {}, said: AttendanceMark[] = []) => phaseOf({ ...s, ...more }, said, role, at(`2026-12-30T${time}`));
+  assert.deepEqual(["09:59", "10:00", "10:45", "11:00", "12:59", "13:00"].map((t) => [of(t).phase, of(t).title]), [
+    ["BEFORE", "Buổi học sắp tới"], ["BEFORE", "Chuẩn bị vào học"], ["BEFORE", "Sắp vào học"], ["DURING", "Đã đến giờ học"], ["DURING", "Đã đến giờ học"], ["AFTER", "Đã qua giờ học mà chưa bắt đầu"]]);
+  assert.deepEqual(["09:59", "10:00", "10:45", "13:00", "13:01"].map((t) => mayMark(s, at(`2026-12-30T${t}`)).join(" ")), ["", "READY", "READY PRESENT", "READY PRESENT", ""]);
+  assert.deepEqual([mayMark({ ...s, status: "CONFIRMED" }, at("2026-12-30T12:00")), mayNote(s, at("2026-12-30T09:59")), mayNote(s, at("2026-12-31T13:00")), mayNote(s, at("2026-12-31T13:01"))], [[], false, true, false]);
+  // A late report needs both of them, and only the tutor hands it in.
+  assert.deepEqual([of("13:00").lateReport, of("13:00", "TUTOR", {}, marks("TUTOR")).lateReport, of("13:00", "TUTOR", {}, marks("TUTOR", "LEARNER")).lateReport, of("13:00", "LEARNER", {}, marks("TUTOR", "LEARNER")).lateReport, of("12:59", "TUTOR", {}, marks("TUTOR", "LEARNER")).lateReport],
+    [undefined, undefined, true, undefined, undefined]);
+  assert.equal(of("13:00", "TUTOR", { status: "IN_PROGRESS" }).title, "Đã hết giờ học");
+  for (const status of ["HELD", "RELEASED", "CANCEL_REPORTED", "MAKEUP_PENDING", "LOCKED", "CANCELLED", "FAILED_TUTOR", "FORFEITED", "LEARNER_ABSENT"] as const) assert.equal(of("12:00", "LEARNER", { status }).phase, "HALTED", status);
+  for (const status of ["COMPLETED_PENDING_CONFIRM", "CONFIRMED", "PARTIAL_REFUND", "DISPUTED", "TUTOR_ABSENT_REPORTED", "LEARNER_ABSENT_PENDING"] as const) assert.equal(of("14:00", "LEARNER", { status }).phase, "AFTER", status);
 });

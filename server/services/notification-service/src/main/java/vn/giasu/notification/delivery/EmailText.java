@@ -19,6 +19,8 @@ final class EmailText {
             "SLOT_CHANGE_REQUESTED", "SLOT_CHANGE_ACCEPTED", "SLOT_CHANGE_PAYMENT", "SLOT_CHANGE_FAILED", "SLOT_CHANGE_EXPIRED", "SLOT_CHANGE_CANCELLED",
             "PLACE_CHANGE_REQUESTED", "PLACE_CHANGE_ACCEPTED", "PLACE_CHANGE_EXPIRED",
             "PAYMENT_RECEIVED", "PAYMENT_REFUNDING", "PAYMENT_REFUNDED", "REFUND_FAILED",
+            "TRIAL_REQUESTED", "TRIAL_ACCEPTED", "TRIAL_DECLINED", "TRIAL_CANCELLED", "TRIAL_EXPIRED", "TRIAL_REMINDER", "TRIAL_LINK_CHANGED",
+            "SESSION_NOT_STARTED", "SESSION_NOT_ENDED",
             "TUTOR_BLOCKED", "TUTOR_UNBLOCKED", "PAYOUT_ACCOUNT_NEEDED", "PAYOUT_DONE", "PAYOUT_RECOVERY");
 
     /** The body holds something typed by a person or private: the email says this instead. */
@@ -52,6 +54,7 @@ final class EmailText {
         String base = "TUTOR".equals(role) ? "/tutor" : "/learner";
         return switch (refType == null ? "" : refType) {
             case "SESSION" -> base + "/sessions/" + refId;
+            case "TRIAL" -> base + "/trials/" + refId;
             case "PLAN" -> base + "/plans/" + refId;
             case "CASE" -> base + "/cases/" + refId;
             case "INCOME" -> base + "/income";

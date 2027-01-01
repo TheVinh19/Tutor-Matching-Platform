@@ -12,6 +12,7 @@ import { useNow } from "@/hooks/use-now";
 import { fmtDate, fmtDateTime } from "@/lib/api";
 import { isoToday } from "@/lib/week";
 import type { PlanCard } from "@/types/api";
+import { TrialList } from "@/features/trials/trial-list";
 import { avatarSrc } from "./course-card";
 import { guardianOf, isHeld, personOf, requestsOf, turnText, weekText } from "./courses";
 import { CardsSkeleton } from "./courses-view";
@@ -39,6 +40,7 @@ export function RequestsView({ role }: { role: Role }) {
             ? <>Không có yêu cầu nào đang chờ. Hồ sơ đã duyệt và <Link href="/tutor/availability" className="font-medium text-primary hover:underline">lịch rảnh</Link> giúp học sinh tìm thấy bạn.</>
             : <>Không có yêu cầu nào đang chờ. <Link href="/tutors" className="font-medium text-primary hover:underline">Tìm gia sư</Link> để gửi yêu cầu học.</>) },
           { id: "lich-su", title: `Lịch sử (${requests.history.length})`, content: list("Lịch sử", requests.history, "Chưa có yêu cầu nào bị từ chối, hủy hoặc hết hạn.") },
+          { id: "hoc-thu", title: "Học thử", content: <><h2 className="sr-only">Học thử</h2><TrialList role={role} /></> },
         ]} />
       )}
     </>
