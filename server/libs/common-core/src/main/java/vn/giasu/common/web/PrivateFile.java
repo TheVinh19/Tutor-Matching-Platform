@@ -3,6 +3,7 @@ package vn.giasu.common.web;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Optional;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -16,25 +17,34 @@ public record PrivateFile(String name, String mime, byte[] data) {
     public static final int MAX_BYTES = 10 * 1024 * 1024;
 
     /** Refuses what is too large, or is not a PDF, JPG or PNG by both its name and its first bytes. */
-    public static PrivateFile of(MultipartFile file) {
+    public static PrivateFile of(MultipartFile file) { return of(file, false, "Chỉ nhận tệp PDF, JPG hoặc PNG đúng định dạng"); }
+
+    /** Takes Word and PowerPoint files as well, without macros. Those are only ever downloaded, never shown in a page. */
+    public static PrivateFile document(MultipartFile file) { return of(file, true, "Chỉ nhận tệp PDF, JPG, PNG, DOCX hoặc PPTX đúng định dạng và không có macro"); }
+
+    private static PrivateFile of(MultipartFile file, boolean office, String refusal) {
         String name = cleanName(file.getOriginalFilename());
         if (file.getSize() > MAX_BYTES) throw new ApiException(HttpStatus.CONTENT_TOO_LARGE, "FILE_TOO_LARGE", "Mỗi tệp tối đa 10 MB");
         try {
             byte[] data = file.getBytes();
-            FileKind kind = FileKind.of(name, data)
-                    .orElseThrow(() -> new ApiException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "FILE_TYPE", "Chỉ nhận tệp PDF, JPG hoặc PNG đúng định dạng"));
-            return new PrivateFile(name, kind.mime, data);
+            String mime = FileKind.of(name, data).map(k -> k.mime).or(() -> office ? OfficeFile.mime(name, data) : Optional.empty())
+                    .orElseThrow(() -> new ApiException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "FILE_TYPE", refusal));
+            return new PrivateFile(name, mime, data);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
     }
 
     /** Pictures show in the page; a PDF is always a download, so that nothing in it runs under our address. */
-    public ResponseEntity<byte[]> response() {
-        boolean picture = mime.startsWith("image/");
+    public ResponseEntity<byte[]> response() { return response(mime.startsWith("image/")); }
+
+    /** To be saved, whatever it is. */
+    public ResponseEntity<byte[]> download() { return response(false); }
+
+    private ResponseEntity<byte[]> response(boolean inline) {
         return ResponseEntity.ok().contentType(MediaType.parseMediaType(mime)).cacheControl(CacheControl.noStore().cachePrivate())
                 .header("X-Content-Type-Options", "nosniff")
-                .header(HttpHeaders.CONTENT_DISPOSITION, (picture ? ContentDisposition.inline() : ContentDisposition.attachment()).filename(name, StandardCharsets.UTF_8).build().toString())
+                .header(HttpHeaders.CONTENT_DISPOSITION, (inline ? ContentDisposition.inline() : ContentDisposition.attachment()).filename(name, StandardCharsets.UTF_8).build().toString())
                 .body(data);
     }
 
