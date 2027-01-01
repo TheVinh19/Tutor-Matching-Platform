@@ -250,10 +250,14 @@ class PlanController {
         if (start == null) throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DATE_RANGE", "Cần ngày bắt đầu");
         LocalDate end = r.endDate() != null ? r.endDate()
                 : r.startDate() == null && plan.endDate() != null ? plan.endDate() : start.plusWeeks(Schedule.DEFAULT_WEEKS).minusDays(1);
+        if (grid && r.startDate() == null && start.isBefore(Schedule.today())) { // tutor answered late: keep the end date, as long as 28 days are left
+            start = Schedule.today();
+            LocalDate shortest = start.plusWeeks(Schedule.MIN_WEEKS).minusDays(1);
+            if (end.isBefore(shortest)) end = shortest;
+        }
         if (end.isBefore(start.plusWeeks(Schedule.MIN_WEEKS).minusDays(1))) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DATE_RANGE", "Kỳ học cần ít nhất 4 tuần (28 ngày)");
         }
-        if (grid && r.startDate() == null && start.isBefore(Schedule.today())) start = Schedule.today(); // tutor answered late: keep the end date
         if (start.isBefore(Schedule.today()) || end.isBefore(start) || end.isAfter(start.plusWeeks(Schedule.MAX_WEEKS))) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DATE_RANGE", "Ngày bắt đầu/kết thúc không hợp lệ (tối đa 26 tuần)");
         }

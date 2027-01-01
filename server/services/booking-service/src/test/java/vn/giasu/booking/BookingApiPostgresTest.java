@@ -244,6 +244,24 @@ class BookingApiPostgresTest {
                 .andExpect(jsonPath("$[0].endTime").value(org.hamcrest.Matchers.startsWith("13:00")));
     }
 
+    /** The learner asked for four weeks and the tutor answers days after the first of them: still 28 days, from today. */
+    @Test
+    void aLateAnswerStillMakesAPeriodOfFourWeeks() throws Exception {
+        UUID tutor = UUID.randomUUID();
+        UUID learner = UUID.randomUUID();
+        LocalDate today = Schedule.today();
+        for (int day = 1; day <= 7; day++) window(tutor, day, "08:00", "22:00", "FLEX", Schedule.today(), null);
+        String body = call(post("/api/v1/bookings/plans"), learner, "LEARNER", """
+                {"tutorId":"%s","subjectCode":"TOAN","levelCode":"THPT","mode":"ONLINE","startDate":"%s","weeks":4,"sessionsPerWeek":1,
+                 "preferredSlots":[{"dayOfWeek":3,"startTime":"08:00"}]}""".formatted(tutor, today.plusDays(2)))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        UUID plan = UUID.fromString(JsonPath.read(body, "$.plan.id"));
+        jdbc.sql("UPDATE plans SET start_date = ?, end_date = ? WHERE id = ?").params(today.minusDays(4), today.plusDays(23), plan).update();
+        call(post("/api/v1/bookings/plans/" + plan + "/propose"), tutor, "TUTOR", """
+                {"slots":[{"dayOfWeek":3,"startTime":"08:00"}]}""").andExpect(status().isOk())
+                .andExpect(jsonPath("$.plan.startDate").value(today.toString())).andExpect(jsonPath("$.plan.endDate").value(today.plusDays(27).toString()));
+    }
+
     @Test
     void requestProposeConfirmCompleteAndPlanCloses() throws Exception {
         UUID tutor = UUID.randomUUID();
