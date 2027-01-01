@@ -23,7 +23,7 @@ const ROW = "flex flex-wrap items-center justify-between gap-x-4 gap-y-2 bg-whit
 const LIST = "grid gap-px overflow-hidden rounded-xl border bg-border";
 const Unread = ({ n }: { n: number }) => (n > 0 ? <span className="inline-flex items-center gap-1 text-xs font-medium text-primary"><MessageSquareText className="size-4" aria-hidden />{n} tin mới</span> : null);
 
-function LearnerRows({ rows, now, about }: { rows: LearnerHomeworkRow[]; now: number; about?: (h: LearnerHomeworkRow) => string }) {
+export function LearnerRows({ rows, now, about }: { rows: LearnerHomeworkRow[]; now: number; about?: (h: LearnerHomeworkRow) => string }) {
   return (
     <ul className={LIST}>
       {rows.map((h) => (
@@ -67,6 +67,18 @@ export function ClassHomework({ role, planId, courseId, sessionId, closed }: { r
         : role === "TUTOR" ? <TutorRows rows={list.data as TutorHomeworkRow[]} /> : <LearnerRows rows={inOrder(list.data as LearnerHomeworkRow[], now)} now={now} />}
     </div>
   );
+}
+
+/** What is still going on from other lessons of the same period. Nothing while there is none, or when it cannot be told: the list above says what failed. */
+export function EarlierHomework({ role, planId, sessionId }: { role: Role; planId: string; sessionId: string }) {
+  const list = useLoad<(LearnerHomeworkRow | TutorHomeworkRow)[]>("/v1/coursework/homework");
+  const now = useNow();
+  useOnReturn(() => void list.reload());
+  const tutor = (list.data ?? []) as TutorHomeworkRow[], learner = (list.data ?? []) as LearnerHomeworkRow[];
+  const given = role === "TUTOR" ? tutor.filter(({ homework: h, progress }) => h.planId === planId && h.sessionId !== sessionId && (["SUBMITTED", "GRADING", "REDO"].includes(progress) || (h.status === "OPEN" && ["NOT_STARTED", "IN_PROGRESS"].includes(progress)))) : [];
+  const open = role === "LEARNER" ? inOrder(learner.filter((h) => h.planId === planId && h.sessionId !== sessionId && isOpen(h)), now) : [];
+  if (!given.length && !open.length) return null;
+  return <section className="grid grid-cols-[minmax(0,1fr)] gap-2"><h3 className="text-sm font-semibold text-heading">Bài khác của lớp chưa xong</h3>{role === "TUTOR" ? <TutorRows rows={given} /> : <LearnerRows rows={open} now={now} />}</section>;
 }
 
 const TABS = [["can-lam", "Cần làm"], ["da-nop", "Đã nộp"], ["tat-ca", "Tất cả"]] as const;

@@ -6,13 +6,10 @@ import { ErrorBox, NativeSelect, Skeleton, StatusBadge, useAction } from "@/comp
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { CHANNEL_LABEL, CLOSED_PLAN, MODE_LABEL, PARTY_LABEL, SESSION_STATUS, STARTED_PLAN } from "@/config/labels";
+import { CHANNEL_LABEL, MODE_LABEL, PARTY_LABEL, SESSION_STATUS, STARTED_PLAN } from "@/config/labels";
 import { Gradebook } from "@/features/assessment/gradebook";
 import { personOf } from "@/features/booking/courses";
-import { ClassHomework } from "@/features/coursework/homework/homework-lists";
-import { LearnerLessonCard } from "@/features/coursework/lessons/learner-lesson";
-import { LessonPlanCard } from "@/features/coursework/lessons/session-lesson";
-import { ClassMaterials } from "@/features/coursework/materials/class-materials";
+import { LessonCoursework } from "@/features/coursework/lesson-coursework";
 import { ContactNotes } from "@/features/disputes/case-box";
 import { useCatalog } from "@/features/tutors/catalog";
 import { useLoad } from "@/hooks/use-load";
@@ -119,19 +116,7 @@ function Lesson({ room: { session: s, marks, contacts }, plan, report, role, now
               </CardContent>
             </Card>
           )}
-          {role === "TUTOR" ? <LessonPlanCard sessionId={s.id} planId={s.planId} /> : <LearnerLessonCard sessionId={s.id} />}
-          {plan && (
-            <Card>
-              <CardHeader><CardTitle><h2>Tài liệu của buổi</h2></CardTitle></CardHeader>
-              <CardContent><ClassMaterials planId={s.planId} sessionId={s.id} role={role} name={plan.partner ? personOf(plan.partner, role) : "Lớp"} closed={CLOSED_PLAN.includes(plan.plan.status)} /></CardContent>
-            </Card>
-          )}
-          {plan && (
-            <Card>
-              <CardHeader><CardTitle><h2>Bài tập của buổi</h2></CardTitle></CardHeader>
-              <CardContent><ClassHomework planId={s.planId} sessionId={s.id} role={role} closed={CLOSED_PLAN.includes(plan.plan.status)} /></CardContent>
-            </Card>
-          )}
+          <LessonCoursework session={s} plan={plan} role={role} />
           {(active || marks.length > 0) && <Presence session={s} marks={marks} role={role} now={now} onChange={reload} />}
           {(report.data || report.error) && (
             <Card>

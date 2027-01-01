@@ -3,6 +3,7 @@ package vn.giasu.assessment.homework;
 import com.fasterxml.jackson.annotation.JsonRawValue;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -91,6 +92,25 @@ class Views {
     }
 
     List<LearnerRow> ofLearner(UUID learner, UUID course, UUID session) { return rows(homeworks.list(learner, false, course, session), learner); }
+
+    // shortcut: homeworks.list stops at the 500 newest, so these counts do too. Count in SQL when somebody gets that far.
+    Overview counts(UUID caller, boolean tutor) {
+        List<Homework> all = homeworks.list(caller, tutor, null, null);
+        List<UUID> ids = all.stream().map(Homework::id).toList();
+        Map<UUID, Tries> tries = homeworks.tries(ids);
+        Set<UUID> begun = homeworks.begun(ids);
+        Map<UUID, BigDecimal> scores = results.official(ids);
+        return Overview.of(all.stream().map(h -> new Overview.Row(h, tries.getOrDefault(h.id(), Tries.NONE), begun.contains(h.id()), scores.get(h.id()))).toList(), Homeworks.moment());
+    }
+
+    /** What the learner can work on: corrections first, then by deadline, those without one last. */
+    List<LearnerRow> todo(UUID learner) {
+        return ofLearner(learner, null, null).stream()
+                .filter(r -> r.right() != SubmitRight.NONE && (r.progress() == Progress.NOT_STARTED || r.progress() == Progress.IN_PROGRESS || r.progress() == Progress.REDO))
+                .sorted(Comparator.comparing((LearnerRow r) -> r.right() != SubmitRight.REDO)
+                        .thenComparing(r -> r.right() == SubmitRight.REDO ? r.redoDueAt() : r.dueWaiting() ? null : r.dueAt(), Comparator.nullsLast(Comparator.naturalOrder())))
+                .limit(5).toList();
+    }
 
     private List<LearnerRow> rows(List<Homework> all, UUID learner) {
         List<UUID> ids = all.stream().map(Homework::id).toList();

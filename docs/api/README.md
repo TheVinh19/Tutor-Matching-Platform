@@ -473,6 +473,7 @@ Kho học liệu, tài liệu của lớp và giáo án, do assessment-service g
 | POST | `/api/v1/coursework/materials/{id}/opened` | LEARNER của lớp | đếm một lần mở → `204` |
 | POST | `/api/v1/coursework/materials/{id}/read` | LEARNER của lớp | đánh dấu đã đọc → `204` |
 | PUT | `/api/v1/coursework/materials/{id}/star` | LEARNER của lớp | `{starred}` → `204` |
+| GET | `/api/v1/coursework/overview` | TUTOR, LEARNER | `{counts:{assigned,waiting,overdue,toGrade,redo,completion:{done,of},onTime:{done,of},average:{score,of}},todo,returned,materials}`. Ba danh sách cuối tối đa 5 mục và chỉ có ở người học. `of` = 0: chưa có gì để tính. `average.score` theo thang 10 |
 | GET, PUT | `/api/v1/coursework/sessions/{id}/lesson` | TUTOR của buổi | GET `?planId`; PUT `{revision,content}` (`409 LESSON_CHANGED`) |
 | POST | `/api/v1/coursework/sessions/{id}/lesson/apply` | TUTOR của buổi | `{itemId,overwrite?}`: chép giáo án mẫu. `409 LESSON_EXISTS` khi buổi đã có giáo án |
 | GET | `/api/v1/coursework/sessions/{id}/lesson/preview?goals&activityIds` | TUTOR của buổi | đúng bản học sinh sẽ thấy |

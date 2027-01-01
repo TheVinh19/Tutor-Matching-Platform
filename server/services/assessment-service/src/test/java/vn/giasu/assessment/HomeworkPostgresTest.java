@@ -668,4 +668,20 @@ class HomeworkPostgresTest extends CourseworkPostgresTest {
         as(get(path), null).andExpect(jsonPath("$.length()").value(3));
         call(get(path), UUID.randomUUID(), "LEARNER", null).andExpect(status().isNotFound());
     }
+
+    @Test
+    void the_first_page_of_both_sides() throws Exception {
+        Course c = course(tutor);
+        String later = give(c, choices(), settings(fixed(at(48), ""), 1, "MANUAL"));
+        String soon = give(c, content(null), settings(fixed(at(24), ""), 2, "MANUAL"));
+        String never = give(c, content(null), settings(NO_DUE, 2, "MANUAL"));
+        by(c, get(CW + "/overview"), null).andExpect(status().isOk()).andExpect(jsonPath("$.counts.assigned").value(3)).andExpect(jsonPath("$.counts.average.score").isEmpty())
+                .andExpect(jsonPath("$.todo[0].id").value(soon)).andExpect(jsonPath("$.todo[1].id").value(later)).andExpect(jsonPath("$.todo[2].id").value(never));
+        by(c, put(HW + "/" + later + "/draft"), "{\"revision\":0,\"answers\":{\"%s\":\"B\"},\"text\":\"\",\"files\":[]}".formatted(q2)).andExpect(status().isOk());
+        submit(c, later, UUID.randomUUID(), 1, 1);
+        by(c, get(CW + "/overview"), null).andExpect(jsonPath("$.counts.average.score").value(10.0)).andExpect(jsonPath("$.returned[0].homeworkId").value(later)).andExpect(jsonPath("$.todo.length()").value(2));
+        as(get(CW + "/overview"), null).andExpect(jsonPath("$.counts.completion.done").value(1)).andExpect(jsonPath("$.counts.completion.of").value(3)).andExpect(jsonPath("$.todo").isEmpty());
+        call(get(CW + "/overview"), UUID.randomUUID(), "LEARNER", null).andExpect(jsonPath("$.counts.assigned").value(0)).andExpect(jsonPath("$.todo").isEmpty());
+        call(get(CW + "/overview"), UUID.randomUUID(), "SUPPORT", null).andExpect(status().isForbidden());
+    }
 }

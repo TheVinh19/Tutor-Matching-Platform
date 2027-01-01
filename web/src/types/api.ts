@@ -828,6 +828,15 @@ export type LearnerHomeworkRow = {
   dueWaiting: boolean; lateUntil: string | null; acceptsLate: boolean; redoDueAt: string | null; latestNo: number; latestAt: string | null; latestLate: boolean; score: number | null; maxPoints: number | null;
   openedAt: string; unread: number;
 };
+/** of 0: nothing to say yet. average: out of 10. The lists are the learner's. */
+export type CourseworkOverview = {
+  counts: {
+    assigned: number; waiting: number; overdue: number; toGrade: number; redo: number; completion: { done: number; of: number }; onTime: { done: number; of: number };
+    average: { score: number | null; of: number };
+  };
+  todo: LearnerHomeworkRow[]; returned: { homeworkId: string; no: number; title: string; returnedAt: string }[];
+  materials: { id: string; courseId: string; sessionId: string | null; title: string; releasedAt: string }[];
+};
 export type HomeworkRedo = { id: string; no: number; questionIds: string[]; notes: Record<string, string>; comment: string; dueAt: string | null; setAt: string };
 /** correction: it answered a request for corrections. */
 export type SubmissionLine = { no: number; versionNo: number; submittedAt: string; late: boolean; state: SubmissionState; returnedAt: string | null; correction: boolean; score: number | null; correctedAt: string | null };
