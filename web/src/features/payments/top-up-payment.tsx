@@ -8,6 +8,7 @@ import { MODE_LABEL, chargeLabel, failMessage, isUnverified, type Tone } from "@
 import { Refunds, TransferCard } from "@/features/payments/plan-payment";
 import { payOnce } from "@/features/payments/pay";
 import { Unverified } from "@/features/payments/unverified";
+import { VnpayReturn } from "@/features/payments/vnpay-return";
 import { useCountdown } from "@/hooks/use-countdown";
 import { useOnReturn } from "@/hooks/use-on-return";
 import { useLoad } from "@/hooks/use-load";
@@ -54,6 +55,7 @@ export function TopUpPayment({ id }: { id: string }) {
 
   return (
     <div className="grid max-w-2xl grid-cols-[minmax(0,1fr)] gap-6">
+      {charge && <VnpayReturn charge={charge} onDone={reload} />}
       <div>
         <Link href={plan} className="max-md:tap text-sm text-muted-foreground hover:text-primary">← Kế hoạch học</Link>
         <div className="mt-2 flex flex-wrap items-center gap-3">

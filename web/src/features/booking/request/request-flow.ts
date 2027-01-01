@@ -4,6 +4,7 @@ import { keepBooking, keptBooking } from "../../../lib/keep.ts";
 import { inBounds, whole } from "../../places/place.ts";
 import { addDays, block, cellOf, DAY_END, DAY_START, inside, isoToday, norm, sameBlock, SESSION, STEP, toMin, toTime, type Block } from "../../../lib/week.ts";
 import type { Place } from "@/features/places/place";
+import type { Filters } from "@/features/tutors/filter-labels";
 import type { Plan, PlanDetail, PublicTutor, SubjectLevel, WeekWindow } from "@/types/api";
 
 export const PER_WEEK = [1, 2, 3, 4, 5, 6, 7];
@@ -162,15 +163,19 @@ function restored(stored: unknown, fresh: Position, tutor: PublicTutor, earliest
  * The booking dialog of one tutor and one account: one draft through the steps, kept while the page is open. The free time always belongs to
  * the draft shown; an answer for an earlier date, length or mode is thrown away. renew: continue that period with the same tutor, subject
  * and mode, so step 1 is left out and the new period starts after the old one. draftKey: where to keep the draft in this tab until it is sent.
+ * looked: the filters this tutor was found with; what they settle is chosen already.
  */
-export function requestFlow({ tutor, call, today = isoToday, renew, draftKey }: {
+export function requestFlow({ tutor, call, today = isoToday, renew, draftKey, looked }: {
   tutor: PublicTutor;
   call: <T>(path: string, init?: { method: string; body: unknown }) => Promise<T>;
   today?: () => string;
   renew?: Renewal;
   draftKey?: string;
+  looked?: Pick<Filters, "subjects" | "level" | "mode">;
 }) {
   const modes = modesOf(tutor);
+  const fits = tutor.subjects.filter((s) => (!looked?.subjects.length || looked.subjects.includes(s.subjectCode)) && (!looked?.level || s.levelCode === looked.level));
+  const mode = modes.length === 1 ? modes[0] : modes.find((m) => m === looked?.mode) ?? null;
   const first: Step = renew ? 2 : 1;
   const earliest = () => (renew?.plan.endDate && renew.plan.endDate >= today() ? addDays(renew.plan.endDate, 1) : firstStart(today()));
   // One session a day; a makeup may have put a second one on a day of the last week.
@@ -181,7 +186,7 @@ export function requestFlow({ tutor, call, today = isoToday, renew, draftKey }: 
       subject: { subjectCode: renew.plan.subjectCode, levelCode: renew.plan.levelCode }, mode: renew.plan.mode, perWeek: old.length || 2,
       startDate: earliest(), weeks: WEEKS.find((n) => n === renew.plan.weeks) ?? WEEKS[0], picked: old, place: null,
     } : {
-      subject: tutor.subjects.length === 1 ? tutor.subjects[0] : null, mode: modes.length === 1 ? modes[0] : null,
+      subject: tutor.subjects.length === 1 ? tutor.subjects[0] : fits.length === 1 ? fits[0] : null, mode,
       perWeek: 2, startDate: firstStart(today()), weeks: WEEKS[0], picked: [], place: null,
     },
   });

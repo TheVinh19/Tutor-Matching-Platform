@@ -84,7 +84,7 @@ export function PlaceMap({ view, radiusKm, onMove, onFail, className }: {
   }, [radiusKm, ready]);
 
   return (
-    <div className={cn("relative overflow-hidden rounded-xl bg-muted ring-1 ring-border", className)}>
+    <div className={cn("relative overflow-hidden rounded-xl bg-muted ring-1 ring-border has-[canvas:focus-visible]:ring-2 has-[canvas:focus-visible]:ring-ring [&_canvas]:outline-none", className)}>
       <div ref={box} className="size-full" />
       {ready ? <MapPin className="pointer-events-none absolute top-1/2 left-1/2 size-9 -translate-x-1/2 -translate-y-full fill-primary text-white" aria-hidden />
         : <p role="status" className="absolute inset-0 grid place-items-center text-sm text-muted-foreground">Đang tải bản đồ…</p>}

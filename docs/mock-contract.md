@@ -128,7 +128,7 @@ QR lấy từ `https://vietqr.app/img` của SePay, có sẵn số tài khoản,
 
 Nguồn: tài liệu PAY và querydr tại `sandbox.vnpayment.vn/apis/docs`, xem ngày 2026-12-23. Đây là kênh người học dùng trên web. Chỉ dùng merchant thử nghiệm.
 
-**URL thanh toán.** Payment tạo URL tới `https://sandbox.vnpayment.vn/paymentv2/vpcpay.html` và lưu vào `pay_url`. Tham số xếp theo tên, URL-encode, ký `vnp_SecureHash` = HMAC-SHA512. `vnp_TxnRef` là mã hóa đơn, `vnp_Amount` = số tiền × 100, `vnp_CreateDate` và `vnp_ExpireDate` là lúc tạo và hạn của hóa đơn (giờ Việt Nam). `vnp_ReturnUrl` trỏ thẳng về trang thanh toán của kế hoạch, khoản phạt hoặc lần đổi lịch; trang này chỉ hỏi trạng thái từ Lumi, không đọc tham số VNPAY gắn thêm và không ghi tiền.
+**URL thanh toán.** Payment tạo URL tới `https://sandbox.vnpayment.vn/paymentv2/vpcpay.html` và lưu vào `pay_url`. Tham số xếp theo tên, URL-encode, ký `vnp_SecureHash` = HMAC-SHA512. `vnp_TxnRef` là mã hóa đơn, `vnp_Amount` = số tiền × 100, `vnp_CreateDate` và `vnp_ExpireDate` là lúc tạo và hạn của hóa đơn (giờ Việt Nam). `vnp_ReturnUrl` trỏ thẳng về trang thanh toán của kế hoạch, khoản phạt hoặc lần đổi lịch; VNPAY gắn kết quả có chữ ký vào địa chỉ này. Trang chuyển nguyên các tham số đó tới endpoint IPN bên dưới, payment kiểm chữ ký rồi xử lý như IPN. IPN và trang cùng báo thì chỉ ghi một lần. Nhờ vậy máy local, nơi IPN không tới được, vẫn nhận kết quả khi người học quay lại trang.
 
 **IPN.** VNPAY gọi `GET /api/v1/payments/webhooks/vnpay`, cần HTTPS công khai. Luôn trả HTTP 200 với `{"RspCode","Message"}`:
 

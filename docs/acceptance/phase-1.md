@@ -29,8 +29,6 @@ Ngày 01/01/2027, nhánh `feature/phase-1-completion`. Chưa đẩy lên GitHub 
 | Mục | Việc cần làm |
 |---|---|
 | 01.01 | Build lại stack `giasu` bằng lệnh ở README rồi mở hồ sơ của `learner1` và `tutor1`. Nên tắt stack `lumi-e2e` trước để đủ RAM. Migration mới đã chạy thử đạt trên bản chép dữ liệu thật |
-| 01.02 | Google: thêm origin đang dùng vào OAuth client. Dùng một email chưa có ở Lumi: đăng ký, chọn vai trò, đăng xuất, đăng nhập lại. Lặp lại với một email đã đăng ký bằng mật khẩu: phải vào đúng tài khoản cũ |
-| 01.03 | Facebook: dùng tài khoản có quyền thử nghiệm của ứng dụng, làm như trên. Lần đầu phải nhập mã gửi tới email, lần sau thì không |
 | 08.03 | Đọc và duyệt nội dung câu hỏi ở `/admin/questions`. Câu mới ở trạng thái chờ, chưa dùng để tạo đề được |
 | 10.02 | Trả một hóa đơn bằng thẻ thử trên trang VNPAY Sandbox, bấm "Thanh toán" từ web |
 | 10.03 | Chuyển khoản thử một lần qua SePay Sandbox |
@@ -56,8 +54,8 @@ Ngày 01/01/2027, nhánh `feature/phase-1-completion`. Chưa đẩy lên GitHub 
 | # | Mục | Trạng thái | Bằng chứng |
 |---|---|---|---|
 | 01.01 | Dựng lại các service liên quan trên Docker, giữ nguyên dữ liệu và kiểm tra hồ sơ demo theo WS-20 và mục 16.11. | Chờ người dùng | `layout.spec.ts` kiểm hồ sơ demo và hồ sơ tên dài trên stack `lumi-e2e` ở 360, 768, 1024, 1280px; migration chạy đạt trên bản chép dữ liệu thật. Chưa build lại stack `giasu` |
-| 01.02 | Thử đăng ký, đăng nhập lần đầu và đăng nhập lại bằng tài khoản Google thật. | Chờ người dùng | Cần đăng nhập bằng tài khoản Google thật. Các nhánh đã có test với nguồn giả lập |
-| 01.03 | Thử các luồng tương ứng bằng tài khoản Facebook thật. | Chờ người dùng | Cần tài khoản Facebook có quyền thử nghiệm. Các nhánh đã có test với nguồn giả lập |
+| 01.02 | Thử đăng ký, đăng nhập lần đầu và đăng nhập lại bằng tài khoản Google thật. | Đạt | Chủ dự án thử bằng tài khoản thật trên stack `giasu`, 2027-01-01 |
+| 01.03 | Thử các luồng tương ứng bằng tài khoản Facebook thật. | Đạt | Chủ dự án thử bằng tài khoản thật trên stack `giasu`, 2027-01-01 |
 | 01.04 | Kiểm tra bước xác nhận liên kết khi email đã thuộc tài khoản Lumi. Đảm bảo không tạo tài khoản trùng. | Đạt | `DemoAccountsPostgresTest` `googleCreatesOrLinksByVerifiedEmailAndReplacesUnverifiedPassword` (Google đã xác minh email nên vào thẳng tài khoản cũ), `facebookRequiresInboxProofThenUsesAppScopedId` (Facebook phải nhập mã gửi tới email). Nguồn đăng nhập được giả lập |
 | 01.05 | Kiểm tra lấy ảnh đại diện theo lựa chọn của người dùng khi đăng ký. | Đạt | `DemoAccountsPostgresTest.onlyANewLearnerWhoAgreedGetsThePictureOnce`. Nguồn đăng nhập được giả lập |
 | 01.06 | Đổi hoặc xóa ảnh trên Lumi rồi đăng nhập lại. Kiểm tra ảnh cũ không tự quay lại. | Đạt | Ảnh chỉ được chép một lần lúc tạo tài khoản: `DemoAccountsPostgresTest.onlyANewLearnerWhoAgreedGetsThePictureOnce`; xóa ảnh: `LearnerProfilePostgresTest.picturesBelongToTheirOwner` |
@@ -169,7 +167,7 @@ Ngày 01/01/2027, nhánh `feature/phase-1-completion`. Chưa đẩy lên GitHub 
 | # | Mục | Trạng thái | Bằng chứng |
 |---|---|---|---|
 | 10.01 | Chỉ dùng đối tác mô phỏng hoặc sandbox. Kiểm tra thanh toán thành công, thất bại và hủy qua đối tác nội bộ. | Đạt | `PaymentPostgresTest`: `paidInTimeIsHeldPerSessionAndReportedToBooking`, `declinedCardFailsWithItsReasonAndCreditsNothing`; test của `mock/payment-provider` |
-| 10.02 | Kiểm tra VNPAY Sandbox, gồm trả kết quả, xác nhận giao dịch và tra soát khi kết quả chưa rõ. | Chờ người dùng | 2027-01-01: khóa trong `.env` còn dùng được, trang thanh toán sandbox mở đúng. Tra soát `querydr` của sandbox trả mã 99 cho mọi hóa đơn, code báo tạm thời không tra được (`VnpayPostgresTest`). Còn một lần thanh toán thật trên trang của họ |
+| 10.02 | Kiểm tra VNPAY Sandbox, gồm trả kết quả, xác nhận giao dịch và tra soát khi kết quả chưa rõ. | Chờ người dùng | 2027-01-01: khóa trong `.env` còn dùng được, trang thanh toán sandbox mở đúng. Tra soát `querydr` của sandbox trả mã 99 cho mọi hóa đơn, code báo tạm thời không tra được (`VnpayPostgresTest`). Chủ dự án trả thành công một hóa đơn 800.000đ trên trang VNPAY Sandbox từ stack `giasu`, lịch được chốt. Còn thử trên web đã triển khai, nơi IPN tới được |
 | 10.03 | Kiểm tra nhận tiền và đối chiếu giao dịch qua SePay Sandbox. | Chờ người dùng | 2027-01-01: token đọc được danh sách giao dịch SePay Sandbox. `SepayPostgresTest` đạt. Còn một lần chuyển khoản thử trên trang của họ |
 | 10.04 | Kiểm tra chi trả và hoàn tiền qua PayPal Sandbox theo cấu hình dự án. | Chờ người dùng | 2027-01-01: đăng nhập API PayPal Sandbox được, có quyền payouts. `PaypalClientTest`, `PayoutPostgresTest` `paypalAccountIsPaidInDollars` đạt. Còn xem tiền về ở tài khoản sandbox |
 | 10.05 | Thử tiền đến sau khi hết hạn, sai số tiền và webhook trùng. Đảm bảo không khôi phục lịch đã mất hoặc ghi nhận tiền hai lần. | Đạt | `PaymentPostgresTest`: `latePaymentIsRefundedOnce`, `wrongAmountIsRefundedAndNeverAddedUp`, `twoTransactionsAtTheSameMomentPayOnce`; `BookingApiPostgresTest` `expiredHoldIsReleasedAndSlotReusable` |

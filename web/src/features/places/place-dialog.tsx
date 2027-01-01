@@ -119,7 +119,10 @@ function PlaceForm({ need, start, submit = "Chọn vị trí này", radiusKm, na
       {!failed && (
         <div className="flex flex-wrap items-center justify-between gap-2 text-muted-foreground">
           <p aria-live="polite">{point ? "Đã ghim. Kéo bản đồ nếu ghim chưa đúng chỗ." : "Kéo bản đồ tới gần chỗ của bạn, rồi phóng to để ghim."}</p>
-          {!point && <Button size="sm" variant="outline" className="text-heading" onClick={() => setView({ center: middle.current, zoom: 16 })}>Phóng to để ghim</Button>}
+          {!point && <Button size="sm" variant="outline" className="text-heading" onClick={() => {
+            setView({ center: middle.current, zoom: 16 });
+            form.current?.querySelector("canvas")?.focus(); // this button goes away
+          }}>Phóng to để ghim</Button>}
         </div>
       )}
       {errors.point && !point && <p role="alert" className="text-destructive">{errors.point}</p>}
