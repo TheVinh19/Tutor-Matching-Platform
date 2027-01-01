@@ -72,9 +72,11 @@ class SessionController {
     private final Deadlines deadlines;
     private final Checks checks;
     private final Reports reports;
+    private final Attendance attendance;
 
     SessionController(JdbcClient jdbc, Plans plans, Notifier notifier, Cases cases, Incidents incidents, MoneyOutcomes money, Deadlines deadlines,
-                      Checks checks, Reports reports) {
+                      Checks checks, Reports reports, Attendance attendance) {
+        this.attendance = attendance;
         this.reports = reports;
         this.deadlines = deadlines;
         this.checks = checks;
@@ -131,7 +133,7 @@ class SessionController {
     @Transactional
     Session meetLink(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody MeetLinkRequest r) {
         Session s = tutorSession(jwt, id);
-        Plans.requireStatus("HELD".equals(s.status()) || "SCHEDULED".equals(s.status()), "Chỉ đổi link cho buổi chưa diễn ra");
+        Plans.requireStatus(List.of("HELD", "SCHEDULED", "IN_PROGRESS").contains(s.status()), "Chỉ đổi link cho buổi chưa kết thúc");
         jdbc.sql("UPDATE sessions SET meet_link = ?, updated_at = app_now() WHERE id = ?").params(r.meetLink(), id).update();
         notifier.send(s.learnerId(), "MEET_LINK_CHANGED", "Link học đã thay đổi", "Buổi " + Schedule.text(s.startAt()) + " có link mới.", "SESSION", id);
         return plans.session(id, false);
@@ -171,17 +173,26 @@ class SessionController {
         Integer lateMinutes = late > Schedule.LATE_GRACE.toMinutes() ? (int) late : null;
         jdbc.sql("UPDATE sessions SET status = 'IN_PROGRESS', started_at = app_now(), late_minutes = ?, updated_at = app_now() WHERE id = ?")
                 .params(lateMinutes, id).update();
+        attendance.mark(s, Attendance.Party.TUTOR, Attendance.Kind.PRESENT, s.tutorId());
         return plans.session(id, false);
     }
 
-    /** Ending before the planned end needs who wanted to stop and why; the end time is the server time of the click. */
+    /**
+     * Ending before the planned end needs who wanted to stop and why; the end time is the server time of the click. A lesson whose start the
+     * tutor forgot can be handed in after its planned end, if both said they were present, with a report that explains it: it keeps no start
+     * time, so it earns no on-time EXP and is never accepted by itself (HoldJobs.autoConfirm).
+     */
     @PostMapping("/api/v1/bookings/sessions/{id}/complete")
     @PreAuthorize("hasRole('TUTOR')")
     @Transactional
     Session complete(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody(required = false) CompleteRequest r) {
         Session s = tutorSession(jwt, id);
-        Plans.requireStatus("IN_PROGRESS".equals(s.status()), "Cần bấm bắt đầu buổi học trước");
         OffsetDateTime now = AppTime.now();
+        boolean forgotten = "SCHEDULED".equals(s.status()) && !now.isBefore(s.endAt()) && attendance.bothPresent(s);
+        Plans.requireStatus(forgotten || "IN_PROGRESS".equals(s.status()), "Cần bấm bắt đầu buổi học trước");
+        if (forgotten && (r == null || r.report() == null)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "LATE_REPORT_REQUIRED", "Buổi chưa bấm bắt đầu: hãy nộp báo cáo kèm giải thích");
+        }
         boolean early = now.isBefore(s.endAt());
         String note = r == null || r.earlyEndNote() == null ? "" : r.earlyEndNote().strip();
         if (early && (r == null || r.earlyEndBy() == null || note.isEmpty())) {
@@ -189,6 +200,7 @@ class SessionController {
         }
         jdbc.sql("""
                 UPDATE sessions SET status = 'COMPLETED_PENDING_CONFIRM', completed_at = app_now(),
+                    started_at = CASE WHEN status = 'IN_PROGRESS' THEN started_at END, late_minutes = CASE WHEN status = 'IN_PROGRESS' THEN late_minutes END,
                     early_end_by = ?, early_end_note = ?, updated_at = app_now() WHERE id = ?""")
                 .params(early ? r.earlyEndBy().name() : null, early ? note : null, id).update();
         if (r != null && r.report() != null) reports.write(plans.session(id, false), r.report(), s.tutorId());
@@ -259,12 +271,19 @@ class SessionController {
         return plans.session(id, false);
     }
 
-    /** Accepts a taught session, or agrees to the tutor's absence report: then the penalty or the session is next. */
+    /**
+     * Accepts a taught session, or agrees to the tutor's absence report: then the penalty or the session is next. reportVersion: the report
+     * the learner read, 0 for none; a newer one has to be read first.
+     */
     @PostMapping("/api/v1/bookings/sessions/{id}/confirm")
     @PreAuthorize("hasRole('LEARNER')")
     @Transactional
-    Session confirm(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+    Session confirm(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @RequestParam(required = false) Integer reportVersion) {
         Session s = learnerPending(jwt, id);
+        List<Reports.Report> written = reports.of(id);
+        if (reportVersion != null && reportVersion != (written.isEmpty() ? 0 : written.getFirst().version())) {
+            throw new ApiException(HttpStatus.CONFLICT, "REPORT_CHANGED", "Gia sư vừa sửa báo cáo, hãy đọc lại trước khi xác nhận");
+        }
         if ("LEARNER_ABSENT_PENDING".equals(s.status())) {
             incidents.requireNoCase(id);
             answered(s, Purpose.ABSENT);

@@ -6,6 +6,8 @@ UPDATE plans SET is_test = false WHERE is_test;
 DELETE FROM deadline_notices;
 DELETE FROM session_checks;
 DELETE FROM tutor_blocks;
+DELETE FROM session_attendance;
+DELETE FROM session_contacts;
 DELETE FROM minute_promises;
 DELETE FROM session_reports;
 DELETE FROM case_contacts;

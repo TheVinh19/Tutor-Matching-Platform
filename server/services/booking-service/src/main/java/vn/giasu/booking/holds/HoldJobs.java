@@ -35,6 +35,11 @@ public class HoldJobs {
 
     private static final String NO_CHECK = " AND NOT EXISTS (SELECT 1 FROM session_checks k WHERE k.session_id = s.id AND k.closed_at IS NULL)";
 
+    /** Both said they are present at the time the lesson has now, and the tutor did not press "start". */
+    static final String NOT_STARTED = """
+            status = 'SCHEDULED' AND (SELECT count(*) FROM session_attendance a
+                WHERE a.session_id = sessions.id AND a.kind = 'PRESENT' AND a.slot_start = sessions.start_at) = 2""";
+
     private final JdbcClient jdbc;
     private final Plans plans;
     private final Notifier notifier;
@@ -229,6 +234,30 @@ public class HoldJobs {
             notifier.send(d.tutorId(), "SESSION_REMINDER", "Còn " + label + " phút tới buổi học", body, "SESSION", d.id());
         }
         return due.size();
+    }
+
+    /**
+     * The tutor forgot a button, once for each time of a lesson: "start" when both are present 10 minutes into it, "end" 15 minutes after
+     * it was over. Only a reminder, the tutor still presses it.
+     */
+    @Transactional
+    public int nudgeTutors() {
+        List<Due> start = nudge("start_nudged_for", NOT_STARTED + " AND start_at + interval '10 minutes' <= app_now()");
+        for (Due d : start) {
+            notifier.send(d.tutorId(), "SESSION_NOT_STARTED", "Bạn chưa bấm bắt đầu buổi học",
+                    "Cả hai bên đã báo có mặt cho buổi " + Schedule.text(d.startAt()) + ". Mở buổi học để bấm bắt đầu, hoặc nộp báo cáo muộn khi đã hết giờ.", "SESSION", d.id());
+        }
+        List<Due> end = nudge("end_nudged_for", "status = 'IN_PROGRESS' AND end_at + interval '15 minutes' <= app_now()");
+        for (Due d : end) {
+            notifier.send(d.tutorId(), "SESSION_NOT_ENDED", "Bạn chưa kết thúc buổi học",
+                    "Buổi " + Schedule.text(d.startAt()) + " đã hết giờ. Hãy bấm kết thúc và nộp báo cáo để học viên xác nhận.", "SESSION", d.id());
+        }
+        return start.size() + end.size();
+    }
+
+    private List<Due> nudge(String column, String where) {
+        return jdbc.sql("UPDATE sessions SET " + column + " = start_at WHERE " + where + " AND " + column + " IS DISTINCT FROM start_at"
+                + " RETURNING id, tutor_id, learner_id, start_at, mode, CAST(NULL AS varchar) AS ward").query(Due.class).list();
     }
 
     /** P12: remind the learner 14 days before a confirmed period ends, unless a renewal is already on its way. */
