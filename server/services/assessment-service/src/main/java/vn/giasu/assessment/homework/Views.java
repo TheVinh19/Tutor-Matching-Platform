@@ -25,6 +25,7 @@ import vn.giasu.assessment.homework.Homework.Tries;
 import vn.giasu.assessment.homework.HomeworkContent.Question;
 import vn.giasu.assessment.homework.HomeworkContent.Reference;
 import vn.giasu.assessment.homework.Results.Result;
+import vn.giasu.common.web.ApiException;
 
 /** What each side gets to see. The learner's records have no place for a solution that is not released or for marks that were not returned. */
 @Component
@@ -140,6 +141,12 @@ class Views {
     LearnerDetail forLearner(UUID id, UUID learner) {
         Homework h = homeworks.ofLearner(id, learner);
         Tries t = homeworks.tries(id);
+        if (h.status() == Homework.Status.OPEN && h.solutionReleasedAt() == null && SubmitRight.of(h, t, Homeworks.moment()) == SubmitRight.NONE) {
+            try {
+                homeworks.askWhenLate(h); // otherwise the page is locked and the learner never gets to ask
+                h = homeworks.ofLearner(id, learner);
+            } catch (ApiException e) { /* booking is silent: what is known has to do for reading */ }
+        }
         return new LearnerDetail(rows(List.of(h), learner).getFirst(), h.version(), h.maxSubmissions(), Math.max(0, h.maxSubmissions() - t.used()), learnerContent(h, h.version()),
                 h.solutionReleasedAt() != null, t.redo(), notes(id), lines(id));
     }

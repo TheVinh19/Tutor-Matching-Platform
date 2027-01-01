@@ -20,6 +20,7 @@ import vn.giasu.assessment.homework.Homework.Status;
 import vn.giasu.assessment.homework.Homework.SubmissionState;
 import vn.giasu.assessment.homework.HomeworkContent.AnswerMode;
 import vn.giasu.assessment.homework.Views.Submission;
+import vn.giasu.assessment.homework.Views.TutorSubmission;
 import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
 
@@ -106,9 +107,9 @@ class Grades {
         homeworks.settle(id, false);
     }
 
-    /** revision: of the draft the page shows, 0 for none. */
+    /** revision: of the draft the page shows, 0 for none. Returns what this save made, read before another tab can save over it: the page returns that revision. */
     @Transactional
-    void save(UUID id, UUID tutor, int no, int revision, Marks marks, List<FileRef> files) {
+    TutorSubmission save(UUID id, UUID tutor, int no, int revision, Marks marks, List<FileRef> files) {
         Submission s = latest(running(id, tutor), no);
         if (s.state() != SubmissionState.GRADING) throw new ApiException(HttpStatus.CONFLICT, "NOT_TAKEN", "Hãy bấm Bắt đầu chấm trước");
         marks.requireFits(homeworks.content(id, s.versionNo()));
@@ -118,6 +119,7 @@ class Grades {
                 ON CONFLICT (submission_id) DO UPDATE SET revision = grade_drafts.revision + 1, marks = excluded.marks, saved_at = excluded.saved_at""")
                 .params(s.id(), json.writeValueAsString(marks), Homeworks.moment()).update();
         blobs.use(tutor, Use.GRADE_DRAFT, s.id(), files);
+        return views.submissionForTutor(id, tutor, no);
     }
 
     /** Gives the draft to the learner as it is on the server. */
@@ -192,10 +194,7 @@ class Grades {
     void withdrawRedo(UUID id, UUID tutor, int no) {
         Homework h = running(id, tutor);
         Redo r = pending(h, no);
-        jdbc.sql("UPDATE redo_requests SET withdrawn_at = ? WHERE id = ?").params(Homeworks.moment(), r.id()).update();
-        jdbc.sql("UPDATE submissions s SET state = CASE WHEN EXISTS (SELECT 1 FROM grade_versions WHERE submission_id = s.id) THEN 'RETURNED' ELSE 'GRADING' END WHERE homework_id = ? AND no = ?")
-                .params(id, no).update();
-        homeworks.event(id, tutor, "REDO_WITHDRAWN", Map.of("no", no));
+        homeworks.endRedo(id, r, tutor);
         homeworks.notice(h.learnerId(), "HOMEWORK_CHANGED", "Không cần sửa bài nữa", "Gia sư đã rút yêu cầu sửa một bài tập của bạn.", id);
         homeworks.settle(id, false);
     }

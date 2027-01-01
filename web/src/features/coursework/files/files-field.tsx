@@ -66,7 +66,6 @@ export function FilesField({ label, files, onChange, onBusy, max = 10, hint, pag
       send: async (clientId, data, progress, signal) => sendFile(clientId, pages ? await toUpload(data) : data, progress, signal),
       show: (all) => {
         setSending(all);
-        now.current.onBusy?.(all.length > 0);
         for (const s of all) {
           if (!s.file || arrived.has(s.id)) continue;
           arrived.add(s.id);
@@ -79,6 +78,12 @@ export function FilesField({ label, files, onChange, onBusy, max = 10, hint, pag
     return q;
   }, [pages]);
   useEffect(() => () => queue.clear(), [queue]);
+  const working = sending.length > 0 || turning !== null;
+  useEffect(() => {
+    if (!working) return;
+    now.current.onBusy?.(true);
+    return () => now.current.onBusy?.(false);
+  }, [working]);
 
   const room = Math.max(0, max - files.length - sending.length);
   const add = (list: File[]) => { setRefused(list.length > room ? `Chỉ nhận tối đa ${max} tệp.` : ""); queue.add(list.slice(0, room)); };
@@ -87,7 +92,6 @@ export function FilesField({ label, files, onChange, onBusy, max = 10, hint, pag
   const swap = async (old: UsedFile, make: () => Promise<File>) => {
     setTurning(old.id);
     setRefused("");
-    onBusy?.(true);
     try {
       const made = await sendFile(crypto.randomUUID(), await make(), () => {}, new AbortController().signal);
       change(old.id, { id: made.id, name: made.name, mime: made.mime, size: made.size });
@@ -95,7 +99,6 @@ export function FilesField({ label, files, onChange, onBusy, max = 10, hint, pag
       setRefused(e instanceof Error ? e.message : "Không gửi được tệp");
     } finally {
       setTurning(null);
-      onBusy?.(sending.length > 0);
     }
   };
   // shortcut: turns what was already sent, so each turn compresses once more; keep the first photo if pages get blurred

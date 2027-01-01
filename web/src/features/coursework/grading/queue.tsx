@@ -14,7 +14,7 @@ import { useNow } from "@/hooks/use-now";
 import { useOnReturn } from "@/hooks/use-on-return";
 import { useUrlState } from "@/hooks/use-url-state";
 import { fmtDateTime } from "@/lib/api";
-import type { GradingQueue } from "@/types/api";
+import type { GradingQueue, TutorHomeworkRow } from "@/types/api";
 import { GivenHomework } from "../homework/homework-lists";
 import { scoreText } from "./result";
 
@@ -34,32 +34,38 @@ export function TutorHomeworkPage() {
 
 const STATES = [["", "Chờ chấm"], ["NEW", "Mới nộp"], ["LATE", "Nộp muộn"], ["RESUBMITTED", "Nộp lại"], ["GRADING", "Đang chấm"], ["RETURNED", "Đã trả"]] as const;
 const PAGE = 40;
+const isUuid = (v: string) => /^[0-9a-f-]{36}$/.test(v);
 const isDay = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v);
 
 function Queue() {
   const plans = useMyPlans("TUTOR");
   const { subject: subjectName, subjectLevel } = useCatalog();
   const now = useNow();
-  const [course, setCourse] = useUrlState<string>("lop", "", (v) => /^[0-9a-f-]{36}$/.test(v));
+  const [course, setCourse] = useUrlState<string>("lop", "", isUuid);
+  const [learner, setLearner] = useUrlState<string>("hoc-sinh", "", isUuid);
+  const [homework, setHomework] = useUrlState<string>("bai", "", isUuid);
   const [subject, setSubject] = useUrlState<string>("mon", "", (v) => /^[A-Z0-9_]+$/.test(v));
   const [state, setState] = useUrlState<string>("trang-thai", "", (v) => STATES.some(([s]) => s === v));
   const [attempt, setAttempt] = useUrlState<string>("lan", "", (v) => /^\d{1,2}$/.test(v));
   const [from, setFrom] = useUrlState<string>("tu-ngay", "", isDay);
   const [to, setTo] = useUrlState<string>("den-ngay", "", isDay);
   const [page, setPage] = useState(0);
-  const query = new URLSearchParams(Object.entries({ courseId: course, subject, state, attempt, submittedFrom: from, submittedTo: to, page: String(page) }).filter(([, v]) => v));
+  const query = new URLSearchParams(Object.entries({ courseId: course, learnerId: learner, homeworkId: homework, subject, state, attempt, submittedFrom: from, submittedTo: to, page: String(page) }).filter(([, v]) => v));
   const list = useLoad<GradingQueue>(`/v1/coursework/grading?${query}`);
+  const given = useLoad<TutorHomeworkRow[]>("/v1/coursework/homework").data ?? [];
   useOnReturn(() => void list.reload());
   const filter = (set: (v: string) => void) => (e: { target: { value: string } }) => { set(e.target.value); setPage(0); };
   const courses = coursesOf(plans.data ?? [], now);
-  const filtered = !!(course || subject || state || attempt || from || to);
+  const filtered = !!(course || learner || homework || subject || state || attempt || from || to);
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <NativeSelect aria-label="Trạng thái" className="w-auto" value={state} onChange={filter(setState)}>{STATES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</NativeSelect>
+        <NativeSelect aria-label="Học sinh" className="w-auto" value={learner} onChange={filter(setLearner)}><option value="">Mọi học sinh</option>{[...new Map(courses.map((c) => [c.current.learnerId, learnerTag(c.current)]))].map(([id, name]) => <option key={id} value={id}>{name}</option>)}</NativeSelect>
         <NativeSelect aria-label="Lớp" className="w-auto" value={course} onChange={filter(setCourse)}><option value="">Mọi lớp</option>{courses.map((c) => <option key={c.id} value={c.id}>{learnerTag(c.current)} · {subjectLevel(c.current)}</option>)}</NativeSelect>
         <NativeSelect aria-label="Môn" className="w-auto" value={subject} onChange={filter(setSubject)}><option value="">Mọi môn</option>{[...new Set(courses.map((c) => c.current.subjectCode))].map((s) => <option key={s} value={s}>{subjectName(s)}</option>)}</NativeSelect>
-        <NativeSelect aria-label="Lần nộp" className="w-auto" value={attempt} onChange={filter(setAttempt)}><option value="">Mọi lần nộp</option>{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>Lần {n}</option>)}</NativeSelect>
+        <NativeSelect aria-label="Bài tập" className="w-auto max-w-full sm:max-w-64" value={homework} onChange={filter(setHomework)}><option value="">Mọi bài tập</option>{given.filter(({ homework: h }) => h.openedAt && h.answerMode !== "CONFIRM" && h.status !== "CANCELLED" && (!course || h.courseId === course) && (!learner || h.learnerId === learner) || h.id === homework).map(({ homework: h }) => <option key={h.id} value={h.id}>{h.title}</option>)}</NativeSelect>
+        <label className="flex items-center gap-1.5">Lần nộp<Input type="number" min={1} max={99} placeholder="Mọi lần" className="w-24" value={attempt} onChange={filter(setAttempt)} /></label>
         <label className="flex items-center gap-1.5">Nộp từ<Input type="date" className="w-auto" value={from} max={to || undefined} onChange={filter(setFrom)} /></label>
         <label className="flex items-center gap-1.5">đến<Input type="date" className="w-auto" value={to} min={from || undefined} onChange={filter(setTo)} /></label>
       </div>

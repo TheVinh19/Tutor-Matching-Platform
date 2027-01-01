@@ -24,6 +24,22 @@ export function readKept(v: unknown): KeptWork | null {
   return k && typeof k === "object" && typeof k.revision === "number" && typeof k.text === "string" && k.answers && typeof k.answers === "object" && Array.isArray(k.files) ? k : null;
 }
 
+/** Tabs share one place in the browser: what this tab wrote or found there is removed once the server has it, never what another tab put there since. */
+export function keeper(read: () => unknown, write: (work: KeptWork | null) => void) {
+  let mine = JSON.stringify(read());
+  return (work: KeptWork | null) => {
+    if (work) mine = JSON.stringify(work);
+    else if (JSON.stringify(read()) !== mine) return;
+    write(work);
+  };
+}
+
+/** One id for each piece of work: pressed again without an answer it is the same submission, changed since it is another one. */
+export function idPer(newId: () => string = () => crypto.randomUUID()) {
+  let last = { work: "", id: "" };
+  return (work: string) => (last.work === work ? last : (last = { work, id: newId() })).id;
+}
+
 /**
  * Brings the draft of one homework to the server: at the next pause, or after ten seconds of writing, one request at a time. Until the server has it, it stays
  * in the browser. save rejects with code DRAFT_CHANGED and the draft of the server in details when it was changed in another place.

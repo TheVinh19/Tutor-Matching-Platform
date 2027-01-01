@@ -13,13 +13,15 @@ import { pointsText } from "./marks";
 /** "8,5/10 điểm" */
 export const scoreText = (score: number | null, max: number | null) => (score === null ? "" : `${pointsText(score)}${max ? `/${pointsText(max)}` : ""} điểm`);
 
-/** One result as it was returned. max null: only remarks. */
-export function ResultCard({ r, max, newest }: { r: HomeworkResult; max: number | null; newest: boolean }) {
+/** One result as it was returned. max null: only remarks. questions: also says what was given to each; the newest result has that beside the answers. */
+export function ResultCard({ r, max, newest, questions = [] }: { r: HomeworkResult; max: number | null; newest: boolean; questions?: { id: string; points: number | null }[] }) {
+  const each = questions.flatMap((q, i) => (r.marks.points[q.id] !== undefined || r.marks.notes[q.id] ? [{ ...q, no: i + 1, got: r.marks.points[q.id], note: r.marks.notes[q.id] }] : []));
   return (
     <section className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-xl border bg-white p-4 text-sm">
       <div className="flex flex-wrap items-baseline justify-between gap-2"><h3 className="text-base font-semibold text-heading">{r.score === null ? "Nhận xét của gia sư" : scoreText(r.score, max)}</h3><span className="text-xs text-muted-foreground">{r.actorId ? "" : "Chấm tự động · "}{fmtDateTime(r.createdAt)}{!newest && " · đã được sửa"}</span></div>
       {r.reason && <p className="rounded-lg bg-warning-soft px-3 py-2 text-warning"><span className="font-medium">Lý do sửa kết quả:</span> {r.reason}</p>}
       {r.marks.comment && <MathText text={r.marks.comment} />}
+      {each.length > 0 && <ul className="grid gap-2">{each.map((q) => <li key={q.id}><p className="font-medium">Câu {q.no}{q.got !== undefined && `: ${scoreText(q.got, q.points)}`}</p>{q.note && <MathText text={q.note} />}</li>)}</ul>}
       <FileList files={r.files} />
     </section>
   );
@@ -56,7 +58,7 @@ export function MyResults({ id, lines, no, onNo }: { id: string; lines: Submissi
       {loaded.error ? <ErrorBox error={loaded.error} onRetry={loaded.reload} /> : !s ? <Loading className="h-64" /> : (
         <>
           {results.length > 0 ? <ResultCard r={results[0]} max={s.content.maxPoints} newest /> : s.content.mode !== "CONFIRM" && line.state !== "REDO" && line.state !== "REPLACED" && <p className="text-muted-foreground">{line.state === "GRADING" ? "Gia sư đang chấm bài này." : "Bài đang chờ gia sư chấm. Kết quả hiện ở đây khi gia sư trả bài."}</p>}
-          {results.length > 1 && <details open={older} onToggle={(e) => setOlder(e.currentTarget.open)}><summary className="w-fit cursor-pointer text-muted-foreground">Xem {results.length - 1} kết quả trước khi sửa</summary><div className="mt-2 grid gap-2">{results.slice(1).map((r) => <ResultCard key={r.no} r={r} max={s.content.maxPoints} newest={false} />)}</div></details>}
+          {results.length > 1 && <details open={older} onToggle={(e) => setOlder(e.currentTarget.open)}><summary className="w-fit cursor-pointer text-muted-foreground">Xem {results.length - 1} kết quả trước khi sửa</summary><div className="mt-2 grid gap-2">{results.slice(1).map((r) => <ResultCard key={r.no} r={r} max={s.content.maxPoints} questions={s.content.questions} newest={false} />)}</div></details>}
           {s.redo && <RedoNote redo={s.redo} questions={s.content.questions} />}
           <section className="grid grid-cols-[minmax(0,1fr)] gap-3">
             <h3 className="text-base font-semibold text-heading">Bài đã nộp</h3>

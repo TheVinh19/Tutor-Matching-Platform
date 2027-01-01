@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, mock, test } from "node:test";
-import { draftSync, LONGEST_MS, readKept, type DraftState, type KeptWork, type Work } from "./draft-sync.ts";
+import { draftSync, idPer, keeper, LONGEST_MS, readKept, type DraftState, type KeptWork, type Work } from "./draft-sync.ts";
 import type { HomeworkDraft } from "@/types/api";
 
 beforeEach(() => mock.timers.enable({ apis: ["setTimeout", "Date"] }));
@@ -97,4 +97,23 @@ test("a reload brings back what the server never got", async () => {
   const sent = open(draft(5, "xong"), { ...draft(4), revision: 4, text: "xong" }); // only the answer got lost
   assert.deepEqual([sent.here.kept, sent.sync.state().theirs], [null, null]);
   assert.equal(readKept({ text: 1 }), null);
+});
+
+test("a tab never removes what another tab still has to send", () => {
+  let stored: KeptWork | null = null;
+  const tab = () => keeper(() => stored, (w) => { stored = w; });
+  const work = (text: string): KeptWork => ({ revision: 1, answers: {}, text, files: [] });
+  const a = tab(), b = tab();
+  a(work("của A"));
+  b(work("của B"));
+  a(null);
+  assert.equal((stored as KeptWork | null)?.text, "của B");
+  tab()(null); // found there when it opened, and sent
+  assert.equal(stored, null);
+});
+
+test("the same work is one submission, changed work another", () => {
+  let n = 0;
+  const idOf = idPer(() => `id${++n}`);
+  assert.deepEqual([idOf("1:1"), idOf("1:1"), idOf("3:1"), idOf("3:2")], ["id1", "id1", "id2", "id3"]);
 });

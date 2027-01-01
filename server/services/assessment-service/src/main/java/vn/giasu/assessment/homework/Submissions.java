@@ -12,12 +12,10 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
-import vn.giasu.assessment.classes.Classes;
 import vn.giasu.assessment.files.Blobs;
 import vn.giasu.assessment.files.Blobs.FileRef;
 import vn.giasu.assessment.files.Blobs.Use;
 import vn.giasu.assessment.files.Blobs.UsedFile;
-import vn.giasu.assessment.homework.Homework.DueMode;
 import vn.giasu.assessment.homework.Homework.Redo;
 import vn.giasu.assessment.homework.Homework.SubmissionState;
 import vn.giasu.assessment.homework.Homework.Tries;
@@ -36,15 +34,13 @@ class Submissions {
     private final JdbcClient jdbc;
     private final JsonMapper json;
     private final Homeworks homeworks;
-    private final Classes classes;
     private final Results results;
     private final Blobs blobs;
 
-    Submissions(JdbcClient jdbc, JsonMapper json, Homeworks homeworks, Classes classes, Results results, Blobs blobs) {
+    Submissions(JdbcClient jdbc, JsonMapper json, Homeworks homeworks, Results results, Blobs blobs) {
         this.jdbc = jdbc;
         this.json = json;
         this.homeworks = homeworks;
-        this.classes = classes;
         this.results = results;
         this.blobs = blobs;
     }
@@ -67,8 +63,11 @@ class Submissions {
         if (!h.running() || h.solutionReleasedAt() != null) throw new ApiException(HttpStatus.CONFLICT, "NOT_ACCEPTING", "Bài này không còn nhận bài làm");
         if (homeworks.tries(id).latest() == SubmissionState.GRADING) throw grading();
         if (text.length() + answers.values().stream().mapToInt(String::length).sum() > MAX_TEXT) throw new ApiException(HttpStatus.BAD_REQUEST, "TEXT_TOO_LONG", "Bài làm có tối đa 20.000 ký tự. Phần dài hơn hãy gửi bằng tệp");
-        if (!files.isEmpty() && (h.answerMode() == AnswerMode.TEXT || h.answerMode() == AnswerMode.CONFIRM)) throw new ApiException(HttpStatus.BAD_REQUEST, "NO_FILES", "Bài này không nhận tệp đính kèm");
         Draft now = draft(id);
+        // Files from before the tutor changed how it is handed in stay until the learner takes them out.
+        if (!takesFiles(h) && !now.files().stream().map(UsedFile::id).toList().containsAll(files.stream().map(FileRef::fileId).toList())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "NO_FILES", "Bài này không nhận tệp đính kèm");
+        }
         if (now.revision() != revision) {
             if (same(now, answers, text, files)) return now; // the answer to the first try got lost
             throw new ApiException(HttpStatus.CONFLICT, "DRAFT_CHANGED", "Bài làm vừa được sửa ở nơi khác", now);
@@ -81,6 +80,8 @@ class Submissions {
         return draft(id);
     }
 
+    private static boolean takesFiles(Homework h) { return h.answerMode() == AnswerMode.FILE || h.answerMode() == AnswerMode.BOTH; }
+
     private static boolean same(Draft d, Map<UUID, String> answers, String text, List<FileRef> files) {
         return d.answers().equals(answers) && d.text().equals(text) && d.files().stream().map(f -> new FileRef(f.id(), f.note())).toList()
                 .equals(files.stream().map(f -> new FileRef(f.fileId(), f.note() == null ? "" : f.note().strip())).toList());
@@ -90,8 +91,7 @@ class Submissions {
     @Transactional
     int submit(UUID id, UUID learner, UUID clientId, int draftRevision, int version) {
         Homework seen = homeworks.ofLearner(id, learner);
-        // Late only as far as we know: the lesson may have moved. Asked before the row is held; booking silent is no reason to refuse for good.
-        if (seen.dueMode() == DueMode.NEXT_SESSION && seen.isLate(Homeworks.moment())) classes.refresh(classes.lesson(seen.dueSessionId()).orElseThrow().planId());
+        homeworks.askWhenLate(seen); // booking silent is no reason to refuse for good
         Homework h = homeworks.lockOfLearner(id, learner);
         Optional<Integer> before = jdbc.sql("SELECT no FROM submissions WHERE homework_id = ? AND client_id = ?").params(id, clientId).query(Integer.class).optional();
         if (before.isPresent()) return before.get();
@@ -103,6 +103,12 @@ class Submissions {
         SubmitRight right = SubmitRight.of(h, t, now);
         if (right == SubmitRight.NONE) throw refused(h, t, now);
         HomeworkContent c = homeworks.content(id, version);
+        // The tutor changed how it is handed in: the page no longer asks for this part, so it does not go out unseen.
+        boolean typed = c.mode() == AnswerMode.TEXT || c.mode() == AnswerMode.BOTH;
+        if ((!takesFiles(h) && !d.files().isEmpty())
+                || (!typed && (!d.text().isBlank() || c.questions().stream().anyMatch(q -> !q.choice() && !d.answers().getOrDefault(q.id(), "").isBlank())))) {
+            throw new ApiException(HttpStatus.CONFLICT, "DRAFT_MISFIT", "Gia sư đã đổi cách nộp bài. Hãy bỏ phần bài này không còn nhận rồi nộp lại");
+        }
         Map<UUID, String> answers = new LinkedHashMap<>(); // without those to questions that are gone
         for (Question q : c.questions()) {
             String a = d.answers().get(q.id());

@@ -150,7 +150,7 @@ function Marking({ d, path, reload }: { d: TutorSubmission; path: string; reload
       {last && (
         <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
           <ResultCard r={last} max={c.maxPoints} newest />
-          {d.results.length > 1 && <details className="text-sm"><summary className="w-fit cursor-pointer text-muted-foreground">Xem {d.results.length - 1} kết quả trước khi sửa</summary><div className="mt-2 grid gap-2">{[...d.results].reverse().slice(1).map((r) => <ResultCard key={r.no} r={r} max={c.maxPoints} newest={false} />)}</div></details>}
+          {d.results.length > 1 && <details className="text-sm"><summary className="w-fit cursor-pointer text-muted-foreground">Xem {d.results.length - 1} kết quả trước khi sửa</summary><div className="mt-2 grid gap-2">{[...d.results].reverse().slice(1).map((r) => <ResultCard key={r.no} r={r} max={c.maxPoints} questions={c.questions} newest={false} />)}</div></details>}
           {c.mode !== "CONFIRM" && <div className="flex flex-wrap gap-2">{h.status !== "CANCELLED" && <Button variant="outline" disabled={pending} onClick={() => setDialog("regrade")}>Sửa kết quả</Button>}{s.state === "RETURNED" && canRedo && redoButton}</div>}
         </div>
       )}
@@ -167,7 +167,7 @@ function Marking({ d, path, reload }: { d: TutorSubmission; path: string; reload
       <EditDialog title="Đổi hạn bài sửa" open={dialog === "move"} onClose={close} start={{ at: d.redo?.dueAt ? toInputTime(d.redo.dueAt) : "" }} check={(f) => ({ at: !f.at || Date.parse(fromInputTime(f.at)!) > appNow() ? "" : "Hạn phải ở tương lai" })}
         save={async (f) => { await call("redo", "PATCH", { dueAt: fromInputTime(f.at) ?? null }); await reload(); say("Đã đổi hạn"); }}>{(editing) => <EditField editing={editing} name="at" label="Hạn nộp bài sửa" type="datetime-local" hint="Bỏ trống nếu không đặt hạn." />}</EditDialog>
       <Modal title="Sửa kết quả đã trả" open={dialog === "regrade"} onClose={() => { if (!pending) close(); }} wide>
-        {dialog === "regrade" && last && <Regrade d={d} pending={pending} error={error} onSend={(body) => void act(() => call("regrade", "POST", { resultNo: last.no, ...body }), "Đã sửa kết quả")} />}
+        {dialog === "regrade" && last && <Regrade d={d} pending={pending} error={error} onSend={(body) => void act(() => call("regrade", "POST", body), "Đã sửa kết quả")} />}
       </Modal>
     </>
   );
@@ -233,7 +233,7 @@ function RedoForm({ c, marks, pending, error, onSend }: { c: HomeworkContent; ma
 }
 
 function Regrade({ d, pending, error, onSend }: { d: TutorSubmission; pending: boolean; error: Error | null; onSend: (body: object) => void }) {
-  const last = d.results.at(-1)!;
+  const [last] = useState(d.results.at(-1)!); // stays the one this form started from, whatever another tab saves meanwhile
   const { content: c, submission: s } = d;
   const [start] = useState<Form>(() => ({ marks: markForm(last.marks), files: last.files }));
   const [form, setForm] = useState(start);
@@ -250,7 +250,7 @@ function Regrade({ d, pending, error, onSend }: { d: TutorSubmission; pending: b
       </fieldset>
       {wrong && <p role="alert" className="text-destructive">{wrong}</p>}
       <ErrorBox error={error} />
-      <div className="sticky -bottom-1 -mb-1 flex justify-end border-t bg-white pt-3 pb-1"><Button disabled={pending || busy || !!wrong || same || reason.trim().length < 5} onClick={() => onSend({ marks: marksOf(form.marks, c), files: refsOf(form.files), reason: reason.trim() })}>{pending ? "Đang lưu…" : "Lưu kết quả mới"}</Button></div>
+      <div className="sticky -bottom-1 -mb-1 flex justify-end border-t bg-white pt-3 pb-1"><Button disabled={pending || busy || !!wrong || same || reason.trim().length < 5} onClick={() => onSend({ resultNo: last.no, marks: marksOf(form.marks, c), files: refsOf(form.files), reason: reason.trim() })}>{pending ? "Đang lưu…" : "Lưu kết quả mới"}</Button></div>
     </div>
   );
 }

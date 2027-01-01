@@ -495,11 +495,11 @@ Kho học liệu, tài liệu của lớp và giáo án, do assessment-service g
 | POST | `/homework/{id}/open`, `/close`, `/reopen`, `/cancel`, `/archive` | TUTOR của bài | `open {at?}`, `reopen {due?}`. Hủy bài chưa giao thì xóa hẳn (`204`) |
 | POST | `/homework/{id}/extend` | TUTOR của bài | `{mode: NONE\|FIXED\|NEXT_SESSION,at?,sessionId?,late?: REFUSE\|ACCEPT,lateUntil?}` |
 | POST | `/homework/{id}/correct` | TUTOR của bài | `{note}`: đính chính kèm phiên bản mới |
-| POST | `/homework/{id}/replace` | TUTOR của bài | như `/batches` với đúng một lớp; hủy bài cũ và giao bài mới |
+| POST | `/homework/{id}/replace` | TUTOR của bài | như `/batches` với đúng một lớp; hủy bài cũ và giao bài mới. Bài đã được thay bằng bài khác → `409 HOMEWORK_STATE` |
 | POST | `/homework/{id}/solution` | TUTOR của bài | mở đáp án; `409 STILL_OPEN` khi học sinh còn nộp được |
 | POST | `/homework/{id}/template` | TUTOR của bài | `{id,title}`: lưu vào kho |
 | GET, PUT | `/homework/{id}/draft` | LEARNER của bài | PUT `{revision,answers:{câu: trả lời},text,files:[{fileId,note}]}`; `409 DRAFT_CHANGED` kèm bản trên máy chủ trong `details` |
-| POST | `/homework/{id}/submissions` | LEARNER của bài | `{clientId,draftRevision,homeworkVersion}`, nộp đúng bản nháp trên máy chủ. `409`: `HOMEWORK_CHANGED`, `DRAFT_CHANGED`, `TOO_LATE`, `NO_TRIES_LEFT`, `HOMEWORK_CLOSED`, `BEING_GRADED`, `SOLUTION_OPEN`. Trắc nghiệm toàn bộ thì có điểm ngay |
+| POST | `/homework/{id}/submissions` | LEARNER của bài | `{clientId,draftRevision,homeworkVersion}`, nộp đúng bản nháp trên máy chủ. `409`: `HOMEWORK_CHANGED`, `DRAFT_CHANGED`, `TOO_LATE`, `NO_TRIES_LEFT`, `HOMEWORK_CLOSED`, `BEING_GRADED`, `SOLUTION_OPEN`, `DRAFT_MISFIT` (gia sư đã đổi cách nộp, nháp còn phần bài không nhận nữa). Trắc nghiệm toàn bộ thì có điểm ngay |
 | GET | `/homework/{id}/submissions/{no}` | hai bên của bài | bài làm với đề của phiên bản lúc nộp, kết quả và lịch sử sửa điểm |
 | GET, POST | `/homework/{id}/comments` | hai bên của bài | POST `{clientId,submissionNo?,body}` |
 | POST | `/homework/{id}/comments/read` | hai bên của bài | đánh dấu đã đọc |
@@ -507,7 +507,7 @@ Kho học liệu, tài liệu của lớp và giáo án, do assessment-service g
 | POST, DELETE | `/homework/{id}/submissions/{no}/grading` | TUTOR của bài | bắt đầu chấm (khóa nộp lại) hoặc thôi chấm |
 | PUT | `/homework/{id}/submissions/{no}/grade` | TUTOR của bài | `{revision,marks:{total?,points?,notes?,comment?},files}`: lưu nháp phần chấm |
 | POST | `/homework/{id}/submissions/{no}/return` | TUTOR của bài | `{revision}`; `400 NOT_GRADED` khi còn câu chưa có điểm |
-| POST, PATCH, DELETE | `/homework/{id}/submissions/{no}/redo` | TUTOR của bài | yêu cầu sửa `{dueAt?,questionIds?,notes?,comment?}`, đổi hạn, rút lại. Lần nộp bài sửa không tính vào số lần nộp |
+| POST, PATCH, DELETE | `/homework/{id}/submissions/{no}/redo` | TUTOR của bài | yêu cầu sửa `{dueAt?,questionIds?,notes?,comment?}`, đổi hạn, rút lại. Lần nộp bài sửa không tính vào số lần nộp. Yêu cầu quá hạn mà đáp án mở thì tự kết thúc, bài trở về đang chấm hoặc đã trả |
 | POST | `/homework/{id}/submissions/{no}/regrade` | TUTOR của bài | `{resultNo,marks,files,reason}` (lý do 5–500 ký tự); `409 RESULT_CHANGED` |
 
 Thông báo: `MATERIAL_RELEASED`, `MATERIAL_UPDATED`, `MATERIAL_STOPPED` (`refType = MATERIAL`, `refId` là kỳ học), chỉ hiện trong web, không gửi email.

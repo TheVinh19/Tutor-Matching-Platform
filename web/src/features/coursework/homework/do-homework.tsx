@@ -18,7 +18,7 @@ import type { HomeworkDraft, HomeworkQuestion, LearnerHomework, LearnerInfo, Lea
 import { FileList, FilesField } from "../files/files-field";
 import { Discussion } from "../grading/discussion";
 import { MyResults } from "../grading/result";
-import { draftSync, readKept, type DraftState, type Work } from "./draft-sync";
+import { draftSync, idPer, keeper, readKept, type DraftState, type Work } from "./draft-sync";
 import { Badges, dueText } from "./due-line";
 import { Corrections, HomeworkBody, Options, Question, RedoNote, shownToLearner } from "./homework-body";
 import { refsOf } from "./homework-form";
@@ -80,7 +80,7 @@ function closedText(h: LearnerHomework, now: number): string {
 function useHomeworkDraft(id: string, accountId: string, draft: HomeworkDraft) {
   const key = `homework:${accountId}:${id}`;
   const [sync] = useState(() => draftSync({
-    draft, kept: readKept(kept(key)), keep: (work) => keep(key, work ?? {}), show: (s) => setState(s),
+    draft, kept: readKept(kept(key)), keep: keeper(() => kept(key), (work) => keep(key, work ?? {})), show: (s) => setState(s),
     save: (revision, w, signal) => api<HomeworkDraft>(`/v1/coursework/homework/${id}/draft`, { method: "PUT", signal, body: { revision, answers: w.answers, text: w.text, files: refsOf(w.files) } }),
   }));
   const [state, setState] = useState<DraftState>(sync.state);
@@ -102,7 +102,7 @@ function WorkForm({ h, draft, accountId, now, reload, reloadDraft, onSent }: {
   const [seen] = useState(h.version);
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState(false);
-  const [clientId] = useState(() => crypto.randomUUID()); // the same until it has arrived: the form is made anew after that
+  const [idOf] = useState(() => idPer());
   const [stale, setStale] = useState("");
   const { pending, error, run } = useAction();
   const info = useLoad<LearnerInfo>("/v1/identity/me/learner-profile").data;
@@ -112,6 +112,10 @@ function WorkForm({ h, draft, accountId, now, reload, reloadDraft, onSent }: {
   const withFiles = c.mode === "FILE" || c.mode === "BOTH";
   const open = c.questions.filter((q) => q.type === "OPEN").length;
   const answered = c.questions.filter((q) => w.answers[q.id]?.trim()).length;
+  // Written before the tutor changed how it is handed in: shown, so that it is the learner who takes it out.
+  const oldFiles = withFiles ? [] : w.files;
+  const oldTexts = typed ? [] : [...c.questions.filter((q) => q.type === "OPEN").map((q) => w.answers[q.id] ?? ""), w.text].filter((t) => t.trim());
+  const misfit = oldFiles.length + oldTexts.length > 0;
   const nothing = !confirm && !answered && !w.text.trim() && !w.files.length;
   const redo = row.right === "REDO";
   const at = deadlineOf(row);
@@ -119,7 +123,7 @@ function WorkForm({ h, draft, accountId, now, reload, reloadDraft, onSent }: {
   const ask = () => run(async () => { if (await sync.flush()) { setStale(""); setAsking(true); } else throw new Error("Bài làm chưa lưu được lên máy chủ. Kiểm tra kết nối rồi bấm nộp lại"); });
   const submit = () => run(async () => {
     try {
-      await onSent(await api<LearnerSubmission>(`/v1/coursework/homework/${row.id}/submissions`, { method: "POST", body: { clientId, draftRevision: revision, homeworkVersion: h.version } }));
+      await onSent(await api<LearnerSubmission>(`/v1/coursework/homework/${row.id}/submissions`, { method: "POST", body: { clientId: idOf(`${revision}:${h.version}`), draftRevision: revision, homeworkVersion: h.version } }));
     } catch (e) {
       if (!(e instanceof ApiError) || e.status !== 409) throw e; // not known to have arrived: pressed again, it is the same submission
       setAsking(false);
@@ -148,6 +152,14 @@ function WorkForm({ h, draft, accountId, now, reload, reloadDraft, onSent }: {
               <Words text={w.text} />
             </div>
           )}
+          {misfit && (
+            <div role="alert" className="grid gap-2 rounded-lg bg-warning-soft p-3 text-sm">
+              <p className="font-medium text-warning">Gia sư đã đổi cách nộp bài nên phần dưới đây không nộp được nữa. Bỏ phần này rồi nộp bài.</p>
+              {oldTexts.length > 0 && <div className="max-h-48 overflow-y-auto whitespace-pre-line wrap-anywhere">{oldTexts.join("\n\n")}</div>}
+              <FileList files={oldFiles} />
+              <Button size="sm" variant="outline" className="w-fit" onClick={() => edit((x) => ({ files: withFiles ? x.files : [], text: typed ? x.text : "", answers: typed ? x.answers : Object.fromEntries(Object.entries(x.answers).filter(([id]) => c.questions.some((q) => q.id === id && q.type !== "OPEN"))) }))}>Bỏ phần này</Button>
+            </div>
+          )}
           {withFiles && <FilesField pages label={c.mode === "FILE" ? "Ảnh hoặc tệp bài làm" : "Ảnh hoặc tệp bài làm (tùy chọn)"} max={20} files={w.files} onBusy={setBusy} onChange={(change) => edit((x) => ({ ...x, files: change(x.files) }))}
             hint="Chụp đủ sáng, thẳng trang và xem lại từng ảnh trước khi nộp. JPG, PNG, PDF." />}
         </div>
@@ -156,7 +168,7 @@ function WorkForm({ h, draft, accountId, now, reload, reloadDraft, onSent }: {
         {stale && <p role="alert" className="text-sm text-destructive">{stale}</p>}
         <ErrorBox error={asking ? null : error} />
         <div className="flex flex-wrap max-sm:pr-32 items-center gap-3">
-          <Button disabled={nothing || busy || pending || !!theirs} onClick={() => void ask()}><Send aria-hidden /> {busy ? "Đang gửi tệp…" : confirm ? "Tôi đã làm xong" : redo ? "Nộp bài sửa" : row.latestNo ? "Nộp lại" : "Nộp bài"}</Button>
+          <Button disabled={nothing || misfit || busy || pending || !!theirs} onClick={() => void ask()}><Send aria-hidden /> {busy ? "Đang gửi tệp…" : confirm ? "Tôi đã làm xong" : redo ? "Nộp bài sửa" : row.latestNo ? "Nộp lại" : "Nộp bài"}</Button>
           <span role="status" className="flex items-center gap-1.5 text-sm text-muted-foreground">
             {saving.kind === "saving" ? <><Loader2 className="size-4 animate-spin" aria-hidden /> Đang lưu</> : saving.kind === "offline" ? <span className="flex items-center gap-1.5 text-warning"><CloudOff className="size-4 shrink-0" aria-hidden /> Mất kết nối, bài đang giữ trên máy này</span>
               : saving.kind === "refused" ? <span className="text-destructive">{saving.message}</span> : saving.at && !theirs ? <><CircleCheck className="size-4 text-success" aria-hidden /> Đã lưu lúc {fmtDateTime(saving.at)}</> : null}

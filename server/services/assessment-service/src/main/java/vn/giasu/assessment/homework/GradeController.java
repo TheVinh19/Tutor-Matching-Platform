@@ -71,8 +71,7 @@ class GradeController {
 
     @PutMapping(ONE + "/grade")
     TutorSubmission save(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @PathVariable int no, @Valid @RequestBody GradeRequest r) {
-        grades.save(id, caller(jwt), no, r.revision(), r.marks(), r.files());
-        return views.submissionForTutor(id, caller(jwt), no);
+        return grades.save(id, caller(jwt), no, r.revision(), r.marks(), r.files());
     }
 
     @PostMapping(ONE + "/return")

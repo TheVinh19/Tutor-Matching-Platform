@@ -111,6 +111,7 @@ public class Homeworks implements ClassListener {
         if (!t.planId().equals(old.planId())) throw bad("OTHER_CLASS", "Bài thay thế phải giao cho cùng kỳ học");
         UUID made = create(tutor, n, t, id);
         old = lock(id, tutor);
+        if (jdbc.sql("SELECT count(*) FROM homework WHERE replaces_id = ? AND id <> ?").params(id, made).query(Integer.class).single() > 0) throw state("Bài này đã được thay ở nơi khác. Tải lại trang để xem");
         if (old.status() == Status.CANCELLED) return made; // sent twice
         if (!old.running()) throw state("Chỉ thay được bài đang nhận hoặc đã đóng");
         cancel(old, tutor, "Gia sư đã thay một bài tập bằng bài mới. Bài cũ không cần nộp nữa.");
@@ -308,6 +309,8 @@ public class Homeworks implements ClassListener {
     /** The tutor shows the solution, whatever was planned. */
     @Transactional
     void release(UUID id, UUID tutor) {
+        Homework seen = ofTutor(id, tutor);
+        if (seen.status() == Status.OPEN) askWhenLate(seen);
         Homework h = running(id, tutor);
         if (h.solutionReleasedAt() != null) return;
         if (!Solutions.over(h, tries(id), moment())) {
@@ -379,6 +382,11 @@ public class Homeworks implements ClassListener {
         for (UUID id : jdbc.sql("""
                 SELECT id FROM homework WHERE due_mode = 'NEXT_SESSION' AND due_session_id IN (SELECT session_id FROM class_sessions WHERE plan_id = ?)
                   AND status IN ('SCHEDULED', 'OPEN', 'CLOSED') AND solution_released_at IS NULL ORDER BY id FOR UPDATE""").param(planId).query(UUID.class).list()) follow(get(id));
+    }
+
+    /** Late only as far as we know: the lesson may have moved. Before the row is held. */
+    void askWhenLate(Homework seen) {
+        if (seen.dueMode() == DueMode.NEXT_SESSION && seen.isLate(moment())) classes.refresh(classes.lesson(seen.dueSessionId()).orElseThrow().planId());
     }
 
     private void follow(Homework h) {
@@ -481,7 +489,20 @@ public class Homeworks implements ClassListener {
 
     private void showSolution(Homework h, UUID actor) {
         jdbc.sql("UPDATE homework SET solution_released_at = ? WHERE id = ?").params(moment(), h.id()).update();
+        Redo r = tries(h.id()).redo();
+        if (r != null) { // past its deadline, and from now on nobody can answer it
+            endRedo(h.id(), r, actor);
+            if (actor == null) notice(h.tutorId(), "HOMEWORK_NEEDS_TUTOR", "Học sinh chưa nộp bài sửa", "Hạn nộp bài sửa đã qua và đáp án đã mở. Bạn có thể chấm bài đã nộp trước đó.", h.id());
+        }
         event(h.id(), actor, "SOLUTION_SHOWN", Map.of());
+    }
+
+    /** What was handed in counts again as it is: returned when it had a result, otherwise being marked. */
+    void endRedo(UUID id, Redo r, UUID actor) {
+        jdbc.sql("UPDATE redo_requests SET withdrawn_at = ? WHERE id = ?").params(moment(), r.id()).update();
+        jdbc.sql("UPDATE submissions s SET state = CASE WHEN EXISTS (SELECT 1 FROM grade_versions WHERE submission_id = s.id) THEN 'RETURNED' ELSE 'GRADING' END WHERE homework_id = ? AND no = ?")
+                .params(id, r.no()).update();
+        event(id, actor, "REDO_WITHDRAWN", Map.of("no", r.no()));
     }
 
     // ---- Reading ----

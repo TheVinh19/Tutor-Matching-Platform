@@ -354,6 +354,42 @@ class HomeworkPostgresTest extends CourseworkPostgresTest {
     }
 
     @Test
+    void a_lesson_moved_without_word_neither_locks_the_page_nor_shows_the_solution() throws Exception {
+        Course c = course(tutor);
+        UUID next = lesson(c, 30);
+        String id = give(c, content(null), settings("{\"mode\":\"NEXT_SESSION\"}", 1, "MANUAL"));
+        later(id, 31);
+        jdbc.sql("UPDATE class_sessions SET start_at = start_at - interval '31 hours' WHERE session_id = ?").param(next).update();
+        isDown(c);
+        seen(c, id).andExpect(jsonPath("$.homework.right").value("NONE"));
+        as(post(HW + "/" + id + "/solution"), null).andExpect(status().isServiceUnavailable());
+        lesson(c, next, "SCHEDULED", at(50));
+        as(post(HW + "/" + id + "/solution"), null).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("STILL_OPEN"));
+        jdbc.sql("UPDATE homework SET due_at = now() - interval '1 hour' WHERE id = ?::uuid").param(id).update();
+        seen(c, id).andExpect(jsonPath("$.homework.right").value("NORMAL"));
+    }
+
+    @Test
+    void corrections_that_never_came_end_when_the_solution_opens() throws Exception {
+        Course c = course(tutor);
+        String id = give(c, content(null), settings(fixed(at(5), ""), 1, "AFTER_DUE"));
+        handIn(c, id, "Một", "B").andExpect(status().isCreated());
+        grade(id, 1, "grading", null).andExpect(status().isOk());
+        grade(id, 1, "redo", "{\"dueAt\":\"" + at(8) + "\",\"comment\":\"Sửa\"}").andExpect(status().isOk());
+        later(id, 6);
+        run();
+        seen(c, id).andExpect(jsonPath("$.homework.progress").value("REDO")).andExpect(jsonPath("$.solutionShown").value(false));
+        later(id, 3);
+        run();
+        seen(c, id).andExpect(jsonPath("$.homework.progress").value("GRADING")).andExpect(jsonPath("$.solutionShown").value(true)).andExpect(jsonPath("$.homework.right").value("NONE"));
+        assertEquals(1, notices(tutor, "HOMEWORK_NEEDS_TUTOR"));
+        marks(id, 1, 0, essay("5")).andExpect(status().isOk());
+        grade(id, 1, "return", "{\"revision\":1}").andExpect(status().isOk());
+        as(post(HW + "/" + id + "/close"), null).andExpect(status().isOk());
+        as(post(HW + "/" + id + "/archive"), null).andExpect(status().isOk());
+    }
+
+    @Test
     void closing_reopening_and_cancelling() throws Exception {
         Course c = course(tutor);
         String id = give(c);
@@ -394,6 +430,8 @@ class HomeworkPostgresTest extends CourseworkPostgresTest {
         String replace = "{\"batchId\":\"%s\",\"start\":\"NOW\",\"targets\":[%s]}".formatted(UUID.randomUUID(), target(c, null, content(null), settings(NO_DUE, 1, "WITH_RESULT")));
         String made = read(as(post(HW + "/" + id + "/replace"), replace).andExpect(status().isOk()).andExpect(jsonPath("$.homework.replacesId").value(id)), "$.homework.id");
         as(post(HW + "/" + id + "/replace"), replace).andExpect(status().isOk()).andExpect(jsonPath("$.homework.id").value(made));
+        as(post(HW + "/" + id + "/replace"), replace.replaceFirst("\"batchId\":\"[^\"]+\"", "\"batchId\":\"" + UUID.randomUUID() + "\"")).andExpect(status().isConflict());
+        assertEquals(1, jdbc.sql("SELECT count(*) FROM homework WHERE replaces_id = ?::uuid").param(id).query(Integer.class).single());
         seen(c, id).andExpect(jsonPath("$.homework.status").value("CANCELLED"));
         as(post(HW + "/" + made + "/template"), "{\"id\":\"%s\",\"title\":\"Từ bài đã giao\"}".formatted(UUID.randomUUID())).andExpect(status().isCreated()).andExpect(jsonPath("$.kind").value("HOMEWORK"));
     }
@@ -421,6 +459,26 @@ class HomeworkPostgresTest extends CourseworkPostgresTest {
     }
 
     // ---- Handing in (5.5) ----
+
+    @Test
+    void what_the_page_no_longer_asks_for_is_not_handed_in_unseen() throws Exception {
+        Course c = course(tutor);
+        String id = give(c, plain("BOTH", "OVERALL"), settings(NO_DUE, 1, "WITH_RESULT"));
+        String file = file(c.learner(), "LEARNER");
+        String draft = "{\"revision\":%d,\"answers\":{},\"text\":\"%s\",\"files\":[%s]}";
+        String ref = "{\"fileId\":\"" + file + "\"}";
+        by(c, put(HW + "/" + id + "/draft"), draft.formatted(0, "Một", ref)).andExpect(status().isOk());
+        String edit = "{\"version\":%d,\"title\":\"Bài\",\"content\":%s,\"settings\":%s}";
+        as(patch(HW + "/" + id), edit.formatted(1, plain("TEXT", "OVERALL"), settings(NO_DUE, 1, "WITH_RESULT"))).andExpect(status().isOk());
+        by(c, put(HW + "/" + id + "/draft"), draft.formatted(1, "Một hai", ref)).andExpect(status().isOk()); // writing goes on
+        by(c, put(HW + "/" + id + "/draft"), draft.formatted(2, "Một hai", "{\"fileId\":\"" + file(c.learner(), "LEARNER") + "\"}")).andExpect(jsonPath("$.code").value("NO_FILES"));
+        submit(c, id, UUID.randomUUID(), 2, 2).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DRAFT_MISFIT"));
+        as(get(CW + "/files/" + file), null).andExpect(status().isNotFound());
+        as(patch(HW + "/" + id), edit.formatted(2, plain("FILE", "OVERALL"), settings(NO_DUE, 1, "WITH_RESULT"))).andExpect(status().isOk());
+        submit(c, id, UUID.randomUUID(), 2, 3).andExpect(jsonPath("$.code").value("DRAFT_MISFIT"));
+        by(c, put(HW + "/" + id + "/draft"), draft.formatted(2, "", ref)).andExpect(status().isOk());
+        submit(c, id, UUID.randomUUID(), 3, 3).andExpect(status().isCreated());
+    }
 
     @Test
     void submitting_twice_at_once_is_one_submission() throws Exception {
