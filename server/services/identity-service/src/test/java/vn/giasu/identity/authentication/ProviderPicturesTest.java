@@ -12,11 +12,14 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.net.InetSocketAddress;
 import java.net.URI;
+import java.time.Duration;
 import java.util.UUID;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import vn.giasu.identity.accounts.LearnerProfiles;
 
 class ProviderPicturesTest {
@@ -73,6 +76,33 @@ class ProviderPicturesTest {
         answer("/ok/gone", 404, null, new byte[0]);
         for (String path : new String[] {"/inside", "/ok/away", "/ok/loop", "/ok/html", "/ok/big", "/ok/gone"}) copy(path);
         verify(profiles, never()).addAvatar(any(), any());
+    }
+
+    /** A source that never finishes: the sign-in does not wait for it, and the copy gives up after three seconds. */
+    @Test
+    void aSlowSourceHoldsNobodyUp() {
+        server.createContext("/ok/slow", exchange -> {
+            exchange.sendResponseHeaders(200, 1000);
+            exchange.getResponseBody().write(1);
+            exchange.getResponseBody().flush();
+            try { Thread.sleep(10_000); } catch (InterruptedException ex) { Thread.currentThread().interrupt(); }
+        });
+        long start = System.nanoTime();
+        copy("/ok/slow");
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isBetween(Duration.ofSeconds(2), Duration.ofSeconds(8));
+        verify(profiles, never()).addAvatar(any(), any());
+
+        var pictures = new ProviderPictures(profiles, uri -> true);
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            long commit = System.nanoTime();
+            pictures.copyAfterCommit(learner, base + "/ok/slow");
+            TransactionSynchronizationManager.getSynchronizations().forEach(TransactionSynchronization::afterCommit);
+            assertThat(Duration.ofNanos(System.nanoTime() - commit)).isLessThan(Duration.ofSeconds(1));
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+            pictures.shutdown();
+        }
     }
 
     @Test

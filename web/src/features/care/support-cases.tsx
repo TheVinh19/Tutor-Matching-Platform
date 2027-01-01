@@ -7,6 +7,7 @@ import { Empty, ErrorBox, NativeSelect, PageTitle, StatusBadge, useAction } from
 import { CASE_KIND, CASE_STATUS, PROPOSAL_STATUS, STRIKE_LABEL, shortId } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtDate, fmtDateTime } from "@/lib/api";
+import { useNow } from "@/hooks/use-now";
 import { CaseBox, fewCalls, reviewDue } from "@/features/disputes/case-box";
 import type { CaseInfo, StrikeProposal } from "@/types/api";
 
@@ -14,6 +15,7 @@ import type { CaseInfo, StrikeProposal } from "@/types/api";
 export function SupportCases({ caseId }: { caseId?: string }) {
   const [status, setStatus] = useState<CaseInfo["status"] | "">("OPEN");
   const [selected, setSelected] = useState<CaseInfo | null>(null);
+  const now = useNow();
   const [proposals, setProposals] = useState(0);
   const { data, error, reload } = useLoad<CaseInfo[]>(`/v1/bookings/admin/cases${status ? `?status=${status}` : ""}`);
   return (
@@ -39,8 +41,8 @@ export function SupportCases({ caseId }: { caseId?: string }) {
                         <span className="line-clamp-1 text-xs text-muted-foreground">
                           {fmtDate(c.createdAt)}{c.status === "OPEN" && (c.evidenceDeadline ? ` · hạn bằng chứng ${fmtDateTime(c.evidenceDeadline)}` : " · chưa báo được gia sư")}{c.proposedOutcome && " · đã đề xuất"} · {c.reason}
                         </span>
-                        {fewCalls(c) && <span className="text-xs text-warning">{fewCalls(c)}</span>}
-                        {reviewDue(c) && <span className="text-xs text-warning">{reviewDue(c)}</span>}
+                        {fewCalls(c, now) && <span className="text-xs text-warning">{fewCalls(c, now)}</span>}
+                        {reviewDue(c, now) && <span className="text-xs text-warning">{reviewDue(c, now)}</span>}
                       </button>
                     </li>
                   ))}

@@ -12,7 +12,7 @@ import { PlaceText } from "@/features/booking/plan/session-place";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtClock, fmtDate, fmtDateTime, upload } from "@/lib/api";
 import type { CaseDetail, CaseInfo, CaseOutcome, Channel, SessionReports } from "@/types/api";
-import { appNow } from "@/lib/app-time";
+import { useNow } from "@/hooks/use-now";
 
 /** Booking writes proposals as "TUTOR_FAULT: reason"; show the outcome label instead of the code. */
 const eventNote = (note: string) => note.replace(/^(TUTOR_FAULT|TUTOR_SHORT|LEARNER_WRONG|NO_FAULT):/, (_, code: CaseOutcome) => `${OUTCOME_LABEL[code]}:`);
@@ -24,11 +24,11 @@ const outcomeLabel = (kind: CaseInfo["kind"], o: CaseOutcome) => ((kind === "MAK
 const outcomesOf = (kind: CaseInfo["kind"]) => (Object.keys(OUTCOME_LABEL) as CaseOutcome[]).filter((o) => (o === "TUTOR_SHORT" ? kind === "SHORT" || kind === "DISPUTE" : o !== "NO_FAULT" || kind !== "SHORT"));
 
 /** P11: at least two tries to reach a tutor reported missing, within 24 hours. Only a warning: nothing is decided by it. */
-export const fewCalls = (c: CaseInfo) => (c.status !== "DECIDED" && c.contactUntil && (c.tutorContacts ?? 0) < 2
-  ? `Mới liên hệ gia sư ${c.tutorContacts ?? 0}/2 lần, ${Date.parse(c.contactUntil) > appNow() ? `cần đủ trước ${fmtDateTime(c.contactUntil)}` : `đã hết 24 giờ đầu lúc ${fmtDateTime(c.contactUntil)}`}` : null);
+export const fewCalls = (c: CaseInfo, now: number) => (c.status !== "DECIDED" && c.contactUntil && (c.tutorContacts ?? 0) < 2
+  ? `Mới liên hệ gia sư ${c.tutorContacts ?? 0}/2 lần, ${Date.parse(c.contactUntil) > now ? `cần đủ trước ${fmtDateTime(c.contactUntil)}` : `đã hết 24 giờ đầu lúc ${fmtDateTime(c.contactUntil)}`}` : null);
 
 /** P07: a case still open 14 days after the period ended is looked at again. Only a reminder: the period never closes because of it. */
-export const reviewDue = (c: CaseInfo) => (c.reviewOn && Date.parse(`${c.reviewOn}T00:00:00+07:00`) <= appNow()
+export const reviewDue = (c: CaseInfo, now: number) => (c.reviewOn && Date.parse(`${c.reviewOn}T00:00:00+07:00`) <= now
   ? `Cần rà soát: đã qua ${fmtDate(c.reviewOn)}, 14 ngày sau khi kỳ học kết thúc` : null);
 
 type Viewer = "LEARNER" | "TUTOR" | "ADMIN" | "SUPPORT";
@@ -42,6 +42,7 @@ const EVENT_LABEL = { OPENED: "Mở vụ việc", DECIDED: "Kết luận", APPEA
  */
 export function CaseBox({ path, viewer, onChange }: { path: string; viewer: Viewer; onChange?: () => void }) {
   const { data, error, reload } = useLoad<CaseDetail>(path);
+  const now = useNow();
   const [urls, setUrls] = useState("");
   const [files, setFiles] = useState<{ id: string; file: File }[]>([]);
   const [refused, setRefused] = useState<string | null>(null);
@@ -80,7 +81,7 @@ export function CaseBox({ path, viewer, onChange }: { path: string; viewer: View
     if (picker.current) picker.current.value = "";
     await done();
   });
-  const pastDeadline = c.evidenceDeadline !== null && new Date(c.evidenceDeadline).getTime() < appNow();
+  const pastDeadline = c.evidenceDeadline !== null && new Date(c.evidenceDeadline).getTime() < now;
   const party = viewer === "LEARNER" || viewer === "TUTOR";
   const canAddEvidence = party && c.status !== "DECIDED" && !(viewer === "TUTOR" && c.status === "OPEN" && pastDeadline);
   const place = data.places?.find((p) => p.id === data.session.placeId);
@@ -195,11 +196,12 @@ function ReportSummary({ id }: { id: string }) {
 /** Every try to reach a party. The 24 hours of a missing tutor are apart from the 72 hours for evidence. */
 function ContactLog({ data }: { data: CaseDetail }) {
   const c = data.caseInfo;
+  const now = useNow();
   return (
     <div className="grid gap-1 border-t pt-2">
       <span className="font-medium">Nhật ký liên hệ ({data.contacts?.length ?? 0})</span>
-      {reviewDue(c) && <p className="rounded-md bg-warning-soft px-2 py-1.5 text-warning">{reviewDue(c)}. Kỳ học không tự đóng khi vụ việc chưa xong.</p>}
-      {fewCalls(c) ? <p className="rounded-md bg-warning-soft px-2 py-1.5 text-warning">{fewCalls(c)}. Hết 24 giờ không tự kết luận lỗi gia sư.</p>
+      {reviewDue(c, now) && <p className="rounded-md bg-warning-soft px-2 py-1.5 text-warning">{reviewDue(c, now)}. Kỳ học không tự đóng khi vụ việc chưa xong.</p>}
+      {fewCalls(c, now) ? <p className="rounded-md bg-warning-soft px-2 py-1.5 text-warning">{fewCalls(c, now)}. Hết 24 giờ không tự kết luận lỗi gia sư.</p>
         : c.contactUntil && <p className="text-muted-foreground">Đã liên hệ gia sư {c.tutorContacts} lần trong 24 giờ đầu.</p>}
       <ul className="grid gap-0.5 text-xs text-muted-foreground">
         {data.contacts?.map((x) => (

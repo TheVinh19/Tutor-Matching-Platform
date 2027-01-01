@@ -38,6 +38,19 @@ function endpoints(): Endpoint[] {
   });
 }
 
+/** What docs/api/README.md says: a second source, so that a role added to an annotation by mistake shows. null: the row names a party, not a role. */
+function documented(): Map<string, string[] | null> {
+  const rows = new Map<string, string[] | null>();
+  for (const line of readFileSync(path.resolve(__dirname, "../../../docs/api/README.md"), "utf8").split("\n")) {
+    const [, methods, urls, who] = line.split(/(?<!\\)\|/).map((c) => c.trim());
+    if (!/^(GET|POST|PUT|DELETE|PATCH)/.test(methods ?? "") || !who) continue;
+    const roles = /bên|người|học sinh|Học viên|Gia sư/.test(who) ? null : ROLES.filter((r) => who.includes(r));
+    for (const [url] of urls.matchAll(/\/api\/v1\/[^\s`,|)]*/g)) for (const m of methods.split(/[,/] ?/)) rows.set(`${m} ${shape(url)}`, roles);
+  }
+  return rows;
+}
+const shape = (url: string) => url.split("?")[0].replace(/\{[^}]*\}/g, "{}");
+
 const status = async (user: User | null, method: string, url: string) => (await fetch(API + url, {
   method, headers: { "Content-Type": "application/json", ...(user && { Authorization: `Bearer ${user.token}` }) }, body: method === "GET" ? undefined : "{}",
 })).status;
@@ -49,6 +62,8 @@ test("every endpoint turns away the roles it is not for", async () => {
   const users: Record<string, User> = { LEARNER: await demo("learner1"), TUTOR: await demo("tutor1"), SUPPORT: await demo("support"), ADMIN: await demo("admin") };
   const wrong: string[] = [];
   const count: Record<number, number> = {};
+  const docs = documented();
+  let compared = 0;
   for (const e of all) {
     const name = `${e.method} ${e.path}`;
     const url = e.path.replace(/\{(\w+)[^}]*\}/g, (_, v) => (v === "kind" ? "avatar" : v === "no" || v === "version" ? "1" : "00000000-0000-0000-0000-00000000ffff"));
@@ -60,6 +75,12 @@ test("every endpoint turns away the roles it is not for", async () => {
       if (!NO_ROLE.some((r) => r.test(name)) && !BY_OWNER.includes(name)) wrong.push(`no role: ${name}`);
       continue;
     }
+    const expected = docs.get(`${e.method} ${shape(e.path)}`);
+    if (expected) {
+      compared++;
+      const extra = e.roles.filter((r) => !expected.includes(r));
+      if (extra.length) wrong.push(`${name} also lets in ${extra}, which docs/api/README.md does not say`);
+    }
     if (![401, 403].includes(await status(null, e.method, url))) wrong.push(`signed out ${name}`);
     for (const role of ROLES.filter((r) => !e.roles!.includes(r))) {
       const got = await status(users[role], e.method, url);
@@ -68,7 +89,8 @@ test("every endpoint turns away the roles it is not for", async () => {
       if (got !== 403 && got !== 400) wrong.push(`${role} ${name}: ${got}`);
     }
   }
-  console.log(all.length, "endpoints", JSON.stringify(count));
+  expect(compared).toBeGreaterThan(200);
+  console.log(all.length, "endpoints,", compared, "compared with the docs", JSON.stringify(count));
   expect(wrong).toEqual([]);
 });
 
