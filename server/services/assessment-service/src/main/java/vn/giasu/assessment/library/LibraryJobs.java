@@ -29,9 +29,11 @@ class LibraryJobs implements DemoJob {
     @Override
     @Scheduled(fixedDelayString = "${assessment.retention.delay:3600000}", initialDelayString = "${assessment.jobs.delay:60000}")
     public void runDue() {
-        String due = " AND deleted_at <= app_now() - interval '30 days'";
-        for (UUID id : jdbc.sql("SELECT id FROM library_folders WHERE deleted_with = id" + due).query(UUID.class).list()) attempt(id, () -> folders.purge(id));
-        for (UUID id : jdbc.sql("SELECT id FROM library_items WHERE purged_at IS NULL" + due).query(UUID.class).list()) attempt(id, () -> library.purge(id));
+        for (UUID id : jdbc.sql("SELECT id FROM library_folders WHERE deleted_with = id AND " + Library.OLD).query(UUID.class).list()) attempt(id, () -> folders.purgeOld(id));
+        for (UUID id : jdbc.sql("SELECT id FROM library_items WHERE purged_at IS NULL AND " + Library.OLD).query(UUID.class).list()) attempt(id, () -> library.purgeOld(id));
+        for (UUID id : jdbc.sql("SELECT i.id FROM library_items i WHERE i.deleted_at IS NULL AND i.created_at <= app_now() - interval '1 day'" + Library.STRAY).query(UUID.class).list()) {
+            attempt(id, () -> library.purgeStray(id));
+        }
     }
 
     private static void attempt(UUID id, Runnable purge) {

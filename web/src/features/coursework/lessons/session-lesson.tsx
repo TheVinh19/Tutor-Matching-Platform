@@ -73,7 +73,7 @@ function Body({ lesson: l, reload }: { lesson: SessionLesson; reload: () => Prom
   const { toast, say } = useToast();
   const apply = (item: LibraryItem, overwrite: boolean) => run(async () => {
     try {
-      await api(`/v1/coursework/sessions/${l.sessionId}/lesson/apply`, { method: "POST", body: { itemId: item.id, overwrite } });
+      await api(`/v1/coursework/sessions/${l.sessionId}/lesson/apply`, { method: "POST", body: { itemId: item.id, overwrite, ...(overwrite && { revision: l.revision }) } });
     } catch (e) {
       if (e instanceof ApiError && e.code === "LESSON_EXISTS" && !overwrite) return setReplacing(item);
       throw e;
@@ -117,8 +117,9 @@ function Editor({ lesson: l, reload, say, onTemplate }: { lesson: SessionLesson;
         <Button size="sm" variant="ghost" onClick={onTemplate}><FileStack aria-hidden /> Thay bằng giáo án mẫu</Button>
         {l.published && <Button size="sm" variant="ghost" disabled={pending} onClick={() => void run(async () => { await api(`${base}/unpublish`, { method: "POST" }); await reload(); say("Học sinh không còn thấy nội dung buổi học"); })}>Thu hồi công bố</Button>}
       </div>
-      <LessonEditor value={form.plan} minutes={l.minutes} known={l.materials} onChange={(plan) => setForm({ plan })} taught={saved ? l.taught : undefined}
-        onTaught={(activityIds) => void run(async () => { await api(`${base}/taught`, { method: "POST", body: { activityIds } }); await reload(); })} />
+      {/* What is typed while it is being saved would be lost when the answer comes. */}
+      <fieldset disabled={pending} className="contents"><LessonEditor value={form.plan} minutes={l.minutes} known={l.materials} onChange={(plan) => setForm({ plan })} taught={saved ? l.taught : undefined}
+        onTaught={(activityIds) => void run(async () => { await api(`${base}/taught`, { method: "POST", body: { activityIds } }); await reload(); })} /></fieldset>
       <SaveBar dirty={dirty} wrong={planError(form.plan)} pending={pending} error={dialog ? null : error}
         onSave={() => void run(async () => { const plan = cleaned(form.plan); await api(base, { method: "PUT", body: { revision: l.revision, content: plan } }); setForm({ plan }); await reload(); say("Đã lưu giáo án"); })}>
         <Button variant="outline" disabled={!saved} onClick={() => setDialog("publish")}><Eye aria-hidden /> Công bố cho học sinh</Button>
@@ -166,11 +167,11 @@ function Publish({ lesson: l, plan, onDone }: { lesson: SessionLesson; plan: Les
       {linked > 0 && <label className="flex items-start gap-2"><input type="checkbox" className={box} checked={withMaterials} onChange={(e) => setWithMaterials(e.target.checked)} />Mở luôn {linked} tài liệu gắn với các hoạt động đã chọn</label>}
       <section className="grid grid-cols-[minmax(0,1fr)] gap-2">
         <h3 className="font-medium">Học sinh sẽ thấy</h3>
-        <div className="rounded-xl border p-4">{preview.error ? <ErrorBox error={preview.error} onRetry={preview.reload} /> : none ? <p className="text-muted-foreground">Chưa chọn phần nào.</p> : preview.data ? <ShownLesson lesson={preview.data} /> : <Loading className="h-16" />}</div>
+        <div className="rounded-xl border p-4">{preview.error ? <ErrorBox error={preview.error} onRetry={preview.reload} /> : none ? <p className="text-muted-foreground">Chưa chọn phần nào.</p> : preview.data && !preview.loading ? <ShownLesson lesson={preview.data} /> : <Loading className="h-16" />}</div>
       </section>
       <ErrorBox error={error} />
       <div className="sticky -bottom-1 -mb-1 flex justify-end border-t bg-white pt-3 pb-1">
-        <Button disabled={none || pending} onClick={() => void run(async () => { await api(`/v1/coursework/sessions/${l.sessionId}/lesson/publish`, { method: "POST", body: { revision: l.revision, goals, activityIds: ids, withMaterials } }); await onDone(); })}>{pending ? "Đang công bố…" : "Công bố"}</Button>
+        <Button disabled={none || pending || preview.loading || !!preview.error} onClick={() => void run(async () => { await api(`/v1/coursework/sessions/${l.sessionId}/lesson/publish`, { method: "POST", body: { revision: l.revision, goals, activityIds: ids, withMaterials } }); await onDone(); })}>{pending ? "Đang công bố…" : "Công bố"}</Button>
       </div>
     </div>
   );

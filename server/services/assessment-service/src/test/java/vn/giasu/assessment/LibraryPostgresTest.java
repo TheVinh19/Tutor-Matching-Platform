@@ -14,11 +14,13 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.support.TransactionTemplate;
 import vn.giasu.common.time.DemoJob;
 
 class LibraryPostgresTest extends CourseworkPostgresTest {
     private static final String LIB = CW + "/library";
     @Autowired List<DemoJob> jobs;
+    @Autowired TransactionTemplate tx;
     private final UUID tutor = UUID.randomUUID();
 
     private ResultActions as(MockHttpServletRequestBuilder req, String json) throws Exception { return call(req, tutor, "TUTOR", json); }
@@ -150,5 +152,51 @@ class LibraryPostgresTest extends CourseworkPostgresTest {
         as(get(LIB + "?sort=name"), null).andExpect(jsonPath("$.items[0].title").value("Bài A0"));
         as(get(LIB + "?kind=LINK"), null).andExpect(jsonPath("$.total").value(0));
         assertEquals(42, (int) read(as(get(LIB + "?folder=top"), null), "$.total"));
+    }
+
+    /** Ids come from the browser: a folder may have the id of somebody else's item. */
+    @Test
+    void a_folder_with_the_id_of_anothers_item_does_not_touch_it() throws Exception {
+        UUID other = UUID.randomUUID();
+        String theirs = doc(other, "Của người khác");
+        call(delete(LIB + "/items/" + theirs), other, "TUTOR", null).andExpect(status().isNoContent());
+        as(post(LIB + "/folders"), "{\"id\":\"" + theirs + "\",\"name\":\"x\"}").andExpect(status().isCreated());
+        as(delete(LIB + "/folders/" + theirs), null).andExpect(status().isNoContent());
+        as(post(LIB + "/folders/" + theirs + "/restore"), null).andExpect(status().isOk());
+        call(get(LIB + "?trash=true"), other, "TUTOR", null).andExpect(jsonPath("$.total").value(1));
+        as(delete(LIB + "/folders/" + theirs), null).andExpect(status().isNoContent());
+        as(post(LIB + "/folders/" + theirs + "/purge"), null).andExpect(status().isNoContent());
+        call(post(LIB + "/items/" + theirs + "/restore"), other, "TUTOR", null).andExpect(status().isOk());
+    }
+
+    @Test
+    void what_is_taken_out_of_the_bin_while_it_is_emptied_stays() throws Exception {
+        String item = doc(tutor, "Lấy lại kịp");
+        as(delete(LIB + "/items/" + item), null).andExpect(status().isNoContent());
+        jdbc.sql("UPDATE library_items SET deleted_at = app_now() - interval '31 days' WHERE id = ?::uuid").param(item).update();
+        Thread[] emptying = new Thread[1];
+        tx.executeWithoutResult(t -> {
+            jdbc.sql("UPDATE library_items SET deleted_at = NULL, deleted_with = NULL WHERE id = ?::uuid").param(item).update();
+            emptying[0] = new Thread(() -> jobs.stream().filter(j -> j.getClass().getSimpleName().startsWith("LibraryJobs")).forEach(DemoJob::runDue));
+            emptying[0].start();
+            try {
+                Thread.sleep(700); // it found the item and now waits for this transaction
+            } catch (InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        emptying[0].join();
+        as(get(LIB + "/items/" + item), null).andExpect(status().isOk());
+    }
+
+    @Test
+    void a_file_for_one_class_that_no_class_got_goes_after_a_day() throws Exception {
+        String file = file(tutor, "TUTOR");
+        as(post(LIB + "/items"), "{\"id\":\"%s\",\"kind\":\"DOC\",\"title\":\"x\",\"fileId\":\"%s\",\"inLibrary\":false}".formatted(file, file)).andExpect(status().isCreated());
+        jobs.stream().filter(j -> j.getClass().getSimpleName().startsWith("LibraryJobs")).forEach(DemoJob::runDue);
+        as(get(CW + "/files/" + file), null).andExpect(status().isOk());
+        jdbc.sql("UPDATE library_items SET created_at = app_now() - interval '25 hours' WHERE id = ?::uuid").param(file).update();
+        jobs.stream().filter(j -> j.getClass().getSimpleName().startsWith("LibraryJobs")).forEach(DemoJob::runDue);
+        as(get(CW + "/files/" + file), null).andExpect(status().isGone());
     }
 }

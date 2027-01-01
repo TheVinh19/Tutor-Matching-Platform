@@ -85,8 +85,8 @@ class Folders {
         lock(tutor);
         deleted(id, tutor);
         jdbc.sql("UPDATE library_folders f SET parent_id = (SELECT p.id FROM library_folders p WHERE p.id = f.parent_id AND p.deleted_at IS NULL) WHERE f.id = ?").param(id).update();
-        jdbc.sql("UPDATE library_folders SET deleted_at = NULL, deleted_with = NULL WHERE deleted_with = ?").param(id).update();
-        jdbc.sql("UPDATE library_items SET deleted_at = NULL, deleted_with = NULL WHERE deleted_with = ? AND purged_at IS NULL").param(id).update();
+        jdbc.sql("UPDATE library_folders SET deleted_at = NULL, deleted_with = NULL WHERE deleted_with = ? AND tutor_id = ?").params(id, tutor).update();
+        jdbc.sql("UPDATE library_items SET deleted_at = NULL, deleted_with = NULL WHERE deleted_with = ? AND tutor_id = ? AND purged_at IS NULL").params(id, tutor).update();
         return get(id, tutor);
     }
 
@@ -94,14 +94,22 @@ class Folders {
     void purge(UUID tutor, UUID id) {
         lock(tutor);
         deleted(id, tutor);
-        purge(id);
+        empty(tutor, id);
     }
 
-    /** What was put into the bin before the folder went stays there on its own. */
+    /** When its 30 days are over; asked again under the lock, as the tutor may just have taken it back. */
     @Transactional
-    void purge(UUID id) {
-        jdbc.sql("SELECT id FROM library_items WHERE deleted_with = ? AND purged_at IS NULL ORDER BY id").param(id).query(UUID.class).list().forEach(library::purge);
-        jdbc.sql("DELETE FROM library_folders WHERE deleted_with = ?").param(id).update();
+    void purgeOld(UUID id) {
+        UUID tutor = jdbc.sql("SELECT tutor_id FROM library_folders WHERE id = ?").param(id).query(UUID.class).optional().orElse(null);
+        if (tutor == null) return;
+        lock(tutor);
+        if (jdbc.sql("SELECT count(*) FROM library_folders WHERE id = ? AND deleted_with = id AND " + Library.OLD).param(id).query(Long.class).single() > 0) empty(tutor, id);
+    }
+
+    /** What was put into the bin before the folder went stays there on its own. The id of a folder comes from the browser: it may be that of somebody's item. */
+    private void empty(UUID tutor, UUID id) {
+        jdbc.sql("SELECT id FROM library_items WHERE deleted_with = ? AND tutor_id = ? AND purged_at IS NULL ORDER BY id").params(id, tutor).query(UUID.class).list().forEach(library::purge);
+        jdbc.sql("DELETE FROM library_folders WHERE deleted_with = ? AND tutor_id = ?").params(id, tutor).update();
     }
 
     private Folder get(UUID id, UUID tutor) { return jdbc.sql(SELECT + " WHERE f.id = ? AND f.tutor_id = ?").params(id, tutor).query(Folder.class).optional().orElseThrow(Folders::notFound); }

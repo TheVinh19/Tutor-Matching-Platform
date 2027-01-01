@@ -34,7 +34,8 @@ export function releaseText(s: Pick<Share, "mode" | "releaseAt" | "offsetMinutes
 }
 
 /** What the learner did with it, for the tutor. */
-export function viewText({ opens, downloads, readAt }: Share["view"]): string {
-  if (readAt) return `Đã đọc${opens ? `, mở ${opens} lần` : ""}${downloads ? `, tải ${downloads} lần` : ""}`;
-  return opens || downloads ? [opens && `Mở ${opens} lần`, downloads && `tải ${downloads} lần`].filter(Boolean).join(", ") : "Chưa mở";
+export function viewText({ opens, downloads, readAt, firstOpenedAt, lastOpenedAt }: Share["view"]): string {
+  const when = !firstOpenedAt || !lastOpenedAt ? "" : opens > 1 ? ` (lần đầu ${fmtDateTime(firstOpenedAt)}, gần nhất ${fmtDateTime(lastOpenedAt)})` : ` (${fmtDateTime(firstOpenedAt)})`;
+  if (readAt) return `Đã đọc${opens ? `, mở ${opens} lần${when}` : ""}${downloads ? `, tải ${downloads} lần` : ""}`;
+  return opens || downloads ? [opens && `Mở ${opens} lần${when}`, downloads && `tải ${downloads} lần`].filter(Boolean).join(", ") : "Chưa mở";
 }

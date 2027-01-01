@@ -59,7 +59,8 @@ class LessonsPostgresTest extends CourseworkPostgresTest {
         as(get(path(inB)), null).andExpect(jsonPath("$.content.activities[0].minutes").value(10)).andExpect(jsonPath("$.materials.length()").value(1));
         as(get(CW + "/library/items/" + template), null).andExpect(jsonPath("$.content.activities[0].minutes").value(10));
         as(post(path(inA) + "/apply"), "{\"itemId\":\"" + template + "\"}").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("LESSON_EXISTS"));
-        as(post(path(inA) + "/apply"), "{\"itemId\":\"" + template + "\",\"overwrite\":true}").andExpect(status().isOk());
+        as(post(path(inA) + "/apply"), "{\"itemId\":\"" + template + "\",\"overwrite\":true,\"revision\":1}").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("LESSON_CHANGED"));
+        as(post(path(inA) + "/apply"), "{\"itemId\":\"" + template + "\",\"overwrite\":true,\"revision\":2}").andExpect(status().isOk());
         save(inA, 1, content(null, 1, "x")).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("LESSON_CHANGED"));
         as(get(CW + "/library/items/" + template + "/uses"), null).andExpect(jsonPath("$.lessons").value(2));
     }
@@ -94,7 +95,7 @@ class LessonsPostgresTest extends CourseworkPostgresTest {
         publish(session, 1, warmUp, false).andExpect(status().isOk());
         save(session, 1, content(null, 10, "Bản hai")).andExpect(status().isOk()).andExpect(jsonPath("$.outdated").value(true));
         shown(c, session).andExpect(jsonPath("$.lesson.activities[0].content").value("Bản một"));
-        as(post(path(session) + "/apply"), "{\"itemId\":\"" + template(null) + "\",\"overwrite\":true}").andExpect(status().isOk());
+        as(post(path(session) + "/apply"), "{\"itemId\":\"" + template(null) + "\",\"overwrite\":true,\"revision\":2}").andExpect(status().isOk());
         shown(c, session).andExpect(jsonPath("$.lesson.activities[0].content").value("Bản một"));
         publish(session, 1, warmUp, false).andExpect(status().isConflict());
         publish(session, 3, warmUp, false).andExpect(status().isOk());
@@ -149,5 +150,19 @@ class LessonsPostgresTest extends CourseworkPostgresTest {
         save(session, 0, "{\"attachments\":[\"" + doc(tutor, "Giáo án có sẵn") + "\"]}").andExpect(status().isOk()).andExpect(jsonPath("$.materials.length()").value(1));
         as(post(CW + "/library/items"), "{\"id\":\"%s\",\"kind\":\"LESSON\",\"title\":\"x\"}".formatted(UUID.randomUUID())).andExpect(status().isBadRequest());
         as(post(CW + "/library/items"), "{\"id\":\"%s\",\"kind\":\"LESSON\",\"title\":\"x\",\"content\":{\"activities\":[{\"id\":\"%s\"}]}}".formatted(UUID.randomUUID(), UUID.randomUUID())).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void a_material_that_left_the_library_can_still_be_opened_for_the_learner() throws Exception {
+        Course c = course(tutor);
+        UUID session = lesson(c, 24);
+        told(c);
+        String file = file(tutor, "TUTOR");
+        String item = doc(tutor, "Phiếu", file);
+        save(session, 0, content(item, 10, "x")).andExpect(status().isOk());
+        as(delete(CW + "/library/items/" + item), null);
+        as(post(CW + "/library/items/" + item + "/purge"), null).andExpect(status().isNoContent());
+        publish(session, 1, warmUp, true).andExpect(status().isOk());
+        call(get(CW + "/files/" + file), c.learner(), "LEARNER", null).andExpect(status().isOk());
     }
 }

@@ -75,13 +75,14 @@ class SessionLessons {
         return view(l, tutor);
     }
 
-    /** Copies a template. overwrite: the tutor agreed to lose the plan that is there. */
+    /** Copies a template. overwrite: the tutor agreed to lose the plan that is there, which is the one with this revision. */
     @Transactional
-    View apply(UUID session, UUID tutor, UUID itemId, boolean overwrite) {
+    View apply(UUID session, UUID tutor, UUID itemId, boolean overwrite, Integer revision) {
         Lesson l = lock(session, tutor);
         Item item = library.forUse(itemId, tutor);
         if (!"LESSON".equals(item.kind())) throw new ApiException(HttpStatus.BAD_REQUEST, "NOT_A_LESSON", "Hãy chọn một giáo án mẫu");
         if (!overwrite && row(session).isPresent()) throw new ApiException(HttpStatus.CONFLICT, "LESSON_EXISTS", "Buổi này đã có giáo án. Áp dụng mẫu sẽ thay toàn bộ nội dung đang có");
+        if (overwrite) requireRevision(row(session), revision == null ? 0 : revision);
         LessonPlan plan = json.treeToValue(item.content(), LessonPlan.class);
         // A material that left the library since is simply not copied.
         Map<UUID, Item> known = library.known(plan.items(), tutor);
@@ -103,7 +104,7 @@ class SessionLessons {
         jdbc.sql("UPDATE session_lessons SET published = ?::jsonb, published_at = app_now(), published_ids = ? WHERE session_id = ?")
                 .params(json.writeValueAsString(shown), activities.toArray(UUID[]::new), session).update();
         if (withMaterials) {
-            shares.giveNow(tutor, l.planId(), session, r.content().activities().stream().filter(a -> activities.contains(a.id())).flatMap(a -> a.itemIds().stream()).toList());
+            shares.giveNow(tutor, l.planId(), session, r.content().activities().stream().filter(a -> activities.contains(a.id())).flatMap(a -> a.itemIds().stream()).toList(), files(session));
         }
         return view(l, tutor);
     }

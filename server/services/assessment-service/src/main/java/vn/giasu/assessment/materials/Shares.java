@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -82,7 +83,7 @@ public class Shares implements ClassListener {
         check(s);
         return s.targets().stream().map(target -> {
             try {
-                return new Result(target.planId(), target.sessionId(), tx.execute(t -> create(tutor, s, target)), null, null);
+                return new Result(target.planId(), target.sessionId(), tx.execute(t -> create(tutor, s, target, i -> library.forUse(i, tutor))), null, null);
             } catch (ApiException e) {
                 return new Result(target.planId(), target.sessionId(), List.of(), e.code(), e.getMessage());
             }
@@ -90,13 +91,13 @@ public class Shares implements ClassListener {
     }
 
     /** Inside a transaction. */
-    private List<UUID> create(UUID tutor, NewShare s, Target target) {
+    private List<UUID> create(UUID tutor, NewShare s, Target target, Function<UUID, Item> find) {
         Period p = classes.fresh(target.planId(), tutor);
         Lesson lesson = s.scope() == Scope.SESSION ? lesson(target.sessionId(), p.courseId()) : null;
         requireTakes(p, lesson, s.scope());
         List<UUID> ids = new ArrayList<>();
         for (UUID itemId : s.itemIds().stream().distinct().toList()) {
-            Item item = library.forUse(itemId, tutor);
+            Item item = find.apply(itemId);
             if (item.version() == null) throw new ApiException(HttpStatus.BAD_REQUEST, "NOT_A_MATERIAL", "Chỉ chia sẻ được tệp và liên kết");
             if (!s.canDownload() && !previewable(item)) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "DOWNLOAD_ONLY", "Không xem trực tiếp được loại tệp này, nên phải cho phép tải về");
@@ -114,11 +115,11 @@ public class Shares implements ClassListener {
         return ids;
     }
 
-    /** For the lesson plan, inside a transaction: the lesson gets those of these items now that it does not have yet. */
-    public void giveNow(UUID tutor, UUID plan, UUID session, List<UUID> items) {
+    /** For the lesson plan, inside a transaction: the lesson gets those of these items now that it does not have yet. files: what the plan holds of them. */
+    public void giveNow(UUID tutor, UUID plan, UUID session, List<UUID> items, Map<UUID, UUID> files) {
         List<UUID> there = jdbc.sql("SELECT item_id FROM material_shares WHERE session_id = ? AND released_at IS NOT NULL AND revoked_at IS NULL").param(session).query(UUID.class).list();
         List<UUID> missing = items.stream().filter(i -> !there.contains(i)).toList();
-        if (!missing.isEmpty()) create(tutor, new NewShare(UUID.randomUUID(), missing, Scope.SESSION, List.of(), Mode.NOW, null, 0, true), new Target(plan, session));
+        if (!missing.isEmpty()) create(tutor, new NewShare(UUID.randomUUID(), missing, Scope.SESSION, List.of(), Mode.NOW, null, 0, true), new Target(plan, session), i -> library.forLesson(i, tutor, files.get(i)));
     }
 
     List<Share> ofTutor(UUID tutor, UUID item, UUID course, UUID session) {
@@ -239,7 +240,7 @@ public class Shares implements ClassListener {
     public void classChanged(UUID planId) {
         UUID course = classes.period(planId).orElseThrow().courseId();
         jdbc.sql("SELECT id FROM material_shares WHERE course_id = ? AND (plan_id = ? OR plan_id IS NULL) AND" + OPEN + " ORDER BY id FOR UPDATE")
-                .params(course, planId).query(UUID.class).list().forEach(this::schedule);
+                .params(course, planId).query(UUID.class).list().forEach(id -> schedule(id, false));
     }
 
     /** Classes with something due. */
@@ -255,16 +256,22 @@ public class Shares implements ClassListener {
     @Transactional
     void releaseCourse(UUID course) {
         String due = " FROM material_shares WHERE course_id = ? AND due_at <= app_now() AND" + OPEN;
-        for (UUID plan : jdbc.sql("SELECT DISTINCT plan_id" + due + " AND plan_id IS NOT NULL ORDER BY plan_id").param(course).query(UUID.class).list()) classes.refresh(plan);
+        List<UUID> whole = jdbc.sql("SELECT id" + due + " AND plan_id IS NULL ORDER BY id").param(course).query(UUID.class).list();
+        if (!whole.isEmpty()) classes.refreshCourse(course);
+        else for (UUID plan : jdbc.sql("SELECT DISTINCT plan_id" + due + " ORDER BY plan_id").param(course).query(UUID.class).list()) classes.refresh(plan);
+        whole.forEach(id -> schedule(id, true));
         releaseDue(jdbc.sql("SELECT id" + due + " ORDER BY id").param(course).query(UUID.class).list());
     }
 
-    private void schedule(UUID id) {
+    private void schedule(UUID id) { schedule(id, false); }
+
+    /** wholeClass: every period was just read again. Otherwise a renewal may not be known yet, and the class only looks over. */
+    private void schedule(UUID id, boolean wholeClass) {
         Pending s = jdbc.sql(PENDING + " WHERE id = ?").param(id).query(Pending.class).single();
         Lesson lesson = s.sessionId() == null ? null : classes.lesson(s.sessionId()).orElse(null);
         Period plan = s.planId() == null ? null : classes.period(s.planId()).orElseThrow();
         boolean over = switch (s.scope()) {
-            case COURSE -> !classes.courseRuns(s.courseId());
+            case COURSE -> wholeClass && !classes.courseRuns(s.courseId());
             case PLAN -> !plan.takesNewWork();
             case SESSION -> plan.closed() && (lesson == null || lesson.phase() != SessionPhase.TAUGHT && lesson.phase() != SessionPhase.STOPPED);
         };

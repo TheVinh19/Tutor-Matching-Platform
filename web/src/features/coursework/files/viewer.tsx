@@ -62,7 +62,7 @@ function Shown({ file, share, canDownload = true, at, of, onIndex, children }: V
           <p className="wrap-anywhere">{file.name} <span className="text-muted-foreground">{fmtSize(file.size)}</span></p>
           <p className="text-muted-foreground">Loại tệp này chỉ tải về, không xem trực tiếp được.</p>
         </div>
-      ) : file.mime === "application/pdf" ? <div className="overflow-x-auto"><PdfPages src={fileSrc(file.id, share)} zoom={ZOOMS[zoom]} /></div>
+      ) : file.mime === "application/pdf" ? <div><PdfPages src={fileSrc(file.id, share)} zoom={ZOOMS[zoom]} /></div>
         : broken ? <p role="alert" className="text-sm text-destructive">Không mở được ảnh. Hãy thử lại sau ít phút.</p> : (
           <div className="overflow-auto">
             {/* eslint-disable-next-line @next/next/no-img-element -- behind the session cookie, so next/image cannot fetch it */}

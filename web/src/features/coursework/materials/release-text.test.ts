@@ -30,5 +30,6 @@ test("the tutor reads what the learner did", () => {
   const view = { opens: 0, downloads: 0, firstOpenedAt: null, lastOpenedAt: null, readAt: null, starred: false };
   assert.equal(viewText(view), "Chưa mở");
   assert.equal(viewText({ ...view, opens: 2, downloads: 1 }), "Mở 2 lần, tải 1 lần");
+  assert.match(viewText({ ...view, opens: 2, firstOpenedAt: "2027-01-05T03:00:00Z", lastOpenedAt: "2027-01-06T03:00:00Z" }), /^Mở 2 lần \(lần đầu .*, gần nhất .*\)$/);
   assert.equal(viewText({ ...view, opens: 2, readAt: "2027-01-05T03:00:00Z" }), "Đã đọc, mở 2 lần");
 });

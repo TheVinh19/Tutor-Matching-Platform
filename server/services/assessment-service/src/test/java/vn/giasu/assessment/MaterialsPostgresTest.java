@@ -1,6 +1,7 @@
 package vn.giasu.assessment;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -289,5 +290,37 @@ class MaterialsPostgresTest extends CourseworkPostgresTest {
         as(post(SHARES), body.formatted(UUID.randomUUID(), item, "PLAN", "AT", target(c, null), ",\"releaseAt\":\"2020-01-01T00:00:00Z\"")).andExpect(status().isBadRequest());
         as(post(SHARES), body.formatted(UUID.randomUUID(), item, "SESSION", "NOW", target(c, null), "")).andExpect(status().isBadRequest());
         call(post(SHARES), c.learner(), "LEARNER", body.formatted(UUID.randomUUID(), item, "PLAN", "NOW", target(c, null), "")).andExpect(status().isForbidden());
+    }
+
+    private String planned(Course c) throws Exception {
+        String share = read(share(doc(tutor, "Hẹn giờ"), "COURSE", "AT", ",\"releaseAt\":\"" + java.time.OffsetDateTime.now().plusDays(1) + "\"", target(c, null)), "$[0].shareIds[0]");
+        jdbc.sql("UPDATE material_shares SET release_at = app_now() - interval '1 second', due_at = app_now() - interval '1 second' WHERE id = ?::uuid").param(share).update();
+        return share;
+    }
+
+    @Test
+    void a_class_that_ended_without_word_releases_nothing() throws Exception {
+        Course c = course(tutor);
+        String share = planned(c);
+        isDown(c);
+        release();
+        assertEquals(0, seen(c));
+        period(c, "HOAN_TAT_NGHIA_VU"); // the event is still on its way
+        release();
+        assertEquals(0, seen(c));
+        assertEquals("CLASS_ENDED", stopped(share));
+    }
+
+    @Test
+    void a_renewal_that_is_heard_of_late_keeps_the_plan() throws Exception {
+        Course first = course(tutor);
+        told(first);
+        String share = planned(first);
+        period(first, "HOAN_TAT_NGHIA_VU");
+        Course next = course(tutor, first.learner(), first.course());
+        told(first); // only the end is known so far
+        assertNull(stopped(share));
+        release();
+        assertEquals(1, seen(next));
     }
 }

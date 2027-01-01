@@ -44,6 +44,8 @@ function Editor({ item, reload }: { item: LibraryItem; reload: () => Promise<voi
       {toast}
       <PageTitle title={item.title} description="Giáo án mẫu. Áp dụng vào buổi học từ trang của buổi đó; sửa mẫu không đổi giáo án các buổi đã áp dụng." />
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
+        {/* What is typed while it is being saved would be lost when the answer comes. */}
+        <fieldset disabled={pending} className="contents">
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_10rem_10rem_10rem]">
           <Field label="Tên giáo án"><Input maxLength={160} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></Field>
           <Field label="Môn" optional><NativeSelect value={form.subjectCode} onChange={(e) => setForm({ ...form, subjectCode: e.target.value })}><option value="">Không chọn</option>{catalog?.subjects.map((s) => <option key={s.code} value={s.code}>{s.name}</option>)}</NativeSelect></Field>
@@ -51,6 +53,7 @@ function Editor({ item, reload }: { item: LibraryItem; reload: () => Promise<voi
           <Field label="Thời lượng dự kiến" optional><Input type="number" min={15} max={600} step={15} value={minutes} onChange={(e) => setMinutes(Number(e.target.value))} /></Field>
         </div>
         <LessonEditor value={form.plan} minutes={minutes} onChange={(plan) => setForm({ ...form, plan })} />
+        </fieldset>
         <SaveBar dirty={dirty} wrong={wrong} pending={pending} error={error} onSave={() => void save()} />
       </div>
     </>

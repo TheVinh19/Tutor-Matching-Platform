@@ -27,7 +27,8 @@ import vn.giasu.assessment.library.Library.Item;
 class LessonController {
     /** revision: 0 for a lesson without a plan. */
     record SaveRequest(@NotNull Integer revision, @NotNull @Valid LessonPlan content) {}
-    record ApplyRequest(@NotNull UUID itemId, Boolean overwrite) {}
+    /** revision: with overwrite, the plan the tutor agreed to lose. */
+    record ApplyRequest(@NotNull UUID itemId, Boolean overwrite, Integer revision) {}
     record PublishRequest(@NotNull Integer revision, Boolean goals, @NotNull @Size(max = 30) List<@NotNull UUID> activityIds, Boolean withMaterials) {}
     record TaughtRequest(@NotNull @Size(max = 30) List<@NotNull UUID> activityIds) {}
     record CarryRequest(@NotNull UUID toSessionId, @NotEmpty @Size(max = 30) List<@NotNull UUID> activityIds) {}
@@ -47,7 +48,7 @@ class LessonController {
 
     @PostMapping("/api/v1/coursework/sessions/{id}/lesson/apply")
     @PreAuthorize("hasRole('TUTOR')")
-    View apply(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody ApplyRequest r) { return lessons.apply(id, caller(jwt), r.itemId(), Boolean.TRUE.equals(r.overwrite())); }
+    View apply(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody ApplyRequest r) { return lessons.apply(id, caller(jwt), r.itemId(), Boolean.TRUE.equals(r.overwrite()), r.revision()); }
 
     @GetMapping("/api/v1/coursework/sessions/{id}/lesson/preview")
     @PreAuthorize("hasRole('TUTOR')")

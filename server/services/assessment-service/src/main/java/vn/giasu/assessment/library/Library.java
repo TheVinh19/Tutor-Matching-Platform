@@ -41,10 +41,12 @@ public class Library {
     public record Fields(String title, String description, String source, String subjectCode, String levelCode, UUID topicId, List<String> tags, Boolean starred) {}
 
     static final int PAGE = 40;
+    static final String OLD = "deleted_at <= app_now() - interval '30 days'";
     private static final String SELECT = """
             SELECT i.*, v.id AS version_id, v.no, v.url, f.id AS file_id, f.name AS file_name, f.mime, f.size AS file_size FROM library_items i
             LEFT JOIN LATERAL (SELECT id, no, url FROM item_versions WHERE item_id = i.id ORDER BY no DESC LIMIT 1) v ON true
             LEFT JOIN file_uses u ON u.kind = 'VERSION' AND u.ref_id = v.id LEFT JOIN files f ON f.id = u.file_id AND f.purged_at IS NULL""";
+    static final String STRAY = " AND NOT i.in_library AND NOT EXISTS (SELECT 1 FROM material_shares s WHERE s.item_id = i.id)";
     private static final Map<String, String> SORTS = Map.of("updated", "i.updated_at DESC", "name", "lower(i.title)", "size", "i.size DESC");
 
     private final JdbcClient jdbc;
@@ -212,13 +214,35 @@ public class Library {
     @Transactional
     void purge(UUID id) {
         // The same lock a share takes: it sees the item, or this sees the share.
-        if (jdbc.sql("SELECT id FROM library_items WHERE id = ? AND purged_at IS NULL FOR UPDATE").param(id).query(UUID.class).optional().isEmpty()) return;
+        if (jdbc.sql("SELECT id FROM library_items WHERE id = ? AND purged_at IS NULL AND deleted_at IS NOT NULL FOR UPDATE").param(id).query(UUID.class).optional().isEmpty()) return;
         List<UUID> files = jdbc.sql("""
                 DELETE FROM file_uses WHERE kind = 'TEMPLATE' AND ref_id = :id OR kind = 'VERSION' AND ref_id IN
                     (SELECT v.id FROM item_versions v WHERE v.item_id = :id AND NOT EXISTS (SELECT 1 FROM material_shares s WHERE s.version_id = v.id))
                 RETURNING file_id""").param("id", id).query(UUID.class).list();
         jdbc.sql("UPDATE library_items SET purged_at = app_now() WHERE id = ?").param(id).update();
         blobs.purgeUnused(files);
+    }
+
+    /** When its 30 days are over; asked again under the lock, as the tutor may just have taken it back. */
+    @Transactional
+    void purgeOld(UUID id) {
+        if (jdbc.sql("SELECT id FROM library_items WHERE id = ? AND " + OLD + " FOR UPDATE").param(id).query(UUID.class).optional().isPresent()) purge(id);
+    }
+
+    /** A file meant for one class only that no class got, or that was taken out again before it was released: nobody can see it, and it counts. */
+    @Transactional
+    void purgeStray(UUID id) {
+        jdbc.sql("SELECT id FROM library_items WHERE id = ? FOR UPDATE").param(id).query(UUID.class).optional();
+        if (jdbc.sql("UPDATE library_items i SET deleted_at = app_now(), deleted_with = id WHERE id = ? AND deleted_at IS NULL" + STRAY).param(id).update() == 1) purge(id);
+    }
+
+    /** For the plan of a lesson, which keeps its materials also when they left the library. file: the one the plan holds. */
+    public Item forLesson(UUID id, UUID tutor, UUID file) {
+        jdbc.sql("SELECT id FROM library_items WHERE id = ? AND tutor_id = ? FOR SHARE").params(id, tutor).query(UUID.class).optional().orElseThrow(Library::notFound);
+        Item i = known(List.of(id), tutor).get(id);
+        if (i.purgedAt() == null || i.version() == null || i.version().file() != null || file == null) return i;
+        blobs.use(tutor, Use.VERSION, i.version().id(), List.of(new FileRef(file, null)));
+        return known(List.of(id), tutor).get(id);
     }
 
     /** Puts a file that was given to a class directly into the library. */
