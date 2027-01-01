@@ -28,12 +28,12 @@ function endpoints(): Endpoint[] {
     const source = readFileSync(path.join(root, file), "utf8").replace(/\r/g, "");
     const head = source.slice(0, /\n(?:public |final |abstract )*class \w+[^\n;]*\{/.exec(source)?.index ?? 0);
     const base = /@RequestMapping\("([^"]*)"/.exec(head)?.[1] ?? "";
-    const constant = /String URL = "([^"]*)"/.exec(source)?.[1] ?? "";
+    const constant = /String (?:URL|ONE) = "([^"]*)"/.exec(source)?.[1] ?? "";
     return [...source.matchAll(/@(Get|Post|Put|Delete|Patch)Mapping(?:\(((?:[^()"]|"[^"]*")*)\))?/g)].map((m) => {
       const start = Math.max(source.lastIndexOf("\n\n", m.index), source.lastIndexOf("}\n", m.index));
       const signature = source.slice(start, m.index + /\)\s*(?:throws [\w, .]+)?\s*\{/.exec(source.slice(m.index))!.index);
       const rule = (/@PreAuthorize\("(.*?)"\)/.exec(signature) ?? /@PreAuthorize\("(.*?)"\)/.exec(head))?.[1];
-      const own = (m[2]?.includes("URL") ? constant : "") + (/"(\/[^"]*)"/.exec(m[2] ?? "")?.[1] ?? "");
+      const own = (/URL|ONE/.test(m[2] ?? "") ? constant : "") + (/"(\/[^"]*)"/.exec(m[2] ?? "")?.[1] ?? "");
       return { method: m[1].toUpperCase(), path: base + own, roles: rule ? ROLES.filter((r) => rule.includes(`'${r}'`)) : null };
     });
   });
