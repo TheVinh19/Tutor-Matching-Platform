@@ -120,7 +120,9 @@ class Retention implements DemoJob {
         classes.refreshCourse(course);
         for (Period p : classes.ofCourse(course)) if (booking.classView(p.planId()).filter(BookingClient.ClassView::caseOpen).isPresent()) return 0;
         return tx.execute(t -> {
-            jdbc.sql("SELECT plan_id FROM class_plans WHERE course_id = ? ORDER BY plan_id FOR UPDATE").param(course).query(UUID.class).list();
+            jdbc.sql("SELECT plan_id FROM class_plans WHERE course_id = ? ORDER BY plan_id FOR NO KEY UPDATE").param(course).query(UUID.class).list();
+            // The lock a share and "put it into the library" take: whichever comes second sees the other.
+            jdbc.sql("SELECT id FROM library_items WHERE id IN (SELECT item_id FROM material_shares WHERE course_id = ?) ORDER BY id FOR UPDATE").param(course).query(UUID.class).list();
             if (!over().contains(course)) return 0;
             // Nobody can mark what was handed in to cancelled homework, so that does not hold the class up.
             if (jdbc.sql("""
