@@ -11,6 +11,8 @@ import { Modal } from "@/components/modal";
 import { describeBlocks } from "@/components/time-grid";
 import { UrlTabs } from "@/components/url-tabs";
 import { CLOSED_PLAN, planLabel, STARTED_PLAN } from "@/config/labels";
+import { useKeptText } from "@/hooks/use-kept-text";
+import { useOnReturn } from "@/hooks/use-on-return";
 import { useLoad } from "@/hooks/use-load";
 import { useNow } from "@/hooks/use-now";
 import { api, fmtDate, mediaSrc } from "@/lib/api";
@@ -32,13 +34,19 @@ import { Gradebook } from "@/features/assessment/gradebook";
 import { PeriodIncome } from "@/features/payments/income-view";
 import { PaymentStatus, PayCard } from "@/features/payments/plan-payment";
 import type { PlanPage, Session } from "@/types/api";
-import { cameToNothing, guardianOf, periodsInOrder, personOf } from "./courses";
+import { useLastPayments } from "./use-my-plans";
+import { cameToNothing, guardianOf, periodsInOrder, personOf, turnText } from "./courses";
 
 const REVIEW_DAYS = 14; // tutor-service closes the review then
 
 /** One period of a course, or a request that is not paid yet. */
 export function PlanView({ id, role }: { id: string; role: Role }) {
-  const { data, error, reload } = useLoad<PlanPage>(`/v1/bookings/plans/${id}`);
+  const { data: page, error, reload: reloadPage } = useLoad<PlanPage>(`/v1/bookings/plans/${id}`);
+  const toPay = role === "LEARNER" && page?.plan.status === "PROPOSED";
+  const { payments, reload: reloadPayment } = useLastPayments(toPay ? [id] : []);
+  const reload = async () => { reloadPayment(); await reloadPage(); };
+  useOnReturn(() => void reloadPage());
+  const data = page && (toPay ? { ...page, plan: { ...page.plan, lastPayment: payments[id] ?? "unknown" } } : page);
   if (!data) return <><h1 className="sr-only">Kế hoạch học</h1>{error ? <ErrorBox error={error} onRetry={reload} /> : <PlanSkeleton />}</>;
   const started = STARTED_PLAN.includes(data.plan.status);
   return (
@@ -61,24 +69,27 @@ function Header({ data: { plan, partner, periods, sessions, places }, role, star
   const person = partner && personOf(partner, role);
   const guardian = partner && guardianOf(partner);
   // The backend takes one renewal of a period.
+  const turn = role === "LEARNER" && plan.status === "PROPOSED" ? null : turnText(plan, role, now); // the payment card says it, and knows more
   const renewed = periods.some((p) => p.renewedFrom === plan.id && !cameToNothing(p));
+  const [list] = useKeptText("courses-list");
   return (
     <div className="grid gap-4">
       <div>
-        <Link href={started ? `${base}/courses` : `${base}/requests`} className="max-md:tap text-sm text-muted-foreground hover:text-primary">
+        <Link href={started ? `${base}/courses${list}` : `${base}/requests`} className="max-md:tap text-sm text-muted-foreground hover:text-primary">
           ← {started ? (role === "TUTOR" ? "Lớp học của tôi" : "Khóa học của tôi") : "Yêu cầu"}
         </Link>
         <div className="mt-2 flex items-start gap-3">
           <Avatar name={partner?.learner?.studentName ?? partner?.name} src={mediaSrc(partner?.avatarUrl)} className="size-12" />
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <h1 className="text-2xl font-semibold wrap-anywhere">{subjectLevel(plan)}</h1>
+              <h1 className="text-2xl font-bold tracking-tight text-heading wrap-anywhere">{subjectLevel(plan)}</h1>
               <StatusBadge value={planLabel(plan, role, now)} />
             </div>
             <p className="mt-0.5 text-sm text-muted-foreground wrap-anywhere">
               {role === "LEARNER" ? <>Gia sư <Link href={`/tutors/${plan.tutorId}`} className="font-medium text-foreground hover:text-primary hover:underline">{partner?.name ?? "của bạn"}</Link></>
                 : <><span className="font-medium text-foreground">{person}</span>{guardian && ` · Phụ huynh: ${guardian}`}</>}
             </p>
+            {turn && <p className="mt-1 text-sm font-medium text-heading">{turn}</p>}
           </div>
         </div>
       </div>

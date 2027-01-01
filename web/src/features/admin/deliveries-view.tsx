@@ -1,9 +1,9 @@
 "use client";
-import { useState } from "react";
 import { Empty, ErrorBox, PageTitle, ReasonAction, Skeleton, StatusBadge, TabBar, useAction } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import { DELIVERY_ERROR, DELIVERY_STATUS } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
+import { useUrlState } from "@/hooks/use-url-state";
 import { api, fmtDateTime } from "@/lib/api";
 import type { AdminAccount, Deliveries, DeliveryStatus } from "@/types/api";
 
@@ -11,8 +11,10 @@ const PAGE = 50; // of notification-service
 
 /** /admin/notifications: emails that wait, that Lumi gave up on, and that the mail server took. A web notice needs no sending. */
 export function DeliveriesView() {
-  const [status, setStatus] = useState<DeliveryStatus>("FAILED");
-  const [page, setPage] = useState(0);
+  const [status, setStatus] = useUrlState<DeliveryStatus>("trang-thai", "FAILED", (v) => Object.hasOwn(DELIVERY_STATUS, v));
+  const [pageText, setPageText] = useUrlState<string>("trang", "1", (v) => /^[1-9]\d{0,3}$/.test(v));
+  const page = Number(pageText) - 1;
+  const setPage = (n: number) => setPageText(String(n + 1));
   const { data, error, loading, reload } = useLoad<Deliveries>(`/v1/notifications/admin/deliveries?status=${status}&page=${page}`);
   const accounts = useLoad<AdminAccount[]>("/v1/identity/admin/accounts");
   const act = useAction();

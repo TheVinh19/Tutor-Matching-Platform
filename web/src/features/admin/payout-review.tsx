@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Empty, ErrorBox, PageTitle, Skeleton, StatusBadge, useAction } from "@/components/common";
+import { Empty, ErrorBox, Loading, PageTitle, Skeleton, StatusBadge, useAction } from "@/components/common";
 import { FUND_KIND, PAYOUT_STATUS, payoutLine, RECOVERY_STATUS, shortId } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtDate, fmtDateTime, fmtMoney, fmtMonth, fmtUsd } from "@/lib/api";
@@ -53,7 +53,7 @@ function Batch({ id, onChange }: { id: string; onChange: () => Promise<void> }) 
   const { data, error, reload } = useLoad<PayoutBatchDetail>(`/v1/payments/admin/payout-batches/${id}`);
   const { pending, error: retryError, run } = useAction();
   if (error) return <ErrorBox error={error} onRetry={reload} />;
-  if (!data) return <p className="text-muted-foreground">Đang tải…</p>;
+  if (!data) return <Loading className="h-64" />;
   const { batch: b } = data;
   return (
     <Card>

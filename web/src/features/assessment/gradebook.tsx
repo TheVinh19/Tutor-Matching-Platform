@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { TrendingUp } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { ErrorBox } from "@/components/common";
+import { ErrorBox, Loading } from "@/components/common";
 import { EXAM_KIND } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { fmtDate, fmtScore } from "@/lib/api";
@@ -17,9 +17,9 @@ export const submittedExams = (book: GradebookData | null) => (book?.exams.filte
  * progress page. base decides where the links go: the learner's pages or the tutor's.
  */
 export function Gradebook({ planId, base }: { planId: string; base: "/learner" | "/tutor" }) {
-  const { data, error } = useLoad<GradebookData>(`/v1/assessments/plans/${planId}/gradebook`);
-  if (error) return <ErrorBox error={error} />;
-  if (!data) return <p className="text-sm text-muted-foreground">Đang tải bảng điểm…</p>;
+  const { data, error, reload } = useLoad<GradebookData>(`/v1/assessments/plans/${planId}/gradebook`);
+  if (error) return <ErrorBox error={error} onRetry={reload} />;
+  if (!data) return <Loading className="h-32" />;
   const done = submittedExams(data);
   if (done.length === 0) return <p className="text-sm text-muted-foreground">Chưa có bài nào được nộp.</p>;
   const chained = data.planChain.length > 1;

@@ -5,7 +5,7 @@ import { Timer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { ErrorBox, StatusBadge, useAction } from "@/components/common";
+import { ErrorBox, Loading, StatusBadge, useAction } from "@/components/common";
 import { MathText } from "@/components/math-text";
 import { EXAM_KIND, EXAM_STATE } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
@@ -55,7 +55,7 @@ export function TakeExam({ id, accountId }: { id: string; accountId: string }) {
   if (view && attempt) return <>{back}<AttemptForm accountId={accountId} exam={view.exam} attempt={attempt} onDone={setResult} /></>;
   const failed = error ?? loaded.error ?? (resuming ? startError : null);
   if (failed) return <>{back}<ErrorBox error={failed} onRetry={() => void (error ? reload() : loaded.error ? loaded.reload() : begin())} /></>;
-  if (!view || HANDED_IN.includes(view.state) || resuming) return <>{back}<p role="status" className="text-sm text-muted-foreground">Đang tải…</p></>;
+  if (!view || HANDED_IN.includes(view.state) || resuming) return <>{back}<Loading className="h-64" /></>;
 
   const e = view.exam;
   return (

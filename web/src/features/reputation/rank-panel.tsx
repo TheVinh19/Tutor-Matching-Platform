@@ -1,6 +1,6 @@
 "use client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Empty, ErrorBox, PageTitle, StatusBadge } from "@/components/common";
+import { Empty, ErrorBox, Loading, PageTitle, StatusBadge } from "@/components/common";
 import { EXP_TYPE, fmtRate, RANK_FLAG, RANK_LABEL } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { fmtDate, fmtDateTime } from "@/lib/api";
@@ -90,11 +90,12 @@ export function DecisionList({ decisions }: { decisions: RankDecision[] }) {
 
 /** /tutor/rank */
 export function MyRank() {
-  const { data, error } = useLoad<RankDetail>("/v1/tutors/me/exp");
+  const { data, error, reload } = useLoad<RankDetail>("/v1/tutors/me/exp");
   return (
     <>
-      <PageTitle title="EXP & Hạng" description="Điểm chỉ cộng từ buổi dạy đúng giờ được nghiệm thu, kỳ hoàn tất và gia hạn hợp lệ." />
-      <ErrorBox error={error} />
+      <PageTitle title="EXP & Hạng" description="Điểm chỉ cộng từ buổi dạy đúng giờ được nghiệm thu, kỳ hoàn tất và gia hạn hợp lệ. Hạng hiện trên hồ sơ công khai; EXP và sổ điểm chỉ bạn và Lumi thấy." />
+      <ErrorBox error={error} onRetry={reload} />
+      {!data && !error && <Loading className="h-64" />}
       {data && (
         <div className="grid gap-4 lg:grid-cols-[1fr_1fr]">
           <div className="grid content-start gap-4">

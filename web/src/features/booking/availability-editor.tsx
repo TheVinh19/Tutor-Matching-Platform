@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { ErrorBox, PageTitle, useAction } from "@/components/common";
 import { addDays, addWindow, block, describeBlocks, isoToday, norm, sameBlock, TimeGrid, toMin, type Block } from "@/components/time-grid";
+import { AddWindow } from "@/components/add-window";
 import { useLoad } from "@/hooks/use-load";
 import { api } from "@/lib/api";
 import type { Session, Slot } from "@/types/api";
@@ -21,7 +22,6 @@ function weekly(s: Session): Block {
 /**
  * Tutor drags on the calendar to mark free time (at least 2h, any length inside 08:00-22:00) and saves once.
  * Upcoming held/booked sessions are shown locked; removing the window around one keeps the session (it only blocks new bookings).
- * shortcut: drawing needs a pointer; keyboard users can only remove windows. Add a time-input form if that is needed.
  */
 export function AvailabilityEditor() {
   const { data, error, reload } = useLoad<Slot[]>("/v1/bookings/availability/me");
@@ -44,12 +44,14 @@ export function AvailabilityEditor() {
 
   return (
     <>
-      <PageTitle title="Lịch rảnh hằng tuần" description="Kéo trên chỗ trống để tạo khoảng rảnh (ít nhất 2 tiếng). Kéo khoảng để di chuyển, kéo mép trên/dưới để đổi giờ, bấm ✕ để xóa." />
+      <PageTitle title="Lịch rảnh hằng tuần" description="Kéo trên chỗ trống để tạo khoảng rảnh (ít nhất 2 tiếng). Kéo khoảng để di chuyển, kéo mép trên/dưới để đổi giờ, bấm ✕ để xóa. Hoặc chọn giờ ở dưới lịch." />
       <Card>
         <CardContent className="grid gap-4 pt-6">
-          <ErrorBox error={error ?? save.error} />
+          <ErrorBox error={error} onRetry={reload} />
+          <ErrorBox error={save.error} />
           <TimeGrid label="Lịch rảnh hằng tuần" blocks={windows} locked={locked} draw={(w) => change(addWindow(windows, w))}
             onEdit={edit} blockHint="kéo để di chuyển, kéo mép trên/dưới để đổi giờ" />
+          <AddWindow onAdd={(w) => change(addWindow(windows, w))} />
           <div className="flex flex-wrap items-center gap-2">
             <Button disabled={!dirty || save.pending} onClick={() => save.run(async () => {
               await api("/v1/bookings/availability/me", { method: "PUT", body: { windows } });

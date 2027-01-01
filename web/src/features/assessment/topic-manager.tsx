@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Empty, ErrorBox, NativeSelect, StatusBadge, useAction } from "@/components/common";
+import { Empty, ErrorBox, Loading, NativeSelect, StatusBadge, useAction } from "@/components/common";
 import { GRADES, TOPIC_STATUS } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { api } from "@/lib/api";
@@ -52,7 +52,7 @@ export function TopicManager() {
         <Button type="submit" disabled={add.pending || !subject || !level}>Thêm chủ đề</Button>
       </form>
       <ErrorBox error={add.error ?? error ?? catalogError} />
-      {!data && !error && !catalogError && <p className="text-muted-foreground">Đang tải…</p>}
+      {!data && !error && !catalogError && <Loading className="h-40" />}
       {data?.length === 0 && <Empty>Môn và cấp này chưa có chủ đề nào.</Empty>}
       <ul className="grid gap-2">
         {data?.map((t) => <TopicRow key={t.id} topic={t} all={data} onChanged={reload} />)}

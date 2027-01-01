@@ -91,6 +91,12 @@ test("a notice asks to pay or answer only while that is still open", () => {
     return link && `${link.label} ${link.href}${link.act ? " !" : ""}`;
   };
   assert.equal(go("PLAN_PROPOSED", "PLAN", "held"), "Thanh toán ngay /learner/plans/held/payment !");
+  const verifying = { ...live, plans: live.plans.map((p) => ({ ...p, lastPayment: "verifying" as const })) };
+  const unknown = { ...live, plans: live.plans.map((p) => ({ ...p, lastPayment: "unknown" as const })) };
+  for (const now of [verifying, unknown]) assert.equal(go("PLAN_PROPOSED", "PLAN", "held", "LEARNER", now), "Xem thanh toán /learner/plans/held/payment !");
+  const texts = (l: Live) => liveTodos(l, "LEARNER", NOW, () => "Toán").map((t) => t.text).join();
+  assert.match(texts(unknown), /Kiểm tra thanh toán/);
+  assert.match(texts(verifying), /Chờ xác minh thanh toán/);
   assert.equal(go("PLAN_PROPOSED", "PLAN", "late"), "Xem kế hoạch /learner/plans/late");
   assert.equal(go("PLAN_PROPOSED", "PLAN", "on"), "Xem kế hoạch /learner/plans/on");
   assert.equal(go("PLAN_PROPOSED", "PLAN", "held", "LEARNER", null), "Xem kế hoạch /learner/plans/held");

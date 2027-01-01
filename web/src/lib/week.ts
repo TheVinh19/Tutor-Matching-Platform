@@ -91,3 +91,21 @@ export const addDays = (iso: string, days: number) => {
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
 };
+
+/**
+ * What cannot be chosen in the week starting `week` (a Monday), Vietnam time: earlier dates, and those after maxDate. Today keeps only the
+ * time from now (the next grid step), or is closed too once a 2h session no longer fits before 22:00.
+ */
+export function weekLimits(week: string, maxDate?: string, now = appNow()) {
+  const vn = new Date(now + 7 * 3_600_000);
+  const today = vn.toISOString().slice(0, 10);
+  const minute = (Math.floor((vn.getUTCHours() * 60 + vn.getUTCMinutes()) / STEP) + 1) * STEP; // booking takes the minute after this one
+  const day = vn.getUTCDay() || 7;
+  const todayInWeek = addDays(week, day - 1) === today;
+  const tooLate = minute > DAY_END - SESSION;
+  const closed = (date: string) => date < today || (maxDate !== undefined && date > maxDate) || (date === today && tooLate);
+  return {
+    disabledDays: [1, 2, 3, 4, 5, 6, 7].filter((d) => closed(addDays(week, d - 1))),
+    pastUntil: todayInWeek && !tooLate && minute > DAY_START ? { dayOfWeek: day, minute } : undefined,
+  };
+}

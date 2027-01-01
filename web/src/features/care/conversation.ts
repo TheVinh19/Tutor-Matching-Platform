@@ -39,10 +39,19 @@ export const hasHidden = (text: string) => /\[(EMAIL|ID|PHONE|LINK|CODE|NUMBER|N
 
 export const fmtBytes = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} MB`);
 
-/** "còn 2 giờ" or "quá hạn 30 phút". */
+/** Less than an hour left counts as soon. Only how it is shown: the deadline itself and its reminders are the server's. */
+export const dueLevel = (due: string, now: number): "late" | "soon" | "later" => {
+  const left = new Date(due).getTime() - now;
+  return left < 0 ? "late" : left < 3_600_000 ? "soon" : "later";
+};
+
+export const DUE_CLASS = { late: "font-semibold text-destructive", soon: "font-semibold text-warning", later: "text-muted-foreground" };
+
+/** "còn 2 giờ", "sắp quá hạn, còn 20 phút" or "quá hạn 30 phút". */
 export function dueText(due: string, now: number): string {
   const minutes = Math.round((new Date(due).getTime() - now) / 60_000);
   const n = Math.abs(minutes);
   const span = n < 60 ? `${n} phút` : n < 48 * 60 ? `${Math.floor(n / 60)} giờ` : `${Math.floor(n / 1440)} ngày`;
-  return minutes < 0 ? `quá hạn ${span}` : `còn ${span}`;
+  const level = dueLevel(due, now);
+  return level === "late" ? `quá hạn ${span}` : level === "soon" ? `sắp quá hạn, còn ${span}` : `còn ${span}`;
 }

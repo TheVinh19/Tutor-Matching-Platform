@@ -1,8 +1,10 @@
+import { mayUrge, type LastPayment } from "../booking/last-payment.ts";
 import { UNSETTLED, actionsOf, todoOf, type Role } from "../booking/plan/session-state.ts";
 import type { ExamView, MyTicket, Notice, PlaceChange, Plan, Session, SessionStatus, SlotChange } from "@/types/api";
 
+type PlanNow = Plan & { lastPayment?: LastPayment };
 /** How things stand now, whatever an old notice says. */
-export type Live = { plans: Plan[]; sessions: Session[]; changes: SlotChange[]; moves?: PlaceChange[]; tickets: MyTicket[]; /** Of a learner all of them, of a tutor those with essays to grade. */ exams?: ExamView[] };
+export type Live = { plans: PlanNow[]; sessions: Session[]; changes: SlotChange[]; moves?: PlaceChange[]; tickets: MyTicket[]; /** Of a learner all of them, of a tutor those with essays to grade. */ exams?: ExamView[] };
 export type Link = { href: string; label: string };
 /** after: what happens when the deadline passes. */
 export type LiveTodo = Link & { key: string; text: string; deadline: string | null; after?: string };
@@ -21,8 +23,8 @@ const changeLink = (c: SlotChange, plan: Plan | undefined, role: Role, now: numb
 /** Only the learner asks for another place, so only the tutor answers. */
 const moveLink = (c: PlaceChange, role: Role, now: number): Link | null =>
   role === "TUTOR" && c.status === "PENDING" && Date.parse(c.expiresAt) > now ? { href: `/tutor/plans/${c.planId}`, label: "Trả lời đề nghị" } : null;
-const planLink = (p: Plan, role: Role, now: number): Link | null =>
-  role === "LEARNER" && p.status === "PROPOSED" && p.holdExpiresAt && Date.parse(p.holdExpiresAt) > now ? { href: `/learner/plans/${p.id}/payment`, label: "Thanh toán ngay" }
+const planLink = (p: PlanNow, role: Role, now: number): Link | null =>
+  role === "LEARNER" && p.status === "PROPOSED" && p.holdExpiresAt && Date.parse(p.holdExpiresAt) > now ? { href: `/learner/plans/${p.id}/payment`, label: mayUrge(p) ? "Thanh toán ngay" : "Xem thanh toán" }
     : role === "TUTOR" && p.status === "REQUESTED" ? { href: `/tutor/plans/${p.id}`, label: "Trả lời yêu cầu" } : null;
 
 /** Everything that waits for this person, the nearest deadline first. */
@@ -33,7 +35,7 @@ export function liveTodos(live: Live, role: Role, now: number, name: (p: Plan) =
   for (const p of live.plans) {
     const link = planLink(p, role, now);
     if (link) {
-      todos.push({ ...link, key: `PLAN:${p.id}`, text: role === "LEARNER" ? `Thanh toán để chốt lịch ${name(p)}` : `Trả lời yêu cầu học ${name(p)}`, deadline: role === "LEARNER" ? p.holdExpiresAt : null,
+      todos.push({ ...link, key: `PLAN:${p.id}`, text: role === "LEARNER" ? `${mayUrge(p) ? "Thanh toán để chốt lịch" : p.lastPayment === "verifying" ? "Chờ xác minh thanh toán" : "Kiểm tra thanh toán"} ${name(p)}` : `Trả lời yêu cầu học ${name(p)}`, deadline: role === "LEARNER" ? p.holdExpiresAt : null,
         after: role === "LEARNER" ? "Quá hạn thì lịch đang giữ được trả lại." : undefined });
     }
   }

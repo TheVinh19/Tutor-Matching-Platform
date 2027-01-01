@@ -2,14 +2,15 @@
 import { useLoad } from "@/hooks/use-load";
 import { useNow } from "@/hooks/use-now";
 import { personOf } from "@/features/booking/courses";
+import { useMyPlans } from "@/features/booking/use-my-plans";
 import type { Role } from "@/features/booking/plan/session-state";
 import { useCatalog } from "@/features/tutors/catalog";
-import type { ExamView, MyTicket, PlaceChange, Plan, PlanCard, Session, SlotChange } from "@/types/api";
+import type { ExamView, MyTicket, PlaceChange, Plan, Session, SlotChange } from "@/types/api";
 import { liveTodos, type Live } from "./todos";
 
 /** How things stand now, and what waits for this person because of it. A notice only tells how they stood when it was sent. */
 export function useLive(role: Role) {
-  const plans = useLoad<PlanCard[]>("/v1/bookings/plans/me");
+  const plans = useMyPlans(role);
   const sessions = useLoad<Session[]>("/v1/bookings/sessions/me?from=2000-01-01&to=2100-01-01");
   const changes = useLoad<SlotChange[]>("/v1/bookings/slot-changes/me");
   const places = useLoad<PlaceChange[]>("/v1/bookings/place-changes/me");

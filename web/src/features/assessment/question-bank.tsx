@@ -3,9 +3,10 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
-import { Empty, ErrorBox, NativeSelect, PageTitle, ReasonAction, StatusBadge, TabBar, useAction } from "@/components/common";
+import { Empty, ErrorBox, Loading, NativeSelect, PageTitle, ReasonAction, StatusBadge, TabBar, useAction } from "@/components/common";
 import { DIFFICULTY_LABEL, QUESTION_ORIGIN, QUESTION_STATUS } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
+import { useUrlState } from "@/hooks/use-url-state";
 import { api, fmtDate } from "@/lib/api";
 import { useCatalog } from "@/features/tutors/catalog";
 import { LETTERS, QuestionText } from "@/features/assessment/composer/question-text";
@@ -18,7 +19,7 @@ const CSV_HEADER = "subject,level,topic,difficulty,content,a,b,c,d,correct,expla
 
 /** /admin/questions: the shared bank (P16) and the topic catalogue it is sorted by. */
 export function QuestionBank() {
-  const [tab, setTab] = useState<"questions" | "topics" | "reports">("questions");
+  const [tab, setTab] = useUrlState<"questions" | "topics" | "reports">("tab", "questions", (v) => v === "topics" || v === "reports");
   return (
     <>
       <PageTitle title="Ngân hàng câu hỏi" description="Nguồn câu đã duyệt để gia sư lấy vào đề và học sinh tự luyện. Câu riêng của gia sư không vào đây." />
@@ -31,9 +32,9 @@ export function QuestionBank() {
 /** Write, import CSV (all or nothing), review pending questions. */
 function Questions() {
   const { catalog, subject, level } = useCatalog();
-  const [status, setStatus] = useState<QuestionStatus | "">("");
-  const [subjectCode, setSubjectCode] = useState("");
-  const [levelCode, setLevelCode] = useState("");
+  const [status, setStatus] = useUrlState<QuestionStatus | "">("trang-thai", "", (v) => Object.hasOwn(QUESTION_STATUS, v));
+  const [subjectCode, setSubjectCode] = useUrlState<string>("mon", "", (v) => !catalog || catalog.subjects.some((s) => s.code === v));
+  const [levelCode, setLevelCode] = useUrlState<string>("cap", "", (v) => !catalog || catalog.levels.some((l) => l.code === v));
   const [panel, setPanel] = useState<"" | "new" | "import">("");
   const query = new URLSearchParams(Object.entries({ status, subject: subjectCode, level: levelCode }).filter(([, v]) => v)).toString();
   const { data, error, reload } = useLoad<Question[]>(`/v1/assessments/admin/questions${query ? `?${query}` : ""}`);
@@ -70,7 +71,9 @@ function Questions() {
         </NativeSelect>
         {data && <span className="self-center text-sm text-muted-foreground">{data.length}{data.length === 200 && "+"} câu</span>}
       </div>
-      <ErrorBox error={error ?? act.error} />
+      <ErrorBox error={error} onRetry={reload} />
+      <ErrorBox error={act.error} />
+      {!data && !error && <Loading className="h-40" />}
       {data?.length === 0 && <Empty>Không có câu hỏi nào khớp bộ lọc.</Empty>}
       <ul className="grid gap-2">
         {data?.map((q) => (

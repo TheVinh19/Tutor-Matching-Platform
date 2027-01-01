@@ -5,10 +5,12 @@ import { Plus } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
-import { Empty, ErrorBox, NativeSelect, PageTitle, StatusBadge, TabBar } from "@/components/common";
+import { Empty, ErrorBox, Loading, NativeSelect, PageTitle, StatusBadge, TabBar } from "@/components/common";
 import { MathText } from "@/components/math-text";
 import { DIFFICULTY_LABEL, EXAM_KIND, PLAN_STATUS, STARTED_PLAN, shortId } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
+import { useUrlState } from "@/hooks/use-url-state";
+import { isUuid } from "@/lib/url-state";
 import { fmtDate, fmtDateTime } from "@/lib/api";
 import { useCatalog } from "@/features/tutors/catalog";
 import { DraftList, useCreateDraft } from "@/features/assessment/composer/draft-list";
@@ -21,32 +23,32 @@ import type { ExamView, Plan, PlanCard, Question } from "@/types/api";
 const TABS = [["exams", "Bài đã giao"], ["drafts", "Đề của tôi"], ["questions", "Câu hỏi của tôi"]] as const;
 type Tab = (typeof TABS)[number][0];
 
-/** /tutor/exams?tab=: exams given to my learners with their results (P16), the exams I am writing, my own questions. */
-export function TutorExams({ tab: asked }: { tab: string | undefined }) {
-  const [tab, setTab] = useState<Tab>(TABS.find(([t]) => t === asked)?.[0] ?? "exams");
+/** /tutor/exams?tab=&ky=: exams given to my learners with their results (P16), the exams I am writing, my own questions. */
+export function TutorExams() {
+  const [tab, setTab] = useUrlState<Tab>("tab", "exams", (v) => TABS.some(([t]) => t === v));
   return (
     <>
       <PageTitle title="Khảo thí" description="Soạn đề rồi giao cho kỳ học đã chốt. Điểm chỉ để theo dõi tiến bộ, không ảnh hưởng EXP hay Hạng." />
-      <TabBar tabs={TABS} value={tab} onChange={(t) => { setTab(t); window.history.replaceState(null, "", `?tab=${t}`); }} />
+      <TabBar tabs={TABS} value={tab} onChange={setTab} />
       {tab === "exams" ? <AssignedExams /> : tab === "drafts" ? <DraftList /> : <MyQuestions />}
     </>
   );
 }
 
 function AssignedExams() {
-  const { data: plans, error } = useLoad<PlanCard[]>("/v1/bookings/plans/me");
+  const { data: plans, error, reload } = useLoad<PlanCard[]>("/v1/bookings/plans/me");
   const { subject, level } = useCatalog();
   const started = plans?.filter((p) => STARTED_PLAN.includes(p.status)) ?? [];
-  const [chosen, setChosen] = useState<string>("");
+  const [chosen, setChosen] = useUrlState<string>("ky", "", isUuid);
   const plan = started.find((p) => p.id === chosen) ?? started[0];
   const toGrade = useLoad<ExamView[]>("/v1/assessments/exams/to-grade");
-  if (error) return <ErrorBox error={error} />;
-  if (!plans) return <p className="text-sm text-muted-foreground">Đang tải…</p>;
+  if (error && !plans) return <ErrorBox error={error} onRetry={reload} />;
+  if (!plans) return <Loading className="h-64" />;
   const learnerOf = (e: ExamView["exam"]) => { const own = plans.find((p) => p.id === e.planId); return own ? learnerTag(own) : `Học sinh #${shortId(e.learnerId)}`; };
   if (!plan) return <Empty>Chưa có kỳ học nào đã chốt để giao bài.</Empty>;
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
-      <ErrorBox error={toGrade.error} />
+      <ErrorBox error={toGrade.error} onRetry={toGrade.reload} />
       {!!toGrade.data?.length && (
         <Card>
           <CardHeader><CardTitle>Chờ chấm ({toGrade.data.length})</CardTitle></CardHeader>
@@ -92,7 +94,9 @@ function PlanExams({ plan }: { plan: Plan }) {
           <Button className="mb-2 w-fit" disabled={draft.pending} onClick={() => void draft.create({ planId: plan.id, ...(plan.status !== "CONFIRMED" && { kind: "FINAL" }) })}>
             <Plus aria-hidden /> Soạn đề cho kỳ này
           </Button>
-          <ErrorBox error={draft.error ?? error} />
+          <ErrorBox error={draft.error} />
+          <ErrorBox error={error} onRetry={reload} />
+          {!data && !error && <Loading />}
           {data?.length === 0 && <p className="text-sm text-muted-foreground">Chưa giao bài nào.</p>}
           {data?.map((v) => (
             <div key={v.exam.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm">
@@ -133,9 +137,10 @@ function MyQuestions() {
         </CardContent>
       </Card>
       <Card className="self-start">
-        <CardHeader><CardTitle>Câu hỏi của tôi ({data?.length ?? 0})</CardTitle></CardHeader>
+        <CardHeader><CardTitle>Câu hỏi của tôi{data && ` (${data.length})`}</CardTitle></CardHeader>
         <CardContent className="grid gap-2">
-          <ErrorBox error={error} />
+          <ErrorBox error={error} onRetry={reload} />
+          {!data && !error && <Loading />}
           {data?.length === 0 && <p className="text-sm text-muted-foreground">Chưa có câu nào.</p>}
           {data?.map((q) => (
             <div key={q.id} className="grid gap-1 rounded-md border p-2 text-sm">

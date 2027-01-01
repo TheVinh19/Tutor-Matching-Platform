@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { ErrorBox, Field, useAction } from "@/components/common";
+import { ErrorBox, Field, Loading, useAction } from "@/components/common";
 import { ANSWER_POLICY, EXAM_KIND } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtDateTime } from "@/lib/api";
@@ -26,7 +26,7 @@ export function TutorExam({ id }: { id: string }) {
     <>
       <Link href="/tutor/exams" className="max-md:tap mb-4 inline-block text-sm text-primary hover:underline">← Khảo thí</Link>
       {failed ? <ErrorBox error={failed} onRetry={() => void (error ? reload() : result.reload())} />
-        : !view || (HANDED_IN.includes(view.state) && !shown) ? <p role="status" className="text-sm text-muted-foreground">Đang tải…</p>
+        : !view || (HANDED_IN.includes(view.state) && !shown) ? <Loading className="h-64" />
           : shown ? <ResultView result={shown} tutor onGraded={setGraded}><Feedback exam={shown.exam} onChanged={async () => { setGraded(null); await result.reload(); }} /></ResultView>
             : <Unfinished view={view} onChanged={reload} />}
     </>

@@ -29,7 +29,7 @@ export const unsaved = (accountId: string) => keysOf(accountId).length > 0;
 export function forget(accountId: string) {
   keysOf(accountId).forEach((k) => localStorage.removeItem(k));
   try {
-    const own = Array.from({ length: sessionStorage.length }, (_, i) => sessionStorage.key(i) ?? "").filter((k) => k.startsWith(`${BOOKING}:${accountId}:`));
+    const own = Array.from({ length: sessionStorage.length }, (_, i) => sessionStorage.key(i) ?? "").filter((k) => [BOOKING, SEARCH].some((kind) => k.startsWith(`${kind}:${accountId}:`)));
     [...own, STUDY_PLACE].forEach((k) => sessionStorage.removeItem(k));
   } catch { /* a browser that stores nothing has nothing to remove */ }
 }
@@ -49,6 +49,19 @@ export function keepBooking(key: string, draft: object | null) {
 }
 export function keptBooking(key: string): unknown {
   try { return JSON.parse(sessionStorage.getItem(key) ?? "null"); } catch { return null; }
+}
+
+/** What was typed in the search box of a list (hooks/use-kept-text.ts): this tab only. */
+const SEARCH = "list-search";
+export const searchKey = (accountId: string, list: string) => `${SEARCH}:${accountId}:${list}`;
+export function keepText(key: string, text: string) {
+  try {
+    if (text) sessionStorage.setItem(key, text);
+    else sessionStorage.removeItem(key);
+  } catch { /* the box then starts empty */ }
+}
+export function keptText(key: string): string {
+  try { return sessionStorage.getItem(key) ?? ""; } catch { return ""; }
 }
 
 /** Whatever is stored under key, or null; the caller checks its shape. */

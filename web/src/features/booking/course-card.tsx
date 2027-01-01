@@ -1,4 +1,5 @@
 "use client";
+import { mayUrge } from "./last-payment";
 import Link from "next/link";
 import { Avatar } from "@/components/avatar";
 import { StatusBadge } from "@/components/common";
@@ -6,12 +7,11 @@ import { buttonVariants } from "@/components/ui/button";
 import { MODE_LABEL, planLabel } from "@/config/labels";
 import { placeArea } from "@/features/places/place";
 import { useCatalog } from "@/features/tutors/catalog";
-import { fmtClock, fmtDate, fmtDateTime, mediaSrc } from "@/lib/api";
-import { fmtShift } from "@/lib/demo-time";
+import { fmtClock, fmtDate, mediaSrc } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { dayOf, shortDate } from "@/lib/week";
 import type { PlanCard } from "@/types/api";
-import { courseLabel, guardianOf, personOf, weekText, type Course } from "./courses";
+import { courseLabel, guardianOf, holdText, isHeld, personOf, weekText, type Course } from "./courses";
 import { progressFrom, whenText, type Role } from "./plan/session-state";
 
 // Static class names: Tailwind cannot see classes built at runtime.
@@ -84,12 +84,8 @@ function RenewalLine({ plan, role, now }: { plan: PlanCard; role: Role; now: num
     <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
       <span>Gia hạn{plan.startDate && ` từ ${fmtDate(plan.startDate)}`}: {state.toLowerCase()}{payable && `, ${holdText(plan, now)}`}</span>
       <Link href={payable ? `/learner/plans/${plan.id}/payment` : `${baseOf(role)}/plans/${plan.id}`} className="font-medium text-primary hover:underline">
-        {payable ? "Thanh toán" : role === "TUTOR" && plan.status === "REQUESTED" ? "Trả lời" : "Xem"}
+        {payable ? mayUrge(plan) ? "Thanh toán" : "Xem thanh toán" : role === "TUTOR" && plan.status === "REQUESTED" ? "Trả lời" : "Xem"}
       </Link>
     </span>
   );
 }
-
-export const isHeld = (p: PlanCard, now: number) => p.holdExpiresAt !== null && Date.parse(p.holdExpiresAt) > now;
-/** "còn 5 giờ (tới T6, 01/01 14:00)" */
-export const holdText = (p: PlanCard, now: number) => `còn ${fmtShift((Date.parse(p.holdExpiresAt!) - now) / 1000)} (tới ${fmtDateTime(p.holdExpiresAt)})`;

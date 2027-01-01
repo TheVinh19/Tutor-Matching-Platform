@@ -4,13 +4,14 @@ import { Attachment } from "@/components/attachment";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { ErrorBox, NativeSelect, ReasonAction, StatusBadge, useAction } from "@/components/common";
-import { CASE_KIND, CASE_STATUS, CHANNEL_LABEL, NOTICE_STATE, OUTCOME_LABEL, PARTY_LABEL, PROMISE_STATUS } from "@/config/labels";
+import { ErrorBox, Loading, NativeSelect, ReasonAction, StatusBadge, useAction } from "@/components/common";
+import { CASE_KIND, CASE_STATUS, CHANNEL_LABEL, NOTICE_STATE, OUTCOME_LABEL, PARTY_LABEL, PROMISE_STATUS, shortId } from "@/config/labels";
 import { FILE_TYPES } from "@/config/support";
 import { refusal } from "@/features/care/conversation-view";
 import { PlaceText } from "@/features/booking/plan/session-place";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtClock, fmtDate, fmtDateTime, upload } from "@/lib/api";
+import { outcomeEffect } from "./outcome-effect";
 import type { CaseDetail, CaseInfo, CaseOutcome, Channel, SessionReports } from "@/types/api";
 import { useNow } from "@/hooks/use-now";
 
@@ -38,9 +39,10 @@ const EVENT_LABEL = { OPENED: "Mở vụ việc", DECIDED: "Kết luận", APPEA
 /**
  * One case (P07/P14): reason, evidence links from both sides, history. Parties add evidence and appeal; the admin decides.
  * Support staff (P18, option B) log contacts, look up phones and propose an outcome; they never decide.
+ * children: what else belongs to the case, under it.
  * path: `/v1/bookings/sessions/{id}/case` from a session card, or `/v1/bookings/cases/{id}` everywhere else.
  */
-export function CaseBox({ path, viewer, onChange }: { path: string; viewer: Viewer; onChange?: () => void }) {
+export function CaseBox({ path, viewer, onChange, children }: { path: string; viewer: Viewer; onChange?: () => void; children?: (c: CaseInfo) => React.ReactNode }) {
   const { data, error, reload } = useLoad<CaseDetail>(path);
   const now = useNow();
   const [urls, setUrls] = useState("");
@@ -55,8 +57,8 @@ export function CaseBox({ path, viewer, onChange }: { path: string; viewer: View
   const [minutes, setMinutes] = useState("");
   const act = useAction();
   if (error?.status === 404) return <p className="text-sm text-muted-foreground">Không tìm thấy vụ việc.</p>;
-  if (error) return <ErrorBox error={error} />;
-  if (!data) return <p className="text-sm text-muted-foreground">Đang tải vụ việc…</p>;
+  if (error && !data) return <ErrorBox error={error} onRetry={reload} />;
+  if (!data) return <Loading className="h-64" />;
   const c = data.caseInfo;
   const done = async () => { setUrls(""); setNote(""); setReason(""); await reload(); onChange?.(); };
   const post = (sub: string, body: unknown, admin = false) => act.run(async () => {
@@ -89,12 +91,13 @@ export function CaseBox({ path, viewer, onChange }: { path: string; viewer: View
   // P14: a tutor who was never told does not lose for saying nothing, unless the admin has looked into it.
   const untold = (chosen === "TUTOR_FAULT" || chosen === "TUTOR_SHORT") && !data.evidence.some((e) => e.party === "TUTOR") && (data.tutorNotice ? data.tutorNotice !== "DELIVERED" : !c.evidenceDeadline);
 
-  return (
+  const box = (
     <div className="grid gap-2 rounded-md border p-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-medium">{CASE_KIND[c.kind]}</span>
         <StatusBadge value={CASE_STATUS[c.status]} />
       </div>
+      {!party && <p className="text-muted-foreground">Học sinh #{shortId(c.learnerId)} · Gia sư #{shortId(c.tutorId)}</p>}
       <p><span className="font-medium">Nội dung:</span> {c.reason}</p>
       {!party && data.session.reportedMinutes !== null && <ReportSummary id={data.session.id} />}
       {!party && place && <div className="grid gap-0.5"><span className="font-medium">Địa điểm buổi học</span><PlaceText place={place} /></div>}
@@ -139,7 +142,7 @@ export function CaseBox({ path, viewer, onChange }: { path: string; viewer: View
       <ul className="grid gap-0.5 text-xs text-muted-foreground">
         {data.events.map((e, i) => <li key={i}>{fmtDateTime(e.createdAt)} · {EVENT_LABEL[e.action]}{e.note && ` · ${eventNote(e.note)}`}</li>)}
       </ul>
-      <ErrorBox error={act.error} />
+      <ErrorBox error={act.error ?? error} />
 
       {!party && <ContactLog data={data} />}
       {viewer === "SUPPORT" && <SupportTools data={data} onDone={done} />}
@@ -163,6 +166,7 @@ export function CaseBox({ path, viewer, onChange }: { path: string; viewer: View
             </label>
           )}
           <Textarea aria-label="Căn cứ kết luận" required maxLength={2000} placeholder="Căn cứ: đối chiếu bằng chứng hai bên, nhật ký buổi học…" value={reason} onChange={(e) => setReason(e.target.value)} />
+          {chosen && <p className="rounded-md bg-accent px-2 py-1.5"><span className="font-medium">Khi lưu:</span> {outcomeEffect(c, chosen)} Hai bên nhận thông báo kèm căn cứ.</p>}
           {untold && (
             <label className="flex items-start gap-2 rounded-md bg-warning-soft p-2 text-warning">
               <input type="checkbox" className="mt-1" checked={reviewed} onChange={(e) => setReviewed(e.target.checked)} />
@@ -174,6 +178,7 @@ export function CaseBox({ path, viewer, onChange }: { path: string; viewer: View
       )}
     </div>
   );
+  return children ? <>{box}{children(c)}</> : box;
 }
 
 /** What the tutor reported and what the two agreed about missing minutes, for the people who judge. */

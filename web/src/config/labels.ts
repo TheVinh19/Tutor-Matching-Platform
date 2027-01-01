@@ -1,4 +1,4 @@
-import type { CheckReason, MinutePromise, NoticeState, ChargeKind, ChargeStatus, DeliveryStatus, EvidenceKind, FundKind, FundStatus, LedgerState, OrderStatus, PayoutLineResult, PayoutStatus, PracticeMode, PracticeSession, ReceiptStatus, ReconcileKind, ReconcileSource, ReconcileStatus, RecoveryView, Refund, RefundReason, WaitingReceipt,
+import type { Charge, CheckReason, MinutePromise, NoticeState, ChargeKind, ChargeStatus, DeliveryStatus, EvidenceKind, FundKind, FundStatus, LedgerState, OrderStatus, PayoutLineResult, PayoutStatus, PracticeMode, PracticeSession, ReceiptStatus, ReconcileKind, ReconcileSource, ReconcileStatus, RecoveryView, Refund, RefundReason, WaitingReceipt,
   AiCallStatus, AiFeature, AiMinorsRule, AiPrompt, AiProvider, AiTaskKind, AnswerPolicy, CaseInfo, CaseOutcome, Channel, DraftVersion, ExamKind, ExamState, ExpEntry, FraudFlag, FraudStatus, LearningReport, Language, Mode, PlanStatus, ProfileStatus, QuestionStatus, RankFlag, ReportSection, ReviewStatus, SessionStatus, Strike,
   StrikeProposal, FaqStatus, LookupSection, TicketCategory, TicketPriority, TicketStatus, Topic, Trend,
 } from "@/types/api";
@@ -23,12 +23,14 @@ export const PLAN_STATUS: Record<PlanStatus, [string, Tone]> = {
  * A plan as one of its two people sees it. Bright when it waits for them. A hold that is over is not called expired before the backend says so:
  * a payment made in the last minute is still on its way.
  */
-export function planLabel(p: { status: PlanStatus; startDate: string | null; holdExpiresAt: string | null }, role: "LEARNER" | "TUTOR", now: number): [string, Tone] {
+export function planLabel(p: { status: PlanStatus; startDate: string | null; holdExpiresAt: string | null; lastPayment?: string }, role: "LEARNER" | "TUTOR", now: number): [string, Tone] {
   const learner = role === "LEARNER";
   switch (p.status) {
     case "REQUESTED": return learner ? ["Chờ gia sư phản hồi", "outline"] : ["Chờ bạn trả lời", "warning"];
     case "PROPOSED":
       if (p.holdExpiresAt && Date.parse(p.holdExpiresAt) <= now) return learner ? ["Hết giờ thanh toán, đang cập nhật kết quả", "outline"] : ["Đang chờ kết quả thanh toán", "outline"];
+      if (learner && p.lastPayment === "verifying") return ["Đang xác minh thanh toán", "warning"];
+      if (learner && p.lastPayment === "unknown") return ["Kiểm tra thanh toán", "outline"];
       return learner ? ["Chờ bạn thanh toán", "warning"] : ["Chờ học sinh thanh toán", "outline"];
     case "EXPIRED": return ["Hết hạn giữ chỗ", "outline"];
     case "REJECTED": return learner ? ["Gia sư từ chối", "destructive"] : ["Bạn đã từ chối", "outline"];
@@ -47,6 +49,9 @@ export const CHARGE_STATUS: Record<ChargeStatus, [string, Tone]> = {
   PAID: ["Đã nhận tiền · Đang xác nhận lịch học", "info"], VOID: ["Không chốt được lịch", "destructive"],
 };
 /** The same for staff, who look at it long after the payment. */
+/** VNPAY code 07: the money was taken, but the payment looks suspicious to them. Not a failure the learner can just try again. */
+export const isUnverified = (c: Pick<Charge, "status" | "failReason">) => c.status === "FAILED" && c.failReason === "07";
+export const chargeLabel = (c: Pick<Charge, "status" | "failReason">): [string, Tone] => (isUnverified(c) ? ["Đang xác minh", "warning"] : CHARGE_STATUS[c.status]);
 export const invoiceStatus = (c: { status: ChargeStatus; planConfirmedAt: string | null }): [string, Tone] =>
   c.status !== "PAID" ? CHARGE_STATUS[c.status] : c.planConfirmedAt ? ["Đã trả, đã chốt lịch", "success"] : ["Đã trả", "info"];
 export const REFUND_STATUS: Record<Refund["status"], [string, Tone]> = {
@@ -63,7 +68,6 @@ export const FAIL_REASON: Record<string, string> = {
   OTP_FAILED: "Nhập sai OTP quá 3 lần.",
   CANCELLED: "Bạn đã hủy thanh toán.",
   EXPIRED: "Hóa đơn đã hết hạn trước khi xác nhận.",
-  "07": "VNPAY đang kiểm tra giao dịch này. Nếu thẻ đã bị trừ tiền, hãy liên hệ hỗ trợ trước khi thử lại.",
 };
 export const failMessage = (reason: string | null | undefined) => `Thanh toán không thành công. ${(reason && FAIL_REASON[reason]) ?? ""}`.trim();
 export const REFUND_REASON: Record<RefundReason, string> = {

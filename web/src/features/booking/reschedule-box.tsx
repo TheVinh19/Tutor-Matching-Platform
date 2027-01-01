@@ -3,30 +3,13 @@ import { useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Empty, ErrorBox, ReasonAction, useAction } from "@/components/common";
-import { addDays, addWindow, block, DAY_END, DAY_START, isoToday, norm, SESSION, STEP, TimeGrid, toMin, type Block } from "@/components/time-grid";
+import { addDays, addWindow, block, isoToday, norm, SESSION, TimeGrid, toMin, type Block } from "@/components/time-grid";
 import { DAY_LABEL } from "@/config/labels";
-import { mondayOf } from "@/lib/week";
+import { mondayOf, weekLimits } from "@/lib/week";
+import { AddWindow } from "@/components/add-window";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtDate } from "@/lib/api";
 import type { Session, WeekWindow } from "@/types/api";
-import { appNow } from "@/lib/app-time";
-
-/**
- * What is already past in the week starting `week` (a Monday), Vietnam time: earlier dates are disabled; today keeps only
- * the time from now (rounded up to the grid step), or is disabled too once a 2h session no longer fits before 22:00.
- */
-function pastLimits(week: string) {
-  const today = isoToday();
-  const vn = new Date(appNow() + 7 * 3600_000);
-  const minute = Math.ceil((vn.getUTCHours() * 60 + vn.getUTCMinutes()) / STEP) * STEP;
-  const day = vn.getUTCDay() || 7;
-  const todayInWeek = addDays(week, day - 1) === today;
-  const tooLate = minute > DAY_END - SESSION;
-  return {
-    disabledDays: [1, 2, 3, 4, 5, 6, 7].filter((d) => addDays(week, d - 1) < today || (todayInWeek && tooLate && d === day)),
-    pastUntil: todayInWeek && !tooLate && minute > DAY_START ? { dayOfWeek: day, minute } : undefined,
-  };
-}
 
 function WeekNav({ week, prevDisabled, nextDisabled, onGo }: { week: string; prevDisabled: boolean; nextDisabled?: boolean; onGo: (days: number) => void }) {
   return (
@@ -63,7 +46,7 @@ function PickWeek({ session: s, minDate, maxDate, onDone }: { session: Session; 
     <div className="grid gap-2">
       <WeekNav week={week} prevDisabled={week <= mondayOf(minDate)} nextDisabled={!!maxDate && addDays(week, 7) > maxDate} onGo={go} />
       {data?.length === 0 ? <Empty>Không còn ca trống trong tuần này.</Empty> : (
-        <TimeGrid label="Ca có thể chọn" zones={free} {...pastLimits(week)} blocks={picked ? [picked] : []} place={place} onPlace={setPicked}
+        <TimeGrid label="Ca có thể chọn" zones={free} {...weekLimits(week, maxDate)} blocks={picked ? [picked] : []} place={place} onPlace={setPicked}
           onBlockClick={() => setPicked(null)} blockHint="bấm để bỏ" />
       )}
       <ErrorBox error={error} />
@@ -96,12 +79,13 @@ function OfferForm({ session: s, maxDate, onDone }: { session: Session; maxDate?
     }}>
       <WeekNav week={week} prevDisabled={week <= mondayOf(today)} nextDisabled={!!maxDate && addDays(week, 7) > maxDate} onGo={go} />
       <p className="text-sm">Nhấn giữ và kéo để tô giờ bạn học được trong tuần này (ít nhất 2 tiếng), bấm vào khoảng để xóa.</p>
-      <TimeGrid label="Giờ bạn có thể học" blocks={windows} {...pastLimits(week)} draw={(w) => setWindows(addWindow(windows, w))}
+      <TimeGrid label="Giờ bạn có thể học" blocks={windows} {...weekLimits(week, maxDate)} draw={(w) => setWindows(addWindow(windows, w))}
         onBlockClick={(w) => setWindows(windows.filter((x) => x !== w))} blockHint="bấm để xóa" />
+      <AddWindow {...weekLimits(week, maxDate)} onAdd={(w) => setWindows(addWindow(windows, w))} />
       <ErrorBox error={error} />
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" type="submit" className="w-fit" disabled={!windows.length || pending}>{pending ? "Đang gửi…" : "Gửi cho gia sư"}</Button>
-        {!windows.length && <span className="text-xs font-medium text-primary">Tô ít nhất 1 khoảng giờ trên lịch để gửi.</span>}
+        {!windows.length && <span className="text-xs font-medium text-primary">Tô ít nhất 1 khoảng giờ trên lịch hoặc chọn giờ rồi bấm Thêm khoảng.</span>}
       </div>
     </form>
   );

@@ -27,7 +27,7 @@ export function hoursOf(zones: Block[]) {
  * - zones: open areas (free time / options); with zones, everything else is shown greyed out
  * - blocks: chosen ranges (solid), clickable via onBlockClick
  * - locked: booked sessions drawn on top, read-only
- * disabledDays: weekdays (1-7) shown greyed with no interaction, e.g. dates already past.
+ * disabledDays: weekdays (1-7) shown greyed with no interaction: dates already past or after the last one allowed.
  * pastUntil: on that weekday, time before `minute` is greyed and drawing starts no earlier (today's elapsed hours).
  * - preview: dashed ghost while drawing (draw) or hovering where place() would put a block
  * draw: press-drag on empty space to create a range. place: click inside a zone; place(day, minute) decides the block or null.
@@ -120,7 +120,7 @@ export function TimeGrid({ label, zones, blocks = [], locked = [], disabledDays 
           ))}
         </div>
         {DAYS.map((d) => disabledDays.includes(d) ? (
-          <div key={d} aria-disabled title="Ngày đã qua" className="cursor-not-allowed rounded-md border bg-muted opacity-40" style={{ height: total }} />
+          <div key={d} aria-disabled title="Ngoài thời gian chọn được" className="cursor-not-allowed rounded-md border bg-muted opacity-40" style={{ height: total }} />
         ) : (
           <div key={d} ref={(el) => { columns.current[d] = el; }}
             className={cn("relative rounded-md border", zones ? "bg-muted/60" : "bg-background", draw && "cursor-crosshair touch-none")}

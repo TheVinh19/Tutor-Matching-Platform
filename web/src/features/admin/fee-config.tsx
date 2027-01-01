@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Empty, ErrorBox, Field, PageTitle, Skeleton, useAction } from "@/components/common";
+import { ConfirmModal } from "@/components/confirm-modal";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtDateTime, fmtMoney } from "@/lib/api";
 import type { FeeConfig } from "@/types/api";
@@ -14,6 +15,7 @@ const EXAMPLE = 200_000;
 export function FeeConfigView() {
   const { data, error, reload } = useLoad<FeeConfig>("/v1/payments/admin/fee");
   const [value, setValue] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
   const { pending, error: saveError, run } = useAction();
   const text = value ?? (data ? String(data.percent) : "");
   const percent = /^\d{1,3}$/.test(text) && Number(text) <= 100 ? Number(text) : null;
@@ -30,7 +32,7 @@ export function FeeConfigView() {
             <CardContent>
               <form className="grid gap-3 text-sm" onSubmit={(e) => {
                 e.preventDefault();
-                void run(async () => { await api("/v1/payments/admin/fee", { method: "PUT", body: { percent } }); await reload(); setValue(null); });
+                setAsking(true);
               }}>
                 <Field label="Phí Lumi (%)" hint="Số nguyên từ 0 đến 100">
                   <Input required inputMode="numeric" className="w-32" value={text} aria-invalid={percent === null} onChange={(e) => setValue(e.target.value.trim())} />
@@ -38,9 +40,13 @@ export function FeeConfigView() {
                 {percent !== null && (
                   <p>Gia sư nhận <b>{100 - percent}%</b>. Ví dụ buổi {fmtMoney(EXAMPLE)}: gia sư {fmtMoney(tutor)}, Lumi {fmtMoney(EXAMPLE - tutor!)}.</p>
                 )}
-                <ErrorBox error={saveError} />
-                <Button type="submit" className="w-fit" disabled={pending || percent === null || percent === data.percent}>{pending ? "Đang lưu…" : "Lưu tỷ lệ phí"}</Button>
+                <Button type="submit" className="w-fit" disabled={percent === null || percent === data.percent}>Lưu tỷ lệ phí</Button>
               </form>
+              <ConfirmModal title="Đổi tỷ lệ phí" action="Lưu tỷ lệ phí" open={asking} pending={pending} error={saveError} onClose={() => setAsking(false)}
+                onConfirm={() => void run(async () => { await api("/v1/payments/admin/fee", { method: "PUT", body: { percent } }); setAsking(false); await reload(); setValue(null); })}>
+                <p>Phí Lumi đổi từ <b>{data.percent}%</b> thành <b>{percent}%</b>. Với buổi {fmtMoney(EXAMPLE)}, gia sư nhận {fmtMoney((EXAMPLE * (100 - data.percent)) / 100)} thành {fmtMoney(tutor)}.</p>
+                <p>Áp dụng cho mọi hóa đơn tạo sau khi lưu, của tất cả gia sư. Hóa đơn đã tạo giữ tỷ lệ cũ.</p>
+              </ConfirmModal>
             </CardContent>
           </Card>
           <Card>

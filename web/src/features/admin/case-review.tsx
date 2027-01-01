@@ -3,44 +3,47 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
-import { Empty, ErrorBox, NativeSelect, PageTitle, StatusBadge, TabBar, useAction } from "@/components/common";
+import { Empty, ErrorBox, Loading, NativeSelect, PageTitle, StatusBadge, TabBar, useAction } from "@/components/common";
 import { CASE_KIND, CASE_STATUS, STRIKE_LABEL } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtClock, fmtDate, fmtDateTime } from "@/lib/api";
 import { useNow } from "@/hooks/use-now";
+import { useUrlState } from "@/hooks/use-url-state";
+import { isUuid } from "@/lib/url-state";
+import { cn } from "@/lib/utils";
 import { CaseBox, fewCalls, reviewDue } from "@/features/disputes/case-box";
 import { RiskCancel } from "./risk-cancel";
 import { SessionChecks } from "./session-checks";
 import { TutorBlock } from "./tutor-block";
 import type { CaseInfo, Restriction } from "@/types/api";
 
-/** /admin/cases: open/appealed cases first; decide with a reason; learner strikes and the 30-day block (P14). */
-export function CaseReview({ caseId, checks }: { caseId?: string; checks?: boolean }) {
-  const [tab, setTab] = useState<"CASES" | "CHECKS">(checks ? "CHECKS" : "CASES");
-  const [status, setStatus] = useState<CaseInfo["status"] | "">("OPEN");
-  const [selected, setSelected] = useState<CaseInfo | null>(null);
+/** /admin/cases?tab=&trang-thai=&case=: open/appealed cases first; decide with a reason; learner strikes and the 30-day block (P14). */
+export function CaseReview() {
+  const [tab, setTab] = useUrlState<"cases" | "checks">("tab", "cases", (v) => v === "checks");
+  const [status, setStatus] = useUrlState<CaseInfo["status"] | "ALL">("trang-thai", "OPEN", (v) => v === "ALL" || Object.hasOwn(CASE_STATUS, v));
+  const [selected, setSelected] = useUrlState<string>("case", "", isUuid, true);
   const now = useNow();
-  const { data, error, reload } = useLoad<CaseInfo[]>(`/v1/bookings/admin/cases${status ? `?status=${status}` : ""}`);
+  const { data, error, reload } = useLoad<CaseInfo[]>(`/v1/bookings/admin/cases${status !== "ALL" ? `?status=${status}` : ""}`);
   return (
     <>
       <PageTitle title="Vụ việc" description="Gia sư có 72 giờ nộp bằng chứng, tính từ khi nhận được thông báo. Có bằng chứng thì đối chiếu hai phía; không có thì xử theo người thuê trong phạm vi vụ.">
-        {tab === "CASES" && <NativeSelect aria-label="Lọc trạng thái" className="w-48" value={status} onChange={(e) => setStatus(e.target.value as CaseInfo["status"] | "")}>
-          <option value="">Tất cả</option>
+        {tab === "cases" && <NativeSelect aria-label="Lọc trạng thái" className="w-48" value={status} onChange={(e) => setStatus(e.target.value as CaseInfo["status"] | "ALL")}>
+          <option value="ALL">Tất cả</option>
           {(Object.keys(CASE_STATUS) as CaseInfo["status"][]).map((s) => <option key={s} value={s}>{CASE_STATUS[s][0]}</option>)}
         </NativeSelect>}
       </PageTitle>
-      <TabBar value={tab} onChange={setTab} tabs={[["CASES", "Vụ việc"], ["CHECKS", "Buổi cần xác minh"]]} />
-      {tab === "CHECKS" && <SessionChecks onCase={() => { setTab("CASES"); setStatus("OPEN"); void reload(); }} />}
-      {tab === "CASES" && <ErrorBox error={error} />}
-      {tab === "CASES" && <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
-        <Card className="self-start">
+      <TabBar value={tab} onChange={setTab} tabs={[["cases", "Vụ việc"], ["checks", "Buổi cần xác minh"]]} />
+      {tab === "checks" && <SessionChecks onCase={() => { setTab("cases"); setStatus("OPEN"); void reload(); }} />}
+      {tab === "cases" && <ErrorBox error={error} onRetry={reload} />}
+      {tab === "cases" && <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
+        <Card className={cn("self-start", selected && "max-lg:hidden")}>
           <CardContent className="pt-6">
-            {data?.length === 0 ? <Empty>Không có vụ việc.</Empty> : (
+            {error && !data ? null : !data ? <Loading className="h-40" /> : data.length === 0 ? <Empty>Không có vụ việc.</Empty> : (
               <ul className="grid gap-1.5">
-                {data?.map((c) => (
+                {data.map((c) => (
                   <li key={c.id}>
-                    <button type="button" onClick={() => setSelected(c)}
-                      className={`grid w-full gap-1 rounded-md border p-2 text-left text-sm hover:bg-accent ${selected?.id === c.id ? "border-primary" : ""}`}>
+                    <button type="button" aria-pressed={selected === c.id} onClick={() => setSelected(c.id)}
+                      className={`grid w-full gap-1 rounded-md border p-2 text-left text-sm hover:bg-accent ${selected === c.id ? "border-primary" : ""}`}>
                       <span className="flex items-center justify-between gap-2 font-medium">{CASE_KIND[c.kind]} <StatusBadge value={CASE_STATUS[c.status]} /></span>
                       <span className="line-clamp-1 text-xs text-muted-foreground">{fmtDate(c.createdAt)} · {c.reason}</span>
                       {fewCalls(c, now) && <span className="text-xs text-warning">{fewCalls(c, now)}</span>}
@@ -53,12 +56,18 @@ export function CaseReview({ caseId, checks }: { caseId?: string; checks?: boole
           </CardContent>
         </Card>
         {selected ? (
-          <div key={selected.id} className="grid content-start gap-4">
-            <CaseBox path={`/v1/bookings/cases/${selected.id}`} viewer="ADMIN" onChange={reload} />
-            {selected.kind === "TUTOR_ABSENT" && <><TutorBlock tutorId={selected.tutorId} /><RiskCancel tutorId={selected.tutorId} /></>}
-            <LearnerStrikes learnerId={selected.learnerId} />
+          <div key={selected} className="grid content-start gap-4">
+            <Button size="sm" variant="outline" className="w-fit lg:hidden" onClick={() => setSelected("")}>← Danh sách</Button>
+            <CaseBox path={`/v1/bookings/cases/${selected}`} viewer="ADMIN" onChange={reload}>
+              {(c) => (
+                <>
+                  {c.kind === "TUTOR_ABSENT" && <><TutorBlock tutorId={c.tutorId} /><RiskCancel tutorId={c.tutorId} /></>}
+                  <LearnerStrikes learnerId={c.learnerId} />
+                </>
+              )}
+            </CaseBox>
           </div>
-        ) : caseId ? <CaseBox path={`/v1/bookings/cases/${caseId}`} viewer="ADMIN" onChange={reload} /> : <Empty>Chọn một vụ việc.</Empty>}
+        ) : <Empty>Chọn một vụ việc.</Empty>}
       </div>}
     </>
   );

@@ -32,13 +32,21 @@ export type PublicTutor = Pick<TutorProfile, "accountId" | "fullName" | "bio" | 
   avatarUrl: string | null; ward: string | null; province: string | null;
   /** In search results and recommendations, for lessons in person at a place the learner chose. */
   distanceKm?: number | null;
+  /**
+   * In search results and recommendations, one row per mode the tutor teaches; null while the service that knows them does not answer.
+   * fees: VND for one session, an estimate. freeDays: weekdays (1-7) with room in each of the next four weeks, none when empty.
+   */
+  fees?: { mode: "ONLINE" | "OFFLINE"; perSession: number }[] | null; freeDays?: { mode: "ONLINE" | "OFFLINE"; days: number[] }[] | null;
+  reviewCount?: number;
+  /** Also in search results. newcomer: within 30 days of the first approval. */
+  taughtSessions?: number; newcomer?: boolean;
   /** Only on the profile endpoint, like everything below. */
   coverUrl?: string | null; coverPreset?: CoverPreset | null; education?: string; teachingMethod?: string; languages?: Language[]; teachingSince?: number | null;
-  /** Only on the profile endpoint, not in search results. completionRate null = no data yet. */
-  taughtSessions?: number; completionRate?: number | null; tutorFaultFailed?: number;
-  /** Approved videos (subject null on old ones) and checked evidence; newcomer = within 30 days of the first approval. */
+  /** null = no data yet. */
+  completionRate?: number | null; tutorFaultFailed?: number;
+  /** Approved videos (subject null on old ones) and checked evidence. */
   videos?: { url: string; title: string | null; subjectCode: string | null; levelCode: string | null }[];
-  credentials?: Credential[]; newcomer?: boolean;
+  credentials?: Credential[];
 };
 export type EvidenceKind = "DEGREE" | "EXPERIENCE";
 export type Credential = { kind: EvidenceKind; title: string; subjectCodes: string[] };
@@ -102,6 +110,8 @@ export type Plan = {
   placeId: string | null;
   /** Once closed: false when a whole lesson was given back (P07) or the period was a test (P13). */
   reviewsOpen: boolean;
+  /** Added by the web (useMyPlans), not by the API: how the last payment of a plan that waits for one went. */
+  lastPayment?: "none" | "verifying" | "unknown";
 };
 export type SessionStatus = "HELD" | "SCHEDULED" | "IN_PROGRESS" | "CANCEL_REPORTED" | "COMPLETED_PENDING_CONFIRM" | "CONFIRMED" | "DISPUTED"
   | "LEARNER_ABSENT_PENDING" | "LEARNER_ABSENT" | "TUTOR_ABSENT_REPORTED" | "FAILED_TUTOR" | "CANCELLED" | "RELEASED"

@@ -1,9 +1,10 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { ErrorBox, ReasonAction, useAction } from "@/components/common";
 import { addDays, block, inside, isoToday, norm, SESSION, TimeGrid, toMin, type Block } from "@/components/time-grid";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Modal } from "@/components/modal";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { placeName, type Place } from "@/features/places/place";
@@ -27,12 +28,28 @@ function priceText(amount: number) {
   return amount > 0 ? `học viên đóng thêm ${fmtMoney(amount)}` : amount < 0 ? `học viên được hoàn ${fmtMoney(-amount)}` : null;
 }
 
+/** What changes, side by side. fee is left out while only the server knows it. */
+function ChangeFacts({ from, to, since, fee }: { from: string; to: string; since: string; fee?: string }) {
+  return (
+    <dl className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 rounded-lg bg-muted p-3 text-sm">
+      {[["Lịch cũ", from], ["Lịch mới", to], ["Áp dụng từ", since], ["Học phí", fee]].map(([label, value]) => value && (
+        <Fragment key={label}><dt className="text-muted-foreground">{label}</dt><dd className={label === "Lịch mới" ? "font-semibold text-heading" : "text-heading"}>{value}</dd></Fragment>
+      ))}
+    </dl>
+  );
+}
+
 /** The open request to move a weekly slot, or the one waiting for its extra payment, with what this side can do about it. */
 export function OpenSlotChange({ change, plan, role, onDone }: { change: SlotChange; plan: Plan; role: Role; onDone: () => void }) {
   const { pending, error, run } = useAction();
   const act = (path: string, body?: unknown) => run(async () => { await api(`/v1/bookings/slot-changes/${change.id}/${path}`, { method: "POST", body }); onDone(); });
   const mine = askedByMe(change, plan, role);
   const price = priceText(change.amount);
+  const [agreeing, setAgreeing] = useState(false);
+  const facts = (
+    <ChangeFacts from={slotLabel(change.fromDay, change.fromTime)} to={`${slotLabel(change.toDay, change.toTime)}${change.toMode ? `, học ${MODE_LABEL[change.toMode].toLowerCase()}` : ""}`}
+      since={fmtDate(change.effectiveFrom)} fee={price ? price[0].toUpperCase() + price.slice(1) : "Không đổi"} />
+  );
   if (change.status === "AWAITING_PAYMENT") {
     return (
       <div className="grid gap-2 text-sm">
@@ -51,19 +68,31 @@ export function OpenSlotChange({ change, plan, role, onDone }: { change: SlotCha
   return (
     <div className="grid gap-2 text-sm">
       <p className="font-medium">
-        {mine ? "Bạn đề nghị" : role === "LEARNER" ? "Gia sư đề nghị" : "Học viên đề nghị"} đổi giờ học: {changeText(change)}, từ {fmtDate(change.effectiveFrom)}
+        {mine ? "Bạn đề nghị" : role === "LEARNER" ? "Gia sư đề nghị" : "Học viên đề nghị"} đổi giờ học
       </p>
-      {price && <p>Học phí thay đổi: {price}{change.amount > 0 && " trước khi đổi lịch"}.</p>}
+      {facts}
       <p className="text-muted-foreground">Hạn trả lời: {fmtDateTime(change.expiresAt)}. Quá hạn giữ lịch cũ.</p>
       <ErrorBox error={error} />
       <div className="flex flex-wrap gap-2">
         {mine ? <Button size="sm" variant="outline" disabled={pending} onClick={() => act("cancel")}>Hủy đề nghị</Button> : (
           <>
-            <Button size="sm" disabled={pending} onClick={() => act("accept")}>Đồng ý đổi</Button>
+            <Button size="sm" disabled={pending} onClick={() => setAgreeing(true)}>Đồng ý đổi</Button>
             <ReasonAction label="Từ chối" variant="destructive" placeholder="Lý do từ chối" onSubmit={(reason) => act("decline", { reason })} />
           </>
         )}
       </div>
+      <Modal title="Đồng ý đổi giờ học?" open={agreeing} onClose={() => setAgreeing(false)}>
+        <div className="grid gap-3 text-sm">
+          {facts}
+          <p>{change.amount > 0 ? "Lịch cũ giữ nguyên cho tới khi học viên đóng phần chênh. Sau đó, mọi buổi còn lại của ca này từ ngày áp dụng chuyển sang lịch mới."
+            : "Mọi buổi còn lại của ca này từ ngày áp dụng chuyển sang lịch mới ngay."}</p>
+          <ErrorBox error={error} />
+          <div className="flex flex-wrap gap-2">
+            <Button disabled={pending} onClick={async () => { if (await act("accept")) setAgreeing(false); }}>{pending ? "Đang gửi…" : "Đồng ý đổi"}</Button>
+            <Button variant="ghost" onClick={() => setAgreeing(false)}>Để sau</Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }
@@ -168,7 +197,13 @@ export function SlotChangeForm({ detail, role, session, onDone, onClose }: { det
       </div>
       <TimeGrid label="Chọn giờ mới trong khoảng trống của gia sư" zones={free} blocks={valid ? [valid] : []} place={place}
         onPlace={(b) => { setTarget(b); setQuoted(null); }} onBlockClick={() => setTarget(null)} blockHint="bấm để bỏ" />
-      {modeOnly && <p className="text-sm">Giữ giờ {slotLabel(old.dayOfWeek, old.startTime)}, chỉ đổi sang học {MODE_LABEL[toMode].toLowerCase()}.</p>}
+      {(valid || modeOnly) && effectiveFrom && (
+        <div className="grid gap-1.5">
+          <ChangeFacts from={slotLabel(old.dayOfWeek, old.startTime)} since={fmtDate(effectiveFrom)}
+            to={`${slotLabel((valid ?? old).dayOfWeek, (valid ?? old).startTime)}${toMode === nowMode ? "" : `, học ${MODE_LABEL[toMode].toLowerCase()}`}`} />
+          {toMode !== nowMode && quoted === null && <p className="text-xs text-muted-foreground">Đổi hình thức có thể làm học phí thay đổi. Nếu có, Lumi báo số tiền trước khi gửi đề nghị.</p>}
+        </div>
+      )}
       {quoted !== null && (
         <div role="alertdialog" aria-labelledby="sc-price" className="grid gap-2 rounded-xl border border-primary/40 bg-accent p-3 text-sm">
           <p id="sc-price" className="font-semibold">Học phí thay đổi: {priceText(quoted)}.</p>

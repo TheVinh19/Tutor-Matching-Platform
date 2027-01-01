@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ErrorBox, Field, NativeSelect, useAction } from "@/components/common";
+import { ErrorBox, Field, Loading, NativeSelect, useAction } from "@/components/common";
 import { Modal } from "@/components/modal";
 import { DIFFICULTY_LABEL } from "@/config/labels";
 import { topicLabel } from "@/features/assessment/topics";
@@ -114,7 +114,7 @@ function Reuse({ draft, onClose, onAdd }: { draft: Draft; onClose: () => void; o
   const { data: view, error: viewError } = useLoad<DraftView>(source ? `/v1/assessments/drafts/${source.id}` : null);
   const [chosen, setChosen] = useState<string[]>([]);
   const add = useAction();
-  if (!others) return error ? <ErrorBox error={error} /> : <p role="status" className="text-sm text-muted-foreground">Đang tải…</p>;
+  if (!others) return error ? <ErrorBox error={error} /> : <Loading className="h-32" />;
   if (!source) return <p className="text-sm">Bạn chưa có đề nào khác cùng môn và cấp. Muốn dùng lại bài đã giao, mở tab Bài đã giao rồi chọn “Soạn đề từ bài này”.</p>;
   return (
     <div className="grid gap-4 text-sm">

@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import { advance, call, demo, exam, newTutor, newUser, pay, proposed, signIn, type User } from "./helpers";
+import { advance, call, demo, exam, newTutor, newUser, now, pay, proposed, signIn, type User } from "./helpers";
 
-const WIDTHS = [360, 768, 1024, 1280];
+const WIDTHS = [320, 360, 768, 1024, 1440];
 /** 100 characters, with one word longer than a phone is wide. */
 const LONG = `Nguyễn ${"Công Tằng Tôn Nữ ".repeat(3)}${"Thuhuyenkhanh".repeat(4)}`.slice(0, 100).trim();
 
@@ -37,6 +37,8 @@ test("every page fits phones, tablets and laptops with names of 100 characters",
   const [tutor, learner, other, admin, support] = [await newTutor(LONG), await newUser("LEARNER"), await newUser("TUTOR"), await demo("admin"), await demo("support")];
   await call(learner, "PUT", "/identity/me/basics", { fullName: LONG, phone: "0912345678" });
   const plan = await proposed(learner, tutor, { note: LONG });
+  await signIn(page, learner.login);
+  const wrong = await everyWidth(page, [`/learner/plans/${plan}/payment`]); // no invoice yet
   await pay(learner, plan);
   const { sessions: [session] } = await call(learner, "GET", `/bookings/plans/${plan}`);
   const examId = await exam(tutor, plan, LONG);
@@ -55,7 +57,6 @@ test("every page fits phones, tablets and laptops with names of 100 characters",
     [support, ["/support", "/support/tickets", "/support/cases", "/support/faqs", "/support/reports"]],
     [admin, ["", "/profiles", `/profiles/${tutor.id}`, "/cases", "/ranks", "/reviews", "/questions", "/finance", "/payments", "/payouts", "/fee", "/notifications", "/support", "/ai-config", "/ai-logs", "/demo"].map((p) => `/admin${p}`)],
   ];
-  const wrong: string[] = [];
   for (const [user, paths] of visits) {
     await page.setViewportSize({ width: 1280, height: 900 });
     await signIn(page, user.login);
@@ -129,7 +130,7 @@ test("the profile: reading first, wrong values, closing with changes, a failed s
 test("the years of teaching follow the demo clock into the next year", async ({ page }) => {
   test.setTimeout(600_000);
   const tutor = await newTutor("Gia sư nhiều năm");
-  const year = new Date(Date.now() + 7 * 3_600_000).getUTCFullYear();
+  const year = new Date(await now() + 7 * 3_600_000).getUTCFullYear(); // the stack keeps the demo clock of earlier runs
   const { fullName, bio, experience, education, teachingMethod, avatarId, coverId, headline, contentVersion } = await call(tutor, "GET", "/tutors/me/profile");
   await call(tutor, "PUT", `/tutors/me/profile/revision?version=${contentVersion}`,
     { fullName, bio, experience, education: education ?? "", teachingMethod: teachingMethod ?? "", avatarId, coverId, headline: headline ?? "", teachingSince: 2023 });

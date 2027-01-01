@@ -1,8 +1,8 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Empty, ErrorBox, PageTitle, StatusBadge } from "@/components/common";
+import { Empty, ErrorBox, Loading, PageTitle, StatusBadge } from "@/components/common";
 import { EXAM_KIND, EXAM_STATE, STARTED_PLAN } from "@/config/labels";
 import { api, ApiError, fmtDateTime, fmtScore } from "@/lib/api";
 import { useCatalog } from "@/features/tutors/catalog";
@@ -29,20 +29,22 @@ export function LearnerExams() {
   const [error, setError] = useState<ApiError | null>(null);
   const { subject, level } = useCatalog();
 
-  useEffect(() => {
+  const load = useCallback(() => {
+    setError(null);
     (async () => {
       const [plans, exams] = await Promise.all([api<Plan[]>("/v1/bookings/plans/me"), api<ExamView[]>("/v1/assessments/exams/me")]);
       setGroups(plans.filter((p) => STARTED_PLAN.includes(p.status)).map((plan) => ({ plan, exams: exams.filter((v) => v.exam.planId === plan.id) }))
         .sort((a, b) => b.exams.length - a.exams.length));
     })().catch((e) => setError(e instanceof ApiError ? e : new ApiError(0, "UNKNOWN", "Có lỗi xảy ra")));
   }, []);
+  useEffect(load, [load]);
 
   const todo = groups?.flatMap((g) => g.exams).filter((v) => ["OPEN", "IN_PROGRESS"].includes(v.state)).length ?? 0;
   return (
     <>
       <PageTitle title="Bài kiểm tra" description={groups ? `${todo} bài cần làm. Mỗi bài làm một lượt, có giới hạn thời gian; hết giờ bài tự nộp.` : undefined} />
-      <ErrorBox error={error} />
-      {!groups && !error && <p className="text-sm text-muted-foreground">Đang tải…</p>}
+      <ErrorBox error={error} onRetry={load} />
+      {!groups && !error && <Loading className="h-64" />}
       {groups?.length === 0 && <Empty>Chưa có kỳ học nào đã chốt. Gia sư giao bài kiểm tra sau khi kỳ học bắt đầu.</Empty>}
       <div className="grid gap-4">
         {groups?.map(({ plan, exams }) => (

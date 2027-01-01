@@ -21,6 +21,7 @@ import { RequestDialog } from "./request-dialog";
 import { PriceSummary, useTuition, type Tuition } from "./fee";
 import { modesOf, requestFlow } from "./request-flow";
 import type { Names } from "./step-subject";
+import { priceFrom } from "./tuition";
 
 export type Account = Pick<Session, "accountId" | "role">;
 
@@ -47,7 +48,7 @@ export function BookingCard({ tutor, names, account, calendarId }: { tutor: Publ
           ))}
         </dl>
         <div className="grid gap-2">
-          {!account ? <Link href={authLink("/login", { next: bookingPath(tutor.accountId) })} className={buttonVariants({ size: "lg" })}>Đặt lịch học</Link>
+          {!account ? <Guest tutor={tutor} tuition={tuition} />
             : account.role === "LEARNER" ? <Book tutor={tutor} names={names} tuition={tuition} accountId={account.accountId} />
             : <NotLearner account={account} tutorId={tutor.accountId} />}
           <a href={`#${calendarId}`} className={cn(buttonVariants({ variant: "outline", size: "lg" }))}>Xem lịch trống</a>
@@ -89,24 +90,58 @@ function NotLearner({ account: { accountId, role }, tutorId }: { account: Accoun
   );
 }
 
+function Guest({ tutor, tuition }: { tutor: PublicTutor; tuition: Tuition }) {
+  const link = useRef<HTMLAnchorElement>(null);
+  const href = authLink("/login", { next: bookingPath(tutor.accountId) });
+  return (
+    <>
+      <Link ref={link} href={href} className={buttonVariants({ size: "lg" })}>Đặt lịch học</Link>
+      <BottomBar button={link} tuition={tuition}><Link href={href} className={buttonVariants({ size: "lg" })}>Đặt lịch học</Link></BottomBar>
+    </>
+  );
+}
+
+/** Keeps the price and the button at hand on a phone or tablet while the one in the card (button) is out of view. A computer keeps the whole card in view. */
+function BottomBar({ button, tuition, children }: { button: React.RefObject<HTMLElement | null>; tuition: Tuition; children: React.ReactNode }) {
+  const [away, setAway] = useState(false);
+  useEffect(() => {
+    const seen = new IntersectionObserver(([e]) => setAway(!e.isIntersecting), { rootMargin: "-64px 0px 0px" }); // under the page header
+    if (button.current) seen.observe(button.current);
+    return () => seen.disconnect();
+  }, [button]);
+  if (!away) return null;
+  return (
+    // globals.css leaves room for it under the footer.
+    <div data-bottom-bar className="fixed inset-x-0 bottom-0 z-20 flex items-center justify-between gap-3 border-t bg-white px-4 pt-3 pb-[max(env(safe-area-inset-bottom),0.75rem)] shadow-[0_-4px_16px_rgb(29_59_83/0.08)] lg:hidden">
+      <span className="min-w-0 text-sm font-semibold text-heading tabular-nums">{tuition.data && <><span className="block text-xs font-normal text-muted-foreground">Học phí dự kiến</span>{priceFrom(tuition.data)}</>}</span>
+      {children}
+    </div>
+  );
+}
+
 /** Mounted once per tutor and account (see the key on TutorDetail), and so is the draft. */
 function Book({ tutor, names, tuition, accountId }: { tutor: PublicTutor; names: Names; tuition: Tuition; accountId: string }) {
   const [flow] = useState(() => requestFlow({ tutor, call: api, draftKey: bookingKey(accountId, tutor.accountId, "new") }));
+  // The button in the card, until the one in the bottom bar is used: the dialog gives the focus back to the one that opened it.
   const opener = useRef<HTMLButtonElement>(null);
+  const card = useRef<HTMLButtonElement>(null);
+  const open = (e: React.MouseEvent<HTMLButtonElement>) => { opener.current = e.currentTarget; flow.open(); };
   const state = useSyncExternalStore(flow.subscribe, flow.state, flow.state);
   // Back from signing in to book. The mark goes at once, so a reload or the back button does not open the dialog again.
   useEffect(() => {
     const url = new URL(window.location.href);
     if (url.searchParams.get("book") !== "1") return;
+    opener.current = card.current;
     url.searchParams.delete("book");
     window.history.replaceState(null, "", url);
     flow.open();
   }, [flow]);
   return (
     <>
-      <Button ref={opener} size="lg" onClick={flow.open}>Đặt lịch học</Button>
+      <Button ref={card} size="lg" onClick={open}>Đặt lịch học</Button>
       {!state.open && state.reached > 1 && <p className="text-center text-xs text-muted-foreground">Thông tin bạn đang chọn dở vẫn được giữ.</p>}
       <RequestDialog tutor={tutor} names={names} tuition={tuition} state={state} flow={flow} opener={opener} />
+      <BottomBar button={card} tuition={tuition}><Button size="lg" onClick={open}>Đặt lịch học</Button></BottomBar>
     </>
   );
 }
