@@ -208,3 +208,69 @@ test("a free trial lesson from the profile to the request for a real course", as
   expect(await call(learner, "GET", "/bookings/plans/me")).toEqual([]);
   expect((await call(learner, "GET", `/bookings/trials/tutors/${tutor.id}`)).barredBy).toBe("TRIAL_USED");
 });
+
+test("a lesson in person on two phones, by keyboard, with a slow and a lost connection", async ({ page, browser }) => {
+  test.setTimeout(420_000);
+  const [tutor, learner] = [await newTutor("Gia sư tới nhà"), await newUser("LEARNER")];
+  const plan = await proposed(learner, tutor, { mode: "OFFLINE", place: HOME });
+  await pay(learner, plan);
+  const lesson = async () => (await call(learner, "GET", `/bookings/plans/${plan}`)).sessions[0];
+  const s = await lesson();
+  await signIn(page, learner.login);
+  const other = await open(browser, tutor);
+  for (const p of [page, other]) await p.setViewportSize({ width: 360, height: 800 });
+  const press = async (p: Page, name: string) => { const button = p.getByRole("button", { name, exact: true }).first(); await button.focus(); await p.keyboard.press("Enter"); };
+  const marks = async () => (await call(tutor, "GET", `/bookings/sessions/${s.id}/attendance`)).marks;
+
+  // At the door. The learner's connection drops while they say so: nothing is written, and the second press counts once.
+  await advance(Date.parse(s.startAt) - 10 * MINUTE);
+  await page.goto(`/learner/sessions/${s.id}`);
+  await other.goto(`/tutor/sessions/${s.id}`);
+  await expect(other.getByText(/12 Lý Thái Tổ/).first()).toBeVisible();
+  await expect(other.getByRole("link", { name: "Chỉ đường" })).toHaveAttribute("href", /google\.com\/maps/);
+  await expect(page.getByRole("link", { name: "Vào lớp học" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Tôi đã có mặt" })).toBeVisible();
+  await page.context().setOffline(true);
+  await press(page, "Tôi đã có mặt");
+  await expect(page.getByRole("alert").filter({ hasText: /\S/ }).first()).toBeVisible();
+  expect(await marks()).toHaveLength(0);
+  await page.context().setOffline(false);
+  await press(page, "Tôi đã có mặt");
+  await expect(page.getByText(/Có mặt lúc/)).toHaveCount(1);
+
+  // Every request of the tutor takes two seconds: a second Enter while it is on its way adds nothing.
+  await other.route("**/bff/**", async (route) => { await new Promise((r) => setTimeout(r, 2000)); await route.continue(); });
+  await press(other, "Tôi đã có mặt");
+  await other.keyboard.press("Enter");
+  await expect(other.getByText(/Có mặt lúc/)).toHaveCount(2, { timeout: 20_000 });
+  expect(await marks()).toHaveLength(2);
+  await other.unroute("**/bff/**");
+
+  await advance(Date.parse(s.startAt));
+  await other.reload();
+  await press(other, "Bắt đầu buổi học");
+  await expect(other.getByRole("heading", { name: "Đang học", exact: true })).toBeVisible();
+  expect((await lesson()).lateMinutes ?? 0).toBe(0);
+
+  await advance(Date.parse(s.endAt));
+  await other.reload();
+  await press(other, "Kết thúc buổi học");
+  const dialog = other.getByRole("dialog");
+  await dialog.getByLabel("Nội dung đã dạy").fill("Hệ thức lượng trong tam giác");
+  await dialog.getByRole("button", { name: "Kết thúc buổi học" }).focus();
+  await other.keyboard.press("Enter");
+  await until("the lesson to be reported", async () => (await lesson()).status === "COMPLETED_PENDING_CONFIRM");
+
+  // From the period there is no confirming without the report: it leads to the lesson.
+  await page.goto(`/learner/plans/${plan}?session=${s.id}`);
+  await expect(page.getByRole("button", { name: "Xác nhận đã học" })).toHaveCount(0);
+  await page.getByRole("link", { name: "Đọc báo cáo và xác nhận" }).first().press("Enter");
+  await expect(page).toHaveURL(new RegExp(`/learner/sessions/${s.id}`));
+  await expect(page.getByText("Hệ thức lượng trong tam giác").first()).toBeVisible();
+  await call(learner, "POST", `/bookings/sessions/${s.id}/confirm`, undefined, "REPORT_CHANGED");
+  await press(page, "Xác nhận đã học");
+  await until("the lesson to be confirmed", async () => (await lesson()).status === "CONFIRMED");
+  await call(learner, "POST", `/bookings/sessions/${s.id}/confirm?reportVersion=1`, undefined, "INVALID_STATUS"); // accepted and counted once
+  expect((await call(tutor, "GET", "/tutors/me/exp")).view.stats.taughtSessions).toBe(1);
+  for (const p of [page, other]) expect(await fits(p)).toBe(true);
+});
