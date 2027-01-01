@@ -4,6 +4,50 @@ Mỗi mục của `task.md` và mỗi tình huống NT, K trong `Tai lieu/Yeu_ca
 
 Trạng thái: **Đạt**, **Không đạt**, **Chưa chạy**, **Chờ người dùng** (cần tài khoản, khóa hoặc quyết định của chủ dự án), **Đổi phạm vi**. Chỉ ghi Đạt khi có bằng chứng chạy được.
 
+## Tổng hợp
+
+Ngày 01/01/2027, nhánh `feature/phase-1-completion`. Chưa đẩy lên GitHub và chưa triển khai lên máy chủ.
+
+### Kết quả
+
+- 113 trong 123 mục Đạt; chín mục chờ chủ dự án.
+- Backend 842 test, đối tác giả lập 16, web 264, không bỏ qua test nào. Postman 62 và 98 kiểm tra đạt.
+- Codex review hai lần, 19 điểm. 18 điểm đã sửa, một điểm sửa một phần (xem giới hạn về test phân quyền). Các bản sửa của lần hai chưa được review lại.
+- Chưa xong: chạy lại toàn bộ test trình duyệt trên mã cuối (15.07).
+
+### Lỗi và giới hạn còn mở
+
+- Test phân quyền: 414 trong 840 lượt gọi sai vai trò dừng ở lỗi 400 trước khi xét vai trò. Với các endpoint đó mới so annotation với tài liệu API, chưa có lượt gọi trả 403.
+- Cảnh báo vụ việc quá 14 ngày tự cập nhật khi mở sẵn trang, nhưng chưa có test riêng trên trình duyệt.
+- Tra soát `querydr` của VNPAY Sandbox trả mã 99 cho mọi hóa đơn. Code giữ hóa đơn ở trạng thái chưa rõ và thử lại, không tự kết luận.
+- Khách chưa đăng nhập xem trang công khai theo giờ thật, không theo đồng hồ demo. Chỉ ảnh hưởng khi demo.
+- Danh sách kế hoạch chưa phân trang kỳ đã đóng. 500 kỳ vẫn trả lời dưới 0,25 giây.
+- Chưa có hệ thống giám sát; chưa đo hiệu năng trên VPS.
+
+### Chờ chủ dự án
+
+| Mục | Việc cần làm |
+|---|---|
+| 01.01 | Build lại stack `giasu` bằng lệnh ở README rồi mở hồ sơ của `learner1` và `tutor1`. Nên tắt stack `lumi-e2e` trước để đủ RAM. Migration mới đã chạy thử đạt trên bản chép dữ liệu thật |
+| 01.02 | Google: thêm origin đang dùng vào OAuth client. Dùng một email chưa có ở Lumi: đăng ký, chọn vai trò, đăng xuất, đăng nhập lại. Lặp lại với một email đã đăng ký bằng mật khẩu: phải vào đúng tài khoản cũ |
+| 01.03 | Facebook: dùng tài khoản có quyền thử nghiệm của ứng dụng, làm như trên. Lần đầu phải nhập mã gửi tới email, lần sau thì không |
+| 08.03 | Đọc và duyệt nội dung câu hỏi ở `/admin/questions`. Câu mới ở trạng thái chờ, chưa dùng để tạo đề được |
+| 10.02 | Trả một hóa đơn bằng thẻ thử trên trang VNPAY Sandbox, bấm "Thanh toán" từ web |
+| 10.03 | Chuyển khoản thử một lần qua SePay Sandbox |
+| 10.04 | Xem tiền chi và tiền hoàn trong hai tài khoản thử của PayPal Sandbox |
+| 11.01 | Chọn nhà cung cấp AI, đặt khóa trong `.env` và đặt hạn mức chi ở `/admin/ai-config` |
+| 14.06 | Chọn VPS thử nghiệm để đo lại |
+| 15.04 | Duyệt [danh sách câu cần sửa trong DOCX](docx-corrections.md) |
+
+### Đổi phạm vi và chuyển sang giai đoạn sau
+
+- Xác minh điện thoại bằng OTP: hoãn.
+- Chăm sóc theo 4 tầng (K48): bỏ từ 26/12/2026.
+- Buổi bù phải nằm trong kỳ học (K20).
+- Video bằng chứng nộp bằng liên kết; chỉ tải trực tiếp PDF, JPG, PNG.
+- Email bị trả lại do admin đánh dấu, hệ thống chưa tự đọc hộp thư.
+- Giai đoạn 2–3 của `task.md`: giao diện toàn diện, Lumi Classroom.
+
 ## Mục công việc
 
 
@@ -202,8 +246,8 @@ Trạng thái: **Đạt**, **Không đạt**, **Chưa chạy**, **Chờ người
 | 15.04 | Đối chiếu trạng thái nghiệp vụ và quyết định thay đổi phạm vi với P01–P18. Liệt kê nội dung cần sửa trong DOCX, giữ nguyên bản gốc khi chưa có yêu cầu. | Đạt | `docs/acceptance/docx-corrections.md`. DOCX giữ nguyên, chờ chủ dự án duyệt |
 | 15.05 | Đồng bộ dữ liệu demo cho các vai trò và tình huống nghiệm thu, không xóa dữ liệu đang dùng. | Đạt | Seed hiện có đủ vai trò; `docs/demo-guide.md` chỉ cách dựng tình huống có hạn giờ. Không xóa, không sửa dữ liệu đang dùng |
 | 15.06 | Hoàn thiện hướng dẫn chạy, kiểm thử, sử dụng đồng hồ demo và mô phỏng thanh toán. | Đạt | `docs/demo-guide.md`, `README.md`, `web/tests/e2e/README.md`, `docs/mock-contract.md` |
-| 15.07 | Chạy lại Maven verify cho backend và đối tác giả lập với Docker, kiểm tra số test bị bỏ qua. Chạy test, typecheck, build web và các luồng E2E. | Chưa chạy |  |
-| 15.08 | Tổng hợp kết quả nghiệm thu, lỗi còn mở, tích hợp chưa xác minh và các mục đã thống nhất chuyển sang giai đoạn sau. | Chưa chạy |  |
+| 15.07 | Chạy lại Maven verify cho backend và đối tác giả lập với Docker, kiểm tra số test bị bỏ qua. Chạy test, typecheck, build web và các luồng E2E. | Chưa chạy | Đạt trên mã cuối (`e0c0629`): `mvn verify` backend 842 test, đối tác giả lập 16, web 264, typecheck sạch, 0 test bị bỏ qua. Còn thiếu: build web và 23 test trình duyệt phải chạy lại sau các sửa đổi của lần review thứ hai; lượt toàn bộ gần nhất đạt 22/22 trên mã trước đó |
+| 15.08 | Tổng hợp kết quả nghiệm thu, lỗi còn mở, tích hợp chưa xác minh và các mục đã thống nhất chuyển sang giai đoạn sau. | Đạt | Mục Tổng hợp ở đầu tệp này |
 
 ## Tình huống nghiệp vụ NT
 
