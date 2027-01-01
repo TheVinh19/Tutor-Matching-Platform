@@ -38,6 +38,21 @@ export async function upload<T = unknown>(path: string, form: FormData, method: 
   return answer<T>(await fetch(`/bff${path}`, { method, body: form, headers: whose() }));
 }
 
+/** upload(), telling how much has been sent: fetch cannot. 100 means sent, the server still has to look at it. */
+export function uploadWithProgress<T = unknown>(path: string, form: FormData, onProgress: (percent: number) => void, signal?: AbortSignal): Promise<T> {
+  return new Promise<Response>((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open("POST", `/bff${path}`);
+    for (const [name, value] of Object.entries(whose())) request.setRequestHeader(name, value);
+    request.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100)); };
+    request.onload = () => resolve(new Response(request.status === 204 ? null : request.responseText, { status: request.status }));
+    request.onerror = () => reject(new TypeError("Mất kết nối khi gửi tệp"));
+    request.onabort = () => reject(new DOMException("Đã hủy", "AbortError"));
+    signal?.addEventListener("abort", () => request.abort(), { once: true });
+    request.send(form);
+  }).then((r) => answer<T>(r));
+}
+
 async function answer<T>(response: Response): Promise<T> {
   if (response.status === 204) return undefined as T;
   // Breaking off on the way is a lost connection, not an empty answer. An error is known by its status even so.

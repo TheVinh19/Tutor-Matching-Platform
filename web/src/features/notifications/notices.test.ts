@@ -146,3 +146,9 @@ test("asking the first page again keeps the loaded ones and what is known to be 
   // A whole page of new ones: some between them and the list may be missing.
   assert.equal(refreshNotices(list, [at("g", 7), at("f", 6)], { unreadOnly: false, allRead: false, full: true, now }), null);
 });
+
+test("a notice about material opens the materials of that class on both sides", () => {
+  const about = { id: "1", type: "MATERIAL_RELEASED", title: "", body: "", refType: "MATERIAL", refId: "p1", createdAt: "2027-01-02T00:00:00Z", readAt: null };
+  assert.equal(linkOf(about, "LEARNER", 0, null)?.href, "/learner/plans/p1?tab=tai-lieu");
+  assert.equal(linkOf(about, "TUTOR", 0, null)?.href, "/tutor/plans/p1?tab=tai-lieu");
+});

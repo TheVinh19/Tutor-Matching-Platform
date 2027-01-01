@@ -102,6 +102,7 @@ export function linkOf(n: Notice, role: Role, now: number, live: Live | null): (
     case "TRIAL": return see(`${base}/trials/${id}`, "Xem buổi học thử");
     case "EXAM": return see(`${base}/exams/${id}`, "Xem bài kiểm tra");
     case "PROGRESS": return see(`${base}/plans/${id}/progress`, "Xem báo cáo");
+    case "MATERIAL": return see(`${base}/plans/${id}?tab=tai-lieu`, "Xem tài liệu");
     case "TICKET": return see(`${base}/support/${id}`, "Xem hội thoại");
     case "CASE": return see(`${base}/cases/${id}`, "Xem vụ việc");
     default: return null;

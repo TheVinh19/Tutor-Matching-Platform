@@ -1,5 +1,5 @@
 import {
-  BadgeCheck, Banknote, Bell, BookOpen, CalendarClock, CalendarDays, ChartColumn, CircleQuestionMark, ClipboardList, Dumbbell, FastForward, HeartHandshake, Inbox, LayoutDashboard, LifeBuoy, MailWarning,
+  BadgeCheck, Banknote, Bell, BookOpen, CalendarClock, CalendarDays, ChartColumn, CircleQuestionMark, ClipboardList, Dumbbell, FastForward, HeartHandshake, FolderOpen, Inbox, LayoutDashboard, LifeBuoy, MailWarning,
   ListChecks, MessageSquareText, Percent, ReceiptText, Scale, ScrollText, Send, SlidersHorizontal, Ticket, Trophy, UserRound, UserSearch, Wallet, type LucideIcon,
 } from "lucide-react";
 import type { Role } from "@/lib/session";
@@ -14,6 +14,7 @@ export const NAV: Record<Role, NavGroup[]> = {
       { href: "/learner/courses", label: "Khóa học của tôi", icon: BookOpen },
       { href: "/learner/schedule", label: "Thời khóa biểu", icon: CalendarDays },
       { href: "/learner/requests", label: "Yêu cầu đã gửi", icon: Send },
+      { href: "/learner/materials", label: "Tài liệu", icon: FolderOpen },
       { href: "/learner/exams", label: "Bài kiểm tra", icon: ClipboardList },
       { href: "/learner/practice", label: "Tự luyện", icon: Dumbbell },
       { href: "/tutors", label: "Tìm gia sư", icon: UserSearch },
@@ -31,6 +32,7 @@ export const NAV: Record<Role, NavGroup[]> = {
       { href: "/tutor/requests", label: "Yêu cầu học", icon: Inbox },
       { href: "/tutor/schedule", label: "Thời khóa biểu", icon: CalendarDays },
       { href: "/tutor/availability", label: "Lịch rảnh", icon: CalendarClock },
+      { href: "/tutor/library", label: "Kho học liệu", icon: FolderOpen },
       { href: "/tutor/exams", label: "Khảo thí", icon: ClipboardList },
       { href: "/tutor/income", label: "Thu nhập", icon: Banknote },
     ] },

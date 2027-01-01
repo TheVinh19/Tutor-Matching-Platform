@@ -6,9 +6,12 @@ import { ErrorBox, NativeSelect, Skeleton, StatusBadge, useAction } from "@/comp
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { CHANNEL_LABEL, MODE_LABEL, PARTY_LABEL, SESSION_STATUS, STARTED_PLAN } from "@/config/labels";
+import { CHANNEL_LABEL, CLOSED_PLAN, MODE_LABEL, PARTY_LABEL, SESSION_STATUS, STARTED_PLAN } from "@/config/labels";
 import { Gradebook } from "@/features/assessment/gradebook";
 import { personOf } from "@/features/booking/courses";
+import { LearnerLessonCard } from "@/features/coursework/lessons/learner-lesson";
+import { LessonPlanCard } from "@/features/coursework/lessons/session-lesson";
+import { ClassMaterials } from "@/features/coursework/materials/class-materials";
 import { ContactNotes } from "@/features/disputes/case-box";
 import { useCatalog } from "@/features/tutors/catalog";
 import { useLoad } from "@/hooks/use-load";
@@ -113,6 +116,13 @@ function Lesson({ room: { session: s, marks, contacts }, plan, report, role, now
               <CardContent>
                 <ReportForm session={s} submit="Nộp báo cáo muộn" onSubmit={async (draft) => { await api(`/v1/bookings/sessions/${s.id}/complete`, { method: "POST", body: { report: draft } }); await reload(); }} />
               </CardContent>
+            </Card>
+          )}
+          {role === "TUTOR" ? <LessonPlanCard sessionId={s.id} planId={s.planId} /> : <LearnerLessonCard sessionId={s.id} />}
+          {plan && (
+            <Card>
+              <CardHeader><CardTitle><h2>Tài liệu của buổi</h2></CardTitle></CardHeader>
+              <CardContent><ClassMaterials planId={s.planId} sessionId={s.id} role={role} name={plan.partner ? personOf(plan.partner, role) : "Lớp"} closed={CLOSED_PLAN.includes(plan.plan.status)} /></CardContent>
             </Card>
           )}
           {(active || marks.length > 0) && <Presence session={s} marks={marks} role={role} now={now} onChange={reload} />}

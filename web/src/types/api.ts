@@ -747,3 +747,40 @@ export type RecoveryView = {
   };
   entries: { kind: RecoveryKind; amount: number; note: string; adminId: string; at: string }[];
 };
+
+// ---- Coursework (phase 5): library, materials of a class, lesson plans ----
+
+export type StoredFile = { id: string; name: string; mime: string; size: number };
+export type StorageUse = { usedBytes: number; maxBytes: number };
+export type ItemKind = "DOC" | "LINK" | "LESSON" | "HOMEWORK";
+/** version: null for a template. content: only when one item is asked for. */
+export type LibraryItem = {
+  id: string; folderId: string | null; kind: ItemKind; title: string; description: string; source: string; subjectCode: string | null; levelCode: string | null; topicId: string | null;
+  tags: string[]; starred: boolean; inLibrary: boolean; content: unknown; revision: number; size: number; createdAt: string; updatedAt: string; deletedAt: string | null; purgedAt: string | null;
+  version: { id: string; no: number; url: string | null; file: StoredFile | null } | null;
+};
+export type LibraryPage = { items: LibraryItem[]; total: number };
+export type LibraryFolder = { id: string; parentId: string | null; name: string; starred: boolean; items: number; deletedAt: string | null };
+export type ShareScope = "COURSE" | "PLAN" | "SESSION";
+export type ReleaseMode = "PRIVATE" | "NOW" | "AT" | "BEFORE_SESSION" | "ON_START" | "AFTER_SESSION";
+/** An item in a class. A learner only ever gets those that are released. version < latestVersion: the library has a newer one. */
+export type Share = {
+  id: string; itemId: string; kind: ItemKind; title: string; description: string; source: string; subjectCode: string | null; scope: ShareScope; courseId: string; planId: string | null;
+  sessionId: string | null; learnerId: string; mode: ReleaseMode; releaseAt: string | null; offsetMinutes: number; canDownload: boolean; dueAt: string | null; releasedAt: string | null;
+  stoppedReason: "CLASS_ENDED" | "SESSION_CANCELLED" | null; revokedAt: string | null; createdAt: string; version: number; latestVersion: number; inLibrary: boolean; url: string | null;
+  file: StoredFile | null; view: { opens: number; downloads: number; firstOpenedAt: string | null; lastOpenedAt: string | null; readAt: string | null; starred: boolean };
+};
+/** One class of a request to share; code: why it was refused. */
+export type ShareResult = { planId: string; sessionId: string | null; shareIds: string[]; code: string | null; message: string | null };
+export type LessonActivity = { id: string; name: string; minutes: number; content: string; method: string; itemIds: string[] };
+export type LessonPlan = {
+  goals: string[]; preparation: string; activities: LessonActivity[]; examples: string; practice: string; homeworkItemId: string | null; answers: string; privateNotes: string; attachments: string[];
+};
+export type LearnerLesson = { goals: string[]; activities: { name: string; content: string }[] };
+/** gone: no longer in the library, the plan keeps the file. */
+export type LessonMaterial = { id: string; kind: ItemKind; title: string; url: string | null; file: StoredFile | null; gone: boolean };
+/** content null and revision 0: no plan yet. */
+export type SessionLesson = {
+  sessionId: string; planId: string; startAt: string; minutes: number; sourceItemId: string | null; content: LessonPlan | null; revision: number; published: LearnerLesson | null;
+  publishedAt: string | null; publishedIds: string[]; outdated: boolean; taught: string[]; materials: LessonMaterial[];
+};

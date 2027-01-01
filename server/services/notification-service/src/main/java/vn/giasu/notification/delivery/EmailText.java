@@ -56,6 +56,7 @@ final class EmailText {
             case "SESSION" -> base + "/sessions/" + refId;
             case "TRIAL" -> base + "/trials/" + refId;
             case "PLAN" -> base + "/plans/" + refId;
+            case "MATERIAL" -> base + "/plans/" + refId + "?tab=tai-lieu";
             case "CASE" -> base + "/cases/" + refId;
             case "INCOME" -> base + "/income";
             case "PROFILE" -> base + "/profile";

@@ -288,6 +288,7 @@ Tạo kế hoạch (cả gia hạn) trả `409 LEARNER_RESTRICTED` khi người 
 | POST | `/api/v1/bookings/internal/availability/match` | SERVICE | `{tutorIds[],fromDate,weeks,slots:[{dayOfWeek,startTime}]}` → `[{tutorId,mode,slots[]}]`: các buổi 120 phút gia sư dạy được ở mọi tuần, theo từng hình thức; đã trừ buổi giữ/chốt và khoảng cách 60 phút. Không rảnh buổi nào thì không có dòng. Dùng cho gợi ý |
 | POST | `/api/v1/bookings/internal/availability/days` | SERVICE | `{tutorIds[1–50],fromDate,weeks 1–26}` → `[{tutorId,mode,days[]}]`: các thứ (1–7) còn ít nhất một khung 120 phút dùng được ở mọi tuần, tính giống `match`. Không còn thứ nào thì không có dòng. Dùng cho thẻ gia sư |
 | GET | `/api/v1/bookings/internal/plans/{id}/review-eligibility` | SERVICE | dùng cho nhận xét. `reviewsOpen` sai khi kỳ có buổi hoàn toàn bộ (tính từ lúc đóng kỳ) hoặc là kỳ thử |
+| GET | `/api/v1/bookings/internal/plans/{id}/class` | SERVICE | kỳ học, khóa học chứa nó và mọi buổi, cho assessment giữ bản sao. Mỗi thay đổi của lớp ghi một sự kiện vào topic Kafka `booking.classes` |
 | GET | `/api/v1/bookings/internal/plans/{id}/summary` | SERVICE | `{id,learnerId,tutorId,subjectCode,levelCode,status,renewedFrom}` cho assessment và ai |
 | GET | `/api/v1/bookings/internal/plans/{id}/chain` | SERVICE | Mọi kỳ trong chuỗi gia hạn, kỳ đầu tiên trước, cùng dạng với `summary`. Dùng cho bảng điểm và `chain_id` của bài kiểm tra |
 | POST | `/api/v1/bookings/internal/cases/from-ticket` | SERVICE | `{ticketId,authorId,sessionId,reason}` → `{caseId,status}`; mở vụ DISPUTE hoặc gộp vào vụ đang mở; vụ đã kết luận → `409 CASE_DECIDED`. Mỗi yêu cầu một lần, gọi lại trả đúng vụ cũ; tác giả phải thuộc buổi học (403 `NOT_SESSION_PARTY`) |
@@ -433,6 +434,53 @@ AI sửa câu đang có. `questionIds` ≤50 (mỗi lần tối đa 20 câu sử
 | `REVIEW` | không gì | nhận xét nằm ở `result.remarks: [{questionId,text}]`, đọc cả câu đang khóa |
 
 Lỗi: `400 QUESTIONS_REQUIRED`, `400 QUESTION_INCOMPLETE` và `409 QUESTION_LOCKED` (kèm `details.questionIds`), `404 QUESTION_NOT_FOUND`, `409 NO_TOPICS`. Nhờ AI làm lại cùng một câu thì đề xuất cũ của câu đó thành `REJECTED`.
+
+## Coursework
+
+Kho học liệu, tài liệu của lớp và giáo án, do assessment-service giữ. Quyền xem một tệp đi theo nơi đang dùng nó (kho, lớp, giáo án), không theo người tải lên. Tài khoản khác nhận `404`. Service giữ bản sao của kỳ học và buổi học, cập nhật bằng topic Kafka `booking.classes` (`ClassChanged {planId}`) rồi đọc `GET /api/v1/bookings/internal/plans/{id}/class`.
+
+| Method | Path | Quyền | Ghi chú |
+|---|---|---|---|
+| POST | `/api/v1/coursework/files` | LEARNER, TUTOR | multipart `clientId,file` ≤10 MB: PDF, JPG, PNG, DOCX, PPTX → `{id,name,mime,size}`. Gửi lại cùng `clientId` nhận lại tệp cũ. `409 QUOTA_FULL` (hết chỗ của tài khoản), `507 STORAGE_FULL` (hết chỗ của hệ thống), `503 FILES_BUSY` (thử lại sau) |
+| GET | `/api/v1/coursework/files/{id}?share=` | bên được xem | nội dung tệp. PDF luôn trả kèm `Content-Disposition: attachment`; web vẽ bằng pdf.js |
+| GET | `/api/v1/coursework/files/{id}/download?share=` | bên được tải | tải về; học sinh cần `share` cho phép tải |
+| GET | `/api/v1/coursework/storage` | LEARNER, TUTOR | `{usedBytes,maxBytes}` |
+| GET, PUT | `/api/v1/coursework/admin/quotas/{accountId}` | ADMIN | PUT `{maxBytes}` |
+| GET | `/api/v1/coursework/library?folder&kind&q&subject&level&tag&starred&trash&sort&page` | TUTOR | `{items,total}`, 40 mục mỗi trang. `folder`: id hoặc `top`; `sort`: `updated\|name\|size` |
+| POST | `/api/v1/coursework/library/items` | TUTOR | `{id,kind: DOC\|LINK\|LESSON\|HOMEWORK,folderId?,title,description?,source?,subjectCode?,levelCode?,topicId?,tags?,inLibrary?,fileId?,url?,content?}`; `id` do web tạo, gửi lại không tạo bản thứ hai |
+| GET, PATCH, DELETE | `/api/v1/coursework/library/items/{id}` | TUTOR của mục | PATCH cần `revision` (`409 ITEM_CHANGED`); trường không gửi thì giữ nguyên. DELETE đưa vào thùng rác 30 ngày |
+| POST | `/api/v1/coursework/library/items/{id}/move` | TUTOR của mục | `{folderId\|null}` |
+| POST | `/api/v1/coursework/library/items/{id}/versions` | TUTOR của mục | `{fileId}` hoặc `{url}`: bản mới; lớp đang dùng giữ bản cũ |
+| POST | `/api/v1/coursework/library/items/{id}/copy` | TUTOR của mục | `{id}` của bản sao |
+| POST | `/api/v1/coursework/library/items/{id}/restore` | TUTOR của mục | lấy khỏi thùng rác |
+| POST | `/api/v1/coursework/library/items/{id}/purge` | TUTOR của mục | xóa hẳn; lớp và giáo án đang dùng vẫn giữ tệp |
+| GET | `/api/v1/coursework/library/items/{id}/uses` | TUTOR của mục | `{classes,lessons,homework}` |
+| GET, POST | `/api/v1/coursework/library/folders` | TUTOR | GET `?trash=`; POST `{id,name,parentId?}` |
+| PATCH, DELETE | `/api/v1/coursework/library/folders/{id}` | TUTOR của thư mục | `{name?,starred?}`; DELETE đưa cả cây vào thùng rác |
+| POST | `/api/v1/coursework/library/folders/{id}/move` | TUTOR của thư mục | `{folderId\|null}`; không nhận chính nó hoặc thư mục con |
+| POST | `/api/v1/coursework/library/folders/{id}/restore` | TUTOR của thư mục | |
+| POST | `/api/v1/coursework/library/folders/{id}/purge` | TUTOR của thư mục | |
+| GET, POST | `/api/v1/coursework/shares` | TUTOR | GET `?itemId\|courseId\|sessionId`. POST `{batchId,itemIds ≤20,scope: COURSE\|PLAN\|SESSION,targets:[{planId,sessionId?}] ≤30,mode,releaseAt?,offsetMinutes?,canDownload?}` → từng lớp `{planId,sessionId,shareIds,code,message}`: một lớp lỗi không chặn lớp khác. `mode`: `PRIVATE\|NOW\|AT\|BEFORE_SESSION\|ON_START\|AFTER_SESSION` |
+| PATCH, DELETE | `/api/v1/coursework/shares/{id}` | TUTOR của lớp | đổi cách mở (`409 ALREADY_RELEASED` khi đã mở), quyền tải; DELETE là thu hồi |
+| POST | `/api/v1/coursework/shares/{id}/release` | TUTOR của lớp | mở ngay |
+| POST | `/api/v1/coursework/shares/{id}/version` | TUTOR của lớp | dùng bản mới nhất của mục |
+| POST | `/api/v1/coursework/shares/{id}/move` | TUTOR của lớp | `{sessionId}` |
+| POST | `/api/v1/coursework/shares/{id}/keep` | TUTOR của lớp | `{folderId?}`: đưa tệp chỉ dùng cho lớp vào kho |
+| GET | `/api/v1/coursework/materials?courseId\|sessionId` | LEARNER | chỉ tài liệu đã mở và chưa thu hồi |
+| POST | `/api/v1/coursework/materials/{id}/opened` | LEARNER của lớp | đếm một lần mở → `204` |
+| POST | `/api/v1/coursework/materials/{id}/read` | LEARNER của lớp | đánh dấu đã đọc → `204` |
+| PUT | `/api/v1/coursework/materials/{id}/star` | LEARNER của lớp | `{starred}` → `204` |
+| GET, PUT | `/api/v1/coursework/sessions/{id}/lesson` | TUTOR của buổi | GET `?planId`; PUT `{revision,content}` (`409 LESSON_CHANGED`) |
+| POST | `/api/v1/coursework/sessions/{id}/lesson/apply` | TUTOR của buổi | `{itemId,overwrite?}`: chép giáo án mẫu. `409 LESSON_EXISTS` khi buổi đã có giáo án |
+| GET | `/api/v1/coursework/sessions/{id}/lesson/preview?goals&activityIds` | TUTOR của buổi | đúng bản học sinh sẽ thấy |
+| POST | `/api/v1/coursework/sessions/{id}/lesson/publish` | TUTOR của buổi | `{revision,goals?,activityIds,withMaterials?}`: chụp lại phần được chọn. Sửa giáo án sau đó không đổi bản đã chụp |
+| POST | `/api/v1/coursework/sessions/{id}/lesson/unpublish` | TUTOR của buổi | |
+| POST | `/api/v1/coursework/sessions/{id}/lesson/taught` | TUTOR của buổi | `{activityIds}`: toàn bộ hoạt động đã dạy |
+| POST | `/api/v1/coursework/sessions/{id}/lesson/carry` | TUTOR của buổi | `{toSessionId,activityIds}`: chép sang buổi khác cùng lớp, chép lại không trùng |
+| POST | `/api/v1/coursework/sessions/{id}/lesson/template` | TUTOR của buổi | `{id,title}`: lưu thành mẫu, bỏ ghi chú riêng |
+| GET | `/api/v1/coursework/sessions/{id}/lesson/shown` | LEARNER của buổi | `{publishedAt,lesson:{goals,activities:[{name,content}]}}`; `lesson` rỗng khi chưa công bố |
+
+Thông báo: `MATERIAL_RELEASED`, `MATERIAL_UPDATED`, `MATERIAL_STOPPED` (`refType = MATERIAL`, `refId` là kỳ học), chỉ hiện trong web, không gửi email.
 
 ## Care
 

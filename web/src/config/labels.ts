@@ -1,6 +1,6 @@
 import type { Charge, CheckReason, MinutePromise, NoticeState, ChargeKind, ChargeStatus, DeliveryStatus, EvidenceKind, FundKind, FundStatus, LedgerState, OrderStatus, PayoutLineResult, PayoutStatus, PracticeMode, PracticeSession, ReceiptStatus, ReconcileKind, ReconcileSource, ReconcileStatus, RecoveryView, Refund, RefundReason, WaitingReceipt,
   AiCallStatus, AiFeature, AiMinorsRule, AiPrompt, AiProvider, AiTaskKind, AnswerPolicy, CaseInfo, CaseOutcome, Channel, DraftVersion, ExamKind, ExamState, ExpEntry, FraudFlag, FraudStatus, LearningReport, Language, Mode, PlanStatus, ProfileStatus, QuestionStatus, RankFlag, ReportSection, ReviewStatus, SessionStatus, Strike,
-  StrikeProposal, FaqStatus, LookupSection, TicketCategory, TicketPriority, TicketStatus, Topic, Trend, TrialOffer, TrialStatus,
+  StrikeProposal, FaqStatus, ItemKind, LookupSection, TicketCategory, TicketPriority, TicketStatus, Topic, Trend, TrialOffer, TrialStatus,
 } from "@/types/api";
 
 export type Tone = "default" | "secondary" | "outline" | "destructive" | "success" | "warning" | "info";
@@ -269,3 +269,5 @@ export const AI_TASK_KIND: Record<AiTaskKind, string> = {
   GENERATE: "Tạo câu mới", ADD: "Thêm câu", REPLACE: "Thay câu", ADJUST: "Chỉnh câu", DISTRACTORS: "Đáp án nhiễu", EXPLANATION: "Lời giải", METADATA: "Chủ đề, độ khó", TOTAL: "Tất cả",
 };
 export const AI_STATUS: Record<AiCallStatus, string> = { OK: "Thành công", ERROR: "Lỗi", INVALID: "Sai định dạng", BLOCKED: "Bị chặn" };
+
+export const ITEM_KIND: Record<ItemKind, string> = { DOC: "Tài liệu", LINK: "Liên kết", LESSON: "Giáo án", HOMEWORK: "Bài tập mẫu" };
