@@ -120,8 +120,7 @@ export function PendingActions({ sessions, role, now, detail, nameOf, onShow, on
       <div className="grid gap-0.5">
         {nameOf && <p className="text-xs text-muted-foreground">{nameOf(session)}</p>}
         <p className={cn("font-medium", todo.warn && "flex items-start gap-1.5 text-warning")}>{todo.warn && <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />}{todo.text}</p>
-        {todo.deadline ? <p className="text-muted-foreground">Hạn {fmtDateTime(todo.deadline)}. {todo.after}</p>
-          : session.status === "LOCKED" || session.status === "MAKEUP_PENDING" ? <ObligationDeadline id={session.id} /> : todo.after && <p className="text-muted-foreground">{todo.after}</p>}
+        <TodoDeadline session={session} todo={todo} />
       </div>
       <div className="flex flex-wrap items-start gap-2">
         {(todo.mine || todo.warn) && <SessionActions bare session={session} role={role} now={now} onChange={onChange} />}
@@ -143,6 +142,13 @@ export function PendingActions({ sessions, role, now, detail, nameOf, onShow, on
       </CardContent>
     </Card>
   );
+}
+
+/** By when, and what happens otherwise. */
+export function TodoDeadline({ session, todo }: { session: Session; todo: Todo }) {
+  if (todo.deadline) return <p className="text-muted-foreground">Hạn {fmtDateTime(todo.deadline)}. {todo.after}</p>;
+  if (session.status === "LOCKED" || session.status === "MAKEUP_PENDING") return <ObligationDeadline id={session.id} />;
+  return todo.after ? <p className="text-muted-foreground">{todo.after}</p> : null;
 }
 
 /** The session itself does not carry the deadline of a penalty or a makeup. Asked only for the few sessions waiting for one. */

@@ -18,10 +18,11 @@ import { api, fmtClock } from "@/lib/api";
 import { dayOf, dayText, longDayText } from "@/lib/week";
 import type { AttendanceMark, Channel, PlanPage, Session, SessionContact, SessionReports, SessionRoom } from "@/types/api";
 import { ContactCard } from "./plan-info";
+import { TodoDeadline } from "./plan-overview";
 import { MeetLink, SessionActions, SessionInfo, sessionPath } from "./session-actions";
 import { checklist, markOf, mayMark, mayNote, phaseOf, worthAsking } from "./session-phase";
 import { ReportForm, ReportView } from "./session-report";
-import { nextSession, type Role } from "./session-state";
+import { nextSession, todoOf, type Role } from "./session-state";
 
 /** /learner/sessions/{id}, /tutor/sessions/{id}: one lesson from an hour before it until it is settled. Notices and emails lead here. */
 export function LessonPage({ id, role }: { id: string; role: Role }) {
@@ -62,6 +63,7 @@ function Lesson({ room: { session: s, marks, contacts }, plan, report, role, now
   const active = ["SCHEDULED", "IN_PROGRESS"].includes(s.status) && now < Date.parse(s.endAt);
   const linkless = active && s.mode === "ONLINE" && !s.meetLink;
   const next = plan && nextSession(plan.sessions.filter((x) => x.id !== s.id && x.startAt > s.startAt), now);
+  const todo = ["SCHEDULED", "IN_PROGRESS"].includes(s.status) ? null : todoOf(s, role, now); // before that the title and the hint say it all
   const changed = () => void reload();
   const changes = plan?.pendingSlotChange ? [plan.pendingSlotChange] : [];
 
@@ -89,7 +91,7 @@ function Lesson({ room: { session: s, marks, contacts }, plan, report, role, now
           <Card className="ring-primary/40">
             <CardHeader><CardTitle><h2>{title}</h2></CardTitle></CardHeader>
             <CardContent className="grid gap-4">
-              <p className="text-sm">{hint}</p>
+              <div className="grid gap-1 text-sm"><p>{hint}</p>{todo && <TodoDeadline session={s} todo={todo} />}</div>
               {linkless && (role === "TUTOR" ? (
                 <div className="grid gap-2 rounded-lg bg-warning-soft p-3">
                   <p className="text-sm font-medium text-warning">Chưa có link học. Học sinh chưa vào lớp được.</p>
