@@ -1128,7 +1128,7 @@ erDiagram
         uuid id PK
         uuid owner_id
         uuid draft_id FK "nullable"
-        varchar(16) kind "GENERATE | ADD | REPLACE | ADJUST | DISTRACTORS | EXPLANATION | METADATA | REVIEW | REPORT | PRACTICE"
+        varchar(16) kind "GENERATE | ADD | REPLACE | ADJUST | DISTRACTORS | EXPLANATION | METADATA | REVIEW | REPORT | PRACTICE | MATERIAL"
         uuid client_request_id "cùng owner_id"
         jsonb request
         varchar(16) status "RUNNING | SUCCEEDED | PARTIAL | FAILED | CANCELLED"
@@ -1143,6 +1143,7 @@ erDiagram
         timestamptz finished_at "nullable"
         uuid report_id FK "nullable"
         uuid practice_id FK "nullable"
+        uuid library_item_id FK "nullable"
     }
     ai_proposals {
         uuid id PK
@@ -1155,6 +1156,261 @@ erDiagram
         jsonb after
         varchar(8) status "PENDING | ACCEPTED | REJECTED | STALE"
         timestamptz decided_at "nullable"
+    }
+
+    %% học liệu và bài tập (giai đoạn 5)
+    files {
+        uuid id PK
+        uuid owner_id
+        uuid client_id
+        varchar(150) name
+        varchar(100) mime
+        bigint size
+        character sha256
+        bytea data "nullable"
+        timestamptz created_at
+        timestamptz purged_at "nullable"
+    }
+    file_quotas {
+        uuid account_id PK
+        bigint max_bytes
+        uuid updated_by
+        timestamptz updated_at
+    }
+    file_uses {
+        varchar(20) kind PK
+        uuid ref_id PK
+        uuid file_id FK, PK
+        smallint position
+        varchar(500) note
+        timestamptz expired_at "nullable"
+    }
+    class_plans {
+        uuid plan_id PK
+        uuid course_id
+        uuid learner_id
+        uuid tutor_id
+        varchar(32) subject_code
+        varchar(32) level_code
+        varchar(32) status
+        date start_date "nullable"
+        date end_date "nullable"
+        timestamptz closed_at "nullable"
+        timestamptz seen_at
+        timestamptz files_expired_at "nullable"
+    }
+    class_sessions {
+        uuid session_id PK
+        uuid plan_id FK
+        timestamptz start_at
+        timestamptz end_at
+        varchar(32) status
+        boolean taught
+    }
+    library_folders {
+        uuid id PK
+        uuid tutor_id
+        uuid parent_id FK "nullable"
+        varchar(100) name
+        boolean starred
+        timestamptz created_at
+        timestamptz deleted_at "nullable"
+        uuid deleted_with "nullable"
+    }
+    library_items {
+        uuid id PK
+        uuid tutor_id
+        uuid folder_id FK "nullable"
+        varchar(8) kind
+        varchar(160) title
+        varchar(1000) description
+        varchar(300) source
+        varchar(32) subject_code "nullable"
+        varchar(32) level_code "nullable"
+        uuid topic_id FK "nullable"
+        text[] tags
+        boolean starred
+        boolean in_library
+        jsonb content "nullable"
+        int revision
+        bigint size
+        timestamptz created_at
+        timestamptz updated_at
+        timestamptz deleted_at "nullable"
+        uuid deleted_with "nullable"
+        timestamptz purged_at "nullable"
+    }
+    item_versions {
+        uuid id PK
+        uuid item_id FK
+        int no
+        varchar(2000) url "nullable"
+        timestamptz created_at
+    }
+    material_shares {
+        uuid id PK
+        uuid batch_id
+        uuid tutor_id
+        uuid learner_id
+        uuid item_id FK
+        uuid version_id FK
+        varchar(8) scope
+        uuid course_id
+        uuid plan_id FK "nullable"
+        uuid session_id FK "nullable"
+        varchar(16) mode
+        timestamptz release_at "nullable"
+        int offset_minutes
+        boolean can_download
+        timestamptz due_at "nullable"
+        timestamptz released_at "nullable"
+        varchar(20) stopped_reason "nullable"
+        timestamptz revoked_at "nullable"
+        timestamptz created_at
+    }
+    material_views {
+        uuid share_id FK, PK
+        uuid learner_id
+        int opens
+        int downloads
+        timestamptz first_opened_at "nullable"
+        timestamptz last_opened_at "nullable"
+        timestamptz read_at "nullable"
+        boolean starred
+    }
+    session_lessons {
+        uuid session_id FK, PK
+        uuid plan_id FK
+        uuid tutor_id
+        uuid source_item_id FK "nullable"
+        jsonb content
+        int revision
+        jsonb published "nullable"
+        timestamptz published_at "nullable"
+        uuid[] published_ids
+        uuid[] taught
+        timestamptz updated_at
+    }
+    homework {
+        uuid id PK
+        uuid batch_id
+        uuid plan_id FK
+        uuid course_id
+        uuid session_id FK "nullable"
+        uuid tutor_id
+        uuid learner_id
+        uuid source_item_id FK "nullable"
+        varchar(160) title
+        int version
+        varchar(16) grading
+        numeric(5,2) max_points "nullable"
+        varchar(8) answer_mode
+        int max_submissions
+        varchar(16) due_mode
+        uuid due_session_id FK "nullable"
+        boolean due_waiting
+        timestamptz due_at "nullable"
+        timestamptz due_set_at "nullable"
+        boolean remind
+        varchar(8) late_policy
+        timestamptz late_until "nullable"
+        varchar(16) solution_policy
+        timestamptz solution_released_at "nullable"
+        varchar(16) status
+        timestamptz open_at "nullable"
+        timestamptz opened_at "nullable"
+        timestamptz closed_at "nullable"
+        timestamptz cancelled_at "nullable"
+        uuid replaces_id FK "nullable"
+        timestamptz next_at "nullable"
+        timestamptz created_at
+    }
+    homework_versions {
+        uuid id PK
+        uuid homework_id FK
+        int no
+        varchar(160) title
+        jsonb content
+        varchar(1000) note
+        timestamptz created_at
+    }
+    homework_events {
+        bigint id PK
+        uuid homework_id FK
+        uuid actor_id "nullable"
+        varchar(20) kind
+        jsonb detail
+        timestamptz created_at
+    }
+    homework_reminders {
+        uuid homework_id FK, PK
+        varchar(16) kind PK
+        timestamptz due_at PK
+    }
+    homework_drafts {
+        uuid homework_id FK, PK
+        int revision
+        jsonb answers
+        text text
+        timestamptz saved_at
+    }
+    submissions {
+        uuid id PK
+        uuid homework_id FK
+        int no
+        uuid client_id
+        int version_no
+        jsonb answers
+        text text
+        uuid actor_id
+        timestamptz submitted_at
+        boolean late
+        varchar(12) state
+        jsonb auto_marks "nullable"
+        timestamptz returned_at "nullable"
+        uuid redo_id FK, UK "nullable"
+    }
+    grade_drafts {
+        uuid submission_id FK, PK
+        int revision
+        jsonb marks
+        timestamptz saved_at
+    }
+    grade_versions {
+        uuid id PK
+        uuid submission_id FK
+        int no
+        numeric(5,2) score "nullable"
+        jsonb marks
+        uuid actor_id "nullable"
+        varchar(500) reason "nullable"
+        timestamptz created_at
+    }
+    redo_requests {
+        uuid id PK
+        uuid homework_id FK
+        uuid submission_id FK, UK
+        uuid[] question_ids
+        jsonb notes
+        varchar(5000) comment
+        timestamptz due_at "nullable"
+        timestamptz set_at
+        timestamptz created_at
+        timestamptz withdrawn_at "nullable"
+    }
+    homework_comments {
+        uuid id PK
+        uuid homework_id FK
+        int submission_no "nullable"
+        uuid author_id
+        uuid client_id
+        varchar(2000) body
+        timestamptz created_at
+    }
+    homework_comment_reads {
+        uuid homework_id FK, PK
+        uuid account_id PK
+        timestamptz read_at
     }
 
     %% ===== ai_db (ai-service) =====
@@ -1491,6 +1747,38 @@ erDiagram
     ai_prompts ||..o{ ai_logs : "feature, prompt_version"
 
     %% ===== khóa ngoại khác =====
+    files ||--o{ file_uses : ""
+    class_plans ||--o{ class_sessions : ""
+    library_folders ||--o{ library_folders : "parent_id"
+    library_folders ||--o{ library_items : ""
+    topics ||--o{ library_items : ""
+    library_items ||--o{ item_versions : ""
+    library_items ||--o{ material_shares : ""
+    item_versions ||--o{ material_shares : ""
+    class_plans ||--o{ material_shares : ""
+    class_sessions ||--o{ material_shares : ""
+    material_shares ||--o{ material_views : ""
+    class_sessions ||--o{ session_lessons : ""
+    class_plans ||--o{ session_lessons : ""
+    library_items ||--o{ session_lessons : ""
+    class_plans ||--o{ homework : ""
+    class_sessions ||--o{ homework : "session_id"
+    library_items ||--o{ homework : ""
+    class_sessions ||--o{ homework : "due_session_id"
+    homework ||--o{ homework : "replaces_id"
+    homework ||--o{ homework_versions : ""
+    homework ||--o{ homework_events : ""
+    homework ||--o{ homework_reminders : ""
+    homework ||--o{ homework_drafts : ""
+    homework ||--o{ submissions : ""
+    redo_requests ||--o{ submissions : ""
+    submissions ||--o{ grade_drafts : ""
+    submissions ||--o{ grade_versions : ""
+    homework ||--o{ redo_requests : ""
+    submissions ||--o{ redo_requests : ""
+    homework ||--o{ homework_comments : ""
+    homework ||--o{ homework_comment_reads : ""
+    library_items ||--o{ ai_tasks : ""
     accounts ||--o{ account_photos : ""
     accounts ||--o{ email_codes : ""
     accounts ||--o{ learner_profiles : ""

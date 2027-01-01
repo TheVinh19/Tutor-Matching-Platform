@@ -24,7 +24,7 @@ Các quy tắc đã thống nhất trong tài liệu nghiệp vụ. Cách chia s
 | `server/services/booking-service/` | Kết nối/trao đổi, lịch trống, kế hoạch, giữ lịch, kỳ học, buổi học và vụ việc. |
 | `server/services/payment-service/` | Giá, QR mô phỏng, giao dịch, sổ tiền, hoàn/thu hồi/chi mô phỏng. |
 | `server/services/notification-service/` | Thông báo web, email và lịch sử gửi. |
-| `server/services/assessment-service/` | Khảo thí mức 2 theo P16 (cổng 8086): ngân hàng câu hỏi, nhập CSV, đề nháp có AI hỗ trợ, bài đầu vào/định kỳ/cuối kỳ, chấm tự động và chấm bài viết môn Văn, bảng điểm nối qua gia hạn, so sánh, báo cáo, tự luyện. |
+| `server/services/assessment-service/` | Khảo thí mức 2 theo P16 (cổng 8086): ngân hàng câu hỏi, nhập CSV, đề nháp có AI hỗ trợ, bài đầu vào/định kỳ/cuối kỳ, chấm tự động và chấm bài viết môn Văn, bảng điểm nối qua gia hạn, so sánh, báo cáo, tự luyện. Cũng chứa học liệu và bài tập: kho của gia sư, tài liệu của lớp, giáo án, bài tập về nhà. |
 | `server/services/care-service/` | Chăm sóc khách hàng theo P18 (cổng 8087): yêu cầu hỗ trợ, tệp đính kèm, FAQ, nhật ký tra cứu. |
 | `server/services/ai-service/` | AI theo P17 (cổng 8089): cửa duy nhất gọi mô hình, trợ lý hỏi đáp, sinh nội dung cho khảo thí. Admin chọn provider, mặc định Mock. |
 | `web/src/app/` | Next.js App Router cho giao diện công khai và các vai trò Người thuê, Gia sư, Nhân viên CSKH, Admin. |
@@ -109,6 +109,15 @@ Khảo thí là service con phục vụ dạy và học, làm đến mức 2 the
 - Đọc kỳ học và người tham gia từ booking qua API nội bộ để kiểm tra quyền giao bài/xem kết quả; không ghi database của booking.
 - Đề xuất (chưa áp dụng): điểm không ảnh hưởng nghiệm thu, tiền, EXP hay Hạng.
 
+Học liệu và bài tập nằm trong cùng service, tách package: `files`, `library`, `classes`, `materials`, `lessons`, `homework`, `retention`.
+
+- Sở hữu tệp riêng tư (lưu trong PostgreSQL), hạn mức, kho học liệu, tài liệu đã chia sẻ, giáo án từng buổi, bài tập, bài nộp và kết quả chấm. Bài tập tách khỏi khảo thí và không vào bảng điểm.
+- Giữ bản chiếu kỳ và buổi (`class_plans`, `class_sessions`). Sự kiện `ClassChanged` chỉ báo có thay đổi; service luôn đọc lại từ booking rồi mới tính lại giờ mở tài liệu và hạn nộp. Booking vẫn là nơi quyết định lớp, kỳ và buổi.
+- Chia sẻ tài liệu là cấp quyền theo lớp, kỳ hoặc buổi trên một phiên bản tệp. Thay tệp trong kho không đổi bản lớp đang dùng.
+- Bài đã giao là bản sao độc lập có phiên bản. Học sinh không nhận lời giải, ghi chú riêng hay điểm nháp trong dữ liệu trả về.
+- CSKH và admin không đọc được nội dung; admin chỉ đặt hạn mức. Gia sư mới không thấy dữ liệu của gia sư cũ.
+- Xóa nội dung tệp của lớp 12 tháng sau khi kỳ cuối đóng, khi bật `COURSEWORK_RETENTION_ENABLED`. Chữ, điểm và tên tệp được giữ.
+
 ### Care service
 
 Chăm sóc khách hàng theo P18, dùng vai trò `SUPPORT`.
@@ -126,7 +135,7 @@ Trợ lý AI mức 2 theo P17; mô tả trong `server/services/ai-service/README
 
 - Không gọi ngược sang assessment hay booking: bên cần nội dung gửi đủ dữ liệu trong yêu cầu.
 - Hỏi đáp dựa trên FAQ (từ care) và quy định đã duyệt, có dẫn nguồn; chưa có dữ liệu thì cho tạo yêu cầu hỗ trợ ở care, ngoài phạm vi thì từ chối và không tạo yêu cầu.
-- Sinh nội dung cho assessment qua API nội bộ: đề, sửa câu, báo cáo, tự luyện. Kết quả đúng cấu trúc JSON và được kiểm tra; con người duyệt trước khi dùng cho bài chính thức.
+- Sinh nội dung cho assessment qua API nội bộ: đề, sửa câu, báo cáo, tự luyện, học liệu (lý thuyết, giáo án, bài tập, tóm tắt, viết lại). Kết quả đúng cấu trúc JSON và được kiểm tra; con người duyệt trước khi dùng cho bài chính thức.
 - So khớp câu hỏi với bộ quy định có sẵn và FAQ, dưới ngưỡng thì không đoán; tìm thấy thì mô hình diễn đạt lại, mô hình lỗi thì trả nguyên văn. Giới hạn lượt/người/ngày theo từng chức năng và chung cho tài khoản; che số điện thoại/email/CCCD trước khi gửi mô hình và trước khi lưu.
 - Giúp nhân viên CSKH đang phụ trách một yêu cầu: soạn trả lời, tóm tắt, gợi ý phân loại, nháp FAQ. Chỉ là đề xuất, nhân viên tự gửi và tự lưu; ai-service không ghi gì vào care. Luôn chạy Mock.
 - Admin đổi provider, model, hạn mức, bật/tắt, giá và trần chi phí, hướng dẫn nội dung có phiên bản ở `/admin/ai-config`; xem nhật ký, chi phí, lỗi, tài khoản bị từ chối nhiều và khóa AI từng tài khoản ở `/admin/ai-logs`. Quy tắc an toàn nằm trong code, admin không sửa được. Mặc định provider Mock, không gọi mạng.

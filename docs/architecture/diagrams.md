@@ -66,8 +66,9 @@ Mọi service trừ identity còn hỏi identity danh sách nhân viên đã b�
 |---|---|---|---|
 | `booking.events` | booking | `PlanConfirmed`, `PlanConfirmFailed`, `SessionOutcome`, `PenaltyOutcome`, `PriceDropped` | payment |
 | `booking.events` | booking | `CaseDecided`, `CaseAppealed` | care |
+| `booking.classes` | booking | `ClassChanged` (kỳ hoặc buổi vừa đổi, chỉ có mã) | assessment |
 | `payment.events` | payment | `PaymentSucceeded`, `TopUpPaid`, `PenaltyPaid`, `PaymentRefunded` | booking |
-| `notification.requests` | booking, payment, care | Yêu cầu gửi thông báo | notification |
+| `notification.requests` | booking, payment, care, assessment (tài liệu và bài tập) | Yêu cầu gửi thông báo | notification |
 | `notification.events` | notification | `NoticeDelivered`, `NoticeFailed`, `NoticeReturned` | booking |
 | `tutor.events` | tutor | `REVIEW_DECIDED` | notification |
 | `assessment.events` | assessment | `EXAM_ASSIGNED`, `EXAM_SUBMITTED`, `EXAM_GRADED`, `EXAM_CANCELLED`, `REPORT_PUBLISHED` | notification |

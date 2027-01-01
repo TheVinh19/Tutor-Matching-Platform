@@ -422,3 +422,36 @@ sequenceDiagram
 ```
 
 Care hỏi lại trạng thái vụ việc theo chu kỳ để bù sự kiện bị lỡ. Yêu cầu đã đổi trong lúc chờ booking thì câu trả lời đó bị bỏ và Care hỏi lại, nên câu trả lời cũ không ghi đè trạng thái mới. Tiền của buổi học vẫn do booking và payment quyết định theo kết luận của admin.
+
+## 12. Tài liệu và bài tập của lớp
+
+```mermaid
+sequenceDiagram
+    participant B as booking-service
+    participant A as assessment-service
+    participant T as Gia sư
+    participant H as Học sinh
+    T->>A: chia sẻ tài liệu, giao bài theo buổi kế tiếp
+    A->>B: đọc kỳ và buổi
+    B-->>A: ClassChanged khi dời, hủy, gia hạn (Kafka)
+    A->>B: đọc lại kỳ
+    A->>A: tính lại giờ mở tài liệu và hạn nộp chưa qua
+    A-->>H: báo tài liệu đã mở, bài mới, đổi hạn
+    H->>A: lưu nháp theo số bản, nộp đúng bản nháp trên máy chủ
+    A-->>T: báo có bài nộp
+    T->>A: bắt đầu chấm (khóa nộp lại), lưu nháp điểm
+    alt Trả bài
+        A-->>H: điểm và nhận xét
+    else Yêu cầu sửa
+        A-->>H: câu cần sửa và hạn riêng
+        H->>A: nộp bài sửa, không tính vào số lần nộp
+    end
+```
+
+- Trạng thái bài giao: `DRAFT` hoặc `SCHEDULED` → `OPEN` → `CLOSED` → `ARCHIVED`; `CANCELLED` từ mọi trạng thái đang chạy. Bài chưa từng mở mà hủy thì bị xóa.
+- Tiến độ của học sinh (chưa làm, đang làm, đã nộp, đang chấm, cần sửa, đã chấm, hoàn thành) được tính khi đọc, không lưu. "Quá hạn", "Sắp hết hạn", "Nộp muộn" là nhãn riêng.
+- Đúng giờ hạn vẫn nhận; sau hạn theo cấu hình nộp muộn. Nháp không bao giờ tự nộp và luôn được giữ.
+- Mỗi lần bấm nộp có một mã do trình duyệt tạo, nên gửi lại sau khi mất mạng không tạo bài thứ hai.
+- Dời buổi làm đổi giờ mở và hạn phụ thuộc buổi đó. Hủy buổi thì tài liệu chưa mở dừng lại, hạn chờ lịch mới.
+- Hết kỳ: dừng việc mở tài liệu và giao bài mới. Bài còn hạn vẫn nộp được, bài đã nộp vẫn chấm được.
+- Dịch vụ này lỗi thì báo cáo buổi, xác nhận buổi và thanh toán vẫn chạy.
