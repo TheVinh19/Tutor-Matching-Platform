@@ -26,6 +26,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -42,6 +43,8 @@ import vn.giasu.common.web.ApiException;
 class PracticePostgresTest extends TakenExamsPostgresTest {
     static final String PRACTICE = API + "/practice";
     final List<GenerateRequest> asked = new ArrayList<>();
+    /** Open by default; a test that looks at a session while AI still writes closes it first. */
+    CountDownLatch aiMayAnswer = new CountDownLatch(0);
 
     ResultActions create(UUID who, String mode, String subject, int count) throws Exception {
         return call(post(PRACTICE), who, "LEARNER", "{\"mode\":\"%s\",\"subjectCode\":\"%s\",\"levelCode\":\"THCS\",\"questionCount\":%d}".formatted(mode, subject, count));
@@ -70,6 +73,7 @@ class PracticePostgresTest extends TakenExamsPostgresTest {
         doAnswer(i -> {
             GenerateRequest r = i.getArgument(0);
             asked.add(r);
+            assertTrue(aiMayAnswer.await(10, SECONDS));
             List<Question> all = r.spec().cells().stream().flatMap(c -> IntStream.range(0, c.count()).mapToObj(n ->
                     new Question("Câu AI " + UUID.randomUUID(), List.of("đúng", "sai 1", "sai 2", "sai 3"), "A", "Vì vậy", c.topic(), c.difficulty()))).toList();
             return new Written(all.subList(0, all.size() - missing), List.of(), "OPENAI", "m");
@@ -113,7 +117,9 @@ class PracticePostgresTest extends TakenExamsPostgresTest {
         for (int i = 0; i < 4; i++) call(post(API + "/admin/questions"), admin, "ADMIN", question.formatted("Đại số 4 câu " + i)).andExpect(status().isCreated());
         String exam = exam(plan, "Đại số 4"); // the tutor typed the same questions, so only their text gives them away
         aiWrites(0);
+        aiMayAnswer = new CountDownLatch(1);
         String id = read(createEasy(learner, "PR2", 4).andExpect(jsonPath("$.session.status").value("GENERATING")).andExpect(jsonPath("$.questions", hasSize(0))), "$.session.id");
+        aiMayAnswer.countDown();
         ready(learner, id).andExpect(jsonPath("$.questions", hasSize(4))).andExpect(jsonPath("$.questions[*].source", everyItem(is("AI"))));
         assertEquals("LEARNER", asked.getFirst().role());
         take(4, exam);
