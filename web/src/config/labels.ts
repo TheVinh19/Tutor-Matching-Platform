@@ -256,7 +256,7 @@ export const AI_PROVIDER: Record<AiProvider, string> = {
 };
 export const AI_FEATURE: Record<AiFeature, string> = {
   CHAT: "Hỏi đáp", GENERATE: "Tạo đề", EDIT: "Sửa đề", REVIEW: "Rà soát đề", REPORT: "Báo cáo", PRACTICE: "Tự luyện", EXPLAIN: "Hỏi thêm, giải thích",
-  TEST: "Thử prompt", SUPPORT_REPLY: "CSKH: soạn trả lời", SUPPORT_SUMMARY: "CSKH: tóm tắt", SUPPORT_TRIAGE: "CSKH: gợi ý phân loại", SUPPORT_FAQ: "CSKH: nháp FAQ",
+  MATERIAL: "Soạn học liệu", TEST: "Thử prompt", SUPPORT_REPLY: "CSKH: soạn trả lời", SUPPORT_SUMMARY: "CSKH: tóm tắt", SUPPORT_TRIAGE: "CSKH: gợi ý phân loại", SUPPORT_FAQ: "CSKH: nháp FAQ",
 };
 export const AI_MINORS_RULE: Record<AiMinorsRule, string> = {
   NOT_ALLOWED: "Không cho người dưới 18 tuổi dùng", GUARDIAN_CONSENT: "Cần cha mẹ hoặc người giám hộ đồng ý", SAFEGUARDS: "Cần biện pháp bảo vệ người dưới 18 tuổi",

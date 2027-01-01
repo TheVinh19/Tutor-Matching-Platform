@@ -17,6 +17,12 @@ export function moved<T>(list: readonly T[], from: number, to: number): T[] {
   return next;
 }
 
+/** A saved plan with its fields in the order the form writes them: the database gives them back in an order of its own, and forms are compared as text. */
+export const planForm = (p: LessonPlan): LessonPlan => ({
+  goals: p.goals, preparation: p.preparation, activities: p.activities.map((a) => ({ id: a.id, name: a.name, minutes: a.minutes, content: a.content, method: a.method, itemIds: a.itemIds })),
+  examples: p.examples, practice: p.practice, homeworkItemId: p.homeworkItemId, answers: p.answers, privateNotes: p.privateNotes, attachments: p.attachments,
+});
+
 /** What to send: without the empty goals that are still being typed. */
 export const cleaned = (plan: LessonPlan): LessonPlan => ({ ...plan, goals: plan.goals.map((g) => g.trim()).filter(Boolean), activities: plan.activities.map((a) => ({ ...a, name: a.name.trim() })) });
 

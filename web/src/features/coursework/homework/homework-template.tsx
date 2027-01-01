@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Send } from "lucide-react";
 import { ErrorBox, Field, Loading, NativeSelect, PageTitle, useAction } from "@/components/common";
 import { useToast } from "@/components/toast";
@@ -11,6 +11,8 @@ import { useCatalog } from "@/features/tutors/catalog";
 import { useLoad } from "@/hooks/use-load";
 import { api } from "@/lib/api";
 import type { HomeworkContent, LibraryItem, UsedFile } from "@/types/api";
+import { AiPanel } from "../ai/ai-panel";
+import { intoHomework, type Piece } from "../ai/insert";
 import { useLeaveGuard } from "../lessons/use-leave-guard";
 import { HomeworkEditor } from "./homework-editor";
 import { contentBody, contentError, contentForm, EMPTY_HOMEWORK } from "./homework-form";
@@ -40,6 +42,15 @@ function Editor({ item, files, reload }: { item: LibraryItem | null; files: Used
   useLeaveGuard(dirty);
   const wrong = !form.title.trim() ? "Nhập tên bài" : !!form.subjectCode !== !!form.levelCode ? "Chọn cả môn và cấp" : contentError(form.content);
   const same = form.subjectCode === (item?.subjectCode ?? "") && form.levelCode === (item?.levelCode ?? "");
+  const now = useRef(form.content); // several pieces may go in before React shows the first
+  useEffect(() => { now.current = form.content; }, [form.content]);
+  const insert = (piece: Piece) => {
+    const content = intoHomework(now.current, piece, crypto.randomUUID());
+    if (!content) return false;
+    now.current = content;
+    setForm((x) => ({ ...x, content }));
+    return true;
+  };
   const save = () => run(async () => {
     const body = { title: form.title.trim(), subjectCode: form.subjectCode, levelCode: form.levelCode, content: contentBody(form.content) };
     if (!item) {
@@ -65,6 +76,7 @@ function Editor({ item, files, reload }: { item: LibraryItem | null; files: Used
             <Field label="Môn" optional><NativeSelect value={form.subjectCode} onChange={(e) => setForm({ ...form, subjectCode: e.target.value })}><option value="">Không chọn</option>{catalog?.subjects.map((s) => <option key={s.code} value={s.code}>{s.name}</option>)}</NativeSelect></Field>
             <Field label="Cấp" optional><NativeSelect value={form.levelCode} onChange={(e) => setForm({ ...form, levelCode: e.target.value })}><option value="">Không chọn</option>{catalog?.levels.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}</NativeSelect></Field>
           </div>
+          {item ? <AiPanel item={item} subject={form.subjectCode} level={form.levelCode} locked={pending} onInsert={insert} /> : <p className="text-sm text-muted-foreground">Lưu bài tập mẫu lần đầu xong thì dùng được AI để viết câu hỏi.</p>}
           <HomeworkEditor value={form.content} subject={form.subjectCode} level={form.levelCode} onBusy={setBusy} onChange={(change) => setForm((x) => ({ ...x, content: change(x.content) }))} />
         </fieldset>
         <div className="sticky bottom-0 z-10 -mx-4 grid gap-2 border-t bg-white px-4 py-3 md:mx-0 md:rounded-t-xl">

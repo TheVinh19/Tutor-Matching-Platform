@@ -207,7 +207,8 @@ public class AiService {
 
     /** A log that cannot be written must not break the feature. */
     private void save(Work w, Prompt p, Reply reply, Integer millis, Status status, String error, boolean outOfScope) {
-        boolean numbersOnly = w.feature() == AiFeature.PRACTICE || w.step() == AiStep.PRACTICE_ASK; // what a learner practises stays out of the log
+        // What a learner practises and what a tutor writes stays out of the log: masking cannot find every name in it.
+        boolean numbersOnly = w.feature() == AiFeature.PRACTICE || w.step() == AiStep.PRACTICE_ASK || w.feature() == AiFeature.MATERIAL;
         String reason = numbersOnly && status == Status.INVALID ? null : PiiMasker.mask(error); // it may quote the answer
         Function<String, String> mask = p.schema() == null ? PiiMasker::mask : PiiMasker::maskQuestion;
         try {

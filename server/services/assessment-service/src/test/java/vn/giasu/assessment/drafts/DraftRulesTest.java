@@ -12,6 +12,7 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import vn.giasu.assessment.drafts.DraftRules.Issue;
 import vn.giasu.assessment.drafts.DraftRules.Level;
+import vn.giasu.common.text.Formulas;
 
 class DraftRulesTest {
     static final UUID TOPIC = UUID.randomUUID();
@@ -103,13 +104,13 @@ class DraftRulesTest {
 
     @Test
     void brokenFormulasAreFound() {
-        assertNull(DraftRules.formulaProblem("Giải $\\frac{x}{2} = \\sqrt{3}$ rồi so với $1$"));
-        assertNull(DraftRules.formulaProblem("Giá vở là 5\\$ một quyển"));
-        assertNull(DraftRules.formulaProblem("Tập hợp $\\{1; 2\\}$"));
-        assertEquals("thiếu dấu $", DraftRules.formulaProblem("Giải $x^2 = 4"));
-        assertEquals("ngoặc nhọn không khớp", DraftRules.formulaProblem("Rút gọn $\\frac{x}{2$"));
-        assertEquals("ngoặc nhọn không khớp", DraftRules.formulaProblem("Rút gọn $}x{$"));
-        assertEquals("có ký tự lạ", DraftRules.formulaProblem("Rút gọn $\frac{x}{2}$"));
+        assertNull(Formulas.problem("Giải $\\frac{x}{2} = \\sqrt{3}$ rồi so với $1$"));
+        assertNull(Formulas.problem("Giá vở là 5\\$ một quyển"));
+        assertNull(Formulas.problem("Tập hợp $\\{1; 2\\}$"));
+        assertEquals("thiếu dấu $", Formulas.problem("Giải $x^2 = 4"));
+        assertEquals("ngoặc nhọn không khớp", Formulas.problem("Rút gọn $\\frac{x}{2$"));
+        assertEquals("ngoặc nhọn không khớp", Formulas.problem("Rút gọn $}x{$"));
+        assertEquals("có ký tự lạ", Formulas.problem("Rút gọn $\frac{x}{2}$"));
         assertEquals(List.of("ERROR FORMULA"), codes(false, question(1, "Rút gọn $x", List.of("1", "2", "3", "4"), "A", "")));
     }
 

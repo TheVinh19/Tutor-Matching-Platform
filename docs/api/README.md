@@ -450,6 +450,8 @@ Kho học liệu, tài liệu của lớp và giáo án, do assessment-service g
 | POST | `/api/v1/coursework/library/items` | TUTOR | `{id,kind: DOC\|LINK\|LESSON\|HOMEWORK,folderId?,title,description?,source?,subjectCode?,levelCode?,topicId?,tags?,inLibrary?,fileId?,url?,content?}`; `id` do web tạo, gửi lại không tạo bản thứ hai |
 | GET, PATCH, DELETE | `/api/v1/coursework/library/items/{id}` | TUTOR của mục | PATCH cần `revision` (`409 ITEM_CHANGED`); trường không gửi thì giữ nguyên. DELETE đưa vào thùng rác 30 ngày |
 | GET | `/api/v1/coursework/library/items/{id}/files` | TUTOR của mục | tên các tệp mà nội dung mẫu nhắc tới |
+| GET, POST | `/api/v1/coursework/library/items/{id}/ai` | TUTOR của mục | AI viết nháp cho giáo án, bài tập mẫu. POST `{clientRequestId,kind: THEORY\|LESSON\|EXERCISES\|SUMMARY\|REWRITE,subjectCode,levelCode,topic?,ability?,goals?,minutes?,place?,form?,easy?,medium?,hard?,extra? ≤500,sourceText? ≤20000}` → `202 {taskId}`; đang có việc chạy → `409 TASK_RUNNING`; mục không phải mẫu → `400 NOT_A_TEMPLATE`. GET → `{task\|null}`, việc gần nhất, kết quả ở `task.result.draft`. Mục kho không đổi: gia sư tự chèn rồi lưu. Kết quả xóa sau 90 ngày |
+| DELETE | `/api/v1/coursework/library/items/{id}/ai/{taskId}` | TUTOR tạo việc | dừng việc đang chạy, trả lại việc đó; lượt đã gửi cho AI vẫn tính |
 | POST | `/api/v1/coursework/library/items/{id}/move` | TUTOR của mục | `{folderId\|null}` |
 | POST | `/api/v1/coursework/library/items/{id}/versions` | TUTOR của mục | `{fileId}` hoặc `{url}`: bản mới; lớp đang dùng giữ bản cũ |
 | POST | `/api/v1/coursework/library/items/{id}/copy` | TUTOR của mục | `{id}` của bản sao |
@@ -583,10 +585,13 @@ Trợ lý mức 2 (P17), mô hình do admin chọn; tìm trong bộ quy định 
 | `REPORT` báo cáo | TUTOR | 10 | 6 bài |
 | `PRACTICE` tự luyện | LEARNER | 3 | 20 câu |
 | `EXPLAIN` hỏi thêm, giải thích | LEARNER, TUTOR | 20 | 500 ký tự |
+| `MATERIAL` soạn học liệu | TUTOR | 20 | 20 câu, nguồn 20.000 ký tự |
 | `SUPPORT_REPLY` soạn trả lời | SUPPORT | 100 | 2000 ký tự |
 | `SUPPORT_SUMMARY` tóm tắt | SUPPORT | 50 | 2000 ký tự |
 | `SUPPORT_TRIAGE` gợi ý phân loại | SUPPORT | 50 | |
 | `SUPPORT_FAQ` nháp FAQ | SUPPORT | 20 | 2000 ký tự |
+
+`MATERIAL` và `PRACTICE` không lưu câu hỏi, câu trả lời trong nhật ký AI; chỉ còn số liệu và trạng thái.
 
 Bốn chức năng `SUPPORT_*` luôn chạy provider Mock, dù admin chọn provider nào.
 
@@ -635,6 +640,7 @@ Bốn API `/ai/support/*` đọc hội thoại qua care trước khi tính lư�
 | POST | `/api/v1/ai/internal/questions/review` | như trên, `questions` thay cho `targets`, không có `allowedFields` → `{remarks:[{ref,text}],untouched:[ref],provider,model,simulated}` |
 | POST | `/api/v1/ai/internal/questions/explain` | `{operationId,userId,role: LEARNER\|TUTOR,learnerId?,subject,level,grade?,question,chosen? A–D,history? ≤6,message? ≤500}` → `{text,provider,model,simulated}`. Không có `message`: giải thích phương án đã chọn; có `message`: trả lời câu hỏi thêm về đúng câu đó, lạc đề → `422 OUT_OF_SCOPE` |
 | POST | `/api/v1/ai/internal/reports/write` | `{operationId,userId,role: TUTOR,learnerId,subject,level,exams 1–6,topics:[{code,name,results,change?,trend}],questions:[câu làm sai] ≤40,instruction? ≤500}` → `{strengths:[{topic,text,evidence}],weaknesses,advice,summary,provider,model,simulated}`. Nhận xét không có căn cứ trong dữ liệu gửi đi hoặc nói về chủ đề chưa đủ dữ liệu bị bỏ |
+| POST | `/api/v1/ai/internal/materials/write` | `{operationId,userId,role: TUTOR,kind,subject,level,topic?,ability?,goals?,minutes?,place?,form?,easy?,medium?,hard?,extra?,source?}` → `{text,goals,preparation,parts:[{name,minutes,content,method}],examples,practice,answers,questions:[{type,content,options,correct,explanation,difficulty}],provider,model,simulated}`. Thiếu phần, sai số câu, công thức hỏng hoặc tổng phút lệch quá 10% → hỏi lại một lần rồi `503 AI_BAD_FORMAT`, hoàn lượt; yêu cầu thiếu dữ liệu → `400 MATERIAL_INVALID` |
 
 Có `learnerId` (gia sư gửi bài làm của học sinh) và provider thật đang mở cho mọi người thì học sinh đó cũng phải đã đồng ý điều khoản AI, không thì `403 LEARNER_CONSENT_REQUIRED`.
 

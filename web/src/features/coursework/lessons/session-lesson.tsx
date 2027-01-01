@@ -20,7 +20,7 @@ import { ItemPicker } from "../library/item-picker";
 import { LessonSelect } from "../materials/share-dialog";
 import { ShownLesson } from "./learner-lesson";
 import { LessonEditor } from "./lesson-editor";
-import { cleaned, leftOver, planError, timeText, totalMinutes } from "./lesson-rules";
+import { cleaned, leftOver, planError, planForm, timeText, totalMinutes } from "./lesson-rules";
 import { SaveBar } from "./lesson-template";
 import { useLeaveGuard } from "./use-leave-guard";
 
@@ -101,7 +101,7 @@ function Body({ lesson: l, reload }: { lesson: SessionLesson; reload: () => Prom
 }
 
 function Editor({ lesson: l, reload, say, onTemplate }: { lesson: SessionLesson; reload: () => Promise<void>; say: (words: string) => void; onTemplate: () => void }) {
-  const start: { plan: LessonPlan } = { plan: l.content ?? EMPTY_LESSON };
+  const start: { plan: LessonPlan } = { plan: planForm(l.content ?? EMPTY_LESSON) };
   const [form, setForm] = useDraft(start);
   const [dialog, setDialog] = useState<"publish" | "carry" | "template" | null>(null);
   const { pending, error, run } = useAction();

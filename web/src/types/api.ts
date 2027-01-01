@@ -449,6 +449,15 @@ export type AiDecision = Pick<AiProposal, "id" | "status">;
 /** The last task of a draft, its last review and every proposal still waiting. */
 export type AiWork = { task: AiTask | null; review: AiTask | null; proposals: AiProposal[] };
 
+/** AI writes for a template of the library (TL-04). correct: the letter, null for an open question. */
+export type MaterialKind = "THEORY" | "LESSON" | "EXERCISES" | "SUMMARY" | "REWRITE";
+export type MaterialQuestion = { type: "OPEN" | "MULTIPLE_CHOICE"; content: string; options: string[]; correct: string | null; explanation: string; difficulty: number };
+export type MaterialDraft = {
+  text: string; goals: string[]; preparation: string; parts: { name: string; minutes: number; content: string; method: string }[]; examples: string; practice: string; answers: string; questions: MaterialQuestion[];
+};
+/** result: empty while it runs, after an error and once the draft is 90 days old. */
+export type MaterialTask = Omit<AiTask, "kind" | "draftId" | "result"> & { result: { kind?: MaterialKind; draft?: MaterialDraft } };
+
 // ---- Customer care (P18) ----
 /** TUTOR and FEEDBACK only live in requests from before the current list. */
 export type TicketCategory = "ACCOUNT" | "PROFILE" | "TUTOR_APPROVAL" | "TUTOR_BOOKING" | "STUDY_PLAN" | "SCHEDULE" | "CANCEL" | "ABSENCE" | "EXAM" | "PAYMENT" | "REFUND"
@@ -521,7 +530,7 @@ export type StrikeProposal = {
 
 // ---- P17 ----
 export type AiProvider = "OPENAI" | "GEMINI" | "CLAUDE" | "MOCK";
-export type AiFeature = "CHAT" | "GENERATE" | "EDIT" | "REVIEW" | "REPORT" | "PRACTICE" | "EXPLAIN" | "TEST" | "SUPPORT_REPLY" | "SUPPORT_SUMMARY" | "SUPPORT_TRIAGE" | "SUPPORT_FAQ";
+export type AiFeature = "CHAT" | "GENERATE" | "EDIT" | "REVIEW" | "REPORT" | "PRACTICE" | "EXPLAIN" | "MATERIAL" | "TEST" | "SUPPORT_REPLY" | "SUPPORT_SUMMARY" | "SUPPORT_TRIAGE" | "SUPPORT_FAQ";
 /** INVALID: the model answered in the wrong form. */
 export type AiCallStatus = "OK" | "ERROR" | "INVALID" | "BLOCKED";
 /** TEST_ACCOUNTS: only the accounts an admin named reach the real provider, all others get the mock. */

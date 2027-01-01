@@ -5,10 +5,11 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { ErrorBox, Loading } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { pdfjs } from "./pdf";
 
 /**
  * The pages of a PDF, each drawn when it comes near the screen. Chrome on Android shows no PDF inside a page, and the service always sends one
- * as a download. pdf.js is loaded only here.
+ * as a download.
  */
 export function PdfPages({ src, zoom }: { src: string; zoom: number }) {
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
@@ -23,8 +24,7 @@ export function PdfPages({ src, zoom }: { src: string; zoom: number }) {
     let close = () => {};
     void (async () => {
       try {
-        const pdf = await import("pdfjs-dist");
-        pdf.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
+        const pdf = await pdfjs();
         // Read first: the message of the server says why it refused, pdf.js would not.
         const response = await fetch(src);
         if (!response.ok) throw new Error(((await response.json().catch(() => null)) as { message?: string } | null)?.message ?? "Không mở được tệp");

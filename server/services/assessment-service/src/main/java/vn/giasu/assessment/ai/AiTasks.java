@@ -33,7 +33,7 @@ import vn.giasu.common.web.ApiException;
 public class AiTasks {
     /** What a task works on. At most one runs for each. */
     public enum On {
-        DRAFT("draft_id", "đề này"), REPORT("report_id", "báo cáo này"), PRACTICE("practice_id", "đề luyện này");
+        DRAFT("draft_id", "đề này"), REPORT("report_id", "báo cáo này"), PRACTICE("practice_id", "đề luyện này"), LIBRARY("library_item_id", "mục này");
 
         private final String column;
         private final String name;
@@ -118,6 +118,8 @@ public class AiTasks {
         jdbc.sql("""
                 UPDATE ai_tasks t SET request = '{}' WHERE finished_at < clock_timestamp() - interval '90 days' AND request <> '{}'
                   AND NOT EXISTS (SELECT 1 FROM ai_proposals p WHERE p.task_id = t.id)""").update();
+        // The draft for a template: what the tutor wanted of it is in the template by now.
+        jdbc.sql("UPDATE ai_tasks SET result = '{}' WHERE library_item_id IS NOT NULL AND finished_at < clock_timestamp() - interval '90 days' AND result <> '{}'").update();
     }
 
     public static ApiException notFound() { return new ApiException(HttpStatus.NOT_FOUND, "TASK_NOT_FOUND", "Không tìm thấy yêu cầu này"); }

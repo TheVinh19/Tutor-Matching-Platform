@@ -70,19 +70,19 @@ public final class QuestionCheck {
     }
 
     /** Null unless there are four that differ. */
-    static List<String> options(List<String> given) {
+    public static List<String> options(List<String> given) {
         if (given == null || given.size() != 4) return null;
         List<String> options = given.stream().map(o -> clean(o, MAX_OPTION)).filter(Objects::nonNull).toList();
         return options.stream().map(QuestionCheck::plain).distinct().count() < 4 ? null : options;
     }
 
-    static String letter(Integer correct) { return correct == null || correct < 0 || correct > 3 ? null : String.valueOf("ABCD".charAt(correct)); }
+    public static String letter(Integer correct) { return correct == null || correct < 0 || correct > 3 ? null : String.valueOf("ABCD".charAt(correct)); }
 
     /**
      * Puts back the backslash of a formula written as "\frac" instead of "\\frac": JSON reads \f, \b, \t and \r as control characters without
      * an error. A line break is real more often than not, so only known commands inside a formula are put back.
      */
-    static String repair(String s) {
+    public static String repair(String s) {
         s = s.replaceAll("\f(?=[a-zA-Z])", "\\\\f").replaceAll("\\x08(?=[a-zA-Z])", "\\\\b").replaceAll("\t(?=[a-zA-Z])", "\\\\t")
                 .replaceAll("\r(?=[a-zA-Z])", "\\\\r");
         String[] parts = s.split("\\$", -1);

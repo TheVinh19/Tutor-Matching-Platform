@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import vn.giasu.assessment.exams.Scoring;
+import vn.giasu.common.text.Formulas;
 
 /** What is wrong with a draft. It checks form only; whether the content is right is for the tutor to judge. */
 public final class DraftRules {
@@ -113,7 +114,7 @@ public final class DraftRules {
     }
 
     private static void formula(List<Issue> issues, DraftQuestion q, String where, String text) {
-        String problem = formulaProblem(text);
+        String problem = Formulas.problem(text);
         if (problem != null) add(issues, q, Level.ERROR, "FORMULA", "Công thức ở " + where + ": " + problem);
     }
 
@@ -129,26 +130,6 @@ public final class DraftRules {
                 return;
             }
         }
-    }
-
-    /**
-     * Why the text cannot be drawn, or null. Formulas stand between two dollar signs; a backslash makes the next character plain,
-     * so \$ is a price and \{ a set. The web draws text by the same rule (lib/math.ts).
-     */
-    static String formulaProblem(String text) {
-        if (text.chars().anyMatch(c -> c < ' ' && c != '\n' && c != '\r' && c != '\t')) return "có ký tự lạ";
-        boolean inside = false;
-        int depth = 0;
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if (c == '\\') i++;
-            else if (c == '$') {
-                if (depth != 0) return "ngoặc nhọn không khớp";
-                inside = !inside;
-            } else if (inside && c == '{') depth++;
-            else if (inside && c == '}' && --depth < 0) return "ngoặc nhọn không khớp";
-        }
-        return inside ? "thiếu dấu $" : null;
     }
 
     /** Share of common words, 0 to 1. */
