@@ -41,9 +41,9 @@ Nên có ít nhất 4 câu cùng một chủ đề ở mỗi bài, nếu không 
 1. `learner1` mở `/learner/practice`, chọn Toán THCS (ngân hàng demo có sẵn 64 câu lớp 9), làm chế độ Luyện tập, hỏi thêm về một câu, luyện lại câu sai.
 2. Bấm "Hỏi Lumi": hỏi về đổi lịch thì có câu trả lời kèm nguồn; hỏi một bài thơ thì bị từ chối và không tạo phiếu hỗ trợ.
 
-## 5. Bài viết môn Văn (tùy chọn)
+## 5. Bài tự luận (tùy chọn)
 
-Dữ liệu demo chưa có kỳ Văn đã chốt. Trước buổi demo, đặt một kỳ với gia sư dạy Văn và thanh toán bằng đối tác giả lập. Gia sư thêm bài viết vào đề (ví dụ 6 điểm) cùng các câu trắc nghiệm. Học sinh nộp xong thì bài ở trạng thái chờ chấm; gia sư mở danh sách "Chờ chấm", cho điểm và nhận xét; học sinh nhận thông báo có điểm.
+Dùng được với mọi môn. Gia sư thêm câu dạng Tự luận vào đề (ví dụ 6 điểm) cùng các câu trắc nghiệm. Học sinh nộp xong thì bài ở trạng thái chờ chấm; gia sư mở danh sách "Chờ chấm", cho điểm và nhận xét; học sinh nhận thông báo có điểm.
 
 ## 6. Quản trị AI (2 phút)
 

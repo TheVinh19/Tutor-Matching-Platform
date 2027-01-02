@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { advance, call, exam, newTutor, newUser, now, pay, proposed, signIn, type User, until } from "./helpers";
 
-const answer = (page: Page, question: number, letter: string) => page.getByRole("radiogroup", { name: `Câu ${question}`, exact: true }).getByRole("radio", { name: new RegExp(`^${letter}\\.`) });
+const answer = (page: Page, question: number, letter: string) => page.getByRole("radiogroup", { name: `câu ${question}`, exact: true }).getByRole("radio", { name: new RegExp(`^${letter}\\.`) });
 const saved = (page: Page) => expect(page.getByText(/Đã lưu lúc/)).toBeVisible();
 
 test("an exam survives a lost connection, a reload, a second tab and the end of its time", async ({ page, context }) => {
