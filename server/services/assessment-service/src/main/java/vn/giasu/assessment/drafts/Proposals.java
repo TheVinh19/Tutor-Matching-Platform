@@ -145,7 +145,7 @@ class Proposals {
         return new DraftQuestion(q == null ? UUID.randomUUID() : q.id(), 0, QuestionType.MULTIPLE_CHOICE, q == null ? null : q.maxPoints(), t.topicId(),
                 t.topic(), t.difficulty(), t.content(), body, t.explanation(), 0, false, read, written ? "AI" : q.origin(), "AI",
                 written ? null : q.sourceQuestionId(), p.taskId(), false,
-                q == null ? null : q.sectionId(), q == null ? null : q.stimulusId(), q != null && q.pinned());
+                q == null ? null : q.sectionId(), q == null ? null : q.stimulusId(), q != null && q.pinned(), q == null ? null : q.problems());
     }
 
     private Map<UUID, DraftQuestion> now(UUID draft) {

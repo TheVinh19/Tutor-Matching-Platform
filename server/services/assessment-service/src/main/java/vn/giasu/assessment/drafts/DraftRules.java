@@ -10,11 +10,13 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import vn.giasu.assessment.exams.Layout;
 import vn.giasu.assessment.exams.Layout.Stimulus;
 import vn.giasu.assessment.exams.Points;
 import vn.giasu.assessment.exams.Scoring;
+import vn.giasu.assessment.imports.Parsed;
 import vn.giasu.assessment.questions.Marking;
 import vn.giasu.assessment.questions.QuestionBody;
 import vn.giasu.assessment.questions.QuestionBody.Accepted;
@@ -31,7 +33,10 @@ public final class DraftRules {
     /** questionId and position are null when the problem is about the whole draft. */
     record Issue(UUID questionId, Integer position, Level level, String code, String message) {}
 
-    static final int MAX_QUESTIONS = 50;
+    public static final int MAX_QUESTIONS = 50;
+    private static final int MAX_TEXT = 4000;
+    private static final Map<String, String> PROBLEMS = Map.of(Parsed.MISSING, "không tìm thấy đáp án", Parsed.CONFLICT, "đáp án trong tệp mâu thuẫn", Parsed.UNCERTAIN, "đáp án chỉ thấy qua chữ nhấn mạnh",
+            Parsed.INCOMPLETE, "thiếu đáp án của một số ý", Parsed.UNREADABLE, "có phần không đọc được", Parsed.HARD_TO_READ, "có chữ khó đọc");
     public static final double SIMILAR = 0.85;
     static final String LETTERS = "ABCD";
     /** The mock provider puts this before what it writes. */
@@ -73,7 +78,11 @@ public final class DraftRules {
         if (q.topicId() == null) add(issues, q, Level.ERROR, "TOPIC_MISSING", "Chưa chọn chủ đề");
         options(issues, q);
         answer(issues, q);
-        if (!q.reviewed()) add(issues, q, Level.ERROR, "NOT_REVIEWED", "Câu do AI soạn, bạn chưa đánh dấu đã xem");
+        if (!q.reviewed()) add(issues, q, Level.ERROR, "NOT_REVIEWED", "Bạn chưa đánh dấu đã xem câu này");
+        if (!q.problems().isEmpty()) {
+            add(issues, q, Level.ERROR, "UNRESOLVED", "Câu nhập từ tệp còn chỗ chưa rõ: " + q.problems().stream().map(p -> PROBLEMS.getOrDefault(p, p)).collect(Collectors.joining(", ")));
+        }
+        if (q.content().length() > MAX_TEXT) add(issues, q, Level.ERROR, "CONTENT_TOO_LONG", "Nội dung dài hơn " + MAX_TEXT + " ký tự. Chuyển phần đọc thành ngữ liệu hoặc rút gọn");
         if (sample(q)) add(issues, q, Level.WARNING, "MOCK", "Câu mô phỏng, chưa phải nội dung thật");
         formulas(issues, q);
         if (q.type() == QuestionType.TRUE_FALSE || q.body().fixedOrder()) return issues; // never shown in another order

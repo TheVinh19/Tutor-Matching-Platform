@@ -60,7 +60,7 @@ test("an old order still works after questions were added or removed", () => {
 const text = { type: "MULTIPLE_CHOICE" as const, maxPoints: null, topicId: "t1", difficulty: 1, content: "Cũ", body: plainBody(["1", "2", "3", "4"], "A"), explanation: "" };
 const question = (id: string, more: Partial<DraftQuestion> = {}): DraftQuestion => ({
   id, position: 1, topic: "T", options: text.body.options.map((o) => o.text), correct: "A", ...text, version: 1, locked: false, reviewed: true, origin: "MANUAL", lastChangedBy: "TUTOR",
-  sourceQuestionId: null, sectionId: null, stimulusId: null, pinned: false, ...more,
+  sourceQuestionId: null, sectionId: null, stimulusId: null, pinned: false, problems: [], ...more,
 });
 
 test("what AI rewrote is one step that gives back the old text, and whether it had been read", () => {

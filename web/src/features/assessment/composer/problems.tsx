@@ -8,6 +8,7 @@ import type { DraftIssue, DraftQuestion } from "@/types/api";
 export function controlIn(place: HTMLElement, { field, option }: Omit<Where, "place">): HTMLElement {
   if (place.id.startsWith("text-")) return place.querySelector<HTMLElement>("button") ?? place;
   const box = place.querySelector<HTMLElement>(`[data-field=${field ?? "content"}]`);
+  if (field === "problems") return box?.querySelector<HTMLElement>("button") ?? place;
   const controls = [...(box?.querySelectorAll<HTMLInputElement>("textarea, input, select") ?? [])];
   const text = controls.filter((c) => c.type === "text" || c.type === "textarea");
   return text.find((c) => c.closest(`[data-option="${option}"]`)) ?? controls.find((c) => field === "answer" && c.type === "text" && !c.value.trim()) ?? controls[0] ?? place;

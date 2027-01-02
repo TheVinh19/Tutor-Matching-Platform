@@ -1,6 +1,6 @@
 "use client";
 import { memo, useId, useState } from "react";
-import { ArrowDown, ArrowUp, BookOpenText, Check, Copy, GripVertical, Library, Lock, Pencil, Rows3, Sparkles, Trash2, TriangleAlert } from "lucide-react";
+import { ArrowDown, ArrowUp, BookOpenText, Check, Copy, FileText, GripVertical, Library, Lock, Pencil, Rows3, Sparkles, Trash2, TriangleAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { ErrorBox, NativeSelect, useAction } from "@/components/common";
 import { RichEditor } from "@/components/rich-editor";
 import { RichText } from "@/components/rich-text";
-import { DIFFICULTY_LABEL, QUESTION_TYPE } from "@/config/labels";
+import { DIFFICULTY_LABEL, IMPORT_PROBLEM, QUESTION_TYPE } from "@/config/labels";
 import { RowMenu } from "@/components/row-menu";
 import { divided, sectionName, type Target } from "@/features/assessment/questions/groups";
 import { shownCode } from "@/features/assessment/questions/answer-code";
@@ -31,43 +31,45 @@ import type { AiProposal, DraftIssue, DraftQuestion, ExamLayout, QuestionType, T
  * itself.
  */
 export const QuestionCard = memo(function QuestionCard({
-  q, points, layout, topics, issues, theirs, proposal, busy, open, selected, readOnly, drop, dragged, onGrab, onEdit, onSuggest, onResolve, onDecide, onAgain, onOpen, onSelect, onStep, onPlace, onCopy, onRemove,
+  q, points, layout, topics, issues, theirs, proposal, busy, open, selected, readOnly, drop, dragged, onGrab, onEdit, onSuggest, onResolve, onDecide, onAgain, onOpen, onSelect, onStep, onPlace, onCopy, onRemove, onSettle, children,
 }: {
   q: DraftQuestion; points: string; layout: ExamLayout; topics: Topic[]; issues: DraftIssue[];
   /** The version saved elsewhere while this one was being changed. */
   theirs: DraftQuestion | undefined;
   /** busy: AI is at work for this draft. */
-  proposal: AiProposal | undefined; busy: boolean;
+  proposal?: AiProposal; busy: boolean;
   open: boolean; selected: boolean; readOnly: boolean; onEdit: DraftStore["edit"]; onSuggest: DraftStore["suggest"]; onResolve: DraftStore["resolve"];
   /** Where the question being dragged would go beside this one. */
-  drop: "before" | "after" | undefined; dragged: boolean; onGrab: (id: string, e: React.PointerEvent) => void;
-  onDecide: Assistant["decide"]; onAgain: Assistant["again"];
-  onOpen: (id: string | null) => void; onSelect: (id: string, on: boolean) => void;
+  drop?: "before" | "after"; dragged?: boolean; onGrab?: (id: string, e: React.PointerEvent) => void;
+  onDecide?: Assistant["decide"]; onAgain?: Assistant["again"]; onSettle: DraftStore["settle"];
+  /** More to do with the question, where it is read beside the file it came from. */ children?: React.ReactNode;
+  onOpen: (id: string | null) => void; /** Left out where nothing is done to several questions at once. */ onSelect?: (id: string, on: boolean) => void;
   onStep: (id: string, by: 1 | -1) => void; onPlace: (id: string, target: Target | { text: string | null }) => void; onCopy: (id: string) => void; onRemove: (id: string) => void;
 }) {
   const topic = topics.find((t) => t.id === q.topicId)?.name ?? q.topic ?? "Chưa chọn chủ đề";
+  const shown = issues.filter((i) => i.code !== "UNRESOLVED" || readOnly); // these have buttons of their own
   return (
     <li id={`q-${q.id}`} tabIndex={-1} data-drop={`q:${q.id}`}
       className={cn("grid scroll-mt-40 gap-3 rounded-xl border bg-white p-4 outline-none", selected && "border-primary/50", open && "ring-2 ring-primary/20", dragged && "opacity-50",
         drop === "before" && "shadow-[0_-3px_0_var(--primary)]", drop === "after" && "shadow-[0_3px_0_var(--primary)]")}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
         <label className="flex min-h-9 items-center gap-2 font-semibold text-heading">
-          <input type="checkbox" className="size-4" checked={selected} disabled={readOnly} onChange={(e) => onSelect(q.id, e.target.checked)} />
+          {onSelect && <input type="checkbox" className="size-4" checked={selected} disabled={readOnly} onChange={(e) => onSelect(q.id, e.target.checked)} />}
           Câu {q.position}
         </label>
         <span className="text-muted-foreground">{q.type !== "MULTIPLE_CHOICE" && `${QUESTION_TYPE[q.type]} · `}{DIFFICULTY_LABEL[q.difficulty]} · {topic} · {points}</span>
         {q.locked && <Badge variant="outline"><Lock aria-hidden /> Đã khóa</Badge>}
-        {!q.reviewed && <Badge variant="warning"><Sparkles aria-hidden /> AI soạn · Chưa xem</Badge>}
+        {!q.reviewed && <Badge variant="warning">{q.origin === "IMPORT" ? <FileText aria-hidden /> : <Sparkles aria-hidden />} {q.origin === "IMPORT" ? "Nhập từ tệp" : "AI soạn"} · Chưa xem</Badge>}
         {proposal && <Badge variant="info"><Sparkles aria-hidden /> Có đề xuất</Badge>}
         {!readOnly && (
           <span className="ml-auto flex items-center gap-1">
             <Button variant="outline" aria-expanded={open} onClick={() => onOpen(open ? null : q.id)}>
               {open ? <Check aria-hidden /> : <Pencil aria-hidden />} {open ? "Xong" : "Sửa"}
             </Button>
-            <Button id={`grip-${q.id}`} size="icon-lg" variant="ghost" className="cursor-grab touch-none active:cursor-grabbing" aria-label={`Chuyển câu ${q.position}: kéo, hoặc dùng phím mũi tên lên và xuống`} title="Kéo để chuyển câu"
+            {onGrab && <Button id={`grip-${q.id}`} size="icon-lg" variant="ghost" className="cursor-grab touch-none active:cursor-grabbing" aria-label={`Chuyển câu ${q.position}: kéo, hoặc dùng phím mũi tên lên và xuống`} title="Kéo để chuyển câu"
               onPointerDown={(e) => onGrab(q.id, e)} onKeyDown={(e) => { if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); onStep(q.id, e.key === "ArrowUp" ? -1 : 1); } }}>
               <GripVertical aria-hidden />
-            </Button>
+            </Button>}
             <RowMenu label={`câu ${q.position}`} actions={[
               { label: "Chuyển lên", icon: ArrowUp, run: () => onStep(q.id, -1) },
               { label: "Chuyển xuống", icon: ArrowDown, run: () => onStep(q.id, 1) },
@@ -82,11 +84,13 @@ export const QuestionCard = memo(function QuestionCard({
       </div>
       {theirs && <Conflict mine={q} theirs={theirs} topics={topics} onChoose={(mine) => onResolve(q.id, mine)} />}
       {open ? <Editor q={q} topics={topics} onEdit={onEdit} onSuggest={onSuggest} />
-        : proposal ? <Compare q={q} topic={topic} p={proposal} busy={busy} onDecide={onDecide} onAgain={onAgain} onOpen={onOpen} />
+        : proposal && onDecide && onAgain ? <Compare q={q} topic={topic} p={proposal} busy={busy} onDecide={onDecide} onAgain={onAgain} onOpen={onOpen} />
           : <div className={readOnly ? undefined : "cursor-text"} onClick={readOnly ? undefined : () => onOpen(q.id)}><QuestionText q={q} answers /></div>}
-      {issues.length > 0 && (
+      {q.problems.length > 0 && !readOnly && <ToSettle q={q} onSettle={onSettle} />}
+      {children}
+      {shown.length > 0 && (
         <ul className="grid gap-1 text-sm">
-          {issues.map((i, n) => (
+          {shown.map((i, n) => (
             <li key={n} className={cn("flex items-start gap-1.5", i.level === "ERROR" ? "text-destructive" : "text-warning")}>
               <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
               <span><span className="sr-only">{i.level === "ERROR" ? "Lỗi: " : "Cảnh báo: "}</span>{i.message}</span>
@@ -97,6 +101,21 @@ export const QuestionCard = memo(function QuestionCard({
     </li>
   );
 });
+
+function ToSettle({ q, onSettle }: { q: DraftQuestion; onSettle: DraftStore["settle"] }) {
+  const { run, error, pending } = useAction();
+  return (
+    <div data-field="problems" className="grid gap-2 rounded-lg border border-warning/40 bg-warning-soft p-3 text-sm">
+      {q.problems.map((p) => (
+        <div key={p} className="flex flex-wrap items-center justify-between gap-2">
+          <p className="min-w-0 flex-1 basis-56">{IMPORT_PROBLEM[p][0]}{p.startsWith("ANSWER_") && " Chọn đáp án đúng trong câu là xong."}</p>
+          <Button variant="outline" disabled={pending} aria-label={`${IMPORT_PROBLEM[p][1]}: câu ${q.position}`} onClick={() => void run(() => onSettle(q.id, [p]))}>{IMPORT_PROBLEM[p][1]}</Button>
+        </div>
+      ))}
+      <ErrorBox error={error} />
+    </div>
+  );
+}
 
 const HINT = "Đặt công thức giữa hai dấu $, ví dụ $x^2 + 1$. Viết \\$ để có dấu đô la.";
 function Editor({ q, topics, onEdit, onSuggest }: { q: DraftQuestion; topics: Topic[]; onEdit: DraftStore["edit"]; onSuggest: DraftStore["suggest"] }) {
@@ -161,8 +180,8 @@ function Editor({ q, topics, onEdit, onSuggest }: { q: DraftQuestion; topics: To
       </div>
       {!q.reviewed && (
         <label data-field="reviewed" className="flex min-h-9 items-center gap-2">
-          <input type="checkbox" className="size-4" checked={q.reviewed} onChange={() => onEdit(q.id, { reviewed: true })} />
-          Tôi đã đọc và kiểm tra câu do AI soạn này
+          <input type="checkbox" className="size-4" checked={q.reviewed} disabled={q.problems.length > 0} onChange={() => onEdit(q.id, { reviewed: true })} />
+          Tôi đã đọc và kiểm tra câu {q.origin === "IMPORT" ? "nhập từ tệp" : "do AI soạn"} này
         </label>
       )}
       {!essay && <div className="grid gap-2 border-t pt-3">

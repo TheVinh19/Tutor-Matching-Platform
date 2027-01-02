@@ -1,5 +1,5 @@
 import type { Charge, CheckReason, MinutePromise, NoticeState, ChargeKind, ChargeStatus, DeliveryStatus, EvidenceKind, FundKind, FundStatus, LedgerState, OrderStatus, PayoutLineResult, PayoutStatus, PracticeMode, PracticeSession, ReceiptStatus, ReconcileKind, ReconcileSource, ReconcileStatus, RecoveryView, Refund, RefundReason, WaitingReceipt,
-  AiCallStatus, AiFeature, AiMinorsRule, AiPrompt, AiProvider, AiTaskKind, AnswerPolicy, CaseInfo, CaseOutcome, Channel, DraftVersion, ExamKind, ExamState, MarkRule, Outcome, QuestionType, ExpEntry, FraudFlag, FraudStatus, LearningReport, Language, Mode, PlanStatus, ProfileStatus, QuestionStatus, RankFlag, ReportSection, ReviewStatus, SessionStatus, Strike,
+  AiCallStatus, AiFeature, AiMinorsRule, AiPrompt, AiProvider, AiTaskKind, AnswerPolicy, CaseInfo, CaseOutcome, Channel, DraftVersion, ExamKind, ExamState, ImportProblem, MarkRule, Outcome, QuestionType, ExpEntry, FraudFlag, FraudStatus, LearningReport, Language, Mode, PlanStatus, ProfileStatus, QuestionStatus, RankFlag, ReportSection, ReviewStatus, SessionStatus, Strike,
   StrikeProposal, FaqStatus, ItemKind, LookupSection, TicketCategory, TicketPriority, TicketStatus, Topic, Trend, TrialOffer, TrialStatus, AnswerMode, HomeworkGrading, HomeworkProgress, HomeworkStatus, SolutionPolicy, SubmissionState,
 } from "@/types/api";
 
@@ -209,7 +209,16 @@ export const REPORT_SECTION: Record<ReportSection, string> = {
 };
 export const ANSWER_POLICY: Record<AnswerPolicy, string> = { AFTER_SUBMIT: "Ngay sau khi nộp", WHEN_RELEASED: "Khi tôi mở đáp án" };
 export const VERSION_REASON: Record<DraftVersion["reason"], string> = {
-  MANUAL: "Bạn tự lưu", BEFORE_AI: "Trước khi dùng đề xuất của AI", BEFORE_RESTORE: "Trước khi quay lại bản cũ", ASSIGNED: "Bản đã giao",
+  MANUAL: "Bạn tự lưu", BEFORE_AI: "Trước khi dùng đề xuất của AI", BEFORE_RESTORE: "Trước khi quay lại bản cũ", BEFORE_IMPORT: "Trước khi sửa theo tệp gốc", ASSIGNED: "Bản đã giao",
+};
+/** What an import leaves to the tutor: what is wrong, and what the button that settles it says. */
+export const IMPORT_PROBLEM: Record<ImportProblem, [string, string]> = {
+  ANSWER_UNCERTAIN: ["Đáp án chỉ thấy qua chữ nhấn mạnh trong tệp.", "Bỏ qua gợi ý"],
+  ANSWER_CONFLICT: ["Tệp ghi hai đáp án khác nhau cho câu này.", "Đáp án đã đúng"],
+  ANSWER_MISSING: ["Không tìm thấy đáp án trong tệp.", "Tôi sẽ tự chọn"],
+  ANSWER_INCOMPLETE: ["Tệp chỉ ghi đáp án của một số ý.", "Đáp án đã đủ"],
+  UNREADABLE: ["Có phần không đọc được. So với bản gốc rồi bổ sung.", "Đã so với bản gốc"],
+  HARD_TO_READ: ["Có chữ khó đọc. So với bản gốc.", "Đã so với bản gốc"],
 };
 export const QUESTION_TYPE: Record<QuestionType, string> = {
   MULTIPLE_CHOICE: "Một đáp án", MULTI_SELECT: "Nhiều đáp án", TRUE_FALSE: "Đúng/Sai", SHORT_ANSWER: "Trả lời ngắn", ESSAY: "Tự luận",

@@ -58,19 +58,19 @@ public class Drafts {
     /** What a tutor may put into a draft. passage: the text a question shares with others, wherever it is kept. */
     private static final String USABLE = """
                     SELECT id, type, NULL::numeric AS max_points, topic_id, difficulty, content, body, explanation, true AS reviewed, 'BANK' AS origin, 'TUTOR' AS last_changed_by, id AS source,
-                        NULL::uuid AS section_id, NULL::uuid AS stimulus_id, false AS pinned, passage, passage_format
+                        NULL::uuid AS section_id, NULL::uuid AS stimulus_id, false AS pinned, passage, passage_format, '{}'::text[] AS problems
                     FROM questions WHERE status = 'APPROVED' AND (owner_tutor_id IS NULL OR owner_tutor_id = :tutor)
                       AND subject_code = :subject AND level_code = :level
                     UNION ALL
                     SELECT q.id, q.type, q.max_points, q.topic_id, q.difficulty, q.content, q.body, q.explanation, q.reviewed, 'REUSED', q.last_changed_by, coalesce(q.source_question_id, q.id),
-                        q.section_id, q.stimulus_id, q.pinned, coalesce(p.content, ''), coalesce(p.format, 'PLAIN')
+                        q.section_id, q.stimulus_id, q.pinned, coalesce(p.content, ''), coalesce(p.format, 'PLAIN'), q.problems
                     FROM draft_questions q JOIN exam_drafts d ON d.id = q.draft_id
                     """ + STIMULUS + """
 
                     WHERE d.tutor_id = :tutor AND d.subject_code = :subject AND d.level_code = :level
                     UNION ALL
                     SELECT q.id, q.type, q.max_points, q.topic_id, q.difficulty, q.content, q.body, q.explanation, true, 'REUSED', 'TUTOR', coalesce(q.source_question_id, q.id),
-                        q.section_id, q.stimulus_id, q.pinned, q.passage, q.passage_format
+                        q.section_id, q.stimulus_id, q.pinned, q.passage, q.passage_format, '{}'::text[]
                     FROM exam_questions q JOIN exams e ON e.id = q.exam_id
                     WHERE e.tutor_id = :tutor AND e.subject_code = :subject AND e.level_code = :level""";
 
@@ -104,7 +104,7 @@ public class Drafts {
     }
 
     /** Includes archived drafts. Somebody else's draft looks like one that does not exist. */
-    Draft find(UUID id, UUID tutor, String lock) {
+    public Draft find(UUID id, UUID tutor, String lock) {
         return jdbc.sql("SELECT * FROM exam_drafts WHERE id = ? AND tutor_id = ?" + lock).params(id, tutor).query((rs, n) -> draft(rs)).optional()
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "DRAFT_NOT_FOUND", "Không tìm thấy đề"));
     }
@@ -126,7 +126,7 @@ public class Drafts {
     }
 
     /** To be called last by every change that may bring a picture. Those of saved versions stay too, so going back finds them. */
-    void syncFiles(Draft d) {
+    public void syncFiles(Draft d) {
         files.sync(Use.EXAM_DRAFT, d.id(), d.tutorId(), jdbc.sql("""
                 SELECT content || body || explanation FROM draft_questions WHERE draft_id = :draft
                 UNION ALL SELECT layout::text FROM exam_drafts WHERE id = :draft AND layout IS NOT NULL
@@ -148,23 +148,23 @@ public class Drafts {
     public void save(UUID draft, DraftQuestion q, int version) {
         jdbc.sql("""
                 INSERT INTO draft_questions (id, draft_id, position, type, max_points, topic_id, difficulty, content, body, explanation, version, locked, reviewed, origin, last_changed_by, edited_by_tutor, source_question_id, ai_task_id,
-                    section_id, stimulus_id, pinned)
+                    section_id, stimulus_id, pinned, problems)
                 VALUES (:id, :draft, (SELECT coalesce(max(position), 0) + 1 FROM draft_questions WHERE draft_id = :draft), :type, :points,
                     (SELECT coalesce(merged_into, id) FROM topics WHERE id = :topic), :difficulty, :content, :body::jsonb, :explanation,
                     :version, :locked, :reviewed, :origin, :changedBy, :edited, :source, :task,
-                    coalesce(cast(:section AS uuid), (SELECT (layout -> 'sections' -> -1 ->> 'id')::uuid FROM exam_drafts WHERE id = :draft)), :stimulus, :pinned)
+                    coalesce(cast(:section AS uuid), (SELECT (layout -> 'sections' -> -1 ->> 'id')::uuid FROM exam_drafts WHERE id = :draft)), :stimulus, :pinned, cast(:problems AS text[]))
                 ON CONFLICT (id) DO UPDATE SET type = excluded.type, max_points = excluded.max_points, topic_id = excluded.topic_id,
                     difficulty = excluded.difficulty, content = excluded.content, body = excluded.body, explanation = excluded.explanation,
                     version = excluded.version, locked = excluded.locked, reviewed = excluded.reviewed, origin = excluded.origin,
                     last_changed_by = excluded.last_changed_by, edited_by_tutor = excluded.edited_by_tutor,
                     source_question_id = excluded.source_question_id, ai_task_id = excluded.ai_task_id,
-                    section_id = excluded.section_id, stimulus_id = excluded.stimulus_id, pinned = excluded.pinned""")
+                    section_id = excluded.section_id, stimulus_id = excluded.stimulus_id, pinned = excluded.pinned, problems = excluded.problems""")
                 .param("id", q.id()).param("draft", draft).param("type", q.type().name()).param("points", q.maxPoints()).param("topic", q.topicId())
                 .param("difficulty", q.difficulty()).param("content", q.content())
                 .param("body", q.body().json()).param("explanation", q.explanation()).param("version", version)
                 .param("locked", q.locked()).param("reviewed", q.reviewed()).param("origin", q.origin()).param("changedBy", q.lastChangedBy())
                 .param("edited", q.editedByTutor()).param("source", q.sourceQuestionId()).param("task", q.aiTaskId())
-                .param("section", q.sectionId()).param("stimulus", q.stimulusId()).param("pinned", q.pinned()).update();
+                .param("section", q.sectionId()).param("stimulus", q.stimulusId()).param("pinned", q.pinned()).param("problems", "{" + String.join(",", q.problems()) + "}").update();
     }
 
     /**
@@ -179,10 +179,10 @@ public class Drafts {
         UUID[] stimuli = whole ? new UUID[wanted.size()] : passages(d, wanted);
         int copied = jdbc.sql("""
                 INSERT INTO draft_questions (id, draft_id, position, type, max_points, topic_id, difficulty, content, body, explanation, version, reviewed, origin, last_changed_by, edited_by_tutor, source_question_id,
-                    section_id, stimulus_id, pinned)
+                    section_id, stimulus_id, pinned, problems)
                 SELECT gen_random_uuid(), :draft, w.n + (SELECT coalesce(max(position), 0) FROM draft_questions WHERE draft_id = :draft),
                        s.type, s.max_points, coalesce(t.merged_into, t.id), s.difficulty, s.content, s.body, s.explanation, :version, s.reviewed, s.origin, s.last_changed_by, false, s.source,
-                       coalesce(CASE WHEN :whole THEN s.section_id END, (SELECT (layout -> 'sections' -> -1 ->> 'id')::uuid FROM exam_drafts WHERE id = :draft)), coalesce(w.stimulus, CASE WHEN :whole THEN s.stimulus_id END), s.pinned
+                       coalesce(CASE WHEN :whole THEN s.section_id END, (SELECT (layout -> 'sections' -> -1 ->> 'id')::uuid FROM exam_drafts WHERE id = :draft)), coalesce(w.stimulus, CASE WHEN :whole THEN s.stimulus_id END), s.pinned, s.problems
                 FROM (""" + USABLE + """
                 ) s JOIN unnest(ARRAY[:ids]::uuid[], ARRAY[:stimuli]::uuid[]) WITH ORDINALITY w(id, stimulus, n) ON w.id = s.id LEFT JOIN topics t ON t.id = s.topic_id""")
                 .param("draft", d.id()).param("tutor", d.tutorId()).param("subject", d.subjectCode()).param("level", d.levelCode())
@@ -219,7 +219,7 @@ public class Drafts {
         return Layout.of(jdbc.sql("SELECT layout::text FROM exam_drafts WHERE id = ?").param(draft).query((rs, n) -> Optional.ofNullable(rs.getString(1))).single().orElse(null));
     }
 
-    void saveLayout(UUID draft, Layout layout) { jdbc.sql("UPDATE exam_drafts SET layout = ?::jsonb WHERE id = ?").params(layout.json(), draft).update(); }
+    public void saveLayout(UUID draft, Layout layout) { jdbc.sql("UPDATE exam_drafts SET layout = ?::jsonb WHERE id = ?").params(layout.json(), draft).update(); }
 
     /** New sections and shared texts. A question whose section is gone goes to the first one; one whose text is gone stays without it. */
     void arrange(Draft d, Layout next) {
@@ -240,19 +240,19 @@ public class Drafts {
         }
     }
 
-    void requireRoom(UUID draft, int more) {
+    public void requireRoom(UUID draft, int more) {
         int now = jdbc.sql("SELECT count(*) FROM draft_questions WHERE draft_id = ?").param(draft).query(Integer.class).single();
         if (now + more > DraftRules.MAX_QUESTIONS) {
             throw new ApiException(HttpStatus.CONFLICT, "DRAFT_FULL", "Đề có tối đa " + DraftRules.MAX_QUESTIONS + " câu, hiện có " + now);
         }
     }
 
-    void delete(UUID draft, Collection<UUID> ids) {
+    public void delete(UUID draft, Collection<UUID> ids) {
         if (!ids.isEmpty()) jdbc.sql("DELETE FROM draft_questions WHERE draft_id = :draft AND id IN (:ids)").param("draft", draft).param("ids", ids).update();
     }
 
     /** Numbers the questions 1, 2, 3... in this order, section by section. */
-    void arrange(UUID draft, List<UUID> order) {
+    public void arrange(UUID draft, List<UUID> order) {
         if (order.isEmpty()) return;
         Map<UUID, Place> places = questions(draft).stream().map(DraftQuestion::place).collect(Collectors.toMap(Place::id, Function.identity()));
         List<UUID> ids = layout(draft).tidy(order.stream().map(places::get).filter(Objects::nonNull).toList()).stream().map(Place::id).toList();
@@ -311,8 +311,8 @@ public class Drafts {
             DraftQuestion back = new DraftQuestion(old.id(), old.position(), old.type(), old.maxPoints(), topic, old.topic(), old.difficulty(), old.content(),
                     old.body(), old.explanation(), version, old.locked(), old.reviewed() && !old.lastChangedBy().equals("AI"),
                     old.origin(), old.lastChangedBy(), old.sourceQuestionId(), old.aiTaskId(), old.editedByTutor(),
-                    old.sectionId(), old.stimulusId(), old.pinned());
-            if (present != null && present.sameText(back)) back = back.read(present.reviewed());
+                    old.sectionId(), old.stimulusId(), old.pinned(), old.problems());
+            if (present != null && present.sameText(back)) back = back.settled(present.problems()).read(present.reviewed());
             save(d.id(), back, version);
         }
         arrange(d.id(), ids);
@@ -339,6 +339,7 @@ public class Drafts {
                 rs.getObject("topic_id", UUID.class), rs.getString("topic"), rs.getInt("difficulty"), rs.getString("content"),
                 QuestionBody.of(rs.getString("body")), rs.getString("explanation"), rs.getInt("version"), rs.getBoolean("locked"), rs.getBoolean("reviewed"),
                 rs.getString("origin"), rs.getString("last_changed_by"), rs.getObject("source_question_id", UUID.class), rs.getObject("ai_task_id", UUID.class),
-                rs.getBoolean("edited_by_tutor"), rs.getObject("section_id", UUID.class), rs.getObject("stimulus_id", UUID.class), rs.getBoolean("pinned"));
+                rs.getBoolean("edited_by_tutor"), rs.getObject("section_id", UUID.class), rs.getObject("stimulus_id", UUID.class), rs.getBoolean("pinned"),
+                List.of((String[]) rs.getArray("problems").getArray()));
     }
 }

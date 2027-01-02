@@ -111,6 +111,24 @@ public final class ExamSplitter {
         return s.result(table);
     }
 
+    /** These blocks as one question, whatever they look like; for the tutor who takes a question apart or puts two together. title: of its part, which may say the type. */
+    static Question one(List<Block> blocks, String section, String title, int no) {
+        ExamSplitter s = new ExamSplitter(blocks);
+        s.parts.add(new Part(new Section(section, title, "", null), 0));
+        Draft q = new Draft(blocks.getFirst().id(), section, 0, no);
+        for (int i = 0; i < s.lines.size(); i++) {
+            Line line = s.lines.get(i);
+            Head head = i > 0 ? null : head(line, NAMED) != null ? head(line, NAMED) : head(line, NUMBERED);
+            q.blocks.add(line.block().id());
+            if (head == null) add(q, line);
+            else if (!remarks(q, head.rest()).text().isEmpty()) q.body.add(remarks(q, head.rest()));
+        }
+        s.questions.add(q);
+        s.understand(q);
+        s.emphasis();
+        return s.result(null).questions().getFirst();
+    }
+
     /** The number of the part this line begins, 0 if it begins none. */
     static int part(Line line) {
         if (line.table() || line.text().length() > 300) return 0;

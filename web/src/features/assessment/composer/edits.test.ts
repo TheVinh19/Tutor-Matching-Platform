@@ -7,7 +7,7 @@ import type { DraftQuestion } from "@/types/api";
 const BODY = plainBody(["1", "2", "3", "4"], null), A = { ...BODY, correct: "A" }, C = { ...BODY, correct: "C" };
 const q = (id: string, version: number, extra: Partial<DraftQuestion> = {}): DraftQuestion => ({
   id, position: 1, type: "MULTIPLE_CHOICE", maxPoints: null, topicId: null, topic: null, difficulty: 2, content: "", body: BODY, options: ["1", "2", "3", "4"],
-  correct: null, explanation: "", version, locked: false, reviewed: true, origin: "MANUAL", lastChangedBy: "TUTOR", sourceQuestionId: null, sectionId: null, stimulusId: null, pinned: false, ...extra,
+  correct: null, explanation: "", version, locked: false, reviewed: true, origin: "MANUAL", lastChangedBy: "TUTOR", sourceQuestionId: null, sectionId: null, stimulusId: null, pinned: false, problems: [], ...extra,
 });
 
 test("changes of one question pile up on the version they started from", () => {

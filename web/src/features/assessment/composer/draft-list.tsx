@@ -2,7 +2,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Archive, ArchiveRestore, Copy, Plus } from "lucide-react";
+import { Archive, ArchiveRestore, Copy, FileUp, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -11,6 +11,7 @@ import { EXAM_KIND, STARTED_PLAN } from "@/config/labels";
 import { useCatalog } from "@/features/tutors/catalog";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtDate, fmtDateTime } from "@/lib/api";
+import { ImportDialog } from "@/features/assessment/importing/import-form";
 import { learnerTag } from "@/features/booking/courses";
 import type { DraftStatus, DraftSummary, DraftView, ExamKind, Page, PlanCard } from "@/types/api";
 
@@ -33,6 +34,7 @@ export function DraftList() {
   const [status, setStatus] = useState<DraftStatus>("ACTIVE");
   const [page, setPage] = useState(0);
   const [creating, setCreating] = useState(false);
+  const [importing, setImporting] = useState(false);
   const { data, error, reload } = useLoad<Page<DraftSummary>>(`/v1/assessments/drafts?status=${status}&page=${page}`);
   const { subject, level } = useCatalog();
   const act = useAction();
@@ -45,13 +47,17 @@ export function DraftList() {
   return (
     <div className="grid gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Button aria-expanded={creating} onClick={() => setCreating(!creating)}><Plus aria-hidden /> Soạn đề mới</Button>
+        <div className="flex flex-wrap gap-2">
+          <Button aria-expanded={creating} onClick={() => setCreating(!creating)}><Plus aria-hidden /> Soạn đề mới</Button>
+          <Button variant="outline" onClick={() => setImporting(true)}><FileUp aria-hidden /> Nhập đề từ tệp</Button>
+        </div>
         <NativeSelect aria-label="Lọc đề" className="w-auto" value={status} onChange={(e) => { setStatus(e.target.value as DraftStatus); setPage(0); }}>
           <option value="ACTIVE">Đề đang dùng</option>
           <option value="ARCHIVED">Đề đã lưu trữ</option>
         </NativeSelect>
       </div>
       {creating && <CreateForm />}
+      <ImportDialog open={importing} onClose={() => setImporting(false)} />
       <ErrorBox error={act.error ?? createError} />
       {error && <ErrorBox error={error} onRetry={() => void reload()} />}
       {!data && !error && <><span role="status" className="sr-only">Đang tải đề…</span><Skeleton className="h-16" /><Skeleton className="h-16" /></>}

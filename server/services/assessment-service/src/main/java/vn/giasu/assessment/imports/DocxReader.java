@@ -35,10 +35,11 @@ import vn.giasu.assessment.imports.Block.Style;
 import vn.giasu.assessment.imports.Ooxml.Node;
 import vn.giasu.assessment.questions.RichText;
 import vn.giasu.common.text.Formulas;
+import vn.giasu.common.web.PrivateFile;
 
 /** Reads a Word file (.docx) into blocks: what it says, the numbers Word adds by itself, formulas, tables and pictures, and how the text looked. */
 public final class DocxReader {
-    private static final int MAX_PICTURES = 200, MAX_BLOCKS = 5_000;
+    private static final int MAX_PICTURES = 200, MAX_PICTURE = PrivateFile.MAX_BYTES, MAX_BLOCKS = 5_000;
     private static final long MAX_PIXELS = 25_000_000;
     private static final Pattern QUESTION_IN_CELL = Pattern.compile("(?iu)(câu|bài|question)\\s*\\d+\\s*[.:)]\\s*\\S.*", Pattern.DOTALL);
     /** What the tutor may have typed as LaTeX already; 5$ and 10$ are prices. */
@@ -302,7 +303,7 @@ public final class DocxReader {
             if (data == null || unusable.contains(name) || !pictures.containsKey(name) && !usable(data)) {
                 unusable.add(name);
                 String kind = name.contains(".") ? name.substring(name.lastIndexOf('.') + 1).toUpperCase() : "";
-                lost("ảnh", data == null ? "ảnh không nằm trong tệp" : "ảnh " + (Set.of("PNG", "JPG", "JPEG").contains(kind) ? "hỏng" : kind));
+                lost("ảnh", data == null ? "ảnh không nằm trong tệp" : "ảnh " + (!Set.of("PNG", "JPG", "JPEG").contains(kind) ? kind : data.length > MAX_PICTURE ? "nặng hơn 10 MB" : "hỏng"));
                 return;
             }
             if (!pictures.containsKey(name) && pictures.size() >= MAX_PICTURES) throw broken("tài liệu có hơn " + MAX_PICTURES + " ảnh");
@@ -317,7 +318,7 @@ public final class DocxReader {
 
     /** From the header, before any pixel is unpacked: a small file can claim a picture that fills the memory. */
     private static boolean usable(byte[] data) {
-        if (mime(data) == null) return false;
+        if (mime(data) == null || data.length > MAX_PICTURE) return false;
         Iterator<ImageReader> readers = ImageIO.getImageReadersByMIMEType(mime(data));
         ImageReader reader = readers.next();
         try (var in = new MemoryCacheImageInputStream(new ByteArrayInputStream(data))) {

@@ -1,8 +1,8 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Check, CircleAlert, Copy, Eye, History, Library, Lock, LockOpen, Plus, Redo2, Repeat2, Send, Settings2, Sparkles, Trash2, Undo2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Check, CircleAlert, Copy, Eye, FileText, History, Library, Lock, LockOpen, Plus, Redo2, Repeat2, Send, Settings2, Sparkles, Trash2, Undo2 } from "lucide-react";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Empty, ErrorBox, NativeSelect, Skeleton, useAction } from "@/components/common";
 import { Modal } from "@/components/modal";
@@ -61,6 +61,7 @@ function Workbench({ store, draft, questions }: { store: DraftStore; draft: Draf
   const assistant = useAssistant(draft, store);
   const [beside, setBeside] = useState(true); // the assistant on a wide screen; on a narrow one it is a dialog
 
+  const source = useLoad<{ id: string }[]>(questions.some((q) => q.origin === "IMPORT") ? `/v1/assessments/imports?draftId=${draft.id}` : null).data?.[0]?.id;
   const readOnly = draft.status === "ARCHIVED";
   const chosen = questions.filter((q) => selected.includes(q.id)).map((q) => q.id); // a deleted question leaves the selection by itself
   const byQuestion = useMemo(() => {
@@ -158,6 +159,7 @@ function Workbench({ store, draft, questions }: { store: DraftStore; draft: Draf
               <Button variant="outline" onClick={() => setPanel("versions")}><History aria-hidden /> Phiên bản</Button>
             </>
           )}
+          {source && <Link href={`/tutor/exams/imports/${source}`} className={buttonVariants({ variant: "outline" })}><FileText aria-hidden /> So với tệp gốc</Link>}
           <Button variant="outline" onClick={() => setPanel("preview")}><Eye aria-hidden /> Xem trước</Button>
           {!readOnly && <Button onClick={() => setPanel("assign")}><Send aria-hidden /> Giao bài</Button>}
         </div>
@@ -230,7 +232,7 @@ function Workbench({ store, draft, questions }: { store: DraftStore; draft: Draf
                 issues={byQuestion[q.id] ?? NO_ISSUES} theirs={store.conflicts[q.id]} proposal={changes.get(q.id)} busy={assistant.running !== null}
                 open={open === q.id && !readOnly} selected={chosen.includes(q.id)} readOnly={readOnly}
                 onEdit={store.edit} onSuggest={store.suggest} onResolve={store.resolve} onDecide={assistant.decide} onAgain={assistant.again} onOpen={setOpen} onSelect={select}
-                drop={drag?.over && "question" in drag.over && drag.over.question === q.id ? drag.over.at : undefined} dragged={drag?.id === q.id} onGrab={onGrab} onStep={onStep} onPlace={onPlace} onCopy={onCopy} onRemove={onRemove} />
+                drop={drag?.over && "question" in drag.over && drag.over.question === q.id ? drag.over.at : undefined} dragged={drag?.id === q.id} onGrab={onGrab} onStep={onStep} onPlace={onPlace} onCopy={onCopy} onRemove={onRemove} onSettle={store.settle} />
             )} />
           {!readOnly && byTask.length > 0 && (
             <div id="new-questions" tabIndex={-1} className="grid scroll-mt-40 gap-4 outline-none">
@@ -269,7 +271,7 @@ function Workbench({ store, draft, questions }: { store: DraftStore; draft: Draf
   );
 }
 
-function SaveState({ store: { saving, conflicts, unsaved } }: { store: DraftStore }) {
+export function SaveState({ store: { saving, conflicts, unsaved } }: { store: DraftStore }) {
   const bad = saving.kind === "offline" || saving.kind === "refused";
   const text = saving.kind === "offline" ? "Mất kết nối. Thay đổi được giữ trên máy này và sẽ tự gửi lại."
     : saving.kind === "refused" ? `Chưa lưu được: ${saving.message}`

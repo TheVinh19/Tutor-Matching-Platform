@@ -84,17 +84,20 @@ class DraftController {
     /**
      * A field left out keeps its value; clear names those to empty. version: the one the tutor started from, for a change. reviewed = false when
      * adding: text written by AI that is still to be read. type: multiple choice when left out; an existing question changes its type only together
-     * with body. options, correct: the short form of body for a question with four plain options; the other types do without it.
+     * with body. resolved: problems of an import the tutor looked at; choosing an answer settles those about the answer. problems: only when adding, for
+     * undoing a delete. options, correct: the short form of body for a question with four plain options; the other types do without it.
      */
     record QuestionRequest(Integer version, UUID topicId, @Min(1) @Max(3) Integer difficulty, @Size(max = 4000) String content,
                            @Size(min = 4, max = 4) List<@NotNull @Size(max = 1000) String> options, @Pattern(regexp = "[ABCD]") String correct,
                            @Size(max = 4000) String explanation, Boolean reviewed, Set<Clear> clear, QuestionType type,
-                           @DecimalMin("0.01") @DecimalMax("100") @Digits(integer = 3, fraction = 2) BigDecimal maxPoints, QuestionBody body, Boolean pinned) {
-        static QuestionRequest of(UUID topicId, Integer difficulty) { return new QuestionRequest(null, topicId, difficulty, null, null, null, null, null, null, null, null, null, null); }
+                           @DecimalMin("0.01") @DecimalMax("100") @Digits(integer = 3, fraction = 2) BigDecimal maxPoints, QuestionBody body, Boolean pinned,
+                           Set<String> resolved, @Size(max = 10) List<@NotNull @Pattern(regexp = "[A-Z_]{1,32}") String> problems) {
+        static QuestionRequest of(UUID topicId, Integer difficulty) { return new QuestionRequest(null, topicId, difficulty, null, null, null, null, null, null, null, null, null, null, null, null); }
     }
-    /** sourceQuestionId: the bank question this text was copied from, for undoing a delete. sectionId, stimulusId: where it goes; the last section when left out. */
+    /** sourceQuestionId: the bank question this text was copied from, for undoing a delete. sectionId, stimulusId: where it goes; the last section when left out.
+     * insteadOf: the deleted question this one brings back, so that it is still known where in the imported file it came from. */
     record AddRequest(@Valid QuestionRequest question, @Min(1) @Max(50) Integer position, @Size(min = 1, max = 50) List<@NotNull UUID> fromQuestionIds,
-                      UUID sourceQuestionId, UUID sectionId, UUID stimulusId) {}
+                      UUID sourceQuestionId, UUID sectionId, UUID stimulusId, UUID insteadOf) {}
     record BulkRequest(@NotNull Integer revision, @NotNull Action action, @NotNull @Size(min = 1, max = 50) List<@NotNull UUID> ids, @Size(max = 64) String value) {}
     record PlaceRequest(@NotNull UUID id, UUID sectionId, UUID stimulusId) {}
     /** items, or questionIds alone: every question stays in its section and with its text. */
@@ -134,7 +137,7 @@ class DraftController {
     private static final Set<String> RUNNING = Set.of("CONFIRMED");
     private static final Set<String> RUNNING_OR_ENDED = Set.of("CONFIRMED", "HOAN_TAT_NGHIA_VU", "KET_THUC_CO_HOAN_MOT_PHAN", "HET_KY_CON_NGHIA_VU");
     private static final DraftQuestion BLANK = new DraftQuestion(null, 0, QuestionType.MULTIPLE_CHOICE, null, null, null, 2, "", QuestionBody.plain(List.of("", "", "", ""), null), "",
-            0, false, true, "MANUAL", "TUTOR", null, null, false, null, null, false);
+            0, false, true, "MANUAL", "TUTOR", null, null, false, null, null, false, null);
 
     private final JdbcClient jdbc;
     private final Drafts drafts;
@@ -239,9 +242,12 @@ class DraftController {
             boolean unread = Boolean.FALSE.equals(q.reviewed());
             UUID source = r.sourceQuestionId() != null && bank.usable(r.sourceQuestionId(), d.subjectCode(), d.levelCode(), d.tutorId()) ? r.sourceQuestionId() : null;
             DraftQuestion filled = edited(d, blank(q.type()), q);
-            drafts.save(id, new DraftQuestion(UUID.randomUUID(), 0, filled.type(), filled.maxPoints(), filled.topicId(), filled.topic(), filled.difficulty(),
-                    filled.content(), filled.body(), filled.explanation(), version, false, !unread, unread ? "AI" : source == null ? "MANUAL" : "BANK",
-                    unread ? "AI" : "TUTOR", source, null, false, text == null ? r.sectionId() : text.sectionId(), r.stimulusId(), filled.pinned()), version);
+            UUID added = UUID.randomUUID();
+            boolean imported = r.insteadOf() != null && jdbc.sql("UPDATE import_questions i SET question_id = ? FROM exam_imports x WHERE x.id = i.import_id AND x.draft_id = ? AND i.question_id = ?"
+                    + " AND NOT EXISTS (SELECT 1 FROM draft_questions q WHERE q.id = i.question_id)").params(added, id, r.insteadOf()).update() > 0;
+            drafts.save(id, new DraftQuestion(added, 0, filled.type(), filled.maxPoints(), filled.topicId(), filled.topic(), filled.difficulty(),
+                    filled.content(), filled.body(), filled.explanation(), version, false, !unread, imported ? "IMPORT" : unread ? "AI" : source == null ? "MANUAL" : "BANK",
+                    unread && !imported ? "AI" : "TUTOR", source, null, false, text == null ? r.sectionId() : text.sectionId(), r.stimulusId(), filled.pinned(), q.problems()), version);
         }
         List<UUID> order = new ArrayList<>(before);
         order.addAll(r.position() == null ? before.size() : Math.min(r.position() - 1, before.size()),
@@ -259,7 +265,8 @@ class DraftController {
         DraftQuestion wanted = edited(d, now, r);
         boolean sameText = wanted.sameText(now);
         // The browser sends a change again when the reply was lost: the text is already there, so there is nothing to refuse.
-        if (sameText && wanted.reviewed() == now.reviewed()) return new QuestionView(now, d.revision());
+        if (Boolean.TRUE.equals(r.reviewed())) requireSettled(List.of(wanted));
+        if (sameText && wanted.reviewed() == now.reviewed() && wanted.problems().equals(now.problems())) return new QuestionView(now, d.revision());
         if (!Objects.equals(r.version(), now.version())) {
             throw new ApiException(HttpStatus.CONFLICT, "QUESTION_CHANGED", "Câu này vừa được sửa ở nơi khác", now);
         }
@@ -332,7 +339,10 @@ class DraftController {
                 Double points = r.value() == null || r.value().isBlank() ? null : points(r.value());
                 chosen.forEach(q -> drafts.save(id, q.worth(points).byTutor(), version));
             }
-            case MARK_READ -> chosen.forEach(q -> drafts.save(id, q.read(true), version));
+            case MARK_READ -> {
+                requireSettled(chosen);
+                chosen.forEach(q -> drafts.save(id, q.read(true), version));
+            }
         }
         drafts.syncFiles(d);
         return view(id, d.tutorId());
@@ -518,7 +528,21 @@ class DraftController {
                 body(q, r, type, clear),
                 r.explanation() == null ? q.explanation() : r.explanation(), q.version(), q.locked(), r.reviewed() == null ? q.reviewed() : r.reviewed(),
                 q.origin(), q.lastChangedBy(), q.sourceQuestionId(), q.aiTaskId(), q.editedByTutor(), q.sectionId(), q.stimulusId(),
-                r.pinned() == null ? q.pinned() : r.pinned());
+                r.pinned() == null ? q.pinned() : r.pinned(), left(q, r, type, clear));
+    }
+
+    /** What is still to be settled after this change. */
+    private static List<String> left(DraftQuestion q, QuestionRequest r, QuestionType type, Set<Clear> clear) {
+        if (q.problems().isEmpty()) return q.problems();
+        QuestionBody b = body(q, r, type, clear);
+        boolean answered = type.essay() || !b.accepted().isEmpty() && !b.accepted().equals(q.body().accepted())
+                || b.correct() != null && !b.correct().equals(q.correct()) && (type != QuestionType.TRUE_FALSE || b.correct().length() == 2 * b.options().size());
+        return q.problems().stream().filter(p -> !(r.resolved() != null && r.resolved().contains(p)) && !(answered && p.startsWith("ANSWER_"))).toList();
+    }
+
+    private static void requireSettled(List<DraftQuestion> questions) {
+        List<Map<String, Object>> open = questions.stream().filter(q -> !q.problems().isEmpty()).map(q -> Map.<String, Object>of("questionId", q.id(), "position", q.position(), "problems", q.problems())).toList();
+        if (!open.isEmpty()) throw new ApiException(HttpStatus.CONFLICT, "HAS_PROBLEMS", "Còn " + open.size() + " câu có chỗ chưa rõ. Sửa hoặc xác nhận từng câu trước khi đánh dấu đã xem", open);
     }
 
     private static QuestionBody body(DraftQuestion q, QuestionRequest r, QuestionType type, Set<Clear> clear) {
@@ -531,7 +555,7 @@ class DraftController {
 
     private static DraftQuestion blank(QuestionType type) {
         return type == null || type == QuestionType.MULTIPLE_CHOICE ? BLANK : new DraftQuestion(null, 0, type, null, null, null, 2, "", QuestionBody.EMPTY, "",
-                0, false, true, "MANUAL", "TUTOR", null, null, false, null, null, false);
+                0, false, true, "MANUAL", "TUTOR", null, null, false, null, null, false, null);
     }
 
     private static ApiException noSection() { return new ApiException(HttpStatus.BAD_REQUEST, "INVALID_LAYOUT", "Phần hoặc ngữ liệu này không có trong đề"); }

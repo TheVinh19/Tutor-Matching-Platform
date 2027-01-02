@@ -16,6 +16,7 @@ public final class RichText {
     private static final String UUID_TEXT = "[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}";
     private static final Pattern FILE = Pattern.compile("\\(file:(" + UUID_TEXT + ")\\)");
     private static final Pattern PICTURE_WITHOUT_TEXT = Pattern.compile("(?<!\\\\)!\\[\\s*]\\(file:" + UUID_TEXT + "\\)");
+    private static final Pattern SIGN = Pattern.compile("\\\\[*_|`!.]|\\*\\S|__\\S");
     private static final Pattern CHART = Pattern.compile("```chart (?:bar|line|pie)\\s*");
     private static final Pattern ITEM = Pattern.compile("(?:- |\\d{1,3}\\. ).*");
     private static final Pattern POINT = Pattern.compile("[^|]*\\S[^|]*\\|\\s*-?\\d{1,12}(?:[.,]\\d{1,6})?\\s*");
@@ -34,6 +35,11 @@ public final class RichText {
 
     /** One sign of a plain text so that it stands for itself. A number with a point or a dash at the beginning of a line is a list in both. */
     public static String escaped(char c) { return "\\*_$|`".indexOf(c) >= 0 ? "\\" + c : String.valueOf(c); }
+
+    /** Whether the text would say something else, or show a sign too many, if it was read as plain text. */
+    public static boolean needed(String text) {
+        return !files(text).isEmpty() || SIGN.matcher(text).find() || text.lines().anyMatch(l -> l.startsWith("|") || CHART.matcher(l).matches());
+    }
 
     /** What cannot be drawn and where, or null. */
     public static String problem(String text) {

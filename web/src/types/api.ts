@@ -426,8 +426,9 @@ export type Question = {
 export type DraftQuestion = {
   id: string; position: number; type: QuestionType; maxPoints: number | null; topicId: string | null; topic: string | null;
   difficulty: number; content: string; body: QuestionBody; options: string[]; correct: string | null; explanation: string; version: number; locked: boolean;
-  reviewed: boolean; origin: "MANUAL" | "AI" | "BANK" | "REUSED"; lastChangedBy: "TUTOR" | "AI"; sourceQuestionId: string | null;
+  reviewed: boolean; origin: "MANUAL" | "AI" | "BANK" | "REUSED" | "IMPORT"; lastChangedBy: "TUTOR" | "AI"; sourceQuestionId: string | null;
   sectionId: string | null; stimulusId: string | null; /** Stays where it is when the questions are mixed. */ pinned: boolean;
+  /** What an import could not settle; the question cannot count as read before that. */ problems: ImportProblem[];
 };
 export type DraftStatus = "ACTIVE" | "ARCHIVED";
 /** revision grows with every change of the draft. */
@@ -447,8 +448,27 @@ export type Page<T> = { items: T[]; page: number; size: number; total: number };
 /** questionId and position are null for a problem of the whole draft. */
 export type DraftIssue = { questionId: string | null; position: number | null; level: "ERROR" | "WARNING"; code: string; message: string };
 export type DraftVersion = {
-  no: number; reason: "MANUAL" | "BEFORE_AI" | "BEFORE_RESTORE" | "ASSIGNED"; note: string | null; questionCount: number; createdAt: string;
+  no: number; reason: "MANUAL" | "BEFORE_AI" | "BEFORE_RESTORE" | "BEFORE_IMPORT" | "ASSIGNED"; note: string | null; questionCount: number; createdAt: string;
 };
+
+export type ImportProblem = "ANSWER_UNCERTAIN" | "ANSWER_CONFLICT" | "ANSWER_MISSING" | "ANSWER_INCOMPLETE" | "UNREADABLE" | "HARD_TO_READ";
+/** A piece of the original. no: which paragraph of the Word file. page and box, in parts of its width and height: where it is on a page. */
+export type SourceBlock = {
+  id: string; no: number; page: { fileId: string; index: number } | null; box: [number, number, number, number] | null; kind: "TEXT" | "TABLE" | "IMAGE" | "UNREADABLE";
+  text: string; marks: { from: number; to: number; style: "BOLD" | "UNDERLINE" | "COLOR" | "HIGHLIGHT" }[]; note: string | null;
+};
+/** Where a question of the draft stands in the file. */
+export type ImportOrigin = { questionId: string; refs: string[]; blocks: string[]; suggested: string | null; answerFrom: { where: "LINE" | "TABLE" | "EMPHASIS"; value: string; block: string }[] };
+export type ImportKey = { part: number; no: number; value: string | null; block: string; question: string | null };
+/** read: the last reading. pending: it waits for the tutor to choose what goes into the draft. shared: learners can read the file itself. */
+export type ExamImport = {
+  id: string; draftId: string; kind: "DOCX" | "PAGES"; files: { id: string; name: string; mime: string; size: number; purged: boolean }[]; shared: boolean;
+  read: { no: number; status: "READING" | "READY" | "FAILED"; waiting: boolean; errorCode: string | null; message: string | null };
+  appliedNo: number | null; pending: boolean; blocks: SourceBlock[]; questions: ImportOrigin[]; leftovers: { block: string; text: string }[]; keyTable: { keys: ImportKey[]; matched: boolean } | null;
+};
+export type ImportedQuestion = { ref: string; no: number; type: QuestionType; content: string; options: string[]; correct: string | null; suggested: string | null; explanation: string; points: number | null; problems: ImportProblem[] };
+export type ImportChange = { key: string; change: "ADDED" | "CHANGED" | "REMOVED" | "DELETED"; edited: boolean; chosen: boolean; position: number | null; before: ImportedQuestion | null; after: ImportedQuestion | null };
+export type ImportChanges = { readNo: number; revision: number; items: ImportChange[] };
 
 /** Settings read from a sentence. operationId goes with the task that follows, so both are one use. */
 export type AiPlan = { operationId: string; durationMinutes: number | null; config: DraftConfig; simulated: boolean; basis: Standing[] };

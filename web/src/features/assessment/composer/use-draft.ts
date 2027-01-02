@@ -7,7 +7,7 @@ import { blankBody } from "./body";
 import { change, paired, patchOf, rebase, reopen, saved, sending, withEdit, without, type Edits, type QuestionFields } from "./edits";
 import { changeOf, completeOrder, EMPTY_HISTORY, fieldsOf, named, push, remap, takeRedo, takeUndo, type History, type Op, type Step } from "./history";
 import { placeOf, tidy, type Place } from "../questions/groups";
-import type { AiDecision, Draft, DraftQuestion, DraftView, ExamLayout, QuestionType } from "@/types/api";
+import type { AiDecision, Draft, DraftQuestion, DraftView, ExamLayout, ImportProblem, QuestionType } from "@/types/api";
 
 type State = {
   view: DraftView | null;
@@ -280,7 +280,7 @@ export function useDraft(id: string, accountId: string) {
       case "add":
         for (const { question: q, position } of op.questions) {
           const before = here();
-          const view = await act(() => api(`${base}/questions`, { method: "POST", body: { question: { ...fieldsOf(q), pinned: q.pinned }, position, sourceQuestionId: q.sourceQuestionId, sectionId: q.sectionId, stimulusId: q.stimulusId } }));
+          const view = await act(() => api(`${base}/questions`, { method: "POST", body: { question: { ...fieldsOf(q), reviewed: q.reviewed && q.problems.length === 0, pinned: q.pinned, problems: q.problems }, insteadOf: q.id, position, sourceQuestionId: q.sourceQuestionId, sectionId: q.sectionId, stimulusId: q.stimulusId } }));
           const added = view.questions.find((x) => !before.includes(x.id))!.id;
           update({ history: remap(now.current.history, q.id, added) });
           if (q.locked) await lock([added], true);
@@ -322,6 +322,11 @@ export function useDraft(id: string, accountId: string) {
     soon();
   }, [soon, update]);
 
+  /** The tutor looked at what an import could not settle. */
+  const settle = useCallback((qid: string, resolved: ImportProblem[]) => act(async () => {
+    await api(`${base}/questions/${qid}`, { method: "PATCH", body: { version: now.current.view!.questions.find((q) => q.id === qid)?.version, resolved } });
+    return api<DraftView>(base);
+  }), [act, base]);
   const settings = useCallback((fields: Partial<Draft>) =>
     act((draft) => api(base, { method: "PATCH", body: { revision: draft.revision, ...fields } })), [act, base]);
   const saveVersion = useCallback((note: string) => request(() => api(`${base}/versions`, { method: "POST", body: { note } }), true), [base, request]);
@@ -343,8 +348,8 @@ export function useDraft(id: string, accountId: string) {
     edits, conflicts, saving, loadError, busy,
     unsaved: Object.keys(edits).length > 0,
     canUndo: history.past.length > 0 && !busy, canRedo: history.future.length > 0 && !busy,
-    reload, request, edit, addBlank, suggest, copyFrom, pick, decide, duplicate, remove, move, layout, lock, setAll, undo, redo, resolve, settings, saveVersion, restore, assign,
+    reload, request, edit, addBlank, suggest, copyFrom, pick, decide, duplicate, remove, move, layout, lock, setAll, undo, redo, resolve, settle, settings, saveVersion, restore, assign,
   }), [view, edits, conflicts, saving, loadError, busy, history, reload, request, edit, addBlank, suggest, copyFrom, pick, decide, duplicate, remove, move, layout, lock, setAll,
-    undo, redo, resolve, settings, saveVersion, restore, assign]);
+    undo, redo, resolve, settle, settings, saveVersion, restore, assign]);
 }
 export type DraftStore = ReturnType<typeof useDraft>;

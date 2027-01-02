@@ -24,7 +24,7 @@ class DraftRulesTest {
 
     static DraftQuestion question(int position, String content, List<String> options, String correct, String explanation) {
         return new DraftQuestion(UUID.randomUUID(), position, QuestionType.MULTIPLE_CHOICE, null, TOPIC, "Đại số", 1, content, QuestionBody.plain(options, correct), explanation,
-                1, false, true, "MANUAL", "TUTOR", null, null, true, null, null, false);
+                1, false, true, "MANUAL", "TUTOR", null, null, true, null, null, false, null);
     }
 
     static DraftQuestion good(int position, String content) { return question(position, content, List.of("1", "2", "3", "4"), "A", ""); }
@@ -41,7 +41,7 @@ class DraftRulesTest {
     @Test
     void everyMissingPartIsListedWithItsQuestion() {
         DraftQuestion empty = new DraftQuestion(UUID.randomUUID(), 7, QuestionType.MULTIPLE_CHOICE, null, null, null, 2, " ", QuestionBody.plain(List.of("", "x", "", "x"), null), "",
-                1, false, false, "AI", "AI", null, null, false, null, null, false);
+                1, false, false, "AI", "AI", null, null, false, null, null, false, null);
         List<Issue> issues = DraftRules.check(List.of(empty), Layout.DEFAULT, false);
         assertEquals(List.of("CONTENT_MISSING", "TOPIC_MISSING", "OPTION_MISSING", "OPTIONS_SAME", "CORRECT_MISSING", "NOT_REVIEWED"),
                 issues.stream().map(Issue::code).toList());
@@ -52,7 +52,7 @@ class DraftRulesTest {
 
     static DraftQuestion essay(int position, Double points) {
         return new DraftQuestion(UUID.randomUUID(), position, QuestionType.ESSAY, points, TOPIC, "Nghị luận xã hội", 2, "Đề số " + position + " " + "x".repeat(position), QuestionBody.EMPTY, "",
-                1, false, true, "MANUAL", "TUTOR", null, null, true, null, null, false);
+                1, false, true, "MANUAL", "TUTOR", null, null, true, null, null, false, null);
     }
 
     @Test
@@ -127,7 +127,7 @@ class DraftRulesTest {
     }
 
     static DraftQuestion of(QuestionType type, Double points, QuestionBody body, UUID section) {
-        return new DraftQuestion(UUID.randomUUID(), 1, type, points, TOPIC, "Đại số", 1, "Câu " + UUID.randomUUID(), body, "", 1, false, true, "MANUAL", "TUTOR", null, null, true, section, null, false);
+        return new DraftQuestion(UUID.randomUUID(), 1, type, points, TOPIC, "Đại số", 1, "Câu " + UUID.randomUUID(), body, "", 1, false, true, "MANUAL", "TUTOR", null, null, true, section, null, false, null);
     }
 
     static QuestionBody body(int options, String correct, Rule rule) {

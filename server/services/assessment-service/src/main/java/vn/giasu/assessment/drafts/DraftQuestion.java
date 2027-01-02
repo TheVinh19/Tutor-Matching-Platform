@@ -10,11 +10,18 @@ import vn.giasu.assessment.questions.QuestionType;
 
 /**
  * One question of a draft. body.correct is empty while the tutor has not chosen it. maxPoints: what the tutor set for this question, if anything.
- * sectionId, stimulusId: see Layout.
+ * sectionId, stimulusId: see Layout. problems: what an import could not settle, see Parsed; the tutor does.
  */
 public record DraftQuestion(UUID id, int position, QuestionType type, Double maxPoints, UUID topicId, String topic, int difficulty, String content,
                             QuestionBody body, String explanation, int version, boolean locked, boolean reviewed,
-                            String origin, String lastChangedBy, UUID sourceQuestionId, UUID aiTaskId, boolean editedByTutor, UUID sectionId, UUID stimulusId, boolean pinned) {
+                            String origin, String lastChangedBy, UUID sourceQuestionId, UUID aiTaskId, boolean editedByTutor, UUID sectionId, UUID stimulusId, boolean pinned,
+                            List<String> problems) {
+    /** A question with something left to settle never counts as read, whoever says so. */
+    public DraftQuestion {
+        problems = problems == null ? List.of() : List.copyOf(problems);
+        reviewed = reviewed && problems.isEmpty();
+    }
+
     boolean essay() { return type.essay(); }
 
     /** The only kind that AI works with. */
@@ -37,21 +44,26 @@ public record DraftQuestion(UUID id, int position, QuestionType type, Double max
 
     DraftQuestion read(boolean yes) {
         return new DraftQuestion(id, position, type, maxPoints, topicId, topic, difficulty, content, body, explanation, version, locked, yes,
-                origin, lastChangedBy, sourceQuestionId, aiTaskId, editedByTutor, sectionId, stimulusId, pinned);
+                origin, lastChangedBy, sourceQuestionId, aiTaskId, editedByTutor, sectionId, stimulusId, pinned, problems);
     }
 
     DraftQuestion worth(Double points) {
         return new DraftQuestion(id, position, type, points, topicId, topic, difficulty, content, body, explanation, version, locked, reviewed,
-                origin, lastChangedBy, sourceQuestionId, aiTaskId, editedByTutor, sectionId, stimulusId, pinned);
+                origin, lastChangedBy, sourceQuestionId, aiTaskId, editedByTutor, sectionId, stimulusId, pinned, problems);
     }
 
-    DraftQuestion byTutor() {
+    public DraftQuestion byTutor() {
         return new DraftQuestion(id, position, type, maxPoints, topicId, topic, difficulty, content, body, explanation, version, locked, reviewed,
-                origin, "TUTOR", sourceQuestionId, aiTaskId, true, sectionId, stimulusId, pinned);
+                origin, "TUTOR", sourceQuestionId, aiTaskId, true, sectionId, stimulusId, pinned, problems);
+    }
+
+    DraftQuestion settled(List<String> left) {
+        return new DraftQuestion(id, position, type, maxPoints, topicId, topic, difficulty, content, body, explanation, version, locked, reviewed,
+                origin, lastChangedBy, sourceQuestionId, aiTaskId, editedByTutor, sectionId, stimulusId, pinned, left);
     }
 
     DraftQuestion copy(UUID newId) {
         return new DraftQuestion(newId, position, type, maxPoints, topicId, topic, difficulty, content, body, explanation, version, false, reviewed,
-                origin, lastChangedBy, sourceQuestionId, aiTaskId, editedByTutor, sectionId, stimulusId, pinned);
+                origin, lastChangedBy, sourceQuestionId, aiTaskId, editedByTutor, sectionId, stimulusId, pinned, problems);
     }
 }
