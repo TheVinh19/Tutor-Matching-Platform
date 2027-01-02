@@ -143,7 +143,7 @@ function AttemptForm({ accountId, exam, attempt, onDone }: { accountId: string; 
       </div>
       <Sections layout={attempt} items={attempt.items} render={(item) => (
         <Question key={item.position} item={item} mine={chosen(sheet, item.position)} theirs={sheet.conflicts[item.position]} frozen={frozen}
-          path={`/v1/assessments/exams/${attempt.examId}/attempts/${attempt.attemptId}`} onPick={pick} onWork={onWork} />
+          path={`/v1/assessments/exams/${attempt.examId}/attempts/${attempt.attemptId}`} store={`exam:${accountId}:${attempt.attemptId}`} onPick={pick} onWork={onWork} />
       )} />
       <ErrorBox error={error} />
       {confirming && !over ? (
@@ -193,11 +193,11 @@ function SaveState({ saving, conflicts, over, overError }: { saving: Saving; con
 }
 
 /** One question: its text, where to answer and, for an essay, photos of the working. */
-const Question = memo(function Question({ item, mine, theirs, frozen, path, onPick, onWork }: {
+const Question = memo(function Question({ item, mine, theirs, frozen, path, store, onPick, onWork }: {
   item: AttemptItem; mine: string | null;
   /** Answered on another device while I was answering here. */
   theirs: Answer | undefined;
-  frozen: boolean; /** Of the attempt. */ path: string; onPick: (position: number, choice: string | null, writing?: boolean) => void; onWork: (position: number, work: Work) => void;
+  frozen: boolean; /** Of the attempt. */ path: string; /** Of the attempt in this browser. */ store: string; onPick: (position: number, choice: string | null, writing?: boolean) => void; onWork: (position: number, work: Work) => void;
 }) {
   const { position, type } = item;
   const essay = type === "ESSAY";
@@ -227,7 +227,7 @@ const Question = memo(function Question({ item, mine, theirs, frozen, path, onPi
         </div>
       ))}
       <QuestionView question={item} label={`câu ${position}`} answer={mine} disabled={frozen} readOnly={theirs !== undefined} onPick={(choice, writing) => onPick(position, choice, writing)} />
-      {essay && <Working path={path} item={item} frozen={frozen} onWork={onWork} />}
+      {essay && <Working path={path} store={store} item={item} frozen={frozen} onWork={onWork} />}
     </li>
   );
 });

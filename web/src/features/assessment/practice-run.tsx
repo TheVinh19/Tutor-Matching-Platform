@@ -27,6 +27,7 @@ import type { PracticeQuestion, PracticeSession, PracticeTurn, PracticeView } fr
 type OpenQuestion = Extract<PracticeQuestion, { closed: false }>;
 
 const POLL_MS = 2000;
+const WATCH_MS = 15_000;
 const SAVE_MS = 500;
 const RETRY_MS = 5000;
 
@@ -36,12 +37,27 @@ export function PracticeRun({ id }: { id: string }) {
   const loaded = useLoad<PracticeView>(path);
   const [newer, setNewer] = useState<PracticeView | null>(null);
   const view = newer ?? loaded.data;
+  const count = useRef(0);
+  const show = useCallback((next: PracticeView) => { count.current++; setNewer(next); }, []);
+  /** Looks again, unless something newer comes in the meantime. A lost look is made up by the next. */
+  const refresh = useCallback(async () => {
+    const before = count.current;
+    const next = await api<PracticeView>(path).catch(() => null);
+    if (next && count.current === before) show(next);
+  }, [path, show]);
   const waiting = view?.session.status === "GENERATING";
+  // The tutor may close or open the answers of the exam or homework a question came from while this page is open.
+  const sourced = !waiting && !!view?.questions.some((q) => q.source === "EXAM" || q.source === "HOMEWORK");
   useEffect(() => {
-    if (!waiting) return;
-    const timer = setInterval(() => void api<PracticeView>(path).then(setNewer).catch(() => {}), POLL_MS); // a lost look is made up by the next
-    return () => clearInterval(timer);
-  }, [waiting, path]);
+    if (!waiting && !sourced) return;
+    const look = () => { if (waiting || !document.hidden) void refresh(); };
+    const timer = setInterval(look, waiting ? POLL_MS : WATCH_MS);
+    if (sourced) document.addEventListener("visibilitychange", look);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", look);
+    };
+  }, [waiting, sourced, refresh]);
 
   const back = <Link href="/learner/practice" className="max-md:tap mb-4 inline-block text-sm text-primary hover:underline">← Tự luyện</Link>;
   if (!view) {
@@ -67,8 +83,8 @@ export function PracticeRun({ id }: { id: string }) {
           </CardContent></Card>
         )}
         {s.status === "FAILED" && <Card><CardContent className="text-sm">Không tạo được đề. {s.note ?? ""} <Link href="/learner/practice" className="text-primary hover:underline">Tạo đề khác</Link></CardContent></Card>}
-        {s.status === "IN_PROGRESS" && (s.mode === "PRACTICE" ? <StepByStep key={s.id} view={view} path={path} onView={setNewer} /> : <MockExam view={view} path={path} onView={setNewer} />)}
-        {s.status === "DONE" && <Done view={view} path={path} />}
+        {s.status === "IN_PROGRESS" && (s.mode === "PRACTICE" ? <StepByStep key={s.id} view={view} path={path} onView={show} onRefresh={refresh} /> : <MockExam view={view} path={path} onView={show} />)}
+        {s.status === "DONE" && <Done view={view} path={path} onRefresh={refresh} />}
       </div>
     </>
   );
@@ -80,7 +96,7 @@ function Title({ session: s }: { session: PracticeSession }) {
 }
 
 /** Practice mode: one question at a time, right or wrong at once. */
-function StepByStep({ view, path, onView }: { view: PracticeView; path: string; onView: (v: PracticeView) => void }) {
+function StepByStep({ view, path, onView, onRefresh }: { view: PracticeView; path: string; onView: (v: PracticeView) => void; onRefresh: () => Promise<void> }) {
   const { questions, session: s } = view;
   const [at, setAt] = useState(() => Math.max(0, questions.findIndex((q) => !q.closed && !q.chosen)));
   const [mine, setMine] = useState<string | null>(null);
@@ -91,8 +107,8 @@ function StepByStep({ view, path, onView }: { view: PracticeView; path: string; 
     try {
       onView(await api<PracticeView>(`${path}/questions/${q.id}/answer`, { method: "POST", body: { choice: mine?.trim() } }));
     } catch (e) {
-      if (!(e instanceof ApiError && e.code === "ALREADY_ANSWERED")) throw e;
-      onView(await api<PracticeView>(path)); // answered in another tab, or the reply was lost
+      if (!(e instanceof ApiError && ["ALREADY_ANSWERED", "SOURCE_CLOSED"].includes(e.code))) throw e;
+      onView(await api<PracticeView>(path)); // answered in another tab, the reply was lost, or the tutor has closed the answers
     }
   });
   return (
@@ -108,7 +124,7 @@ function StepByStep({ view, path, onView }: { view: PracticeView; path: string; 
           </button>;
         })}
       </nav>
-      {q.closed ? <Card><CardContent className="text-sm text-muted-foreground">Câu {q.position}. {CLOSED}</CardContent></Card> : q.chosen ? <Answered key={q.id} q={q} path={path} /> : (
+      {q.closed ? <Card><CardContent className="text-sm text-muted-foreground">Câu {q.position}. {CLOSED}</CardContent></Card> : q.chosen ? <Answered key={q.id} q={q} path={path} onRefresh={onRefresh} /> : (
         <Card><CardContent className="grid grid-cols-[minmax(0,1fr)] gap-3 text-sm">
           <Head q={q} />
           <QuestionView key={q.id} question={q} label={`câu ${q.position}`} answer={mine} disabled={act.pending} onPick={setMine} />
@@ -140,7 +156,7 @@ function Head({ q }: { q: OpenQuestion }) {
 }
 
 /** A question the learner may see the answer of, with follow-up questions to AI and a way to say it is wrong. */
-function Answered({ q, path }: { q: OpenQuestion; path: string }) {
+function Answered({ q, path, onRefresh }: { q: OpenQuestion; path: string; onRefresh: () => Promise<void> }) {
   const [reported, setReported] = useState(q.reported);
   const act = useAction();
   return (
@@ -153,7 +169,7 @@ function Answered({ q, path }: { q: OpenQuestion; path: string }) {
       {!q.chosen && <p className="text-xs text-muted-foreground">Không trả lời.</p>}
       {q.explanation && <div className="rounded-md bg-muted px-2 py-1.5 text-muted-foreground">Vì sao: <RichText text={q.explanation} format={q.format} /></div>}
       {q.explanationClosed && <p className="text-muted-foreground">Lời giải: chưa mở.</p>}
-      {q.askable ? <Ask q={q} path={path} /> : <p className="text-xs text-muted-foreground">AI hiện chỉ giải thích câu một đáp án với bốn phương án bằng chữ.</p>}
+      {q.askable ? <Ask q={q} path={path} onRefresh={onRefresh} /> : <p className="text-xs text-muted-foreground">AI hiện chỉ giải thích câu một đáp án với bốn phương án bằng chữ.</p>}
       <ErrorBox error={act.error} />
       {reported ? <p role="status" className="text-muted-foreground">Bạn đã báo câu này sai. Cảm ơn bạn, quản trị viên sẽ xem lại.</p>
         : <ReasonAction label="Báo câu sai" placeholder="Sai ở đâu? VD: không có đáp án đúng" onSubmit={(reason) => act.run(async () => {
@@ -164,23 +180,25 @@ function Answered({ q, path }: { q: OpenQuestion; path: string }) {
   );
 }
 
-function Ask({ q, path }: { q: OpenQuestion; path: string }) {
-  const [turns, setTurns] = useState<PracticeTurn[]>(q.turns);
+function Ask({ q, path, onRefresh }: { q: OpenQuestion; path: string; onRefresh: () => Promise<void> }) {
   const [open, setOpen] = useState(q.turns.length > 0);
   const [message, setMessage] = useState("");
   const [consent, setConsent] = useState(false);
   const act = useAction();
   const { data: status, reload } = useAiStatus();
   const ask = () => act.run(async () => {
-    const turn = await api<PracticeTurn>(`${path}/questions/${q.id}/ask`, { method: "POST", body: { message } });
-    setTurns((t) => [...t, turn]);
-    setMessage("");
+    try {
+      await api<PracticeTurn>(`${path}/questions/${q.id}/ask`, { method: "POST", body: { message } });
+      setMessage("");
+    } finally {
+      await onRefresh(); // has the new turn, or no longer what the tutor has closed
+    }
     void reload();
   });
   if (!open) return <Button size="sm" variant="outline" className="w-fit" onClick={() => setOpen(true)}><Sparkles aria-hidden /> Hỏi thêm về câu này</Button>;
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
-      {turns.map((t, i) => <div key={i} className="grid gap-1"><p className="font-medium wrap-anywhere">{t.question}</p><AiSaid text={t.answer} simulated={t.simulated} /></div>)}
+      {q.turns.map((t, i) => <div key={i} className="grid gap-1"><p className="font-medium wrap-anywhere">{t.question}</p><AiSaid text={t.answer} simulated={t.simulated} /></div>)}
       {status && <AiClosed status={status} feature="EXPLAIN">Bạn vẫn làm tiếp các câu khác được.</AiClosed>}
       <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); if (status?.consentRequired) setConsent(true); else void ask(); }}>
         <Input aria-label="Câu hỏi thêm về câu này" required maxLength={500} className="min-w-0 flex-1 basis-48" placeholder="VD: Vì sao phải đổi dấu ở bước này?" value={message} onChange={(e) => setMessage(e.target.value)} />
@@ -268,7 +286,7 @@ function MockExam({ view, path, onView }: { view: PracticeView; path: string; on
   );
 }
 
-function Done({ view: { session: s, questions }, path }: { view: PracticeView; path: string }) {
+function Done({ view: { session: s, questions }, path, onRefresh }: { view: PracticeView; path: string; onRefresh: () => Promise<void> }) {
   const router = useRouter();
   const act = useAction();
   const again = (type: "WRONG_ONLY" | "SAME" | "WEAK_TOPICS") => act.run(async () => {
@@ -293,7 +311,7 @@ function Done({ view: { session: s, questions }, path }: { view: PracticeView; p
           {s.total > 0 && <Button variant="outline" disabled={act.pending} onClick={() => void again("SAME")}>Làm lại đề này</Button>}
         </div>
       </CardContent></Card>
-      {shown.map((q) => <Answered key={q.id} q={q} path={path} />)}
+      {shown.map((q) => <Answered key={q.id} q={q} path={path} onRefresh={onRefresh} />)}
     </>
   );
 }

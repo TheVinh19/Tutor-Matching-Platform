@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import { FilesField, FileList } from "@/features/coursework/files/files-field";
 import { inTime, isOver, RETRY_AFTER_MS } from "@/features/assessment/attempt-sync";
 import { api, ApiError } from "@/lib/api";
-import { MAX_PAGES, mergedPages, samePages } from "./work-files";
+import { keep, kept } from "@/lib/keep";
+import { MAX_PAGES, mergedPages, reopenedPages, samePages } from "./work-files";
 import type { AttemptItem, UsedFile } from "@/types/api";
 
 type Reply = { files: UsedFile[]; version: number };
@@ -12,18 +13,20 @@ export type Work = { count: number; busy: boolean };
 
 const SAVE_AFTER_MS = 600;
 
-/** Photos of the working for one question of an attempt. They save themselves, one request at a time. */
-export function Working({ path, item, frozen, onWork }: { path: string; item: AttemptItem; frozen: boolean; onWork: (position: number, work: Work) => void }) {
-  const [files, setFiles] = useState(item.files);
+/** Photos of the working for one question of an attempt. They save themselves, one request at a time. store: where the browser keeps those the server does not have yet. */
+export function Working({ path, store, item, frozen, onWork }: { path: string; store: string; item: AttemptItem; frozen: boolean; onWork: (position: number, work: Work) => void }) {
+  const key = `${store}:files:${item.position}`;
+  const [files, setFiles] = useState(() => reopenedPages(kept(key), item.files));
   const [saved, setSaved] = useState<Reply>({ files: item.files, version: item.filesVersion });
   const [uploading, setUploading] = useState(false);
   const [trouble, setTrouble] = useState<{ text: string; final: boolean } | null>(null);
   const [turn, setTurn] = useState(0); // a request has ended
   const sending = useRef(false);
-  const unsaved = !samePages(files, saved.files);
+  const unsaved = !samePages(files, saved.files), tooMany = files.length > MAX_PAGES;
+  useEffect(() => { keep(key, unsaved && !frozen ? { base: saved.files, files } : {}); }, [key, unsaved, frozen, saved, files]);
 
   useEffect(() => {
-    if (!unsaved || frozen || trouble?.final) return;
+    if (!unsaved || tooMany || frozen || trouble?.final) return;
     const timer = setTimeout(async () => {
       if (sending.current) return; // the end of that request starts the next one
       sending.current = true;
@@ -44,9 +47,10 @@ export function Working({ path, item, frozen, onWork }: { path: string; item: At
       }
     }, trouble ? RETRY_AFTER_MS : SAVE_AFTER_MS);
     return () => clearTimeout(timer);
-  }, [files, saved, unsaved, frozen, trouble, turn, path, item.position]);
+  }, [files, saved, unsaved, tooMany, frozen, trouble, turn, path, item.position]);
 
   const busy = uploading || unsaved;
+  const wrong = tooMany && !frozen ? `Có ${files.length} ảnh vì hai thiết bị cùng thêm. Bỏ bớt còn ${MAX_PAGES} ảnh thì mới lưu được.` : trouble?.text;
   useEffect(() => onWork(item.position, { count: files.length, busy }), [onWork, item.position, files.length, busy]);
 
   return (
@@ -55,7 +59,7 @@ export function Working({ path, item, frozen, onWork }: { path: string; item: At
         <FilesField label="Ảnh bài giải (tùy chọn)" pages max={MAX_PAGES} files={files} onBusy={setUploading} onChange={(change) => { setTrouble(null); setFiles(change); }}
           hint="Viết tay trên giấy rồi chụp cũng được. Ảnh phải gửi xong trước khi hết giờ. JPG, PNG, PDF." />
       )}
-      <p role="status" className={trouble ? "text-sm text-destructive" : "text-xs text-muted-foreground"}>{trouble?.text ?? (busy ? "Đang lưu ảnh…" : files.length > 0 ? "Đã lưu ảnh." : "")}</p>
+      <p role="status" className={wrong ? "text-sm text-destructive" : "text-xs text-muted-foreground"}>{wrong ?? (busy ? "Đang lưu ảnh…" : files.length > 0 ? "Đã lưu ảnh." : "")}</p>
     </div>
   );
 }

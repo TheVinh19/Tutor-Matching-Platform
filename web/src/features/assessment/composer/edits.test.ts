@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { change, patchOf, rebase, reopen, saved, sending, withEdit, type Edits } from "./edits.ts";
+import { change, paired, patchOf, rebase, reopen, saved, sending, withEdit, type Edits } from "./edits.ts";
 import { plainBody } from "./body.ts";
 import type { DraftQuestion } from "@/types/api";
 
@@ -70,7 +70,21 @@ test("the short fields beside the body follow it, and a new type never goes with
   assert.deepEqual(change({}, q("a", 3), { type: "MULTI_SELECT", body: BODY }).a.fields, { type: "MULTI_SELECT", body: BODY });
 });
 
+test("a new type taken back while it is being saved is sent back with its body", () => {
+  const onTheWay = sending(change({}, q("a", 3), { type: "MULTI_SELECT", body: A }), "a");
+  const back = change(onTheWay, q("a", 3), { type: "MULTIPLE_CHOICE", body: A });
+  assert.deepEqual(saved(back, onTheWay.a, q("a", 4, { type: "MULTI_SELECT", body: A })).a.fields, { type: "MULTIPLE_CHOICE", body: A });
+});
+
+test("a change of the answers keeps the type it was made for, also against another type saved elsewhere", () => {
+  assert.deepEqual(paired(q("a", 3), { body: A }), { type: "MULTIPLE_CHOICE", body: A });
+  assert.deepEqual(paired(q("a", 3), { content: "x" }), { content: "x" });
+  const mine = change({}, q("a", 3), paired(q("a", 3), { body: A })), theirs = q("a", 4, { type: "ESSAY", body: { ...BODY, options: [] } });
+  assert.equal(withEdit(theirs, mine.a).type, "MULTIPLE_CHOICE");
+  assert.deepEqual(change({}, theirs, mine.a.fields).a.fields, { type: "MULTIPLE_CHOICE", body: A });
+});
+
 test("edits kept by a page from before questions had a body go on", () => {
   const stored = { a: { version: 3, fields: { correct: "C" } }, b: { version: 3, fields: { options: ["1", "2", "3", "9"], content: "x" } } };
-  assert.deepEqual(reopen(stored, [q("a", 3), q("b", 3)]).edits, { a: { version: 3, fields: { body: C } }, b: { version: 3, fields: { content: "x", body: plainBody(["1", "2", "3", "9"], null) } } });
+  assert.deepEqual(reopen(stored, [q("a", 3), q("b", 3)]).edits, { a: { version: 3, fields: { type: "MULTIPLE_CHOICE", body: C } }, b: { version: 3, fields: { type: "MULTIPLE_CHOICE", content: "x", body: plainBody(["1", "2", "3", "9"], null) } } });
 });

@@ -1,14 +1,16 @@
 "use client";
 import { ChevronRight, CircleAlert, TriangleAlert } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { whereOf, type FieldName, type Where } from "./where";
+import { whereOf, type Where } from "./where";
 import type { DraftIssue, DraftQuestion } from "@/types/api";
 
-/** The control to put the focus on: the empty one of the options, if that is the problem. */
-export function controlIn(place: HTMLElement, field?: FieldName): HTMLElement {
+/** The control to put the focus on: that of the option named, or the empty one if that is the problem; of a shared text the button that opens it. */
+export function controlIn(place: HTMLElement, { field, option }: Omit<Where, "place">): HTMLElement {
+  if (place.id.startsWith("text-")) return place.querySelector<HTMLElement>("button") ?? place;
   const box = place.querySelector<HTMLElement>(`[data-field=${field ?? "content"}]`);
   const controls = [...(box?.querySelectorAll<HTMLInputElement>("textarea, input, select") ?? [])];
-  return controls.find((c) => field === "answer" && c.type === "text" && !c.value.trim()) ?? controls[0] ?? place;
+  const text = controls.filter((c) => c.type === "text" || c.type === "textarea");
+  return text.find((c) => c.closest(`[data-option="${option}"]`)) ?? controls.find((c) => field === "answer" && c.type === "text" && !c.value.trim()) ?? controls[0] ?? place;
 }
 
 /** What keeps the draft from being given out, and apart from it what the tutor may leave as it is. */

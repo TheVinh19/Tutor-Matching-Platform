@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { isAnswer, readNumber, said, sayAccepted, sayAnswer, stated, toggled } from "./answer-code.ts";
+import { isAnswer, readNumber, said, sayAccepted, sayAnswer, shownCode, stated, toggled } from "./answer-code.ts";
 
 const numbers = JSON.parse(readFileSync(new URL("./numbers.json", import.meta.url), "utf8")) as { typed: string; read: string | null }[];
 
@@ -34,4 +34,11 @@ test("an answer in words", () => {
 test("only what fits the type is an answer", () => {
   assert.deepEqual([isAnswer("MULTIPLE_CHOICE", "E"), isAnswer("MULTIPLE_CHOICE", "AB"), isAnswer("MULTIPLE_CHOICE", "Z")], [true, false, false]);
   assert.deepEqual([isAnswer("MULTI_SELECT", "AE"), isAnswer("TRUE_FALSE", "A1B0"), isAnswer("TRUE_FALSE", "A2"), isAnswer("SHORT_ANSWER", "x = 2"), isAnswer("SHORT_ANSWER", 3)], [true, true, false, true, false]);
+});
+
+test("the right answer is told in the letters shown, whatever letters the options have", () => {
+  const options = ["C", "A", "B"].map((id) => ({ id, text: id }));
+  assert.equal(shownCode({ correct: "C", options }), "A");
+  assert.equal(shownCode({ correct: "A1B0C1", options }), "B1C0A1");
+  assert.equal(shownCode({ correct: null, options }), null);
 });

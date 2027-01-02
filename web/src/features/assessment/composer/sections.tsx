@@ -9,6 +9,7 @@ import { RichText } from "@/components/rich-text";
 import { RowMenu } from "@/components/row-menu";
 import { ErrorBox, useAction } from "@/components/common";
 import { divided, grouped, sectionName, type Target } from "@/features/assessment/questions/groups";
+import { readPoints } from "@/features/assessment/questions/points";
 import { fmtScore } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Preview } from "./text-preview";
@@ -18,9 +19,6 @@ import type { DraftQuestion, ExamLayout, ExamSection, Stimulus } from "@/types/a
 type Form = { title: string; instructions: string; points: string; shuffle: boolean };
 /** index: of the section to change; null for a new one. */
 type Dialog = { kind: "section"; index: number | null } | { kind: "text"; text: Stimulus | null; section: number };
-
-const POINTS = /^\d{1,3}([.,]\d{1,2})?$/;
-const readPoints = (text: string) => (POINTS.test(text.trim()) ? Number(text.trim().replace(",", ".")) : 0);
 
 /** The questions of a draft in their sections, with the texts they share, and everything that changes how they are arranged. */
 export function Outline({ layout, questions, points, readOnly, over, render, onLayout, onAdd }: {
@@ -38,7 +36,7 @@ export function Outline({ layout, questions, points, readOnly, over, render, onL
   });
   const text = (s: Stimulus, here: DraftQuestion[], section: number) => (
     <div key={s.id} className="grid grid-cols-[minmax(0,1fr)] gap-3 rounded-xl border border-info/40 bg-info-soft/40 p-3">
-      <div data-drop={here.length > 0 ? `t:${s.id}` : undefined} className={cn("grid grid-cols-[minmax(0,1fr)] gap-2 rounded-lg bg-white p-3 text-sm", over && "stimulus" in over && over.stimulus === s.id && "shadow-[0_-3px_0_var(--primary)]")}>
+      <div id={`text-${s.id}`} tabIndex={-1} data-drop={here.length > 0 ? `t:${s.id}` : undefined} className={cn("grid scroll-mt-40 outline-none grid-cols-[minmax(0,1fr)] gap-2 rounded-lg bg-white p-3 text-sm", over && "stimulus" in over && over.stimulus === s.id && "shadow-[0_-3px_0_var(--primary)]")}>
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-medium text-heading"><BookOpenText aria-hidden className="mr-1 inline size-4 align-text-bottom" />
             {here.length === 0 ? "Ngữ liệu chưa có câu nào" : `Ngữ liệu cho câu ${here[0].position}${here.length > 1 ? `–${here.at(-1)!.position}` : ""}`}</span>
@@ -109,7 +107,7 @@ function SectionDialog({ section, first, onClose, onSave }: { section: ExamSecti
   const start: Form = { title: section?.title ?? "", instructions: section?.instructions ?? "", points: section?.points?.toString() ?? "", shuffle: section?.shuffle ?? true };
   return (
     <EditDialog<Form> open title={section ? first ? "Đặt tên cho phần đầu" : "Sửa phần" : "Thêm phần"} submit={section ? "Lưu" : "Thêm phần"} onClose={onClose} start={start}
-      check={(f) => ({ title: first && !f.title.trim() ? "Nhập tên phần" : undefined, points: f.points.trim() && !(readPoints(f.points) > 0 && readPoints(f.points) <= 100) ? "Nhập số lớn hơn 0 và không quá 100, tối đa 2 chữ số thập phân" : undefined })}
+      check={(f) => ({ title: first && !f.title.trim() ? "Nhập tên phần" : undefined, points: f.points.trim() && readPoints(f.points) === null ? "Nhập số lớn hơn 0 và không quá 100, tối đa 2 chữ số thập phân" : undefined })}
       save={(f) => onSave({ title: f.title.trim(), instructions: f.instructions.trim(), points: f.points.trim() ? readPoints(f.points) : null, shuffle: f.shuffle })}>
       {(editing) => (
         <>

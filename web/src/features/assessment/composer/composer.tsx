@@ -9,7 +9,7 @@ import { Modal } from "@/components/modal";
 import { DIFFICULTY_LABEL, EXAM_KIND, QUESTION_TYPE } from "@/config/labels";
 import { useCatalog } from "@/features/tutors/catalog";
 import { placed, placeOf, sectionName, stepped, tidy, type Place, type Target } from "@/features/assessment/questions/groups";
-import { pointsOf } from "@/features/assessment/questions/points";
+import { pointsOf, readPoints } from "@/features/assessment/questions/points";
 import { topicLabel, useTopics } from "@/features/assessment/topics";
 import { useLoad } from "@/hooks/use-load";
 import { fmtClock, fmtScore } from "@/lib/api";
@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
 import { AssistantPanel, NewQuestions, useAssistant } from "./assistant";
 import { PreviewDialog } from "./preview";
 import { controlIn, Problems } from "./problems";
-import type { FieldName, Where } from "./where";
+import type { Where } from "./where";
 import { Outline } from "./sections";
 import { useDrag } from "./use-drag";
 import { AssignDialog, SettingsDialog, VersionsDialog } from "./dialogs";
@@ -53,8 +53,10 @@ function Workbench({ store, draft, questions }: { store: DraftStore; draft: Draf
   const [selected, setSelected] = useState<string[]>([]);
   const [shuffle, setShuffle] = useState(true);
   const [adding, setAdding] = useState<QuestionType>("MULTIPLE_CHOICE");
-  const { data: check } = useLoad<{ ready: boolean; issues: DraftIssue[]; parts: ExamPart[] }>(`/v1/assessments/drafts/${draft.id}/validation?shuffle=${shuffle}&r=${draft.revision}`);
+  const { data: check, loading, error: unchecked, reload: checkAgain } = useLoad<{ ready: boolean; issues: DraftIssue[]; parts: ExamPart[] }>(`/v1/assessments/drafts/${draft.id}/validation?shuffle=${shuffle}&r=${draft.revision}`);
   const issues = check?.issues ?? NO_ISSUES;
+  /** The draft as it is now has not been checked yet; what cannot be saved for the moment does not count, the dialog says so itself. */
+  const checking = loading || (store.unsaved && (store.saving.kind === "saved" || store.saving.kind === "saving") && Object.keys(store.conflicts).length === 0);
   const { run, error, pending } = useAction();
   const assistant = useAssistant(draft, store);
   const [beside, setBeside] = useState(true); // the assistant on a wide screen; on a narrow one it is a dialog
@@ -98,36 +100,33 @@ function Workbench({ store, draft, questions }: { store: DraftStore; draft: Draf
   const onCopy = useCallback((qid: string) => void run(() => duplicate([qid])), [run, duplicate]);
   const onRemove = useCallback((qid: string) => void run(() => remove([qid])), [run, remove]);
   const add = (at?: Omit<Place, "id">) => void run(async () => setOpen((await store.addBlank(adding, at))[0]));
-  const target = useRef<string | null>(null);
-  const field = useRef<FieldName | undefined>(undefined);
+  const target = useRef<Where | null>(null);
   const toolbar = useRef<HTMLDivElement>(null);
   const [jump, setJump] = useState(0);
   const [listed, setListed] = useState(false); // the problems
   /** Opens the question with the problem, from the dialog that lists them. */
-  const show = ({ place, field: name }: Where) => {
-    target.current = place;
-    field.current = name;
-    if (place.startsWith("q-")) setOpen(place.slice(2));
+  const show = (where: Where) => {
+    target.current = where;
+    if (where.place.startsWith("q-")) setOpen(where.place.slice(2));
     if (panel) setPanel(null);
     else setJump((n) => n + 1); // once the question is open
   };
   /** The place chosen in a dialog, once the dialog is gone. */
   const shown = () => {
-    const place = target.current && document.getElementById(target.current), name = field.current;
+    const where = target.current, place = where && document.getElementById(where.place);
     target.current = null;
-    field.current = undefined;
     if (!place) return null;
     place.scrollIntoView({ block: "start" });
     // The toolbar stays on top of the list, and has more rows with a selection or on a narrow screen.
     const covered = (toolbar.current?.getBoundingClientRect().bottom ?? 0) + 12 - place.getBoundingClientRect().top;
     if (covered > 0) window.scrollBy(0, -covered);
-    return controlIn(place, name);
+    return controlIn(place, where);
   };
   const jumping = useRef(shown);
   useEffect(() => { jumping.current = shown; });
   useEffect(() => { if (jump > 0) jumping.current()?.focus({ preventScroll: true }); }, [jump]);
   const goTo = (place: string) => {
-    target.current = place;
+    target.current = { place };
     if (panel) setPanel(null);
     else shown()?.focus({ preventScroll: true });
   };
@@ -177,7 +176,8 @@ function Workbench({ store, draft, questions }: { store: DraftStore; draft: Draf
                   {chosen.length > 0 ? `Đã chọn ${chosen.length}` : "Chọn tất cả"}
                 </label>
                 <SaveState store={store} />
-                {check && <Button variant="ghost" aria-expanded={listed} className={errors > 0 ? "text-destructive" : undefined} onClick={() => setListed(!listed)}>
+                {unchecked && <Button variant="ghost" className="text-destructive" onClick={() => void checkAgain()}><CircleAlert aria-hidden /> Chưa kiểm tra được đề. Thử lại</Button>}
+                {check && !unchecked && <Button variant="ghost" aria-expanded={listed} className={errors > 0 ? "text-destructive" : undefined} onClick={() => setListed(!listed)}>
                   {errors > 0 ? <CircleAlert aria-hidden /> : <Check aria-hidden />} {errors > 0 ? `${errors} lỗi` : "Giao được"}{issues.length > errors && ` · ${issues.length - errors} cảnh báo`}
                 </Button>}
                 <span className="ml-auto flex gap-1">
@@ -216,7 +216,7 @@ function Workbench({ store, draft, questions }: { store: DraftStore; draft: Draf
                   {questions.some((q) => chosen.includes(q.id) && !q.reviewed) && <Button variant="outline" disabled={pending} onClick={() => void run(() => store.setAll(questions.filter((q) => chosen.includes(q.id) && !q.reviewed).map((q) => q.id), "reviewed", true))}><Check aria-hidden /> Đã đọc và kiểm tra</Button>}
                 </div>
               )}
-              {listed && check && <Problems issues={issues} questions={questions} onShow={show} />}
+              {listed && check && !unchecked && <Problems issues={issues} questions={questions} onShow={show} />}
             </div>
           )}
           <ErrorBox error={error} />
@@ -262,7 +262,7 @@ function Workbench({ store, draft, questions }: { store: DraftStore; draft: Draf
       <SettingsDialog open={panel === "settings"} onClose={close} draft={draft} onSave={store.settings} />
       <VersionsDialog open={panel === "versions"} onClose={close} draft={draft} onSave={store.saveVersion} onRestore={store.restore} />
       <PreviewDialog open={panel === "preview"} onClose={close} draft={draft} questions={questions} />
-      <AssignDialog open={panel === "assign"} onClose={close} draft={draft} issues={issues} questions={questions} parts={check?.parts ?? []} shuffle={shuffle} onShuffle={setShuffle} onAssign={store.assign} onShow={show} focusAfter={shown} />
+      <AssignDialog open={panel === "assign"} onClose={close} draft={draft} issues={issues} questions={questions} parts={check?.parts ?? []} checking={checking} unchecked={unchecked} onCheck={checkAgain} shuffle={shuffle} onShuffle={setShuffle} onAssign={store.assign} onShow={show} focusAfter={shown} />
       <BankPicker open={panel === "bank"} onClose={close} draft={draft} questions={questions} topics={topics} onAdd={store.copyFrom} onPick={store.pick} />
       <ReusePicker open={panel === "reuse"} onClose={close} draft={draft} onAdd={store.copyFrom} />
     </div>
@@ -282,9 +282,9 @@ function SaveState({ store: { saving, conflicts, unsaved } }: { store: DraftStor
 /** The same points for every chosen question; empty gives them back their equal share. */
 function SetPoints({ disabled, onSet }: { disabled: boolean; onSet: (points: number | null) => void }) {
   const [text, setText] = useState("");
-  const value = Number(text.replace(",", ".")), fine = text.trim() === "" || (/^\d{1,3}([.,]\d{1,2})?$/.test(text.trim()) && value > 0 && value <= 100);
+  const value = readPoints(text), fine = text.trim() === "" || value !== null;
   return (
-    <form className="flex gap-1" onSubmit={(e) => { e.preventDefault(); if (fine) { onSet(text.trim() === "" ? null : value); setText(""); } }}>
+    <form className="flex gap-1" onSubmit={(e) => { e.preventDefault(); if (fine) { onSet(value); setText(""); } }}>
       <Input className="w-24" inputMode="decimal" placeholder="Chia đều" aria-label="Điểm cho mỗi câu đã chọn, để trống là chia đều" aria-invalid={!fine} value={text} onChange={(e) => setText(e.target.value)} />
       <Button type="submit" variant="outline" disabled={disabled || !fine}>Đặt điểm</Button>
     </form>

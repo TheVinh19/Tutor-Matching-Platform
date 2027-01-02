@@ -11,10 +11,15 @@ export type Edit = { version: number; fields: QuestionFields; sent?: string[] };
 export type Edits = Record<string, Edit>;
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+/** The body means something only with the type it was written for, and the server changes the type only with a body: they go together or not at all. */
+const PAIR = ["type", "body"] as const;
+const isPair = (name: string) => name === "type" || name === "body";
+/** Fields that change the answers of q, with the type these are for. */
+export const paired = (q: Pick<DraftQuestion, "type">, fields: QuestionFields): QuestionFields => (fields.body ? { type: q.type, ...fields } : fields);
 const unsaved = (fields: QuestionFields, q: DraftQuestion, sent: string[] = []) => {
   const needed = (name: string, value: unknown) => sent.includes(name) || !same(value, q[name as keyof DraftQuestion]);
-  const typed = fields.type !== undefined && needed("type", fields.type); // a type never goes without its body
-  return Object.fromEntries(Object.entries(fields).filter(([name, value]) => needed(name, value) || (typed && name === "body"))) as QuestionFields;
+  const answers = PAIR.some((name) => name in fields && needed(name, fields[name]));
+  return Object.fromEntries(Object.entries(fields).filter(([name, value]) => (isPair(name) ? answers : needed(name, value)))) as QuestionFields;
 };
 
 /** The question as the tutor sees it: the saved one with the unsaved changes on top. */
@@ -45,7 +50,7 @@ export const patchOf = ({ version, fields }: Edit) =>
 /** After a save that returned q: only what was typed while it was on its way is left, on the new version. */
 export function saved(edits: Edits, sent: Edit, q: DraftQuestion): Edits {
   const now = edits[q.id]?.fields ?? {};
-  const typed = Object.fromEntries(Object.entries(now).filter(([name, value]) => !same(value, sent.fields[name as keyof QuestionFields])));
+  const typed = Object.fromEntries(Object.entries(now).filter(([name, value]) => (isPair(name) ? PAIR.some((p) => !same(now[p], sent.fields[p])) : !same(value, sent.fields[name as keyof QuestionFields]))));
   return put(edits, q.id, { version: q.version, fields: unsaved(typed, q) });
 }
 
@@ -73,7 +78,7 @@ export function reopen(stored: unknown, questions: DraftQuestion[]): { edits: Ed
   for (const q of questions) {
     const edit = (stored as Record<string, Partial<Edit> | undefined>)[q.id];
     if (!edit || typeof edit.version !== "number" || edit.fields === null || typeof edit.fields !== "object") continue;
-    edits = put(edits, q.id, { version: edit.version, fields: unsaved(upgraded(edit.fields, q), q) });
+    edits = put(edits, q.id, { version: edit.version, fields: unsaved(paired(q, upgraded(edit.fields, q)), q) });
     if (edits[q.id] && edit.version !== q.version) conflicts[q.id] = q;
   }
   return { edits, conflicts };

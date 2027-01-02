@@ -11,6 +11,8 @@ import { RichText } from "@/components/rich-text";
 import { DIFFICULTY_LABEL, QUESTION_TYPE } from "@/config/labels";
 import { RowMenu } from "@/components/row-menu";
 import { divided, sectionName, type Target } from "@/features/assessment/questions/groups";
+import { shownCode } from "@/features/assessment/questions/answer-code";
+import { readPoints } from "@/features/assessment/questions/points";
 import { QuestionView } from "@/features/assessment/questions/question-view";
 import { topicLabel } from "@/features/assessment/topics";
 import { cn } from "@/lib/utils";
@@ -178,20 +180,18 @@ function Editor({ q, topics, onEdit, onSuggest }: { q: DraftQuestion; topics: To
   );
 }
 
-const POINTS = /^\d{1,2}(\.\d{1,2})?$/;
 /** What the question is worth, when it is not an equal share. What cannot be saved stays in the field and is not sent. */
 function Points({ id, essay, value, onChange }: { id: string; essay: boolean; value: number | null; onChange: (points: number | null) => void }) {
   const [text, setText] = useState(value?.toString() ?? "");
-  const read = (t: string) => (POINTS.test(t) && Number(t) > 0 && Number(t) <= 100 ? Number(t) : null);
-  const wrong = text !== "" && read(text) === null;
-  const shown = wrong || read(text) === value ? text : value?.toString() ?? ""; // changed by undo or another tab
+  const wrong = text !== "" && readPoints(text) === null;
+  const shown = wrong || readPoints(text) === value ? text : value?.toString() ?? ""; // changed by undo or another tab
   return (
     <div className="grid gap-1.5">
       <Label htmlFor={id}>Điểm của câu{!essay && <span className="font-normal text-muted-foreground"> (tùy chọn)</span>}</Label>
       <Input id={id} type="number" className="w-32" min={0.25} max={100} step="0.25" aria-invalid={wrong} aria-describedby={`${id}-hint`} value={shown}
         onChange={(e) => {
           setText(e.target.value);
-          if (e.target.value === "" || read(e.target.value) !== null) onChange(read(e.target.value));
+          if (e.target.value === "" || readPoints(e.target.value) !== null) onChange(readPoints(e.target.value));
         }} />
       <p id={`${id}-hint`} className={cn("text-xs", wrong ? "text-destructive" : "text-muted-foreground")}>
         {wrong ? "Nhập số lớn hơn 0 và không quá 100, tối đa 2 chữ số thập phân." : essay ? "Bạn chấm câu này. Các câu chưa có điểm riêng chia đều phần điểm còn lại." : "Để trống thì câu này chia đều phần điểm còn lại với các câu khác."}
@@ -222,7 +222,7 @@ function Conflict({ mine, theirs, topics, onChoose }: { mine: DraftQuestion; the
             {changed.map((f) => (
               <div key={f} className="grid gap-0.5">
                 <span className="text-xs text-muted-foreground">{FIELD_LABEL[f]}</span>
-                {f === "body" ? <QuestionView question={{ type: q.type, format: q.body.format, content: "Câu hỏi", options: q.options }} label="câu hỏi" solution={q.body} /> : <RichText text={show(q, f) || "(trống)"} format={f === "content" || f === "explanation" ? q.body.format : "PLAIN"} />}
+                {f === "body" ? <QuestionView question={{ type: q.type, format: q.body.format, content: "Câu hỏi", options: q.options }} label="câu hỏi" solution={{ ...q.body, correct: shownCode(q.body) }} /> : <RichText text={show(q, f) || "(trống)"} format={f === "content" || f === "explanation" ? q.body.format : "PLAIN"} />}
               </div>
             ))}
           </div>

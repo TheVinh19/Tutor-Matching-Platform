@@ -8,6 +8,7 @@ import { Formula, MATH_TEXT } from "@/components/math-text";
 import { DIFFICULTY_LABEL } from "@/config/labels";
 import { mathParts } from "@/lib/math";
 import { cn } from "@/lib/utils";
+import { isClassic } from "./body";
 import { compare } from "./diff";
 import { OptionList } from "@/features/assessment/questions/question-view";
 import { Explanation } from "./question-text";
@@ -54,6 +55,7 @@ export function Compare({ q, topic, p, busy, onDecide, onAgain, onOpen }: {
   const { run, pending, error } = useAction();
   const [given, setGiven] = useState<number | null>(null); // the version of the question the tutor agrees to lose
   const stale = p.status === "STALE";
+  const fits = isClassic(q); // else AI's version, which has four options and nothing more, would throw away what the question has become
   const differs = (f: AiField) => (stale || p.fields.includes(f)) && JSON.stringify(q[PROPERTY[f]]) !== JSON.stringify(p.after[PROPERTY[f]]);
   const content = differs("CONTENT");
   const options = differs("OPTIONS") || differs("CORRECT");
@@ -101,7 +103,12 @@ export function Compare({ q, topic, p, busy, onDecide, onAgain, onOpen }: {
       {!explanation && q.explanation && <Explanation text={q.explanation} format={q.body.format} />}
       {p.warning && !stale && <p className="flex items-start gap-1.5 text-warning"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden /> {p.warning}</p>}
       {same ? <p>Câu này giờ đã giống bản AI đề xuất.</p>
-        : stale && <p className="rounded-lg bg-warning-soft px-3 py-2 text-warning">Câu này đã thay đổi sau khi bạn nhờ AI, nên đề xuất có thể không còn khớp. Dùng bản AI thì cả câu trở thành bản đề xuất.</p>}
+        : stale && (
+          <p className="rounded-lg bg-warning-soft px-3 py-2 text-warning">
+            Câu này đã thay đổi sau khi bạn nhờ AI, nên đề xuất có thể không còn khớp.{" "}
+            {fits ? "Dùng bản AI thì cả câu trở thành bản đề xuất." : "Giờ câu không còn là câu bốn phương án bằng chữ nên không dùng bản AI được."}
+          </p>
+        )}
       {q.locked && !same && <p className="text-muted-foreground">Câu đang khóa. Mở khóa rồi mới chấp nhận được.</p>}
       <ErrorBox error={error} />
       <div className="flex flex-wrap items-center gap-2">
@@ -110,7 +117,7 @@ export function Compare({ q, topic, p, busy, onDecide, onAgain, onOpen }: {
         {!stale && !q.locked && (
           <Button variant="ghost" disabled={pending} onClick={() => void run(async () => { if ((await accept())[0]?.status === "ACCEPTED") onOpen(q.id); })}>Chấp nhận rồi sửa tiếp</Button>
         )}
-        {stale && !q.locked && !same && (
+        {stale && !q.locked && !same && fits && (
           <>
             <Button variant="outline" disabled={pending || busy} onClick={() => void run(() => onAgain(p))}>Nhờ AI làm lại từ bản hiện tại</Button>
             <Button variant="outline" disabled={pending || given !== q.version} onClick={() => void run(overwrite)}>Dùng bản AI</Button>

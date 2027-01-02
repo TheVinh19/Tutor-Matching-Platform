@@ -36,7 +36,7 @@ function Options({ type, body, onChange }: { type: DraftQuestion["type"]; body: 
     <fieldset className="grid gap-2">
       <legend className="mb-1.5 font-medium">{statements ? "Các ý (chọn đúng hay sai cho từng ý)" : several ? "Phương án (đánh dấu mọi phương án đúng)" : "Phương án (chọn phương án đúng)"}</legend>
       {options.map((o, i) => (
-        <div key={i} className="grid gap-1.5">
+        <div key={i} data-option={LETTERS[i]} className="grid gap-1.5">
           <div className="flex flex-wrap items-center gap-2">
             {!statements && <input type={several ? "checkbox" : "radio"} name={`${id}-correct`} className="size-4 shrink-0" aria-label={`${LETTERS[i]} là đáp án đúng`} checked={!!correct?.includes(o.id)}
               onChange={() => onChange({ ...body, correct: several ? toggled(correct, o.id) : o.id })} />}

@@ -30,6 +30,17 @@ test("a short answer takes the words of the right option", () => {
   assert.deepEqual([first.question.body.options.map((o) => o.text), first.question.body.correct, first.lost], [["Một", "", "", ""], "A", ["1 đáp án được chấp nhận", "sai số cho phép"]]);
 });
 
+test("a formatted option gives the words the learner sees", () => {
+  const rich = (text: string) => convert({ ...choice, body: { ...choice.body, format: "RICH", correct: "A", options: [{ id: "A", text }, { id: "B", text: "x" }] } }, "SHORT_ANSWER");
+  for (const [text, value] of [["**Hà Nội**", "Hà Nội"], ["*Hà* __Nội__", "Hà Nội"], ["2 \\* 3", "2 * 3"], ["**$3,5$**", "3,5"]]) assert.equal(rich(text).question.body.accepted[0].value, value);
+  for (const text of ["- một", "| a | b |", "$x^2$", "![](file:01234567-89ab-cdef-0123-456789abcdef)"]) {
+    assert.equal(rich(text).question.body.accepted[0].value, "");
+    assert.deepEqual(rich(text).lost, ["2 phương án và đáp án đúng"]);
+  }
+  const back = convert({ type: "SHORT_ANSWER", body: { ...blankBody("SHORT_ANSWER"), format: "RICH", accepted: [{ kind: "TEXT", value: "2 * 3", tolerance: null, matchCase: false, spaces: null }] } }, "MULTIPLE_CHOICE");
+  assert.equal(back.question.body.options[0].text, "2 \\* 3");
+});
+
 test("an essay tells which options and criteria are lost", () => {
   assert.deepEqual(convert(choice, "ESSAY"), { question: { type: "ESSAY", body: blankBody("ESSAY") }, lost: ["4 phương án và đáp án đúng"] });
   const essay = { type: "ESSAY" as const, body: { ...blankBody("ESSAY"), rubric: [{ id: "1", name: "Ý", points: 1 }] } };

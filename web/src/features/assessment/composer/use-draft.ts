@@ -4,7 +4,7 @@ import { api, ApiError } from "@/lib/api";
 import { keep, kept } from "@/lib/keep";
 import { assigning, type AssignOptions } from "./assigning";
 import { blankBody } from "./body";
-import { change, patchOf, rebase, reopen, saved, sending, withEdit, without, type Edits, type QuestionFields } from "./edits";
+import { change, paired, patchOf, rebase, reopen, saved, sending, withEdit, without, type Edits, type QuestionFields } from "./edits";
 import { changeOf, completeOrder, EMPTY_HISTORY, fieldsOf, named, push, remap, takeRedo, takeUndo, type History, type Op, type Step } from "./history";
 import { placeOf, tidy, type Place } from "../questions/groups";
 import type { AiDecision, Draft, DraftQuestion, DraftView, ExamLayout, QuestionType } from "@/types/api";
@@ -131,11 +131,11 @@ export function useDraft(id: string, accountId: string) {
   const reload = useCallback(() => enqueue(load).then(() => setLoadError(null), setLoadError), [enqueue, load]);
 
   /** Changes fields of one question now and saves them soon. typing names the field, so one burst of typing is one step to undo. */
-  const edit = useCallback((qid: string, fields: QuestionFields, typing?: string) => {
+  const edit = useCallback((qid: string, changed: QuestionFields, typing?: string) => {
     const { view, edits, history } = now.current;
     const q = view?.questions.find((x) => x.id === qid);
     if (!q) return;
-    const before = withEdit(q, edits[qid]);
+    const before = withEdit(q, edits[qid]), fields = paired(before, changed);
     const old = Object.fromEntries(Object.keys(fields).map((f) => [f, before[f as keyof DraftQuestion]])) as QuestionFields;
     update({
       edits: change(edits, q, fields),

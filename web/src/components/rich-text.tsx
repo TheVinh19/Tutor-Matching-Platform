@@ -23,7 +23,7 @@ function Block({ node: n }: { node: RichNode }) {
     case "table": {
       const row = (cells: Inline[][], Cell: "th" | "td") => cells.map((c, i) => <Cell key={i} scope={Cell === "th" ? "col" : undefined} className="border px-2 py-1 text-left align-top"><Line parts={c} /></Cell>);
       return (
-        <span className="block overflow-x-auto">
+        <span role="region" aria-label="Bảng" tabIndex={0} className="block overflow-x-auto focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
           <table className="border-collapse bg-white text-foreground">
             {n.head && <thead className="bg-muted"><tr>{row(n.head, "th")}</tr></thead>}
             <tbody>{n.rows.map((cells, i) => <tr key={i}>{row(cells, "td")}</tr>)}</tbody>
@@ -81,7 +81,7 @@ function Lines({ points }: { points: Point[] }) {
   const values = points.map((p) => p.value), low = Math.min(0, ...values), span = Math.max(0, ...values) - low || 1;
   const x = (i: number) => ((i + 0.5) / points.length) * 100, y = (v: number) => ((v - low) / span) * 100;
   return (
-    <span className="block overflow-x-auto">
+    <span role="region" aria-label="Các điểm của biểu đồ" tabIndex={0} className="block overflow-x-auto focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
       <span className="block pt-6" style={{ minWidth: `${points.length * 3}rem` }}>
         <span className="relative block h-40 border-b">
           <svg aria-hidden viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 size-full overflow-visible">

@@ -1,4 +1,4 @@
-import type { AcceptedAnswer, QuestionType } from "@/types/api";
+import type { AcceptedAnswer, QuestionBody, QuestionType } from "@/types/api";
 
 /**
  * An answer is one text whatever the type, the same as on the server (AnswerCode): "B", "AC", "A1B0" (A true, B false; a statement left out is
@@ -20,6 +20,10 @@ export const said = (code: string | null, letter: string): boolean | undefined =
 };
 export const stated = (code: string | null, letter: string, yes: boolean): string =>
   [...LETTERS].map((l) => [l, l === letter ? yes : said(code, l)] as const).filter(([, v]) => v !== undefined).map(([l, v]) => l + (v ? 1 : 0)).join("");
+
+/** What is right in the letters shown: the options of a body keep letters of their own, in any order. */
+export const shownCode = ({ correct, options }: Pick<QuestionBody, "correct" | "options">) =>
+  correct && correct.replace(/[A-Z]/g, (id) => LETTERS[options.findIndex((o) => o.id === id)] ?? "");
 
 const NUMBER = /^[+-]?(\d{1,40}([.,]\d{0,40})?|[.,]\d{1,40})$/;
 /** How the server reads a typed number (Marking.number), in the way it is written here; null when it is none. One point or comma is the decimal one. */

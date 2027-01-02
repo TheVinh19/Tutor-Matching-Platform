@@ -124,15 +124,16 @@ function Versions({ draft, onClose, onSave, onRestore }: { draft: Draft; onClose
 }
 
 export function AssignDialog({ open, onClose, draft, focusAfter, ...rest }: DialogProps & {
-  issues: DraftIssue[]; questions: DraftQuestion[]; parts: ExamPart[]; shuffle: boolean; onShuffle: (on: boolean) => void; onAssign: DraftStore["assign"]; onShow: (where: Where) => void;
+  issues: DraftIssue[]; questions: DraftQuestion[]; parts: ExamPart[]; /** issues and parts are of the draft before the last change. */ checking: boolean; unchecked: Error | null; onCheck: () => Promise<void>; shuffle: boolean; onShuffle: (on: boolean) => void; onAssign: DraftStore["assign"]; onShow: (where: Where) => void;
   focusAfter: () => HTMLElement | null;
 }) {
   return <Modal title="Giao bài" open={open} onClose={onClose} focusAfter={focusAfter}><AssignForm draft={draft} onClose={onClose} {...rest} /></Modal>;
 }
-function AssignForm({ draft, onClose, issues, questions, parts, shuffle, onShuffle, onAssign, onShow }: {
-  draft: Draft; onClose: () => void; issues: DraftIssue[]; questions: DraftQuestion[]; parts: ExamPart[]; shuffle: boolean; onShuffle: (on: boolean) => void; onAssign: DraftStore["assign"];
+function AssignForm({ draft, onClose, issues, questions, parts, checking, unchecked, onCheck, shuffle, onShuffle, onAssign, onShow }: {
+  draft: Draft; onClose: () => void; issues: DraftIssue[]; questions: DraftQuestion[]; parts: ExamPart[]; /** issues and parts are of the draft before the last change. */ checking: boolean; unchecked: Error | null; onCheck: () => Promise<void>; shuffle: boolean; onShuffle: (on: boolean) => void; onAssign: DraftStore["assign"];
   onShow: (where: Where) => void;
 }) {
+  const known = !checking && !unchecked;
   const { periods, error } = usePeriods(draft);
   const open = periods?.filter((p) => p.status === "CONFIRMED" || draft.kind === "FINAL");
   const [chosen, setChosen] = useState(draft.planId ?? "");
@@ -225,8 +226,9 @@ function AssignForm({ draft, onClose, issues, questions, parts, shuffle, onShuff
         <input type="checkbox" className="size-4" checked={shuffle} onChange={(e) => onShuffle(e.target.checked)} />
         Đảo thứ tự phương án của mỗi câu
       </label>
-      {parts.some((p) => p.groups.length > 0) && <PartsTable parts={parts} />}
-      {errors.length > 0 && (
+      {unchecked ? <ErrorBox error={unchecked} onRetry={() => void onCheck()} /> : checking && <p role="status" className="text-muted-foreground">Đang kiểm tra lại đề…</p>}
+      {known && parts.some((p) => p.groups.length > 0) && <PartsTable parts={parts} />}
+      {known && errors.length > 0 && (
         <div className="grid gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
           <p className="font-medium text-destructive">Còn {errors.length} lỗi cần sửa trước khi giao</p>
           <ul className="grid max-h-60 gap-1 overflow-y-auto">
@@ -248,7 +250,7 @@ function AssignForm({ draft, onClose, issues, questions, parts, shuffle, onShuff
         </label>
       )}
       <ErrorBox error={assign.error} />
-      <Button type="submit" className="w-fit" disabled={assign.pending || errors.length > 0}>{assign.pending ? "Đang giao…" : "Giao bài"}</Button>
+      <Button type="submit" className="w-fit" disabled={assign.pending || !known || errors.length > 0}>{assign.pending ? "Đang giao…" : "Giao bài"}</Button>
     </form>
   );
 }

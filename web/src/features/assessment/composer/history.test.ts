@@ -28,6 +28,15 @@ test("typing in one field without a pause is one step", () => {
   assert.equal(h.past.length, 2);
 });
 
+test("a step that grows by more fields takes back and does again all of them", () => {
+  const plain = { format: "PLAIN" as const }, rich = { format: "RICH" as const };
+  const bold: Step = { key: "content:a", at: 500, undo: { type: "edit", changes: [{ id: "a", fields: { content: "T", explanation: "*", body: plain as never } }] }, redo: { type: "edit", changes: [{ id: "a", fields: { content: "**T**", explanation: "\\*", body: rich as never } }] } };
+  const h = push(push(push(EMPTY_HISTORY, edit("a", "", "T", 0)), bold), edit("a", "**T**", "**T**i", 900));
+  assert.equal(h.past.length, 1);
+  assert.deepEqual(h.past[0].undo, { type: "edit", changes: [{ id: "a", fields: { content: "", explanation: "*", body: plain } }] });
+  assert.deepEqual(h.past[0].redo, { type: "edit", changes: [{ id: "a", fields: { content: "**T**i", explanation: "\\*", body: rich } }] });
+});
+
 test("only the last 50 steps are kept", () => {
   let h = EMPTY_HISTORY;
   for (let i = 0; i < 60; i++) h = push(h, { ...edit(`q${i}`, "", "x"), at: i * 10_000 });

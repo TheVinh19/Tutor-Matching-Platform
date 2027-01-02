@@ -17,10 +17,14 @@ export const EMPTY_HISTORY: History = { past: [], future: [] };
 const LIMIT = 50;
 const PAUSE_MS = 1000;
 
+/** Both change the same question; where both change a field, the second counts. */
+const over = (first: Op, second: Op): Op => (first.type !== "edit" || second.type !== "edit" ? second
+  : { type: "edit", changes: [{ id: first.changes[0].id, fields: { ...first.changes[0].fields, ...second.changes[0].fields } }] });
+
 export function push(h: History, step: Step): History {
   const last = h.past.at(-1);
   const typing = last !== undefined && step.key !== undefined && last.key === step.key && step.at - last.at < PAUSE_MS && h.future.length === 0;
-  const past = typing ? [...h.past.slice(0, -1), { ...step, undo: last.undo }] : [...h.past, step].slice(-LIMIT);
+  const past = typing ? [...h.past.slice(0, -1), { ...step, undo: over(step.undo, last.undo), redo: over(last.redo, step.redo) }] : [...h.past, step].slice(-LIMIT);
   return { past, future: [] };
 }
 
