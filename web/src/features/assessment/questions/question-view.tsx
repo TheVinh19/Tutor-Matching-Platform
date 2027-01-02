@@ -8,7 +8,8 @@ import type { AcceptedAnswer, QuestionBody, TextFormat } from "@/types/api";
 
 /** What is right. correct is in the letters shown. */
 export type Solution = { correct: string | null; accepted?: AcceptedAnswer[]; rubric?: QuestionBody["rubric"] };
-export type Shown = Answerable & { content: string };
+/** paper: the question stands on a page of the exam, so it may have no text here. */
+export type Shown = Answerable & { content: string; paper?: object | null };
 
 /**
  * One question of any type: its text and below it, with onPick, where to answer; else what was answered (answer, null for nothing) and what is
@@ -20,7 +21,7 @@ export function QuestionView({ question: q, label, answer, onPick, disabled, rea
 }) {
   return (
     <div className="@container grid grid-cols-[minmax(0,1fr)] gap-2 text-sm">
-      {q.content ? <RichText text={q.content} format={q.format} /> : <p className="text-muted-foreground italic">Chưa có nội dung</p>}
+      {q.content ? <RichText text={q.content} format={q.format} /> : !q.paper && <p className="text-muted-foreground italic">Chưa có nội dung</p>}
       {onPick ? <AnswerInput question={q} label={label} value={answer ?? null} disabled={disabled} readOnly={readOnly} onPick={onPick} /> : <Read q={q} answer={answer} solution={solution} by={by} />}
     </div>
   );
@@ -44,7 +45,7 @@ export function OptionList({ options, format, correct, show }: { options: string
         return (
           <li key={i} className={cn("flex min-w-0 items-start gap-1.5 rounded-lg px-2 py-1", right && "bg-success-soft text-success")}>
             <span className="font-medium">{LETTERS[i]}.</span>
-            {o ? show?.(o, i) ?? <RichText text={o} format={format} className="min-w-0" /> : <span className="text-muted-foreground italic">Trống</span>}
+            {o ? show?.(o, i) ?? <RichText text={o} format={format} className="min-w-0" /> : options.some(Boolean) && <span className="text-muted-foreground italic">Trống</span>}
             {right && <Check className="mt-0.5 size-4 shrink-0" aria-label="Đáp án đúng" />}
           </li>
         );
@@ -56,7 +57,7 @@ export function OptionList({ options, format, correct, show }: { options: string
 /** The options after an answer: the one chosen and the right one. */
 export function AnsweredOptions({ options, format, chosen, correct, by }: { options: string[]; format?: TextFormat; chosen: string | null; correct: string | null; by: string }) {
   return (
-    <ul className="grid gap-1">
+    <ul className={cn("grid gap-1", options.every((o) => !o) && "grid-cols-2 @sm:grid-cols-4")}>
       {options.map((o, i) => {
         const letter = LETTERS[i], right = !!correct?.includes(letter), mine = !!chosen?.includes(letter);
         return (
@@ -79,7 +80,7 @@ function Statements({ options, format, answer, correct, by }: { options: string[
         const marked = answer !== undefined && right !== undefined;
         return (
           <li key={letter} className={cn("flex flex-wrap items-start justify-between gap-x-3 gap-y-1 rounded-md border px-2 py-1", marked && (mine === right ? "border-success bg-success-soft" : "border-destructive bg-destructive/5"))}>
-            <span className="flex min-w-0 flex-1 basis-52 gap-1.5"><span className="font-medium">{letter}.</span> {o ? <RichText text={o} format={format} className="min-w-0" /> : <span className="text-muted-foreground italic">Trống</span>}</span>
+            <span className="flex min-w-0 flex-1 basis-52 gap-1.5"><span className="font-medium">{letter}.</span> {o ? <RichText text={o} format={format} className="min-w-0" /> : options.some(Boolean) && <span className="text-muted-foreground italic">Trống</span>}</span>
             <span className="text-xs leading-5 text-muted-foreground">
               {[answer !== undefined && `${by}: ${truth(mine)}`, right !== undefined && (answer === undefined ? truth(right) : `Đáp án: ${truth(right)}`)].filter(Boolean).join(" · ")}
             </span>

@@ -12,10 +12,11 @@ import { appNow } from "@/lib/app-time";
 import { cn } from "@/lib/utils";
 import { chosen, type Answer, type Sheet } from "@/features/assessment/answers";
 import { sayAnswer } from "@/features/assessment/questions/answer-code";
-import { divided, grouped, sectionName } from "@/features/assessment/questions/groups";
+import { divided, grouped, numberOf, sectionName } from "@/features/assessment/questions/groups";
 import { QuestionView } from "@/features/assessment/questions/question-view";
 import { PartsTable, Sections } from "@/features/assessment/questions/sections";
 import { Working, type Work } from "@/features/assessment/questions/working";
+import { PaperSplit, usePaper } from "@/features/assessment/paper-view";
 import { ResultView } from "@/features/assessment/result-view";
 import { isOver } from "@/features/assessment/attempt-sync";
 import { useAttempt } from "@/features/assessment/use-attempt";
@@ -106,45 +107,16 @@ function AttemptForm({ accountId, exam, attempt, onDone }: { accountId: string; 
   const onWork = useCallback((position: number, work: Work) => setWorks((now) => ({ ...now, [position]: work })), []);
   const isDone = (position: number) => answered(sheet, position) || works[position].count > 0;
   const unanswered = attempt.items.filter((i) => !isDone(i.position)).length;
-  const sendingPages = attempt.items.filter((i) => works[i.position].busy).map((i) => i.position);
+  const sendingPages = attempt.items.filter((i) => works[i.position].busy).map((i) => numberOf(i.position, i.paper));
   const frozen = over || pending;
-
-  return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
-      <h1 className="text-2xl font-bold tracking-tight wrap-anywhere text-heading">{exam.title}</h1>
-      {exam.instructions && (
-        <details className="text-sm">
-          <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">Hướng dẫn làm bài</summary>
-          <p className="mt-1 rounded-lg bg-muted px-3 py-2 whitespace-pre-line wrap-anywhere">{exam.instructions}</p>
-        </details>
-      )}
-      <div className="sticky top-14 z-[5] grid grid-cols-[minmax(0,1fr)] gap-2 rounded-lg border bg-background/95 px-3 py-2 backdrop-blur">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-          <Clock deadline={Date.parse(attempt.deadlineAt)} skew={skew} onTimeUp={timeUp} />
-          <span className="text-muted-foreground">Đã làm {attempt.items.length - unanswered}/{attempt.items.length}</span>
-          <SaveState saving={saving} conflicts={Object.keys(sheet.conflicts)} over={over} overError={overError} />
-        </div>
-        <nav aria-label="Chuyển tới câu" className="-mx-1 flex gap-1 overflow-x-auto p-1 lg:flex-wrap">
-          {grouped(attempt, attempt.items).map(({ section, items }, i) => items.length > 0 && <span key={section.id ?? i} className="flex shrink-0 items-center gap-1 lg:shrink lg:flex-wrap">
-          {divided(attempt) && <span className="px-1 text-xs whitespace-nowrap text-muted-foreground" title={sectionName(section, i)}>Phần {i + 1}</span>}
-          {items.map(({ position }) => {
-            const theirs = position in sheet.conflicts;
-            const done = isDone(position);
-            return (
-              <a key={position} href={`#q${position}`} aria-label={`Câu ${position}${theirs ? ", chờ bạn chọn" : done ? ", đã làm" : ", chưa làm"}`}
-                className={cn("flex size-9 shrink-0 items-center justify-center rounded-md border text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-                  theirs ? "border-warning bg-warning-soft text-warning" : done && "border-primary bg-primary text-primary-foreground")}>
-                {position}
-              </a>
-            );
-          })}
-          </span>)}
-        </nav>
-      </div>
-      <Sections layout={attempt} items={attempt.items} render={(item) => (
-        <Question key={item.position} item={item} mine={chosen(sheet, item.position)} theirs={sheet.conflicts[item.position]} frozen={frozen}
-          path={`/v1/assessments/exams/${attempt.examId}/attempts/${attempt.attemptId}`} store={`exam:${accountId}:${attempt.attemptId}`} onPick={pick} onWork={onWork} />
-      )} />
+  const numbers = new Map(attempt.items.map((i) => [i.position, numberOf(i.position, i.paper)]));
+  const paper = usePaper(), { show, open } = paper;
+  const [active, setActive] = useState<number | null>(null); // the question being answered: its page opens, and it stays so on another page
+  const onSelect = useCallback((item: AttemptItem) => { setActive(item.position); show({ ...item.paper! }); }, [show]);
+  const onPage = useCallback((item: AttemptItem) => { setActive(item.position); open(item.paper!); }, [open]);
+  const clock = <Clock deadline={Date.parse(attempt.deadlineAt)} skew={skew} onTimeUp={timeUp} />;
+  const handIn = (
+    <div className="grid gap-4">
       <ErrorBox error={error} />
       {confirming && !over ? (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border p-3 text-sm">
@@ -158,6 +130,50 @@ function AttemptForm({ accountId, exam, attempt, onDone }: { accountId: string; 
       ) : (
         <Button className="w-fit" disabled={frozen} onClick={() => setConfirming(true)}>Nộp bài</Button>
       )}
+    </div>
+  );
+  const questions = (
+    <Sections layout={attempt} items={attempt.items} render={(item) => (
+      <Question key={item.position} item={item} mine={chosen(sheet, item.position)} theirs={sheet.conflicts[item.position]} frozen={frozen} active={active === item.position} onSelect={onSelect} onPage={onPage}
+        path={`/v1/assessments/exams/${attempt.examId}/attempts/${attempt.attemptId}`} store={`exam:${accountId}:${attempt.attemptId}`} onPick={pick} onWork={onWork} />
+    )} />
+  );
+
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
+      <h1 className="text-2xl font-bold tracking-tight wrap-anywhere text-heading">{exam.title}</h1>
+      {exam.instructions && (
+        <details className="text-sm">
+          <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">Hướng dẫn làm bài</summary>
+          <p className="mt-1 rounded-lg bg-muted px-3 py-2 whitespace-pre-line wrap-anywhere">{exam.instructions}</p>
+        </details>
+      )}
+      <div className="sticky top-14 z-[5] grid grid-cols-[minmax(0,1fr)] gap-2 rounded-lg border bg-background/95 px-3 py-2 backdrop-blur">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+          {clock}
+          <span className="text-muted-foreground">Đã làm {attempt.items.length - unanswered}/{attempt.items.length}</span>
+          <SaveState saving={saving} conflicts={Object.keys(sheet.conflicts).map((p) => numbers.get(Number(p))!)} over={over} overError={overError} />
+        </div>
+        <nav aria-label="Chuyển tới câu" className="-mx-1 flex gap-1 overflow-x-auto p-1 lg:flex-wrap">
+          {grouped(attempt, attempt.items).map(({ section, items }, i) => items.length > 0 && <span key={section.id ?? i} className="flex shrink-0 items-center gap-1 lg:shrink lg:flex-wrap">
+          {divided(attempt) && <span className="px-1 text-xs whitespace-nowrap text-muted-foreground" title={sectionName(section, i)}>Phần {i + 1}</span>}
+          {items.map((item) => {
+            const { position } = item, theirs = position in sheet.conflicts;
+            const done = isDone(position);
+            return (
+              <a key={position} href={`#q${position}`} onClick={item.paper ? () => onSelect(item) : undefined} aria-label={`Câu ${numbers.get(position)}${theirs ? ", chờ bạn chọn" : done ? ", đã làm" : ", chưa làm"}`}
+                className={cn("flex size-9 shrink-0 items-center justify-center rounded-md border text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                  theirs ? "border-warning bg-warning-soft text-warning" : done && "border-primary bg-primary text-primary-foreground")}>
+                {numbers.get(position)}
+              </a>
+            );
+          })}
+          </span>)}
+        </nav>
+      </div>
+      {attempt.pages.length > 0
+        ? <PaperSplit pages={attempt.pages} paper={paper} bar={<span className="ml-auto lg:hidden">{clock}</span>}><div className="grid grid-cols-[minmax(0,1fr)] gap-4">{questions}{handIn}</div></PaperSplit>
+        : <>{questions}{handIn}</>}
     </div>
   );
 }
@@ -181,7 +197,7 @@ export function Clock({ deadline, skew, onTimeUp }: { deadline: number; skew: nu
   );
 }
 
-function SaveState({ saving, conflicts, over, overError }: { saving: Saving; conflicts: string[]; over: boolean; overError: Error | null }) {
+function SaveState({ saving, conflicts, over, overError }: { saving: Saving; conflicts: number[]; over: boolean; overError: Error | null }) {
   const bad = over ? overError !== null : saving.kind === "offline" || saving.kind === "refused";
   const text = over ? (overError ? "Hết giờ nhưng chưa nộp được, đang thử lại. Những câu đã lưu vẫn được chấm." : "Hết giờ. Đang nộp bài…")
     : saving.kind === "offline" ? "Chưa lưu được, sẽ gửi lại khi có mạng"
@@ -192,19 +208,22 @@ function SaveState({ saving, conflicts, over, overError }: { saving: Saving; con
   return <span role="status" className={cn(bad ? "font-medium text-destructive" : "text-muted-foreground")}>{text}</span>;
 }
 
-/** One question: its text, where to answer and, for an essay, photos of the working. */
-const Question = memo(function Question({ item, mine, theirs, frozen, path, store, onPick, onWork }: {
+/** One question: its text, unless it stands on a page of the exam, where to answer and, for an essay, photos of the working. */
+const Question = memo(function Question({ item, mine, theirs, frozen, active, path, store, onPick, onWork, onSelect, onPage }: {
   item: AttemptItem; mine: string | null;
   /** Answered on another device while I was answering here. */
   theirs: Answer | undefined;
   frozen: boolean; /** Of the attempt. */ path: string; /** Of the attempt in this browser. */ store: string; onPick: (position: number, choice: string | null, writing?: boolean) => void; onWork: (position: number, work: Work) => void;
+  active: boolean; /** The learner turns to this question; with onPage to look at its page. */ onSelect: (item: AttemptItem) => void; onPage: (item: AttemptItem) => void;
 }) {
-  const { position, type } = item;
+  const { position, type, paper } = item, no = numberOf(position, paper);
   const essay = type === "ESSAY";
   return (
-    <li id={`q${position}`} className={cn("grid grid-cols-[minmax(0,1fr)] scroll-mt-44 gap-2 rounded-lg border bg-white p-3 text-sm", theirs && "border-warning")}>
-      <span className="font-medium">
-        Câu {position}{type !== "MULTIPLE_CHOICE" && ` · ${QUESTION_TYPE[type]}`} <span className="font-normal text-muted-foreground">({fmtScore(item.maxPoints)} điểm{essay ? ", gia sư chấm" : item.rule ? `, ${MARK_RULE[item.rule]}` : ""})</span>
+    <li id={`q${position}`} aria-current={active || undefined} className={cn("grid grid-cols-[minmax(0,1fr)] scroll-mt-44 gap-2 rounded-lg border bg-white p-3 text-sm", active && "border-primary/50 ring-2 ring-primary/20", theirs && "border-warning")}
+      onFocusCapture={paper && !active ? () => onSelect(item) : undefined}>
+      <span className="flex items-center justify-between gap-2"><span className="font-medium">
+        Câu {no}{type !== "MULTIPLE_CHOICE" && ` · ${QUESTION_TYPE[type]}`} <span className="font-normal text-muted-foreground">({fmtScore(item.maxPoints)} điểm{essay ? ", gia sư chấm" : item.rule ? `, ${MARK_RULE[item.rule]}` : ""})</span></span>
+        {paper && <Button size="sm" variant="ghost" className="-my-1 text-primary" aria-label={`Xem câu ${no} ở trang ${paper.page}`} onClick={() => onPage(item)}>Trang {paper.page}</Button>}
       </span>
       {theirs && !frozen && (essay ? (
         <div role="alert" className="grid gap-2 rounded-lg border border-warning/40 bg-warning-soft p-3">
@@ -226,7 +245,7 @@ const Question = memo(function Question({ item, mine, theirs, frozen, path, stor
           <Button variant="outline" onClick={() => onPick(position, theirs.choice)}>Lấy của thiết bị khác</Button>
         </div>
       ))}
-      <QuestionView question={item} label={`câu ${position}`} answer={mine} disabled={frozen} readOnly={theirs !== undefined} onPick={(choice, writing) => onPick(position, choice, writing)} />
+      <QuestionView question={paper ? { ...item, content: "" } : item} label={`câu ${no}`} answer={mine} disabled={frozen} readOnly={theirs !== undefined} onPick={(choice, writing) => onPick(position, choice, writing)} />
       {essay && <Working path={path} store={store} item={item} frozen={frozen} onWork={onWork} />}
     </li>
   );

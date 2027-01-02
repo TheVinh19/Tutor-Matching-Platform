@@ -331,27 +331,29 @@ export type AcceptedAnswer = { kind: "NUMBER" | "TEXT"; value: string; tolerance
 /** What depends on the type. The id of an option is its letter and stays when options move. correct is written like an answer: "B", "AC", "A1B0C1D0". */
 export type QuestionBody = {
   format: TextFormat; options: { id: string; text: string }[]; correct: string | null; rule: MarkRule | null;
-  accepted: AcceptedAnswer[]; fixedOrder: boolean; rubric: { id: string; name: string; points: number }[]; paper: { fileId: string; page: number; no: number } | null;
+  accepted: AcceptedAnswer[]; fixedOrder: boolean; rubric: { id: string; name: string; points: number }[]; paper: PaperPlace & { fileId: string } | null;
 };
+/** Where a question of an exam on pages is: page counts from 1, no is the number printed there, box what was cut out of it, in parts of the page. */
+export type PaperPlace = { page: number; no: number; box: [number, number, number, number] | null };
 /** An essay has text and files, the other types chosen: "B", "AC", "A1B0" or what was typed. numeric: a number is asked for. */
 export type AttemptItem = {
   position: number; sectionId: string | null; stimulusId: string | null; topic: string; type: QuestionType; format: TextFormat; maxPoints: number; rule: MarkRule | null;
   numeric: boolean; content: string; options: string[]; chosen: string | null; text: string | null; version: number; answerId: string | null;
-  files: UsedFile[]; filesVersion: number;
+  files: UsedFile[]; filesVersion: number; paper: PaperPlace | null;
 };
-/** now: the server's business time, because the clock of this device may be wrong. */
-export type AttemptView = { attemptId: string; examId: string; deadlineAt: string; now: string; items: AttemptItem[] } & ExamLayout;
+/** now: the server's business time, because the clock of this device may be wrong. pages: the files of an exam taken on its pages, else none. */
+export type AttemptView = { attemptId: string; examId: string; deadlineAt: string; now: string; pages: string[]; items: AttemptItem[] } & ExamLayout;
 export type Choice = "A" | "B" | "C" | "D";
 /** correct, total: multiple-choice questions. points and percent count all questions of the topic; null while an essay is not graded. */
 export type TopicScore = { topic: string; correct: number; total: number; points: number | null; maxPoints: number; percent: number | null };
 export type ResultItem = {
   position: number; topic: string; type: QuestionType; content: string; options: string[]; chosen: string | null; correctOption: string | null;
   correct: boolean | null; explanation: string | null; maxPoints: number; text: string | null; points: number | null; comment: string | null;
-  outcome: Outcome; sectionId: string | null; stimulusId: string | null; format: TextFormat; files: UsedFile[]; accepted: AcceptedAnswer[];
+  outcome: Outcome; sectionId: string | null; stimulusId: string | null; format: TextFormat; files: UsedFile[]; accepted: AcceptedAnswer[]; paper: PaperPlace | null;
 };
 export type Outcome = "RIGHT" | "PARTIAL" | "WRONG" | "BLANK" | "WAITING";
-/** byTopic, items, sections and stimuli are empty while answersVisible is false. percent is null while an essay is not graded. */
-export type ExamResult = { exam: Exam; attempt: AttemptSummary; percent: number | null; byTopic: TopicScore[]; answersVisible: boolean; explanationsVisible: boolean; items: ResultItem[] } & ExamLayout;
+/** byTopic, items, pages, sections and stimuli are empty while answersVisible is false. percent is null while an essay is not graded. */
+export type ExamResult = { exam: Exam; attempt: AttemptSummary; percent: number | null; byTopic: TopicScore[]; answersVisible: boolean; explanationsVisible: boolean; pages: string[]; items: ResultItem[] } & ExamLayout;
 export type Gradebook = {
   planChain: string[];
   exams: { exam: Exam; attempt: AttemptSummary | null; percent: number | null }[];
@@ -435,13 +437,14 @@ export type DraftStatus = "ACTIVE" | "ARCHIVED";
 export type Draft = {
   id: string; planId: string | null; title: string; kind: ExamKind; subjectCode: string; levelCode: string; grade: number | null;
   instructions: string; durationMinutes: number; config: DraftConfig; layout: ExamLayout; revision: number; status: DraftStatus; createdAt: string; updatedAt: string;
+  /** The exam is taken on these pictures of pages. checkedAt: when the tutor saw them as the learner will. */ paper: { pages: { fileId: string }[]; checkedAt: string | null } | null;
 };
 /** What to ask AI for; null: not chosen. easy, medium and hard are percentages. */
 export type DraftConfig = {
   questionCount: number | null; easy: number | null; medium: number | null; hard: number | null; topics: { topicId: string; weight: number }[] | null; note: string | null;
 };
 export type DraftView = { draft: Draft; questions: DraftQuestion[] };
-export type DraftSummary = Omit<Draft, "instructions" | "config" | "layout" | "createdAt"> & { questionCount: number };
+export type DraftSummary = Omit<Draft, "instructions" | "config" | "layout" | "createdAt" | "paper"> & { questionCount: number };
 /** newItems: approved, with something sent since that still waits for a decision. */
 export type ProfileQueueRow = Pick<TutorProfile, "accountId" | "fullName" | "status" | "submittedAt" | "subjects"> & { newItems: boolean };
 export type Page<T> = { items: T[]; page: number; size: number; total: number };

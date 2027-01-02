@@ -5,7 +5,7 @@ import { ErrorBox, Loading } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { PageView, Region } from "./page-view";
-import { MAX_PAGES, moved, pageKey, toOriginal, toShown, type Box, type Page, type Turns } from "./pages";
+import { MAX_PAGES, moved, pageKey, toOriginal, toShown, type Box, type Page, type Shape, type Turns } from "./pages";
 import type { PageTool } from "./use-pages";
 
 /** The pages of an exam before they are read: turned, cropped, left out, put in order. names: of the files. */
@@ -66,7 +66,7 @@ export function PageTools({ tool, names }: { tool: PageTool; names: Map<string, 
 }
 
 /** A quarter turn to the right; what was cropped stays cropped. */
-function turn(p: Page): Partial<Page> {
+export function turn(p: Shape): Shape {
   const turns = ((p.turns + 1) % 4) as Turns;
   return { turns, crop: p.crop && toShown({ turns, crop: null }, toOriginal({ turns: p.turns, crop: null }, p.crop)) };
 }

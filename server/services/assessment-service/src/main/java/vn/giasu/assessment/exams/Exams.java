@@ -66,6 +66,8 @@ public class Exams {
      */
     record Graded(UUID topicId, String topic, Integer grade, int difficulty, Boolean correct, double points, double maxPoints) {}
     private record Mark(UUID topicId, String topic, Integer grade) {}
+    /** page counts from 1, no is the number printed there, box the place as in QuestionBody.Paper. */
+    record Spot(int page, int no, List<Double> box) {}
     /** A question with what it is worth and what it brought. */
     record Marked(Row row, ItemResult result) {}
     /**
@@ -149,6 +151,17 @@ public class Exams {
 
     Layout layout(UUID examId) {
         return Layout.of(jdbc.sql("SELECT layout::text FROM exams WHERE id = ?").param(examId).query((rs, n) -> Optional.ofNullable(rs.getString(1))).single().orElse(null));
+    }
+
+    /** The pictures of the pages it is taken on; none for an exam of typed questions. */
+    List<UUID> pages(UUID examId) {
+        return jdbc.sql("SELECT (p ->> 'fileId')::uuid FROM exams, jsonb_array_elements(paper -> 'pages') WITH ORDINALITY x(p, n) WHERE id = ? ORDER BY n").param(examId).query(UUID.class).list();
+    }
+
+    /** Where the question stands on these pages. The file is left out: in an exam without pages it would name one the learner does not get. */
+    static Spot spot(Row r, List<UUID> pages) {
+        QuestionBody.Paper at = r.body().paper();
+        return pages.isEmpty() || at == null ? null : new Spot(at.page(), at.no(), at.box());
     }
 
     /** What every question of an attempt is worth and brought. Before the attempt is closed nothing is marked. */

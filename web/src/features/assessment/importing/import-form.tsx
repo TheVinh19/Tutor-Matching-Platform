@@ -11,6 +11,7 @@ import { ItemPicker } from "@/features/coursework/library/item-picker";
 import { useCatalog } from "@/features/tutors/catalog";
 import { api } from "@/lib/api";
 import { toUpload } from "@/features/coursework/homework/photo";
+import { useCreateDraft } from "../composer/use-create-draft";
 import { PageTools } from "./page-tools";
 import { MAX_PAGES } from "./pages";
 import { usePages } from "./use-pages";
@@ -34,6 +35,7 @@ function Form({ setDirty }: { setDirty: (dirty: boolean) => void }) {
   const topics = useTopics(subject, level).data ?? [];
   const [requestId] = useState(() => crypto.randomUUID());
   const { run, error, pending } = useAction();
+  const paper = useCreateDraft();
   const files = useMemo(() => (shelf ? [shelf] : sent), [shelf, sent]);
   const word = files.some((f) => !isPage(f)), mixed = word && files.length > 1;
   const pages = useMemo(() => files.filter(isPage), [files]);
@@ -83,7 +85,8 @@ function Form({ setDirty }: { setDirty: (dirty: boolean) => void }) {
       </div>
       {mixed && <p role="alert" className="text-destructive">Tệp Word phải nhập riêng. Bỏ bớt để chỉ còn một tệp Word, hoặc chỉ còn PDF và ảnh.</p>}
       {pages.length > 0 && !word && <PageTools tool={tool} names={names} />}
-      <ErrorBox error={error} />
+      <ErrorBox error={error ?? paper.error} />
+      <p className="text-muted-foreground">Đề khó tách thành từng câu? <button type="button" className="text-primary hover:underline disabled:opacity-50" disabled={!subject || !level || paper.pending} onClick={() => { setDirty(false); void paper.create({ kind: "PERIODIC", title: "Đề làm trên trang", subjectCode: subject, levelCode: level }); }}>Cho học sinh làm ngay trên trang đề</button>{(!subject || !level) && " (chọn môn và cấp trước)"}.</p>
       <Button type="submit" className="w-fit" disabled={files.length === 0 || mixed || waiting || busy || pending}>{tool.running ? "Đang đọc các trang…" : pending ? "Đang bắt đầu…" : busy ? "Đang gửi tệp…" : "Đọc đề"}</Button>
       <ItemPicker title="Chọn đề trong kho" kinds={["DOC"]} many={false} open={picking} onClose={() => setPicking(false)} onPick={([item]) => setShelf(item.version?.file ?? null)} />
     </form>

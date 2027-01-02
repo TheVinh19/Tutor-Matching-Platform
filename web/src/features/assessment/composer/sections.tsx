@@ -103,7 +103,7 @@ export function Outline({ layout, questions, points, readOnly, over, render, onL
   );
 }
 
-function SectionDialog({ section, first, onClose, onSave }: { section: ExamSection | null; /** The draft has no sections yet. */ first: boolean; onClose: () => void; onSave: (s: Omit<ExamSection, "id">) => Promise<unknown> }) {
+export function SectionDialog({ section, first, fixed, onClose, onSave }: { /** The questions of this exam are never mixed. */ fixed?: boolean; section: ExamSection | null; /** The draft has no sections yet. */ first: boolean; onClose: () => void; onSave: (s: Omit<ExamSection, "id">) => Promise<unknown> }) {
   const start: Form = { title: section?.title ?? "", instructions: section?.instructions ?? "", points: section?.points?.toString() ?? "", shuffle: section?.shuffle ?? true };
   return (
     <EditDialog<Form> open title={section ? first ? "Đặt tên cho phần đầu" : "Sửa phần" : "Thêm phần"} submit={section ? "Lưu" : "Thêm phần"} onClose={onClose} start={start}
@@ -117,7 +117,7 @@ function SectionDialog({ section, first, onClose, onSave }: { section: ExamSecti
           <EditField editing={editing} name="points" label="Tổng điểm của phần" hint="Câu không có điểm riêng chia đều số điểm này. Để trống thì câu nào cũng phải có điểm riêng.">
             {(control) => <Input {...control} inputMode="decimal" className="w-32" value={editing.form.points} onChange={(e) => editing.set({ points: e.target.value })} />}
           </EditField>
-          <label className="flex min-h-9 items-center gap-2"><input type="checkbox" className="size-4" checked={editing.form.shuffle} onChange={(e) => editing.set({ shuffle: e.target.checked })} /> Được đảo câu trong phần này</label>
+          {!fixed && <label className="flex min-h-9 items-center gap-2"><input type="checkbox" className="size-4" checked={editing.form.shuffle} onChange={(e) => editing.set({ shuffle: e.target.checked })} /> Được đảo câu trong phần này</label>}
         </>
       )}
     </EditDialog>

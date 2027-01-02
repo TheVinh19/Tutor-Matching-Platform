@@ -22,6 +22,7 @@ import { Outline } from "./sections";
 import { useDrag } from "./use-drag";
 import { AssignDialog, SettingsDialog, VersionsDialog } from "./dialogs";
 import { BankPicker, ReusePicker } from "./pickers";
+import { PaperCheck, PaperSetup, PaperStart } from "../importing/paper-setup";
 import { QuestionCard } from "./question-card";
 import { useDraft, type DraftStore } from "./use-draft";
 import type { Draft, DraftIssue, DraftQuestion, ExamLayout, ExamPart, QuestionType } from "@/types/api";
@@ -51,7 +52,7 @@ function Workbench({ store, draft, questions }: { store: DraftStore; draft: Draf
   const [panel, setPanel] = useState<Panel | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
-  const [shuffle, setShuffle] = useState(true);
+  const [mixed, setShuffle] = useState(true), shuffle = mixed && !draft.paper; // the order is printed on the pages
   const [adding, setAdding] = useState<QuestionType>("MULTIPLE_CHOICE");
   const { data: check, loading, error: unchecked, reload: checkAgain } = useLoad<{ ready: boolean; issues: DraftIssue[]; parts: ExamPart[] }>(`/v1/assessments/drafts/${draft.id}/validation?shuffle=${shuffle}&r=${draft.revision}`);
   const issues = check?.issues ?? NO_ISSUES;
@@ -160,12 +161,12 @@ function Workbench({ store, draft, questions }: { store: DraftStore; draft: Draf
             </>
           )}
           {source && <Link href={`/tutor/exams/imports/${source}`} className={buttonVariants({ variant: "outline" })}><FileText aria-hidden /> So với tệp gốc</Link>}
-          <Button variant="outline" onClick={() => setPanel("preview")}><Eye aria-hidden /> Xem trước</Button>
+          {!draft.paper && <Button variant="outline" onClick={() => setPanel("preview")}><Eye aria-hidden /> Xem trước</Button>}
           {!readOnly && <Button onClick={() => setPanel("assign")}><Send aria-hidden /> Giao bài</Button>}
         </div>
       </header>
 
-      <div className={cn("grid gap-4", !readOnly && beside && "lg:grid-cols-[minmax(0,1fr)_18rem] xl:grid-cols-[minmax(0,1fr)_20rem]")}>
+      <div className={cn("grid gap-4", !readOnly && !draft.paper && beside && "lg:grid-cols-[minmax(0,1fr)_18rem] xl:grid-cols-[minmax(0,1fr)_20rem]")}>
         <div className="grid min-w-0 content-start gap-4">
           {readOnly ? (
             <p className="rounded-lg border bg-white px-3 py-2 text-sm">Đề đang được lưu trữ nên chỉ xem được. Khôi phục đề để sửa hoặc giao bài.</p>
@@ -187,15 +188,15 @@ function Workbench({ store, draft, questions }: { store: DraftStore; draft: Draf
                     disabled={!store.canUndo} onClick={() => void run(store.undo)}><Undo2 aria-hidden /></Button>
                   <Button size="icon-lg" variant="ghost" className="data-disabled:opacity-50" focusableWhenDisabled aria-label="Làm lại" title="Làm lại"
                     disabled={!store.canRedo} onClick={() => void run(store.redo)}><Redo2 aria-hidden /></Button>
-                  <Button variant="outline" className="hidden lg:inline-flex" aria-expanded={beside} onClick={() => setBeside(!beside)}><Sparkles aria-hidden /> {assistantLabel}</Button>
-                  <Button variant="outline" className="lg:hidden" aria-haspopup="dialog" onClick={() => setPanel("assistant")}><Sparkles aria-hidden /> {assistantLabel}</Button>
+                  {!draft.paper && <><Button variant="outline" className="hidden lg:inline-flex" aria-expanded={beside} onClick={() => setBeside(!beside)}><Sparkles aria-hidden /> {assistantLabel}</Button>
+                  <Button variant="outline" className="lg:hidden" aria-haspopup="dialog" onClick={() => setPanel("assistant")}><Sparkles aria-hidden /> {assistantLabel}</Button></>}
                 </span>
               </div>
               {chosen.length > 0 && (
                 <div role="group" aria-label={`Thao tác với ${chosen.length} câu đã chọn`} className="flex flex-wrap items-center gap-2 border-t pt-2">
                   <Button variant="outline" disabled={pending} onClick={() => void run(() => store.lock(chosen, true))}><Lock aria-hidden /> Khóa</Button>
                   <Button variant="outline" disabled={pending} onClick={() => void run(() => store.lock(chosen, false))}><LockOpen aria-hidden /> Mở khóa</Button>
-                  <Button variant="outline" disabled={pending} onClick={() => void run(() => store.duplicate(chosen))}><Copy aria-hidden /> Nhân đôi</Button>
+                  {!draft.paper && <Button variant="outline" disabled={pending} onClick={() => void run(() => store.duplicate(chosen))}><Copy aria-hidden /> Nhân đôi</Button>}
                   <Button variant="destructive" disabled={pending} onClick={() => void run(() => store.remove(chosen))}><Trash2 aria-hidden /> Xóa</Button>
                   <NativeSelect className="w-auto max-w-44" aria-label="Đặt chủ đề cho các câu đã chọn" disabled={pending} value=""
                     onChange={(e) => { const topic = e.target.value; void run(() => store.setAll(chosen, "topicId", topic)); }}>
@@ -223,9 +224,13 @@ function Workbench({ store, draft, questions }: { store: DraftStore; draft: Draf
           )}
           <ErrorBox error={error} />
 
+          {draft.paper ? (
+            <PaperSetup store={store} draft={draft} questions={questions} topics={topics} issues={byQuestion} worth={worth} open={open} chosen={chosen} readOnly={readOnly} onOpen={setOpen} onSelect={select} onCheck={() => setPanel("preview")} />
+          ) : <>
           {questions.length === 0 && (
             <Empty>{readOnly ? "Đề này chưa có câu nào." : "Đề chưa có câu nào. Nhờ trợ lý AI soạn, tự viết câu mới, lấy từ ngân hàng hoặc dùng lại câu trong đề khác của bạn."}</Empty>
           )}
+          {questions.length === 0 && !readOnly && <PaperStart store={store} />}
           <p role="status" className="sr-only">{said}</p>
           <Outline layout={draft.layout} questions={questions} points={points} readOnly={readOnly} over={drag?.over ?? null} onLayout={store.layout} onAdd={add} render={(q) => (
               <QuestionCard key={q.id} q={q} points={worth(q)} layout={draft.layout} topics={topics}
@@ -249,8 +254,9 @@ function Workbench({ store, draft, questions }: { store: DraftStore; draft: Draf
               <Button variant="outline" onClick={() => setPanel("reuse")}><Repeat2 aria-hidden /> Dùng lại câu</Button>
             </div>
           )}
+          </>}
         </div>
-        {!readOnly && beside && (
+        {!readOnly && !draft.paper && beside && (
           <aside className="hidden lg:block">
             <div className="sticky top-14 max-h-[calc(100dvh-4.5rem)] overflow-y-auto rounded-xl border bg-white p-4">
               <h2 className="mb-3 flex items-center gap-2 font-semibold text-heading"><Sparkles className="size-4.5" aria-hidden /> Trợ lý AI</h2>
@@ -263,7 +269,8 @@ function Workbench({ store, draft, questions }: { store: DraftStore; draft: Draf
       <Modal title="Trợ lý AI" open={panel === "assistant"} onClose={close} focusAfter={shown}>{assistantPanel}</Modal>
       <SettingsDialog open={panel === "settings"} onClose={close} draft={draft} onSave={store.settings} />
       <VersionsDialog open={panel === "versions"} onClose={close} draft={draft} onSave={store.saveVersion} onRestore={store.restore} />
-      <PreviewDialog open={panel === "preview"} onClose={close} draft={draft} questions={questions} />
+      {draft.paper ? <PaperCheck open={panel === "preview"} onClose={close} draft={draft} onConfirm={store.paper.check} />
+        : <PreviewDialog open={panel === "preview"} onClose={close} draft={draft} questions={questions} />}
       <AssignDialog open={panel === "assign"} onClose={close} draft={draft} issues={issues} questions={questions} parts={check?.parts ?? []} checking={checking} unchecked={unchecked} onCheck={checkAgain} shuffle={shuffle} onShuffle={setShuffle} onAssign={store.assign} onShow={show} focusAfter={shown} />
       <BankPicker open={panel === "bank"} onClose={close} draft={draft} questions={questions} topics={topics} onAdd={store.copyFrom} onPick={store.pick} />
       <ReusePicker open={panel === "reuse"} onClose={close} draft={draft} onAdd={store.copyFrom} />

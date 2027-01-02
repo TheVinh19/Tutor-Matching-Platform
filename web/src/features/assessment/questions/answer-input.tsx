@@ -31,7 +31,7 @@ export function AnswerInput({ question: { type, options, format, numeric }, labe
   question: Answerable; label: string; value: string | null; disabled?: boolean; readOnly?: boolean; onPick: (value: string | null, writing?: boolean) => void;
 }) {
   const id = useId();
-  const frozen = disabled || readOnly;
+  const frozen = disabled || readOnly, bare = options.every((o) => !o); // only letters: the text is on a page beside them
   if (type === "ESSAY") {
     const length = value?.length ?? 0;
     return (
@@ -58,12 +58,12 @@ export function AnswerInput({ question: { type, options, format, numeric }, labe
   }
   if (type === "TRUE_FALSE") {
     return (
-      <ul className="grid gap-1.5">
+      <ul className={cn("grid gap-1.5", bare && "w-fit")}>
         {options.map((option, i) => {
           const letter = LETTERS[i], now = said(value, letter);
           return (
             <li key={letter} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border px-3 py-2">
-              <span className="flex min-w-0 flex-1 basis-52 gap-1.5"><span className="font-medium">{letter}.</span> <RichText text={option} format={format} className="min-w-0" /></span>
+              <span className={cn("flex min-w-0 gap-1.5", !bare && "flex-1 basis-52")}><span className="font-medium">{letter}.</span> <RichText text={option} format={format} className="min-w-0" /></span>
               <span role="radiogroup" aria-label={`${label}, ý ${letter}`} onKeyDown={arrows} className="flex gap-1">
                 {[true, false].map((yes) => (
                   <button key={String(yes)} type="button" role="radio" aria-checked={now === yes} tabIndex={now === undefined ? yes ? 0 : -1 : now === yes ? 0 : -1} disabled={frozen} onClick={() => onPick(stated(value, letter, yes))}
@@ -80,15 +80,15 @@ export function AnswerInput({ question: { type, options, format, numeric }, labe
   }
   const several = type === "MULTI_SELECT";
   return (
-    <div role={several ? "group" : "radiogroup"} aria-label={label} onKeyDown={several ? undefined : arrows} className="grid gap-1.5">
-      {several && <p className="text-xs text-muted-foreground">Chọn mọi phương án đúng.</p>}
+    <div role={several ? "group" : "radiogroup"} aria-label={label} onKeyDown={several ? undefined : arrows} className={bare ? "flex flex-wrap gap-1.5" : "grid gap-1.5"}>
+      {several && <p className="w-full text-xs text-muted-foreground">Chọn mọi phương án đúng.</p>}
       {options.map((option, i) => {
         const letter = LETTERS[i], on = !!value?.includes(letter);
         return (
           <button key={letter} type="button" role={several ? "checkbox" : "radio"} aria-checked={on} tabIndex={several || on || (!value && i === 0) ? 0 : -1} disabled={frozen} onClick={() => onPick(several ? toggled(value, letter) : letter)}
-            className={cn("flex min-w-0 gap-1.5 rounded-md border px-3 py-2 text-left hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none", on && "border-primary bg-primary/10")}>
+            className={cn("flex min-w-0 gap-1.5 rounded-md border px-3 py-2 text-left hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none", bare && "min-h-10 min-w-11 items-center justify-center", on && "border-primary bg-primary/10", bare && on && "ring-1 ring-primary")}>
             {several && <span aria-hidden className={cn("mt-0.5 flex size-4 shrink-0 items-center justify-center rounded border text-xs leading-none", on && "border-primary bg-primary text-primary-foreground")}>{on && "✓"}</span>}
-            <span className="font-medium">{letter}.</span> <RichText text={option} format={format} className="min-w-0" />
+            <span className="font-medium">{letter}{!bare && "."}</span> {!bare && <RichText text={option} format={format} className="min-w-0" />}
           </button>
         );
       })}

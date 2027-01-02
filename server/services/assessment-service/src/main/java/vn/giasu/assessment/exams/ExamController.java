@@ -39,6 +39,7 @@ import vn.giasu.assessment.exams.Exams.ExamDetail;
 import vn.giasu.assessment.exams.Exams.ExamView;
 import vn.giasu.assessment.exams.Exams.Marked;
 import vn.giasu.assessment.exams.Exams.Row;
+import vn.giasu.assessment.exams.Exams.Spot;
 import vn.giasu.assessment.exams.Exams.TopicScore;
 import vn.giasu.assessment.exams.ItemResult.Outcome;
 import vn.giasu.assessment.exams.Layout.Section;
@@ -70,10 +71,10 @@ class ExamController {
      */
     record ResultItem(int position, String topic, QuestionType type, String content, List<String> options, String chosen, String correctOption,
                       Boolean correct, String explanation, Double maxPoints, String text, Double points, String comment, Outcome outcome, UUID sectionId, UUID stimulusId, Format format,
-                      List<UsedFile> files, List<Accepted> accepted) {}
-    /** byTopic, items, sections and stimuli are empty while the caller may not see the answers, percent while an essay waits for the tutor. */
+                      List<UsedFile> files, List<Accepted> accepted, Spot paper) {}
+    /** byTopic, items, sections, stimuli and pages are empty while the caller may not see the answers, percent while an essay waits for the tutor. */
     record Result(Exam exam, AttemptSummary attempt, Double percent, List<TopicScore> byTopic, boolean answersVisible, boolean explanationsVisible, List<ResultItem> items,
-                  List<Section> sections, List<Stimulus> stimuli) {}
+                  List<Section> sections, List<Stimulus> stimuli, List<UUID> pages) {}
     record GradebookEntry(Exam exam, AttemptSummary attempt, Double percent) {}
     record Gradebook(List<UUID> planChain, List<GradebookEntry> exams) {}
 
@@ -249,19 +250,20 @@ class ExamController {
         List<Marked> questions = exams.marked(a.id());
         Seen seen = Releases.seen(e, a, learner);
         AttemptSummary shown = a.seen(seen);
-        if (!seen.answers()) return new Result(e, shown, shown.percent(), List.of(), false, false, List.of(), List.of(), List.of());
-        List<ResultItem> items = questions.stream().map(m -> item(m, seen, a.graded() && seen.score(), learner)).toList();
+        if (!seen.answers()) return new Result(e, shown, shown.percent(), List.of(), false, false, List.of(), List.of(), List.of(), List.of());
+        List<UUID> pages = exams.pages(e.id());
+        List<ResultItem> items = questions.stream().map(m -> item(m, seen, a.graded() && seen.score(), learner, pages)).toList();
         Layout layout = exams.layout(e.id());
-        return new Result(e, shown, shown.percent(), Exams.byTopic(questions, a.graded()), true, seen.explanations(), items, layout.sections(), layout.stimuli());
+        return new Result(e, shown, shown.percent(), Exams.byTopic(questions, a.graded()), true, seen.explanations(), items, layout.sections(), layout.stimuli(), pages);
     }
 
-    private ResultItem item(Marked m, Seen seen, boolean scored, boolean learner) {
+    private ResultItem item(Marked m, Seen seen, boolean scored, boolean learner, List<UUID> pages) {
         Row r = m.row();
         ItemResult result = ItemResult.shown(m.result(), r.essay(), scored, learner);
         return new ResultItem(r.position(), r.topic(), r.type(), r.content(), r.displayed(), r.shown(r.answer()), r.shown(r.body().correct()),
                 r.essay() ? null : result.outcome() == Outcome.RIGHT, seen.explanations() ? r.explanation() : null, Scoring.score(result.max()), r.answerText(),
                 result.earned() == null ? null : Scoring.score(result.earned()), scored || !learner ? r.essayComment() : null, result.outcome(), r.sectionId(), r.stimulusId(), r.body().format(), exams.files(r),
-                r.body().accepted());
+                r.body().accepted(), Exams.spot(r, pages));
     }
 
     /** The exam if it is the caller's, locked. Somebody else's looks the same as none. */

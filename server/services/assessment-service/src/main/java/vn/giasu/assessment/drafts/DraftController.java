@@ -13,6 +13,7 @@ import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -50,6 +51,7 @@ import vn.giasu.assessment.exams.Layout;
 import vn.giasu.assessment.exams.Layout.Place;
 import vn.giasu.assessment.exams.Layout.Section;
 import vn.giasu.assessment.exams.Layout.Stimulus;
+import vn.giasu.assessment.exams.Paper;
 import vn.giasu.assessment.exams.Parts;
 import vn.giasu.assessment.exams.Parts.Part;
 import vn.giasu.assessment.questions.QuestionBank;
@@ -60,6 +62,7 @@ import vn.giasu.assessment.questions.QuestionType;
 import vn.giasu.assessment.topics.Topics;
 import vn.giasu.assessment.topics.Topics.Topic;
 import vn.giasu.common.events.Outbox;
+import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
 
 /**
@@ -107,6 +110,16 @@ class DraftController {
     record StimulusRequest(@NotNull UUID id, @NotNull UUID sectionId, Format format, @NotNull @Size(max = 20_000) String content) {}
     record LayoutRequest(@NotNull Integer revision, @NotNull @Size(min = 1, max = 20) List<@Valid @NotNull SectionRequest> sections,
                          @NotNull @Size(max = 50) List<@Valid @NotNull StimulusRequest> stimuli) {}
+    /** replaces: the file this page had before it was drawn again. */
+    record PageRequest(@NotNull UUID fileId, UUID replaces) {}
+    record PagesRequest(@NotNull Integer revision, @NotNull @Size(max = MAX_PAGES) List<@Valid @NotNull PageRequest> pages) {}
+    /** One part of the answer sheet. options: how many letters, 4 when left out. points: of each question. page: counted from 1. first: the number of its first question, else the one after the last. */
+    record RowRequest(@Size(max = 200) String title, @NotNull QuestionType type, @NotNull @Min(1) @Max(50) Integer count, @Min(1) @Max(10) Integer options,
+                      @NotNull @DecimalMin("0.01") @DecimalMax("100") @Digits(integer = 3, fraction = 2) BigDecimal points, @NotNull Integer page,
+                      @Min(1) @Max(Paper.MAX_NO) Integer first, UUID topicId) {}
+    record SheetRequest(@NotNull Integer revision, @NotNull @Size(min = 1, max = 10) List<@Valid @NotNull RowRequest> rows) {}
+    /** fileId: the picture of the question alone; empty takes it away. box: see QuestionBody.Paper. */
+    record RegionRequest(@NotNull Integer revision, UUID fileId, List<@NotNull Double> box) {}
     record PickRequest(@NotNull @Min(1) @Max(50) Integer count, @Size(max = 20) List<@NotNull UUID> topicIds) {}
     record VersionRequest(@Size(max = 200) String note) {}
     enum AnswerPolicy { AFTER_SUBMIT, WHEN_RELEASED }
@@ -134,6 +147,7 @@ class DraftController {
     record DraftPage(List<DraftSummary> items, int page, int size, long total) {}
     record Validation(boolean ready, List<Issue> issues, List<Part> parts) {}
 
+    private static final int MAX_PAGES = 30;
     private static final Set<String> RUNNING = Set.of("CONFIRMED");
     private static final Set<String> RUNNING_OR_ENDED = Set.of("CONFIRMED", "HOAN_TAT_NGHIA_VU", "KET_THUC_CO_HOAN_MOT_PHAN", "HET_KY_CON_NGHIA_VU");
     private static final DraftQuestion BLANK = new DraftQuestion(null, 0, QuestionType.MULTIPLE_CHOICE, null, null, null, 2, "", QuestionBody.plain(List.of("", "", "", ""), null), "",
@@ -166,13 +180,13 @@ class DraftController {
         if (r.fromDraftId() != null) {
             source = drafts.questions(drafts.get(r.fromDraftId(), tutor).id()).stream().map(DraftQuestion::id).toList();
             jdbc.sql("""
-                    INSERT INTO exam_drafts (id, tutor_id, plan_id, title, kind, subject_code, level_code, grade, instructions, duration_minutes, config, layout)
-                    SELECT ?, tutor_id, plan_id, left(title, 190) || ' (bản sao)', kind, subject_code, level_code, grade, instructions, duration_minutes, config, layout
+                    INSERT INTO exam_drafts (id, tutor_id, plan_id, title, kind, subject_code, level_code, grade, instructions, duration_minutes, config, layout, paper)
+                    SELECT ?, tutor_id, plan_id, left(title, 190) || ' (bản sao)', kind, subject_code, level_code, grade, instructions, duration_minutes, config, layout, paper
                     FROM exam_drafts WHERE id = ?""").params(id, r.fromDraftId()).update();
         } else if (r.fromExamId() != null) {
             int copied = jdbc.sql("""
-                    INSERT INTO exam_drafts (id, tutor_id, title, kind, subject_code, level_code, instructions, duration_minutes, layout)
-                    SELECT ?, tutor_id, left(title, 190) || ' (bản sao)', kind, subject_code, level_code, instructions, duration_minutes, layout
+                    INSERT INTO exam_drafts (id, tutor_id, title, kind, subject_code, level_code, instructions, duration_minutes, layout, paper)
+                    SELECT ?, tutor_id, left(title, 190) || ' (bản sao)', kind, subject_code, level_code, instructions, duration_minutes, layout, paper
                     FROM exams WHERE id = ? AND tutor_id = ?""").params(id, r.fromExamId(), tutor).update();
             if (copied == 0) throw new ApiException(HttpStatus.NOT_FOUND, "EXAM_NOT_FOUND", "Không tìm thấy bài kiểm tra");
             source = jdbc.sql("SELECT id FROM exam_questions WHERE exam_id = ? ORDER BY position").param(r.fromExamId()).query(UUID.class).list();
@@ -235,8 +249,9 @@ class DraftController {
         if (r.fromQuestionIds() != null) {
             drafts.copy(d, r.fromQuestionIds(), version, false);
         } else {
-            drafts.requireRoom(id, 1);
             QuestionRequest q = r.question() == null ? QuestionRequest.of(null, null) : r.question();
+            if (q.body() != null && q.body().paper() != null) drafts.requireSpace(id, 1); // a question of the sheet comes back after it was deleted
+            else drafts.requireRoom(id, 1);
             Stimulus text = d.layout().stimulus(r.stimulusId());
             if (r.stimulusId() != null && text == null || r.sectionId() != null && !d.layout().has(r.sectionId())) throw noSection();
             boolean unread = Boolean.FALSE.equals(q.reviewed());
@@ -395,6 +410,70 @@ class DraftController {
         return view(id, d.tutorId());
     }
 
+    /** The pages the exam is taken on, in order. Without any it is an exam of typed questions again. */
+    @PutMapping("/{id}/paper")
+    @Transactional
+    DraftView pages(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody PagesRequest r) {
+        Draft d = drafts.lock(id, caller(jwt), r.revision());
+        drafts.pages(d, r.pages().stream().map(PageRequest::fileId).toList(), r.pages().stream().filter(p -> p.replaces() != null)
+                .collect(Collectors.toMap(PageRequest::fileId, PageRequest::replaces, (a, b) -> b)));
+        return view(id, d.tutorId());
+    }
+
+    /** The tutor has looked at the pages as the learner gets them. */
+    @PostMapping("/{id}/paper/check")
+    @Transactional
+    DraftView checkPages(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody RestoreRequest r) {
+        Draft d = drafts.lock(id, caller(jwt), r.revision());
+        drafts.savePaper(id, new Paper(Drafts.requirePaper(d).pages(), AppTime.now()));
+        drafts.bump(id);
+        return view(id, d.tutorId());
+    }
+
+    /** Adds parts to the answer sheet, each a section with questions that are on the pages. */
+    @PostMapping("/{id}/answer-sheet")
+    @Transactional
+    DraftView sheet(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody SheetRequest r) {
+        Draft d = drafts.lock(id, caller(jwt), r.revision());
+        Paper paper = Drafts.requirePaper(d);
+        drafts.requireSpace(id, r.rows().stream().mapToInt(RowRequest::count).sum());
+        List<DraftQuestion> before = drafts.questions(id);
+        List<Section> sections = new ArrayList<>(before.isEmpty() ? List.of() : d.layout().sections());
+        int next = before.isEmpty() ? 1 : before.getLast().body().paper().no() + 1, version = drafts.bump(id);
+        List<DraftQuestion> added = new ArrayList<>();
+        for (RowRequest row : r.rows()) {
+            if (row.topicId() != null) topics.require(row.topicId(), d.subjectCode(), d.levelCode());
+            Section part = new Section(UUID.randomUUID(), row.title() == null ? "" : row.title().strip(), "", null, false);
+            sections.add(part);
+            if (row.first() != null) next = row.first();
+            for (int i = 0; i < row.count(); i++) {
+                List<String> letters = Collections.nCopies(row.options() == null ? 4 : row.options(), "");
+                QuestionBody body = new QuestionBody(Format.RICH, QuestionBody.plain(letters, null).options(), null, null, null, true, null, paper.place(new QuestionBody.Paper(null, row.page(), next++, null)));
+                added.add(new DraftQuestion(UUID.randomUUID(), 0, row.type(), row.points().doubleValue(), row.topicId(), null, 2, "", body.checked(row.type()), "", version, false, true,
+                        "MANUAL", "TUTOR", null, null, false, part.id(), null, false, null));
+            }
+        }
+        if (sections.size() > 20) throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_LAYOUT", "Đề có tối đa 20 phần");
+        drafts.saveLayout(id, before.isEmpty() ? new Layout(sections, List.of()) : new Layout(sections, d.layout().stimuli()));
+        added.forEach(q -> drafts.save(id, q, version));
+        return view(id, d.tutorId());
+    }
+
+    /** The question cut out of its page, so that it can be read without the page. */
+    @PutMapping("/{id}/questions/{questionId}/region")
+    @Transactional
+    QuestionView region(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @PathVariable UUID questionId, @Valid @RequestBody RegionRequest r) {
+        Draft d = drafts.lock(id, caller(jwt), r.revision());
+        Paper paper = Drafts.requirePaper(d);
+        DraftQuestion q = drafts.question(id, questionId);
+        QuestionBody.Paper at = q.body().paper();
+        int version = drafts.bump(id);
+        drafts.save(id, q.with(r.fileId() == null ? "" : "![Câu " + at.no() + "](file:" + r.fileId() + ")",
+                q.body().at(paper.place(new QuestionBody.Paper(null, at.page(), at.no(), r.fileId() == null ? null : r.box())))).byTutor(), version);
+        drafts.syncFiles(d);
+        return new QuestionView(drafts.question(id, questionId), version);
+    }
+
     /** Random questions, 30/50/20 easy/medium/hard, never one the draft already has. */
     @PostMapping("/{id}/pick-from-bank")
     @Transactional
@@ -461,6 +540,7 @@ class DraftController {
         if (!(d.kind().equals("FINAL") ? RUNNING_OR_ENDED : RUNNING).contains(plan.status())) {
             throw new ApiException(HttpStatus.CONFLICT, "PLAN_NOT_ACTIVE", "Chỉ giao bài cho kỳ học đã chốt; kỳ đã kết thúc chỉ nhận bài cuối kỳ");
         }
+        if (d.paper() != null && r.shuffleOptions()) throw Paper.fixed("Đề làm trên trang đề không đảo được, vì thứ tự câu và phương án đã in trên trang");
         List<DraftQuestion> questions = drafts.questions(id);
         List<Issue> errors = drafts.check(d, questions, r.shuffleOptions()).stream().filter(i -> i.level() == DraftRules.Level.ERROR).toList();
         if (!errors.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "DRAFT_INVALID", "Đề còn " + errors.size() + " lỗi, chưa giao được", errors);
@@ -474,10 +554,10 @@ class DraftController {
         Layout layout = d.layout().with(d.layout().stimuli().stream().filter(s -> texts.contains(s.id())).toList());
         int added = jdbc.sql("""
                 INSERT INTO exams (id, plan_id, tutor_id, learner_id, kind, subject_code, level_code, title, question_count, duration_minutes, instructions,
-                    shuffle_options, open_at, due_at, answer_policy, snapshot_at, chain_id, draft_version_id, client_request_id, client_request, layout)
+                    shuffle_options, open_at, due_at, answer_policy, snapshot_at, chain_id, draft_version_id, client_request_id, client_request, layout, paper)
                 SELECT :exam, :plan, tutor_id, :learner, kind, subject_code, level_code, title, (SELECT count(*) FROM draft_questions WHERE draft_id = :draft),
                     duration_minutes, instructions, :shuffle, cast(:open AS timestamptz), cast(:due AS timestamptz), :policy, app_now(), :chain, :version, :request,
-                    :content, cast(:layout AS jsonb)
+                    :content, cast(:layout AS jsonb), paper
                 FROM exam_drafts WHERE id = :draft ON CONFLICT (tutor_id, client_request_id) DO NOTHING""")
                 .param("exam", exam).param("plan", plan.id()).param("learner", plan.learnerId()).param("draft", id).param("shuffle", r.shuffleOptions())
                 .param("open", r.openAt()).param("due", r.dueAt()).param("policy", r.policy().name())
@@ -525,7 +605,7 @@ class DraftController {
         return new DraftQuestion(q.id(), q.position(), type, points, newTopic ? topic.id() : noTopic ? null : q.topicId(),
                 newTopic ? topic.name() : noTopic ? null : q.topic(),
                 r.difficulty() == null ? q.difficulty() : r.difficulty(), r.content() == null ? q.content() : r.content(),
-                body(q, r, type, clear),
+                placed(d, q, type, body(q, r, type, clear)),
                 r.explanation() == null ? q.explanation() : r.explanation(), q.version(), q.locked(), r.reviewed() == null ? q.reviewed() : r.reviewed(),
                 q.origin(), q.lastChangedBy(), q.sourceQuestionId(), q.aiTaskId(), q.editedByTutor(), q.sectionId(), q.stimulusId(),
                 r.pinned() == null ? q.pinned() : r.pinned(), left(q, r, type, clear));
@@ -551,6 +631,14 @@ class DraftController {
         if (!shortForm || q.essay()) return q.body();
         if (!q.classic()) throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_BODY", "Câu này không còn là câu bốn phương án. Tải lại trang rồi sửa");
         return q.body().with(r.options() == null ? q.options() : r.options(), r.correct() != null ? r.correct() : clear.contains(Clear.CORRECT) ? null : q.correct());
+    }
+
+    /** The place on the pages of the exam, or, of a question taken from one, where it was: that does not change any more. */
+    private static QuestionBody placed(Draft d, DraftQuestion was, QuestionType type, QuestionBody body) {
+        QuestionBody.Paper before = was.body().paper(), at = body.paper() == null ? before : body.paper();
+        if (d.paper() != null && at != null) at = d.paper().place(at);
+        else if (was.id() != null || at != null && at.fileId() == null) at = before;
+        return Objects.equals(at, body.paper()) ? body : body.at(at).checked(type);
     }
 
     private static DraftQuestion blank(QuestionType type) {

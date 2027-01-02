@@ -7,6 +7,7 @@ import { blankBody } from "./body";
 import { change, paired, patchOf, rebase, reopen, saved, sending, withEdit, without, type Edits, type QuestionFields } from "./edits";
 import { changeOf, completeOrder, EMPTY_HISTORY, fieldsOf, named, push, remap, takeRedo, takeUndo, type History, type Op, type Step } from "./history";
 import { placeOf, tidy, type Place } from "../questions/groups";
+import type { Box } from "../importing/pages";
 import type { AiDecision, Draft, DraftQuestion, DraftView, ExamLayout, ImportProblem, QuestionType } from "@/types/api";
 
 type State = {
@@ -17,6 +18,7 @@ type State = {
   history: History;
 };
 export type Saving = { kind: "saved"; at: number | null } | { kind: "saving" } | { kind: "offline" } | { kind: "refused"; message: string };
+export type SheetRow = { title: string; type: QuestionType; count: number; options?: number; points: number; page: number; first?: number; topicId?: string };
 type BulkAction = "DELETE" | "DUPLICATE" | "LOCK" | "UNLOCK" | "SET_DIFFICULTY" | "SET_TOPIC" | "SET_POINTS" | "MARK_READ";
 const SET = { difficulty: "SET_DIFFICULTY", topicId: "SET_TOPIC", maxPoints: "SET_POINTS", reviewed: "MARK_READ" } as const;
 
@@ -327,6 +329,30 @@ export function useDraft(id: string, accountId: string) {
     await api(`${base}/questions/${qid}`, { method: "PATCH", body: { version: now.current.view!.questions.find((q) => q.id === qid)?.version, resolved } });
     return api<DraftView>(base);
   }), [act, base]);
+  /** The exam on its pages. What could be undone before the pages changed names places that are gone. */
+  const paper = useMemo(() => {
+    const onPages = async (path: string, method: string, body: object) => {
+      await act((draft) => api(`${base}${path}`, { method, body: { revision: draft.revision, ...body } }));
+      update({ history: EMPTY_HISTORY });
+    };
+    return {
+      /** replaces: the file the page had before it was drawn again. */
+      pages: (pages: { fileId: string; replaces?: string }[]) => onPages("/paper", "PUT", { pages }),
+      check: () => onPages("/paper/check", "POST", {}),
+      rows: (row: SheetRow) => adding((draft) => api(`${base}/answer-sheet`, { method: "POST", body: { revision: draft.revision, rows: [row] } })),
+      /** One more question like this one, the last of its part. */
+      more: (q: DraftQuestion) => adding(() => api(`${base}/questions`, { method: "POST", body: {
+        question: { type: q.type, maxPoints: q.maxPoints, topicId: q.topicId, body: { ...q.body, correct: null, accepted: [], rubric: [], paper: { ...q.body.paper!, no: q.body.paper!.no + 1, box: null } } }, sectionId: q.sectionId } })),
+      /** fileId: the picture of the question alone; null takes it away. */
+      region: async (qid: string, fileId: string | null, box: Box | null) => {
+        await act(async (draft) => {
+          await api(`${base}/questions/${qid}/region`, { method: "PUT", body: { revision: draft.revision, fileId, box } });
+          return api<DraftView>(base);
+        });
+        update({ history: EMPTY_HISTORY });
+      },
+    };
+  }, [act, adding, base, update]);
   const settings = useCallback((fields: Partial<Draft>) =>
     act((draft) => api(base, { method: "PATCH", body: { revision: draft.revision, ...fields } })), [act, base]);
   const saveVersion = useCallback((note: string) => request(() => api(`${base}/versions`, { method: "POST", body: { note } }), true), [base, request]);
@@ -348,8 +374,8 @@ export function useDraft(id: string, accountId: string) {
     edits, conflicts, saving, loadError, busy,
     unsaved: Object.keys(edits).length > 0,
     canUndo: history.past.length > 0 && !busy, canRedo: history.future.length > 0 && !busy,
-    reload, request, edit, addBlank, suggest, copyFrom, pick, decide, duplicate, remove, move, layout, lock, setAll, undo, redo, resolve, settle, settings, saveVersion, restore, assign,
+    reload, request, edit, addBlank, suggest, copyFrom, pick, decide, duplicate, remove, move, layout, lock, setAll, undo, redo, resolve, settle, paper, settings, saveVersion, restore, assign,
   }), [view, edits, conflicts, saving, loadError, busy, history, reload, request, edit, addBlank, suggest, copyFrom, pick, decide, duplicate, remove, move, layout, lock, setAll,
-    undo, redo, resolve, settle, settings, saveVersion, restore, assign]);
+    undo, redo, resolve, settle, paper, settings, saveVersion, restore, assign]);
 }
 export type DraftStore = ReturnType<typeof useDraft>;

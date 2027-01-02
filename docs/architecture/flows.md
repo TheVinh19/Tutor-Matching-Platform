@@ -332,6 +332,10 @@ flowchart TD
     A[Gia sư tạo đề nháp cho kỳ đã chốt] --> B{Nguồn câu hỏi}
     B -->|tự soạn, ngân hàng, đề cũ| D[Đề nháp]
     B -->|nhờ AI| C[Tác vụ AI chạy nền]
+    B -->|tệp Word, PDF, ảnh| N[Tách câu, gia sư đối chiếu với bản gốc]
+    N --> D
+    B -->|làm trên trang đề| P[Vẽ lại trang, che đáp án, lập phiếu trả lời]
+    P --> D
     C -->|đề trống| D
     C -->|đề đã có câu: đề xuất| R{Gia sư duyệt từng đề xuất}
     R -->|nhận| D

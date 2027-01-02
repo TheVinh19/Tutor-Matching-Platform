@@ -104,6 +104,7 @@ Khảo thí là service con phục vụ dạy và học, làm đến mức 2 the
 - Sở hữu đề nháp của gia sư, việc nền giao cho AI và đề xuất của AI. AI chỉ thêm câu vào đề còn trống hoặc đề xuất thay đổi; gia sư chấp nhận thì đề mới đổi. Ai-service lỗi hoặc tắt thì soạn tay, giao bài và chấm bài vẫn chạy.
 - Sở hữu bài kiểm tra đầu kỳ, định kỳ, cuối kỳ do gia sư giao, lượt làm, điểm theo chủ đề và bảng điểm theo kỳ; nối lịch sử điểm khi gia hạn.
 - Câu hỏi có năm dạng, chữ có định dạng, bảng, biểu đồ và ảnh; đề chia thành phần thi và có ngữ liệu dùng chung. Bài tự luận do gia sư của bài chấm. Còn bài viết chưa chấm thì bài chưa có điểm và chưa được tính ở bảng điểm, so sánh, tín hiệu chăm sóc. AI không đọc bài viết.
+- Sở hữu đề nhập từ tệp và đề làm trên trang đề. Gia sư đọc tệp gốc ngay cạnh câu đã tách; học sinh không bao giờ nhận tệp gốc. Với đề làm trên trang, học sinh nhận ảnh vẽ lại trong trình duyệt của gia sư sau khi che đáp án, và chỉ giao được khi gia sư đã xem đúng bản đó.
 - Sở hữu báo cáo học tập: số liệu do assessment tính, AI viết nháp, gia sư sửa rồi công bố. Học sinh chỉ đọc bản đã công bố; CSKH không đọc báo cáo.
 - Sở hữu phiên tự luyện của học sinh và câu bị báo sai. Chỉ học sinh đó đọc được phiên; gia sư, CSKH và admin không thấy, admin chỉ nhận nội dung câu bị báo.
 - Đọc kỳ học và người tham gia từ booking qua API nội bộ để kiểm tra quyền giao bài/xem kết quả; không ghi database của booking.

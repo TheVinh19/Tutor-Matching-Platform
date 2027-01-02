@@ -26,6 +26,9 @@ export const divided = ({ sections }: ExamLayout) => sections.length > 1 || !!se
 /** "Phần 1", or "Phần 1: Trắc nghiệm". */
 export const sectionName = ({ title }: Pick<ExamSection, "title">, index: number) => `Phần ${index + 1}${title ? `: ${title}` : ""}`;
 
+/** What a question is called: on an exam taken on its pages by the number printed there. */
+export const numberOf = (position: number, paper?: { no: number } | null) => paper?.no ?? position;
+
 export type Place = { id: string } & Placed;
 export const placeOf = ({ id, sectionId, stimulusId }: Place): Place => ({ id, sectionId, stimulusId });
 

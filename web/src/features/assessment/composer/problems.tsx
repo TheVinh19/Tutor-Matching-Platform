@@ -1,6 +1,7 @@
 "use client";
 import { ChevronRight, CircleAlert, TriangleAlert } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { numberOf } from "@/features/assessment/questions/groups";
 import { whereOf, type Where } from "./where";
 import type { DraftIssue, DraftQuestion } from "@/types/api";
 
@@ -23,7 +24,7 @@ export function Problems({ issues, questions, onShow }: { issues: DraftIssue[]; 
         <h3 className={cn("flex items-center gap-1.5 font-medium", tone)}><Icon aria-hidden className="size-4" /> {title} ({some.length})</h3>
         <ul className="grid">
           {some.map((i, n) => {
-            const where = whereOf(i, questions), text = `${i.position ? `Câu ${i.position}: ` : ""}${i.message}`;
+            const where = whereOf(i, questions), text = `${i.position ? `Câu ${numberOf(i.position, questions.find((q) => q.id === i.questionId)?.body.paper)}: ` : ""}${i.message}`;
             return (
               <li key={n}>{where
                 ? <button type="button" className="flex min-h-9 w-full items-center gap-1 rounded-md px-2 py-1 text-left hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" onClick={() => onShow(where)}><span className="min-w-0 flex-1 wrap-anywhere">{text}</span><ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" /></button>

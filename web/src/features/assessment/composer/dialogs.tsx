@@ -12,6 +12,7 @@ import { useLoad } from "@/hooks/use-load";
 import { fmtDate, fmtDateTime } from "@/lib/api";
 import { appNow, fromInputTime, toInputTime } from "@/lib/app-time";
 import { PartsTable } from "@/features/assessment/questions/sections";
+import { numberOf } from "@/features/assessment/questions/groups";
 import { whereOf, type Where } from "./where";
 import type { DraftStore } from "./use-draft";
 import { learnerTag } from "@/features/booking/courses";
@@ -223,9 +224,11 @@ function AssignForm({ draft, onClose, issues, questions, parts, checking, unchec
         </NativeSelect>
       </Field>
       <label className="flex min-h-9 items-center gap-2">
-        <input type="checkbox" className="size-4" checked={shuffle} onChange={(e) => onShuffle(e.target.checked)} />
+        <input type="checkbox" className="size-4" checked={shuffle} disabled={!!draft.paper} onChange={(e) => onShuffle(e.target.checked)} />
         Đảo thứ tự phương án của mỗi câu
       </label>
+      {draft.paper && <p className="text-muted-foreground">Không đảo được, vì thứ tự câu và phương án đã in trên trang đề.</p>}
+      {known && issues.filter((i) => i.code === "REGION_MISSING").map((i) => <p key={i.code} className="rounded-lg bg-warning-soft px-3 py-2">{i.message}.</p>)}
       {unchecked ? <ErrorBox error={unchecked} onRetry={() => void onCheck()} /> : checking && <p role="status" className="text-muted-foreground">Đang kiểm tra lại đề…</p>}
       {known && parts.some((p) => p.groups.length > 0) && <PartsTable parts={parts} />}
       {known && errors.length > 0 && (
@@ -236,7 +239,7 @@ function AssignForm({ draft, onClose, issues, questions, parts, checking, unchec
               <li key={n} className="flex items-start gap-1.5">
                 <TriangleAlert className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden />
                 {where
-                  ? <button type="button" className="text-left text-primary underline-offset-4 hover:underline" onClick={() => onShow(where)}>{i.position && `Câu ${i.position}: `}{i.message}</button>
+                  ? <button type="button" className="text-left text-primary underline-offset-4 hover:underline" onClick={() => onShow(where)}>{i.position && `Câu ${numberOf(i.position, questions.find((q) => q.id === i.questionId)?.body.paper)}: `}{i.message}</button>
                   : <span>{i.message}</span>}
               </li>
             ); })}

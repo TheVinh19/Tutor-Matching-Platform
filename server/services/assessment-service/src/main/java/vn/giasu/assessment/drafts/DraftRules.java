@@ -14,6 +14,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import vn.giasu.assessment.exams.Layout;
 import vn.giasu.assessment.exams.Layout.Stimulus;
+import vn.giasu.assessment.exams.Paper;
 import vn.giasu.assessment.exams.Points;
 import vn.giasu.assessment.exams.Scoring;
 import vn.giasu.assessment.imports.Parsed;
@@ -51,17 +52,18 @@ public final class DraftRules {
     private DraftRules() {}
 
     /** shuffle: the options will be shown in another order, so text that points at a letter becomes an error. */
-    static List<Issue> check(List<DraftQuestion> questions, Layout layout, boolean shuffle) { return check(questions, layout, shuffle, Set.of()); }
+    static List<Issue> check(List<DraftQuestion> questions, Layout layout, boolean shuffle) { return check(questions, layout, shuffle, Set.of(), null); }
 
-    /** broken: files whose content is gone. */
-    static List<Issue> check(List<DraftQuestion> questions, Layout layout, boolean shuffle, Set<UUID> broken) {
+    /** broken: files whose content is gone. paper: the pages the questions are on, if they are not typed. */
+    static List<Issue> check(List<DraftQuestion> questions, Layout layout, boolean shuffle, Set<UUID> broken, Paper paper) {
         List<Issue> issues = new ArrayList<>();
+        if (paper != null) paper(issues, questions, paper, broken);
         if (questions.isEmpty()) issues.add(new Issue(null, null, Level.ERROR, "EMPTY_DRAFT", "Đề chưa có câu nào"));
         if (questions.size() > MAX_QUESTIONS) {
             issues.add(new Issue(null, null, Level.ERROR, "TOO_MANY_QUESTIONS", "Đề có " + questions.size() + " câu, tối đa " + MAX_QUESTIONS));
         }
         for (int i = 0; i < questions.size(); i++) {
-            issues.addAll(check(questions.get(i), shuffle));
+            issues.addAll(check(questions.get(i), shuffle, paper != null));
             pictures(issues, questions.get(i), broken);
             repeated(issues, questions.get(i), questions.subList(0, i));
         }
@@ -71,10 +73,19 @@ public final class DraftRules {
     }
 
     /** What is wrong with a question by itself. */
-    static List<Issue> check(DraftQuestion q, boolean shuffle) {
+    static List<Issue> check(DraftQuestion q, boolean shuffle) { return check(q, shuffle, false); }
+
+    private static void paper(List<Issue> issues, List<DraftQuestion> questions, Paper paper, Set<UUID> broken) {
+        if (paper.checkedAt() == null) issues.add(new Issue(null, null, Level.ERROR, "PAPER_NOT_CHECKED", "Bạn chưa xem và xác nhận bản học sinh nhận"));
+        if (paper.files().stream().anyMatch(broken::contains)) issues.add(new Issue(null, null, Level.ERROR, "IMAGE_BROKEN", "Có trang đề đã mất nội dung, hãy thay trang đó"));
+        long open = questions.stream().filter(q -> q.content().isBlank()).count();
+        if (open > 0) issues.add(new Issue(null, null, Level.WARNING, "REGION_MISSING", open + " câu chưa khoanh vùng, học sinh sẽ không luyện lại riêng được"));
+    }
+
+    private static List<Issue> check(DraftQuestion q, boolean shuffle, boolean onPaper) {
         List<Issue> issues = new ArrayList<>();
         if (q.essay() && q.maxPoints() == null) add(issues, q, Level.ERROR, "POINTS_MISSING", "Chưa đặt điểm tối đa cho bài viết");
-        if (q.content().isBlank()) add(issues, q, Level.ERROR, "CONTENT_MISSING", "Chưa có nội dung câu hỏi");
+        if (q.content().isBlank() && !onPaper) add(issues, q, Level.ERROR, "CONTENT_MISSING", "Chưa có nội dung câu hỏi");
         if (q.topicId() == null) add(issues, q, Level.ERROR, "TOPIC_MISSING", "Chưa chọn chủ đề");
         options(issues, q);
         answer(issues, q);
@@ -181,7 +192,7 @@ public final class DraftRules {
             if (first != null && same == null) same = "Phương án " + letter(first) + " và " + letter(o) + " giống nhau";
         }
         if (q.type().lettered() && q.type() != QuestionType.TRUE_FALSE && q.options().size() < 2) add(issues, q, Level.ERROR, "OPTION_MISSING", "Cần ít nhất hai phương án");
-        if (!missing.isEmpty()) add(issues, q, Level.ERROR, "OPTION_MISSING", "Phương án " + String.join(", ", missing) + " đang trống");
+        if (!missing.isEmpty() && q.body().paper() == null) add(issues, q, Level.ERROR, "OPTION_MISSING", "Phương án " + String.join(", ", missing) + " đang trống");
         if (same != null) add(issues, q, Level.ERROR, "OPTIONS_SAME", same);
     }
 

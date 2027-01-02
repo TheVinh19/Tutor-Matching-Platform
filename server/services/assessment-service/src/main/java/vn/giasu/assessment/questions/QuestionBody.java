@@ -34,7 +34,8 @@ public record QuestionBody(Format format, List<Option> options, String correct, 
         public enum Kind { NUMBER, TEXT }
     }
     public record Criterion(String id, String name, double points) {}
-    public record Paper(UUID fileId, int page, int no) {}
+    /** page counts from 1, no is the number printed there. box: where on the page the question stands, as x, y, width and height from 0 to 1. */
+    public record Paper(UUID fileId, int page, int no, List<Double> box) {}
 
     public static final String LETTERS = "ABCD";
     private static final int MAX_OPTIONS = 10, MAX_TEXT = 4000;
@@ -90,7 +91,8 @@ public record QuestionBody(Format format, List<Option> options, String correct, 
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_BODY", "Nội dung câu hỏi không hợp lệ");
         }
         return new QuestionBody(format, lettered ? options : null, AnswerCode.checked(type, correct, ids()), sure ? rule : null,
-                type == QuestionType.SHORT_ANSWER ? accepted : null, lettered && fixedOrder, type.essay() ? rubric : null, paper);
+                type == QuestionType.SHORT_ANSWER ? accepted : null, lettered && (fixedOrder || paper != null), // the letters are in the picture
+                 type.essay() ? rubric : null, paper);
     }
 
     /** One right option among A to D in plain text: all that homework and AI can work with. */
@@ -107,6 +109,8 @@ public record QuestionBody(Format format, List<Option> options, String correct, 
     public List<String> texts() { return options.stream().map(Option::text).toList(); }
 
     public String text(char id) { return options.stream().filter(o -> o.id().charAt(0) == id).findFirst().map(Option::text).orElse(""); }
+
+    public QuestionBody at(Paper place) { return new QuestionBody(format, options, correct, rule, accepted, fixedOrder, rubric, place); }
 
     /** The same question with these texts and this right option. */
     public QuestionBody with(List<String> texts, String right) {

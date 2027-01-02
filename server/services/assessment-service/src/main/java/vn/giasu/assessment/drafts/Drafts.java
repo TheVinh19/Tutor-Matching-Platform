@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -26,6 +27,7 @@ import tools.jackson.databind.node.ObjectNode;
 import vn.giasu.assessment.exams.Layout;
 import vn.giasu.assessment.exams.Layout.Place;
 import vn.giasu.assessment.exams.Layout.Stimulus;
+import vn.giasu.assessment.exams.Paper;
 import vn.giasu.assessment.files.Blobs.Use;
 import vn.giasu.assessment.files.ContentFiles;
 import vn.giasu.assessment.questions.QuestionBody;
@@ -33,6 +35,7 @@ import vn.giasu.assessment.questions.QuestionBody.Format;
 import vn.giasu.assessment.questions.QuestionType;
 import vn.giasu.assessment.questions.RichText;
 import vn.giasu.common.web.ApiException;
+import vn.giasu.common.web.PrivateFile;
 
 /**
  * Storage of drafts and their versions. Every change first locks the draft row, then its questions, so an assignment never copies a
@@ -41,10 +44,10 @@ import vn.giasu.common.web.ApiException;
 @Component
 public class Drafts {
     public record Draft(UUID id, UUID tutorId, UUID planId, String title, String kind, String subjectCode, String levelCode, Integer grade,
-                        String instructions, int durationMinutes, DraftConfig config, Layout layout, int revision, String status, OffsetDateTime createdAt,
+                        String instructions, int durationMinutes, DraftConfig config, Layout layout, Paper paper, int revision, String status, OffsetDateTime createdAt,
                         OffsetDateTime updatedAt) {}
     public record Version(int no, String reason, String note, int questionCount, OffsetDateTime createdAt) {}
-    record Snapshot(String title, String kind, Integer grade, String instructions, int durationMinutes, DraftConfig config, Layout layout, List<DraftQuestion> questions) {}
+    record Snapshot(String title, String kind, Integer grade, String instructions, int durationMinutes, DraftConfig config, Layout layout, Paper paper, List<DraftQuestion> questions) {}
     private record Passage(UUID id, String content, Format format) {}
 
     static final int KEPT_VERSIONS = 30;
@@ -129,20 +132,77 @@ public class Drafts {
     public void syncFiles(Draft d) {
         files.sync(Use.EXAM_DRAFT, d.id(), d.tutorId(), jdbc.sql("""
                 SELECT content || body || explanation FROM draft_questions WHERE draft_id = :draft
+                UNION ALL SELECT '(file:' || (p ->> 'fileId') || ')' FROM exam_drafts, jsonb_array_elements(paper -> 'pages') p WHERE id = :draft
+                UNION ALL SELECT '(file:' || (p ->> 'fileId') || ')' FROM draft_versions, jsonb_path_query(snapshot, '$.paper.pages[*]') p WHERE draft_id = :draft
                 UNION ALL SELECT layout::text FROM exam_drafts WHERE id = :draft AND layout IS NOT NULL
                 UNION ALL SELECT snapshot::text FROM draft_versions WHERE draft_id = :draft AND strpos(snapshot::text, '(file:') > 0""").param("draft", d.id()).query(String.class).list());
     }
 
     /** The pictures are copied with the exam: those of the explanations apart, because they open later. */
     void examFiles(UUID exam, UUID tutor) {
-        List<String> shown = jdbc.sql("SELECT content || body || passage FROM exam_questions WHERE exam_id = ?").param(exam).query(String.class).list();
+        List<String> shown = jdbc.sql("""
+                SELECT '(file:' || (p ->> 'fileId') || ')' FROM exams, jsonb_array_elements(paper -> 'pages') p WHERE id = :exam
+                UNION ALL SELECT content || body || passage FROM exam_questions WHERE exam_id = :exam""").param("exam", exam).query(String.class).list();
         files.sync(Use.EXAM, exam, tutor, shown);
         Set<UUID> there = shown.stream().flatMap(t -> RichText.files(t).stream()).collect(Collectors.toSet());
         files.sync(Use.EXAM_SOLUTION, exam, tutor, jdbc.sql("SELECT explanation FROM exam_questions WHERE exam_id = ?").param(exam).query(String.class).list().stream()
                 .flatMap(t -> RichText.files(t).stream()).filter(f -> !there.contains(f)).map(f -> "(file:" + f + ")").toList());
     }
 
-    List<DraftRules.Issue> check(Draft d, List<DraftQuestion> questions, boolean shuffle) { return DraftRules.check(questions, d.layout(), shuffle, files.broken(Use.EXAM_DRAFT, d.id())); }
+    List<DraftRules.Issue> check(Draft d, List<DraftQuestion> questions, boolean shuffle) {
+        List<DraftRules.Issue> issues = DraftRules.check(questions, d.layout(), shuffle, files.broken(Use.EXAM_DRAFT, d.id()), d.paper());
+        jdbc.sql("""
+                SELECT DISTINCT f.name FROM exam_imports i JOIN file_uses u ON u.kind = 'IMPORT' AND u.ref_id = i.id JOIN files f ON f.id = u.file_id
+                WHERE i.draft_id = ? AND EXISTS (SELECT 1 FROM files x JOIN file_uses v ON v.file_id = x.id AND v.kind = 'VERSION' JOIN material_shares s ON s.version_id = v.ref_id
+                                                 WHERE x.owner_id = f.owner_id AND x.sha256 = f.sha256 AND s.revoked_at IS NULL)""").param(d.id()).query(String.class).list()
+                .forEach(name -> issues.add(new DraftRules.Issue(null, null, DraftRules.Level.WARNING, "SOURCE_SHARED", "Tệp đề gốc \"" + name + "\" đang được chia sẻ trong học liệu, học sinh có thể thấy đáp án")));
+        return issues;
+    }
+
+    // ---- exams on pages ----
+
+    void savePaper(UUID draft, Paper paper) { jdbc.sql("UPDATE exam_drafts SET paper = ?::jsonb WHERE id = ?").params(paper == null ? null : paper.json(), draft).update(); }
+
+    /**
+     * New pages. replaces: for a page drawn again, the file it had before. Questions stay on their page wherever it goes. One whose page was drawn again
+     * loses its own picture, because that may still show what is hidden on the page now; the place is kept, so the browser can cut it out again.
+     */
+    void pages(Draft d, List<UUID> files, Map<UUID, UUID> replaces) {
+        List<DraftQuestion> questions = questions(d.id());
+        if (questions.stream().anyMatch(q -> q.body().paper() == null) || jdbc.sql("SELECT EXISTS (SELECT 1 FROM exam_imports WHERE draft_id = ?)").param(d.id()).query(Boolean.class).single()) {
+            throw new ApiException(HttpStatus.CONFLICT, "PAPER_NEEDS_EMPTY", "Chỉ đề mới, chưa có câu soạn sẵn, mới làm trên trang đề được. Tạo đề mới rồi thêm trang");
+        }
+        Set<UUID> wanted = new HashSet<>(files);
+        if (wanted.size() < files.size()) throw new ApiException(HttpStatus.BAD_REQUEST, "FILE_TWICE", "Một trang bị chọn hai lần");
+        Set<UUID> before = d.paper() == null ? Set.of() : Set.copyOf(d.paper().files());
+        List<UUID> added = files.stream().filter(f -> !before.contains(f)).toList();
+        if (!added.isEmpty()) {
+            List<String> kinds = jdbc.sql("SELECT mime FROM files WHERE id IN (:ids) AND owner_id = :tutor AND purged_at IS NULL").param("ids", added).param("tutor", d.tutorId()).query(String.class).list();
+            if (kinds.size() < added.size()) throw PrivateFile.notFound();
+            if (!Set.of("image/jpeg", "image/png").containsAll(kinds)) throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PAGE", "Trang đề phải là ảnh JPEG hoặc PNG");
+        }
+        Map<UUID, UUID> drawnAgain = new HashMap<>();
+        replaces.forEach((file, old) -> drawnAgain.put(old, file));
+        Paper next = files.isEmpty() ? null : new Paper(files.stream().map(Paper.Page::new).toList(), d.paper() != null && d.paper().files().equals(files) ? d.paper().checkedAt() : null);
+        int version = bump(d.id());
+        for (DraftQuestion q : questions) {
+            QuestionBody.Paper at = q.body().paper();
+            boolean again = !wanted.contains(at.fileId());
+            UUID file = again ? drawnAgain.get(at.fileId()) : at.fileId();
+            if (next == null || next.page(file) == 0) {
+                throw new ApiException(HttpStatus.CONFLICT, "PAGE_IN_USE", "Trang " + at.page() + " còn câu " + at.no() + ". Chuyển câu sang trang khác hoặc xóa câu trước");
+            }
+            DraftQuestion moved = q.with(again ? "" : q.content(), q.body().at(new QuestionBody.Paper(file, next.page(file), at.no(), at.box())));
+            if (!moved.sameText(q)) save(d.id(), moved, version);
+        }
+        savePaper(d.id(), next);
+        syncFiles(d);
+    }
+
+    static Paper requirePaper(Draft d) {
+        if (d.paper() == null) throw new ApiException(HttpStatus.CONFLICT, "NO_PAPER", "Đề này chưa có trang đề");
+        return d.paper();
+    }
 
     /** Adds the question at the end, in the last section unless it names one, or replaces the one with the same id. */
     public void save(UUID draft, DraftQuestion q, int version) {
@@ -175,7 +235,13 @@ public class Drafts {
     void copy(Draft d, List<UUID> ids, int version, boolean whole) {
         List<UUID> wanted = List.copyOf(new LinkedHashSet<>(ids));
         if (wanted.isEmpty()) return;
-        requireRoom(d.id(), wanted.size());
+        if (!whole) {
+            requireRoom(d.id(), wanted.size());
+            if (jdbc.sql("SELECT EXISTS (SELECT 1 FROM (" + USABLE + ") s WHERE id IN (:ids) AND jsonb_typeof(body -> 'paper') = 'object' AND btrim(content) = '')").param("tutor", d.tutorId())
+                    .param("subject", d.subjectCode()).param("level", d.levelCode()).param("ids", wanted).query(Boolean.class).single()) {
+                throw new ApiException(HttpStatus.CONFLICT, "REGION_MISSING", "Câu trên trang đề phải được khoanh vùng mới dùng riêng được");
+            }
+        }
         UUID[] stimuli = whole ? new UUID[wanted.size()] : passages(d, wanted);
         int copied = jdbc.sql("""
                 INSERT INTO draft_questions (id, draft_id, position, type, max_points, topic_id, difficulty, content, body, explanation, version, reviewed, origin, last_changed_by, edited_by_tutor, source_question_id,
@@ -240,7 +306,15 @@ public class Drafts {
         }
     }
 
+    /** For questions that are not on the pages of an exam, which has no room for any. */
     public void requireRoom(UUID draft, int more) {
+        if (more > 0 && jdbc.sql("SELECT paper IS NOT NULL FROM exam_drafts WHERE id = ?").param(draft).query(Boolean.class).single()) {
+            throw Paper.fixed("Đề làm trên trang đề chỉ có các câu in trên trang. Thêm câu ở phiếu trả lời");
+        }
+        requireSpace(draft, more);
+    }
+
+    void requireSpace(UUID draft, int more) {
         int now = jdbc.sql("SELECT count(*) FROM draft_questions WHERE draft_id = ?").param(draft).query(Integer.class).single();
         if (now + more > DraftRules.MAX_QUESTIONS) {
             throw new ApiException(HttpStatus.CONFLICT, "DRAFT_FULL", "Đề có tối đa " + DraftRules.MAX_QUESTIONS + " câu, hiện có " + now);
@@ -271,7 +345,7 @@ public class Drafts {
     /** Saves the draft as it is now and drops the oldest versions; one an exam was assigned from is always kept. */
     public UUID saveVersion(Draft d, String reason, String note) {
         UUID id = UUID.randomUUID();
-        String snapshot = json.writeValueAsString(new Snapshot(d.title(), d.kind(), d.grade(), d.instructions(), d.durationMinutes(), d.config(), layout(d.id()), questions(d.id())));
+        String snapshot = json.writeValueAsString(new Snapshot(d.title(), d.kind(), d.grade(), d.instructions(), d.durationMinutes(), d.config(), layout(d.id()), d.paper(), questions(d.id())));
         jdbc.sql("""
                 INSERT INTO draft_versions (id, draft_id, no, reason, note, snapshot)
                 VALUES (:id, :draft, (SELECT coalesce(max(no), 0) + 1 FROM draft_versions WHERE draft_id = :draft), :reason, :note, :snapshot::jsonb)""")
@@ -305,6 +379,8 @@ public class Drafts {
         delete(d.id(), now.keySet().stream().filter(id -> !ids.contains(id)).toList());
         int version = bump(d.id());
         saveLayout(d.id(), s.layout() == null ? Layout.DEFAULT : s.layout());
+        boolean samePages = s.paper() != null && d.paper() != null && s.paper().files().equals(d.paper().files());
+        savePaper(d.id(), samePages ? d.paper() : s.paper() == null ? null : new Paper(s.paper().pages(), null));
         for (DraftQuestion old : s.questions()) {
             UUID topic = merged.getOrDefault(old.topicId(), old.topicId());
             DraftQuestion present = now.get(old.id());
@@ -329,7 +405,7 @@ public class Drafts {
     private Draft draft(ResultSet rs) throws SQLException {
         return new Draft(rs.getObject("id", UUID.class), rs.getObject("tutor_id", UUID.class), rs.getObject("plan_id", UUID.class), rs.getString("title"),
                 rs.getString("kind"), rs.getString("subject_code"), rs.getString("level_code"), rs.getObject("grade", Integer.class),
-                rs.getString("instructions"), rs.getInt("duration_minutes"), json.readValue(rs.getString("config"), DraftConfig.class), Layout.of(rs.getString("layout")),
+                rs.getString("instructions"), rs.getInt("duration_minutes"), json.readValue(rs.getString("config"), DraftConfig.class), Layout.of(rs.getString("layout")), Paper.of(rs.getString("paper")),
                 rs.getInt("revision"), rs.getString("status"), rs.getObject("created_at", OffsetDateTime.class), rs.getObject("updated_at", OffsetDateTime.class));
     }
 

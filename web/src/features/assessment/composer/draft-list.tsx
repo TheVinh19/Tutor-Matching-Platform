@@ -1,7 +1,6 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { Archive, ArchiveRestore, Copy, FileUp, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -11,23 +10,10 @@ import { EXAM_KIND, STARTED_PLAN } from "@/config/labels";
 import { useCatalog } from "@/features/tutors/catalog";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtDate, fmtDateTime } from "@/lib/api";
+import { useCreateDraft } from "./use-create-draft";
 import { ImportDialog } from "@/features/assessment/importing/import-form";
 import { learnerTag } from "@/features/booking/courses";
-import type { DraftStatus, DraftSummary, DraftView, ExamKind, Page, PlanCard } from "@/types/api";
-
-/** Creates a draft and opens it. */
-export function useCreateDraft() {
-  const router = useRouter();
-  const act = useAction();
-  return {
-    ...act,
-    create: (body: { planId?: string; subjectCode?: string; levelCode?: string; title?: string; kind?: ExamKind; fromDraftId?: string; fromExamId?: string }) =>
-      act.run(async () => {
-        const { draft } = await api<DraftView>("/v1/assessments/drafts", { method: "POST", body });
-        router.push(`/tutor/exams/drafts/${draft.id}`);
-      }),
-  };
-}
+import type { DraftStatus, DraftSummary, ExamKind, Page, PlanCard } from "@/types/api";
 
 /** Tab "Đề của tôi" of /tutor/exams. */
 export function DraftList() {

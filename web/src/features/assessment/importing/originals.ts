@@ -16,7 +16,15 @@ const WHOLE: Place = [0, 0, 1, 1];
 /** The files an exam is read from, opened once. Every page comes out turned and cropped as the tutor wants it. */
 export class Originals {
   private readonly opened = new Map<string, Promise<Kind>>();
+  private readonly local = new Map<string, File>();
   private gone = false;
+
+  /** A file of this device, which is not sent anywhere. Returns the id it has here. */
+  add(file: File): string {
+    const id = `local-${crypto.randomUUID()}`;
+    this.local.set(id, file);
+    return id;
+  }
 
   private open(id: string): Promise<Kind> {
     let file = this.opened.get(id);
@@ -29,9 +37,7 @@ export class Originals {
   }
 
   private async load(id: string): Promise<Kind> {
-    const response = await fetch(fileSrc(id));
-    if (!response.ok) throw new Error(((await response.json().catch(() => null)) as { message?: string } | null)?.message ?? "Không mở được tệp");
-    const data = await response.blob();
+    const data = this.local.get(id) ?? (await sent(id));
     if (data.type !== "application/pdf") return { picture: data };
     try {
       const pdf = await (await pdfjs()).getDocument({ data: await data.arrayBuffer() }).promise;
@@ -107,6 +113,12 @@ export class Originals {
     const figures = picturesIn(ops as { fnArray: number[]; argsArray: unknown[] }, OPS, shown.transform as number[]).filter((p) => inside(p) && p[2] * p[3] < width * height * 0.6 && p[2] > width * 0.03 && p[3] > height * 0.015);
     return { words, figures, width, height };
   }
+}
+
+async function sent(id: string): Promise<Blob> {
+  const response = await fetch(fileSrc(id));
+  if (!response.ok) throw new Error(((await response.json().catch(() => null)) as { message?: string } | null)?.message ?? "Không mở được tệp");
+  return response.blob();
 }
 
 const view = (page: PDFPageProxy, { turns }: At, scale: number, offsetX = 0, offsetY = 0) => page.getViewport({ scale, rotation: (page.rotate + turns * 90) % 360, offsetX, offsetY });

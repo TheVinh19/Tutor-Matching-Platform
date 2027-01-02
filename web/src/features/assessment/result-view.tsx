@@ -1,5 +1,6 @@
 "use client";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { RichText } from "@/components/rich-text";
 import { Explain } from "@/features/assessment/explain";
@@ -9,8 +10,10 @@ import { fmtDateTime, fmtScore } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { EssayGrade } from "./essay-grade";
 import { QuestionView } from "./questions/question-view";
+import { numberOf } from "./questions/groups";
 import { Sections } from "./questions/sections";
-import type { ExamResult, ResultItem } from "@/types/api";
+import { PaperSplit, usePaper } from "./paper-view";
+import type { ExamResult, PaperPlace, ResultItem } from "@/types/api";
 
 /**
  * Graded attempt (P16): score, the tutor's comment, then, unless the tutor keeps the answers closed, per-topic scores and every question with the
@@ -21,8 +24,10 @@ export function ResultView({ result: r, tutor, onGraded, children }: { result: E
   const essays = r.exam.questionCount > a.total;
   const byPoints = r.items.some((i) => i.type !== "MULTIPLE_CHOICE"); // right or wrong does not tell it all
   const waiting = r.items.filter((i) => i.type === "ESSAY" && i.points === null).length;
+  const paper = usePaper(), { open } = paper;
+  const questions = <Sections layout={r} items={r.items} render={(item) => <Item key={item.position} item={item} tutor={tutor} examId={r.exam.id} onGraded={onGraded} onPage={open} />} />;
   return (
-    <div className="grid gap-4">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
       <Card>
         <CardHeader><CardTitle>{EXAM_KIND[r.exam.kind]} · {r.exam.title}</CardTitle></CardHeader>
         <CardContent className="grid gap-3 text-sm">
@@ -67,25 +72,26 @@ export function ResultView({ result: r, tutor, onGraded, children }: { result: E
         </p>
       )}
       {r.answersVisible && !r.explanationsVisible && <p className="text-sm text-muted-foreground">Gia sư chưa mở lời giải của bài này.</p>}
-      <Sections layout={r} items={r.items} render={(item) => <Item key={item.position} item={item} tutor={tutor} examId={r.exam.id} onGraded={onGraded} />} />
+      {r.pages.length > 0 ? <PaperSplit pages={r.pages} paper={paper}>{questions}</PaperSplit> : questions}
     </div>
   );
 }
 
-function Item({ item, tutor, examId, onGraded }: { item: ResultItem; tutor?: boolean; examId: string; onGraded?: (r: ExamResult) => void }) {
-  const essay = item.type === "ESSAY";
+function Item({ item, tutor, examId, onGraded, onPage }: { onPage: (at: PaperPlace) => void; item: ResultItem; tutor?: boolean; examId: string; onGraded?: (r: ExamResult) => void }) {
+  const essay = item.type === "ESSAY", { paper } = item, no = numberOf(item.position, paper);
   const [outcome, tone] = OUTCOME[item.outcome];
   const classic = item.type === "MULTIPLE_CHOICE" && item.format === "PLAIN" && item.options.length === 4 && !item.stimulusId; // all AI explains
   return (
     <li className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-lg border bg-white p-3 text-sm">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <span className="font-medium">Câu {item.position}{item.type !== "MULTIPLE_CHOICE" && ` · ${QUESTION_TYPE[item.type]}`}</span>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="font-medium">Câu {no}{item.type !== "MULTIPLE_CHOICE" && ` · ${QUESTION_TYPE[item.type]}`}</span>
         <span className="flex flex-wrap items-center gap-2">
+          {paper && <Button size="sm" variant="ghost" className="text-primary" aria-label={`Xem câu ${no} ở trang ${paper.page}`} onClick={() => onPage(paper)}>Trang {paper.page}</Button>}
           {item.points !== null && <span className="text-muted-foreground tabular-nums">{fmtScore(item.points)}/{fmtScore(item.maxPoints)} điểm</span>}
           {(!essay || item.points === null || item.outcome === "BLANK") && <Badge variant={tone}>{outcome}</Badge>}
         </span>
       </div>
-      <QuestionView question={item} label={`câu ${item.position}`} answer={item.chosen} solution={{ correct: item.correctOption, accepted: item.accepted }} by={tutor ? "Học sinh trả lời" : "Bạn trả lời"} />
+      <QuestionView question={item} label={`câu ${no}`} answer={item.chosen} solution={{ correct: item.correctOption, accepted: item.accepted }} by={tutor ? "Học sinh trả lời" : "Bạn trả lời"} />
       {item.text !== null && (
         <div className="grid gap-1 rounded-md border px-3 py-2">
           <span className="text-xs text-muted-foreground">{tutor ? "Bài làm của học sinh" : "Bài làm của bạn"}</span>

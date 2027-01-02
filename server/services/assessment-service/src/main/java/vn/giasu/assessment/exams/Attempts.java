@@ -23,6 +23,7 @@ import vn.giasu.assessment.exams.Exams.AttemptSummary;
 import vn.giasu.assessment.exams.Exams.Exam;
 import vn.giasu.assessment.exams.Exams.Marked;
 import vn.giasu.assessment.exams.Exams.Row;
+import vn.giasu.assessment.exams.Exams.Spot;
 import vn.giasu.assessment.exams.ItemResult.Outcome;
 import vn.giasu.assessment.exams.Layout.Section;
 import vn.giasu.assessment.exams.Layout.Stimulus;
@@ -56,11 +57,11 @@ class Attempts {
     /** Another device changed this answer: what the server has now. */
     record Conflict(int position, String choice, String text, int version, String answerId) {}
     record SaveResult(List<Saved> saved, List<Conflict> conflicts) {}
-    /** numeric: a number is asked for. filesVersion: see {@link AnswerFiles}. */
+    /** numeric: a number is asked for. filesVersion: see {@link AnswerFiles}. paper: where it stands on the pages of the exam, if it has any. */
     record ItemView(int position, UUID sectionId, UUID stimulusId, String topic, QuestionType type, Format format, double maxPoints, Rule rule, boolean numeric, String content, List<String> options,
-                    String chosen, String text, int version, String answerId, List<UsedFile> files, int filesVersion) {}
+                    String chosen, String text, int version, String answerId, List<UsedFile> files, int filesVersion, Spot paper) {}
     /** now: business time of the server, because the clock of the learner's device may be wrong. */
-    record AttemptView(UUID attemptId, UUID examId, OffsetDateTime deadlineAt, OffsetDateTime now, List<Section> sections, List<Stimulus> stimuli, List<ItemView> items) {}
+    record AttemptView(UUID attemptId, UUID examId, OffsetDateTime deadlineAt, OffsetDateTime now, List<Section> sections, List<Stimulus> stimuli, List<UUID> pages, List<ItemView> items) {}
     private record Asked(UUID id, QuestionType type, QuestionBody body) {
         String order(Random rnd) { return AnswerCode.order(type, body, rnd); }
     }
@@ -270,12 +271,13 @@ class Attempts {
     private AttemptView view(Exam e) {
         AttemptSummary a = exams.attempt(e.id()).orElseThrow();
         Layout layout = exams.layout(e.id());
+        List<UUID> pages = exams.pages(e.id());
         List<ItemView> items = exams.marked(a.id()).stream().map(m -> {
             Row r = m.row();
             return new ItemView(r.position(), layout.sections().get(layout.indexOf(r.sectionId())).id(), r.stimulusId(), r.topic(), r.type(), r.body().format(), Scoring.score(m.result().max()),
-                    Marking.rule(r.type(), r.body()), r.body().numeric(), r.content(), r.displayed(), r.shown(r.answer()), r.answerText(), r.answerVersion(), r.answerId(), exams.files(r), r.filesVersion());
+                    Marking.rule(r.type(), r.body()), r.body().numeric(), r.content(), r.displayed(), r.shown(r.answer()), r.answerText(), r.answerVersion(), r.answerId(), exams.files(r), r.filesVersion(), Exams.spot(r, pages));
         }).toList();
-        return new AttemptView(a.id(), e.id(), a.deadlineAt(), AppTime.now(), layout.sections(), layout.stimuli(), items);
+        return new AttemptView(a.id(), e.id(), a.deadlineAt(), AppTime.now(), layout.sections(), layout.stimuli(), pages, items);
     }
 
     /** An exam assigned before exams had questions of their own: pick them from the bank once and keep the copy. */

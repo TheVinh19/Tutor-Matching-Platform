@@ -154,7 +154,28 @@ function Editor({ q, topics, onEdit, onSuggest }: { q: DraftQuestion; topics: To
         <p id={`${id}-hint`} className="text-xs text-muted-foreground">{HINT}</p>
         <Preview text={q.content} format={q.body.format} />
       </div>
-      <div data-field="points"><Points id={`${id}-points`} essay={essay} value={q.maxPoints} onChange={(maxPoints) => onEdit(q.id, { maxPoints }, "maxPoints")} /></div>
+      <Details q={q} topics={topics} onEdit={onEdit} />
+      {!essay && <div className="grid gap-2 border-t pt-3">
+        {sent === text ? <p role="status" className="font-medium text-success">Đã gửi câu này. Quản trị viên duyệt xong thì mọi gia sư dùng được.</p> : (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <Button variant="outline" disabled={act.pending} onClick={() => void act.run(async () => { await onSuggest(q.id); setSent(text); })}>
+              <Library aria-hidden /> {act.pending ? "Đang gửi…" : "Đề xuất vào ngân hàng chung"}
+            </Button>
+            <span className="text-xs text-muted-foreground">Gửi một bản sao cho quản trị viên duyệt. Câu trong đề không đổi.</span>
+          </div>
+        )}
+        <ErrorBox error={act.error} />
+      </div>}
+    </div>
+  );
+}
+
+/** All there is to a question besides its text: what it is worth, its answer, where it belongs and the explanation. */
+export function Details({ q, topics, onEdit }: { q: DraftQuestion; topics: Topic[]; onEdit: DraftStore["edit"] }) {
+  const id = useId();
+  return (
+    <>
+      <div data-field="points"><Points id={`${id}-points`} essay={q.type === "ESSAY"} value={q.maxPoints} onChange={(maxPoints) => onEdit(q.id, { maxPoints }, "maxPoints")} /></div>
       <div data-field="answer"><AnswerEditor q={q} onChange={(body, typing) => onEdit(q.id, { ...(body.format === "RICH" && enriched(q)), body }, typing)} /></div>
       <div className="grid gap-3 sm:grid-cols-2">
         <div data-field="topic" className="grid gap-1.5">
@@ -173,7 +194,7 @@ function Editor({ q, topics, onEdit, onSuggest }: { q: DraftQuestion; topics: To
         </div>
       </div>
       <div data-field="explanation" className="grid gap-1.5">
-        <Label htmlFor={`${id}-explanation`}>{essay ? "Gợi ý làm bài" : "Lời giải"} (học sinh xem sau khi nộp)</Label>
+        <Label htmlFor={`${id}-explanation`}>{q.type === "ESSAY" ? "Gợi ý làm bài" : "Lời giải"} (học sinh xem sau khi nộp)</Label>
         <RichEditor id={`${id}-explanation`} maxLength={4000} value={q.explanation} format={q.body.format}
           onChange={(explanation, rich) => onEdit(q.id, { ...(rich && enriched(q)), explanation }, "explanation")} />
         <Preview text={q.explanation} format={q.body.format} />
@@ -184,18 +205,7 @@ function Editor({ q, topics, onEdit, onSuggest }: { q: DraftQuestion; topics: To
           Tôi đã đọc và kiểm tra câu {q.origin === "IMPORT" ? "nhập từ tệp" : "do AI soạn"} này
         </label>
       )}
-      {!essay && <div className="grid gap-2 border-t pt-3">
-        {sent === text ? <p role="status" className="font-medium text-success">Đã gửi câu này. Quản trị viên duyệt xong thì mọi gia sư dùng được.</p> : (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <Button variant="outline" disabled={act.pending} onClick={() => void act.run(async () => { await onSuggest(q.id); setSent(text); })}>
-              <Library aria-hidden /> {act.pending ? "Đang gửi…" : "Đề xuất vào ngân hàng chung"}
-            </Button>
-            <span className="text-xs text-muted-foreground">Gửi một bản sao cho quản trị viên duyệt. Câu trong đề không đổi.</span>
-          </div>
-        )}
-        <ErrorBox error={act.error} />
-      </div>}
-    </div>
+    </>
   );
 }
 

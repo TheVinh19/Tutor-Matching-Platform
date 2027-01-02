@@ -52,6 +52,11 @@ public record DraftQuestion(UUID id, int position, QuestionType type, Double max
                 origin, lastChangedBy, sourceQuestionId, aiTaskId, editedByTutor, sectionId, stimulusId, pinned, problems);
     }
 
+    DraftQuestion with(String content, QuestionBody body) {
+        return new DraftQuestion(id, position, type, maxPoints, topicId, topic, difficulty, content, body, explanation, version, locked, reviewed,
+                origin, lastChangedBy, sourceQuestionId, aiTaskId, editedByTutor, sectionId, stimulusId, pinned, problems);
+    }
+
     public DraftQuestion byTutor() {
         return new DraftQuestion(id, position, type, maxPoints, topicId, topic, difficulty, content, body, explanation, version, locked, reviewed,
                 origin, "TUTOR", sourceQuestionId, aiTaskId, true, sectionId, stimulusId, pinned, problems);
