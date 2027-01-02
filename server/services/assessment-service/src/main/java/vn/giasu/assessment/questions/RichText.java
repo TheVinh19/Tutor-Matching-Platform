@@ -16,6 +16,7 @@ public final class RichText {
     private static final String UUID_TEXT = "[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}";
     private static final Pattern FILE = Pattern.compile("\\(file:(" + UUID_TEXT + ")\\)");
     private static final Pattern PICTURE_WITHOUT_TEXT = Pattern.compile("(?<!\\\\)!\\[\\s*]\\(file:" + UUID_TEXT + "\\)");
+    private static final Pattern PICTURE = Pattern.compile("(?<!\\\\)!\\[((?:[^\\]\\\\]|\\\\.)*)]\\(file:" + UUID_TEXT + "\\)");
     private static final Pattern SIGN = Pattern.compile("\\\\[*_|`!.]|\\*\\S|__\\S");
     private static final Pattern CHART = Pattern.compile("```chart (?:bar|line|pie)\\s*");
     private static final Pattern ITEM = Pattern.compile("(?:- |\\d{1,3}\\. ).*");
@@ -32,6 +33,11 @@ public final class RichText {
     }
 
     public static boolean pictureWithoutText(String text) { return PICTURE_WITHOUT_TEXT.matcher(text).find(); }
+
+    /** For one who sees no pictures, such as AI: what each is called stands where it was, and nothing says which file it is. */
+    public static String spoken(String text) { return PICTURE.matcher(text).replaceAll("[Hình: $1]"); }
+
+    public static boolean onlyPictures(String text) { return PICTURE.matcher(text).replaceAll("").isBlank(); }
 
     /** One sign of a plain text so that it stands for itself. A number with a point or a dash at the beginning of a line is a list in both. */
     public static String escaped(char c) { return "\\*_$|`".indexOf(c) >= 0 ? "\\" + c : String.valueOf(c); }

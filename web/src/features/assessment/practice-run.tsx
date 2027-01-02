@@ -15,6 +15,7 @@ import { AiConsentDialog, useAiStatus } from "@/features/ai/ai-consent";
 import { blocked } from "@/features/ai/uses";
 import { inTime } from "@/features/assessment/attempt-sync";
 import { AiSaid } from "@/features/assessment/explain";
+import { SimilarBanner } from "@/features/assessment/mistakes/similar";
 import { QuestionView } from "@/features/assessment/questions/question-view";
 import { Clock } from "@/features/assessment/take-exam";
 import { useCatalog } from "@/features/tutors/catalog";
@@ -77,13 +78,14 @@ export function PracticeRun({ id }: { id: string }) {
       {back}
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
         <Title session={s} />
+        {s.origin === "SIMILAR" && <SimilarBanner view={view} />}
         {s.note && s.status !== "FAILED" && <p className="rounded-lg bg-warning-soft px-3 py-2 text-sm text-warning">{s.note}</p>}
         {waiting && (
           <Card><CardContent role="status" className="flex items-center gap-2 text-sm">
             <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden /> AI đang soạn và giải lại từng câu để kiểm tra, có thể mất tới 3 phút. Bạn có thể quay lại sau.
           </CardContent></Card>
         )}
-        {s.status === "FAILED" && <Card><CardContent className="text-sm">Không tạo được đề. {s.note ?? ""} <Link href="/learner/practice" className="text-primary hover:underline">Tạo đề khác</Link></CardContent></Card>}
+        {s.status === "FAILED" && <Card><CardContent className="text-sm">Không tạo được đề. {s.note ?? ""} {s.origin !== "SIMILAR" && <Link href="/learner/practice" className="text-primary hover:underline">Tạo đề khác</Link>}</CardContent></Card>}
         {s.status === "IN_PROGRESS" && (s.mode === "PRACTICE" ? <StepByStep key={s.id} view={view} path={path} onView={show} onRefresh={refresh} /> : <MockExam view={view} path={path} onView={show} />)}
         {s.status === "DONE" && <Done view={view} path={path} onRefresh={refresh} />}
       </div>
@@ -176,6 +178,7 @@ function Answered({ q, path, onRefresh }: { q: OpenQuestion; path: string; onRef
         : <ReasonAction label="Báo câu sai" placeholder="Sai ở đâu? VD: không có đáp án đúng" onSubmit={(reason) => act.run(async () => {
           await api(`${path}/questions/${q.id}/report`, { method: "POST", body: { reason } });
           setReported(true);
+          await onRefresh();
         })} />}
     </CardContent></Card>
   );

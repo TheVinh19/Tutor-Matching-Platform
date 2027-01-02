@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -54,7 +55,7 @@ public class QuestionWriter {
     record Written(List<Question> items, List<Cell> missing, String provider, String model, boolean simulated) {}
 
     private record Data(String subject, String level, Integer grade, List<Topic> topics, List<Cell> questions, List<String> avoid) {}
-    private record Answer(String refusal, List<Raw> questions) implements AiAnswer {}
+    record Answer(String refusal, List<Raw> questions) implements AiAnswer {}
     private record Unsolved(String ref, String content, List<String> options) {}
     private record ToSolve(String subject, String level, Integer grade, List<Unsolved> questions) {}
     /** correct counts from 0; anything else: no option is right, or not exactly one. */
@@ -68,7 +69,7 @@ public class QuestionWriter {
     private static final Map<String, String> LEVELS = Map.of("TIEU_HOC", "tiểu học", "THCS", "trung học cơ sở", "THPT", "trung học phổ thông",
             "LUYEN_THI", "ôn thi tốt nghiệp trung học phổ thông");
 
-    private static final List<Field> FIELDS = List.of(Field.values());
+    static final List<Field> FIELDS = List.of(Field.values());
     private static final String OUTPUT = """
             Trả về JSON theo schema:
             - questions: đúng số câu của từng cặp chủ đề và độ khó ghi trong "questions" của dữ liệu, không thêm, không bớt.
@@ -108,7 +109,7 @@ public class QuestionWriter {
             var run = batches.run(size -> {
                 List<String> taken = shortened(Stream.concat(avoid.stream(), found.items().stream().map(Question::content)));
                 return split(found.missing(), size).stream()
-                        .map(cells -> new Call<>(wait -> practice ? agreed(work, spec, cells, taken, wait) : ask(work, spec, cells, taken, wait), a -> a.questions().forEach(found::add))).toList();
+                        .map(cells -> new Call<>(wait -> practice ? agreed(work, spec, wait, w -> ask(work, spec, cells, taken, w)) : ask(work, spec, cells, taken, wait), a -> a.questions().forEach(found::add))).toList();
             });
             if (found.items().isEmpty()) throw run.failure("Yêu cầu không phải là soạn câu hỏi cho môn học này.");
             return new Written(found.items(), found.missing(), work.provider(), work.model(), work.simulated());
@@ -117,10 +118,10 @@ public class QuestionWriter {
         }
     }
 
-    /** The questions of one batch on which the model agrees with itself. The two calls share the time of one. */
-    private Answer agreed(Work work, Spec spec, List<Cell> cells, List<String> taken, Duration wait) {
+    /** The questions of one call of {@code write} on which the model agrees with itself. The two calls share the time of one. */
+    Answer agreed(Work work, Spec spec, Duration wait, Function<Duration, Answer> write) {
         long end = System.nanoTime() + wait.toNanos();
-        Answer written = ask(work, spec, cells, taken, wait);
+        Answer written = write.apply(wait);
         if (written.refused()) return written;
         List<Raw> all = written.questions().stream().filter(q -> q != null && q.content() != null && q.options() != null && q.correct() != null).toList();
         if (all.isEmpty()) return new Answer("NONE", all);

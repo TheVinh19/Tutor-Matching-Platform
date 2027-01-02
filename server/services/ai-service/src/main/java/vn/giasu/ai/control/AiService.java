@@ -205,7 +205,7 @@ public class AiService {
     private static int millisSince(long start) { return (int) ((System.nanoTime() - start) / 1_000_000); }
 
     /** What a learner practises and what a tutor writes stays out of the log: masking cannot find every name in it. */
-    private static boolean numbersOnly(Work w) { return w.feature() == AiFeature.PRACTICE || w.step() == AiStep.PRACTICE_ASK || w.feature() == AiFeature.MATERIAL; }
+    private static boolean numbersOnly(Work w) { return w.feature() == AiFeature.PRACTICE || w.step() == AiStep.PRACTICE_ASK || w.step() == AiStep.MISTAKE_ANALYSE || w.feature() == AiFeature.MATERIAL; }
 
     private void save(Work w, Prompt p, Reply reply, Integer millis, Status status, String error) { save(w, p, reply, millis, status, error, false); }
 

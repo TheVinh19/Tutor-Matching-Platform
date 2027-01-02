@@ -33,6 +33,16 @@ final class MockReport {
                 "summary", MARK + "Học sinh có " + strengths.size() + " chủ đề làm tốt và " + weaknesses.size() + " chủ đề cần ôn thêm."));
     }
 
+    /** It cannot tell what the learner did, so it only repeats a line of the work and says what is usual. */
+    static String analyse(JsonNode data) {
+        JsonNode q = data.path("question");
+        String working = data.path("working").asString("");
+        return JsonMapper.shared().writeValueAsString(Map.of("refusal", "NONE",
+                "observed", working.isBlank() ? List.of() : List.of(MARK + "Bạn viết: " + working.lines().filter(l -> !l.isBlank()).findFirst().orElse("")),
+                "possible", List.of(MARK + "Bạn nhầm một bước biến đổi hoặc đọc sót điều kiện của đề."), "ask", working.isBlank() ? "Bạn viết lại các bước đã làm nhé." : "",
+                "steps", List.of(MARK + "Đọc kỹ đề và ghi lại dữ kiện.", "Đáp án đúng là " + q.path("correct").asString("") + "."), "review", List.of(MARK + "Xem lại lý thuyết của chủ đề này.")));
+    }
+
     static String explain(JsonNode data, String message) {
         JsonNode q = data.path("question");
         String right = q.path("options").path(q.path("correct").asInt(0)).asString("");

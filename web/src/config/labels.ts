@@ -233,7 +233,7 @@ export const OUTCOME: Record<Outcome, [string, Tone]> = {
 export const MISTAKE_STATUS: Record<MistakeStatus, [string, Tone]> = {
   UNFIXED: ["Chưa khắc phục", "destructive"], PRACTISING: ["Đang luyện", "info"], MASTERED: ["Đã nắm vững", "success"], WAITING: ["Chờ chấm", "warning"],
 };
-export const MISTAKE_SOURCE: Record<MistakeSource, string> = { EXAM: "Bài kiểm tra", PRACTICE: "Tự luyện", MOCK_EXAM: "Thi thử", HOMEWORK: "Bài tập" };
+export const MISTAKE_SOURCE: Record<MistakeSource, string> = { EXAM: "Bài kiểm tra", PRACTICE: "Tự luyện", MOCK_EXAM: "Thi thử", HOMEWORK: "Bài tập", SIMILAR: "Câu tương tự" };
 export const DIFFICULTY_LABEL = ["", "Dễ", "Trung bình", "Khó"];
 export const QUESTION_STATUS: Record<QuestionStatus, [string, Tone]> = {
   PENDING: ["Chờ duyệt", "warning"], APPROVED: ["Đã duyệt", "success"], REJECTED: ["Bị từ chối", "destructive"],

@@ -22,11 +22,16 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import vn.giasu.assessment.mistakes.Answers.Ref;
 import vn.giasu.assessment.mistakes.Answers.Source;
 import vn.giasu.assessment.mistakes.Mastery.Status;
+import vn.giasu.assessment.mistakes.MistakeAi.AnalyseOrder;
+import vn.giasu.assessment.mistakes.MistakeAi.From;
+import vn.giasu.assessment.mistakes.MistakeAi.SimilarOrder;
 import vn.giasu.assessment.mistakes.Mistakes.Detail;
 import vn.giasu.assessment.mistakes.Mistakes.Filter;
 import vn.giasu.assessment.mistakes.Mistakes.Page;
+import vn.giasu.assessment.mistakes.Mistakes.SimilarFor;
 import vn.giasu.assessment.mistakes.Mistakes.Started;
 import vn.giasu.assessment.mistakes.Mistakes.TopicMistakes;
 import vn.giasu.assessment.mistakes.ReviewJob.Reminders;
@@ -39,13 +44,18 @@ import vn.giasu.assessment.practice.Practice;
 class MistakeController {
     record NoteRequest(@NotNull @Size(max = 2000) String note) {}
     record PracticeRequest(@NotEmpty @Size(max = Practice.MAX_QUESTIONS) List<@NotNull @Size(max = 64) String> keys) {}
-
     record RemindRequest(@NotNull Boolean enabled) {}
 
+    /** working: what the learner wrote on the way to the answer. */
+    record AnalyseRequest(@NotNull UUID clientRequestId, @NotNull @Valid Ref occurrence, @Size(max = 4000) String working, @Size(max = 500) String message) {}
+    record SimilarRequest(@NotNull UUID clientRequestId, @NotNull @Valid Ref occurrence, @NotNull From from) {}
+
     private final Mistakes mistakes;
+    private final MistakeAi ai;
     private final ReviewJob review;
 
-    MistakeController(Mistakes mistakes, ReviewJob review) {
+    MistakeController(Mistakes mistakes, MistakeAi ai, ReviewJob review) {
+        this.ai = ai;
         this.mistakes = mistakes;
         this.review = review;
     }
@@ -81,6 +91,23 @@ class MistakeController {
 
     @PostMapping("/practice")
     Started practise(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody PracticeRequest r) { return mistakes.practise(caller(jwt), r.keys().stream().distinct().toList()); }
+
+    /** AI works on it after this; the page reads the mistake again until the analysis is there. */
+    @PostMapping("/{key}/analyse")
+    MistakeAi.Started analyse(@AuthenticationPrincipal Jwt jwt, @PathVariable String key, @Valid @RequestBody AnalyseRequest r) {
+        return ai.analyse(caller(jwt), new AnalyseOrder(key, r.occurrence(), written(r.working()), written(r.message())), r.clientRequestId());
+    }
+
+    /** A practice session, which is made while the learner waits on its page. */
+    @PostMapping("/{key}/similar")
+    Started similar(@AuthenticationPrincipal Jwt jwt, @PathVariable String key, @Valid @RequestBody SimilarRequest r) {
+        return ai.similar(caller(jwt), new SimilarOrder(key, r.occurrence(), r.from()), r.clientRequestId());
+    }
+
+    @GetMapping("/similar/{sessionId}")
+    SimilarFor similarFor(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID sessionId) { return mistakes.similarFor(caller(jwt), sessionId); }
+
+    private static String written(String text) { return text == null || text.isBlank() ? null : text.strip(); }
 
     private static UUID caller(Jwt jwt) { return UUID.fromString(jwt.getSubject()); }
 }

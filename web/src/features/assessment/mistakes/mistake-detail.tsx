@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -16,9 +16,14 @@ import { useLoad } from "@/hooks/use-load";
 import { api, ApiError, fmtDate, fmtDateTime } from "@/lib/api";
 import { appNow } from "@/lib/app-time";
 import { reviewText, UNKNOWN_TOPIC } from "./mistakes-page";
+import { Analysis } from "./analysis";
 import { PractiseNews, type News } from "./practise-news";
 import { usePractise } from "./practise";
+import { SimilarButtons } from "./similar";
 import type { MistakeAnswer, MistakeView } from "@/types/api";
+
+const POLL_MS = 2000;
+const wrong = (a: MistakeAnswer) => a.outcome === "WRONG" || a.outcome === "PARTIAL" || a.outcome === "BLANK";
 
 /** /learner/mistakes/[key]: every answer given to one question, the latest first, and what to do about it. */
 export function MistakeDetail({ id }: { id: string }) {
@@ -27,6 +32,12 @@ export function MistakeDetail({ id }: { id: string }) {
   const { subject } = useCatalog();
   const { toast, say } = useToast();
   const [news, setNews] = useState<News | null>(null);
+  const running = !!m?.answers.some((a) => a.analyses.some((x) => x.status === "RUNNING"));
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(() => void reload(), POLL_MS);
+    return () => clearInterval(timer);
+  }, [running, reload]);
   const practise = usePractise((text, href) => setNews({ text, href }));
   const check = useAction();
   const back = <Link href="/learner/mistakes" className="max-md:tap text-sm text-muted-foreground hover:text-primary">← Sổ tay lỗi sai</Link>;
@@ -39,6 +50,7 @@ export function MistakeDetail({ id }: { id: string }) {
       </>
     );
   }
+  const last = m.type === "ESSAY" ? undefined : m.answers.find(wrong);
   const review = reviewText(m.nextReview, appNow());
   return (
     <>
@@ -56,10 +68,20 @@ export function MistakeDetail({ id }: { id: string }) {
           {m.practicable ? <Button className="w-fit" disabled={practise.pending} onClick={() => void practise.start([id])}>{practise.pending ? "Đang tạo…" : "Luyện lại câu này"}</Button>
             : m.type !== "ESSAY" ? <p className="text-muted-foreground">Câu này chỉ có trên trang đề nên chưa luyện riêng được. Mở bài gốc để xem lại.</p>
               : m.status !== "WAITING" && <Button variant="outline" className="w-fit" disabled={check.pending} onClick={() => void check.run(async () => { await api(`${path}/self-check`, { method: "POST" }); await reload(); say("Đã ghi lại"); })}>Đã làm lại được</Button>}
+          {last && <SimilarButtons mistake={id} occurrence={last} />}
         </CardContent></Card>
         <Note path={path} saved={m.note} onSaved={() => say("Đã lưu ghi chú")} />
         <h2 className="text-lg font-semibold text-heading">Các lần đã làm</h2>
-        <ol className="grid grid-cols-[minmax(0,1fr)] gap-3">{m.answers.map((a) => <li key={a.link}><Answer a={a} /></li>)}</ol>
+        <ol className="grid grid-cols-[minmax(0,1fr)] gap-3">{m.answers.map((a) => <li key={a.link}><Answer a={a} mistake={id} onChange={reload} /></li>)}</ol>
+        {m.similar.length > 0 && <>
+          <h2 className="text-lg font-semibold text-heading">Các phiên câu tương tự</h2>
+          <ul className="grid gap-2 text-sm">{m.similar.map((s) => (
+            <li key={s.sessionId} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-white px-3 py-2">
+              <span><Link href={`/learner/practice/${s.sessionId}`} className="text-primary hover:underline">Đúng {s.right}/{s.total} câu</Link> <span className="text-muted-foreground">{fmtDateTime(s.at)}</span></span>
+              {s.outcome ? <StatusBadge value={OUTCOME[s.outcome]} /> : <span className="text-muted-foreground">Chưa tính, cần ít nhất 3 câu đã trả lời</span>}
+            </li>
+          ))}</ul>
+        </>}
       </div>
     </>
   );
@@ -83,7 +105,7 @@ function Note({ path, saved, onSaved }: { path: string; saved: string; onSaved: 
   );
 }
 
-function Answer({ a }: { a: MistakeAnswer }) {
+function Answer({ a, mistake, onChange }: { a: MistakeAnswer; mistake: string; onChange: () => Promise<void> }) {
   const when = `${MISTAKE_SOURCE[a.source]} ngày ${fmtDate(a.at)}`;
   return (
     <article aria-label={when} className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-lg border bg-white p-3 text-sm">
@@ -109,6 +131,7 @@ function Answer({ a }: { a: MistakeAnswer }) {
       {a.explanation && <div className="rounded-md bg-muted px-2 py-1.5 text-muted-foreground">{a.type === "ESSAY" ? "Gợi ý làm bài" : "Giải thích"}: <RichText text={a.explanation} format={a.format} /></div>}
       {a.explanationClosed && <p className="text-muted-foreground">Lời giải: chưa mở.</p>}
       {a.comment && <div className="grid gap-1 rounded-md bg-accent px-3 py-2"><span className="text-xs">Nhận xét của gia sư</span><p className="whitespace-pre-line wrap-anywhere">{a.comment}</p></div>}
+      {wrong(a) && <Analysis mistake={mistake} answer={a} onChange={onChange} />}
       <Link href={a.link} className={buttonVariants({ size: "sm", variant: "outline", className: "w-fit" })}>Mở bài gốc</Link>
     </article>
   );

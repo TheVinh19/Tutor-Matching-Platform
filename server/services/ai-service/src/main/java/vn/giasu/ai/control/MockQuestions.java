@@ -8,6 +8,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Random;
 import java.util.Set;
 import tools.jackson.databind.JsonNode;
@@ -129,6 +130,18 @@ final class MockQuestions {
         return JsonMapper.shared().writeValueAsString(Map.of("refusal", "NONE", "questions", questions));
     }
 
+    /** As {@link #write}, but nothing at all for a topic without a pattern of its own: a sum is not like a question about a poem. */
+    static String similar(JsonNode data, boolean oneShort) {
+        String topic = data.path("topics").path(0).path("name").asString("");
+        boolean known = switch (data.path("subject").asString("")) { case "ANH" -> true; case "TOAN" -> template(topic) != null; default -> false; };
+        return known ? write(data, oneShort) : "{\"refusal\":\"NONE\",\"questions\":[]}";
+    }
+
+    /** Null when no pattern fits the name. */
+    private static Template template(String topic) {
+        return MATHS.entrySet().stream().filter(e -> topic.toLowerCase(Locale.ROOT).matches(".*(" + e.getKey() + ").*")).map(Map.Entry::getValue).findFirst().orElse(null);
+    }
+
     /** -1 for a question that is not its own. */
     static String solve(JsonNode data) {
         List<Map<String, Object>> answers = data.path("questions").valueStream().<Map<String, Object>>map(q -> Map.of("ref", q.path("ref").stringValue(),
@@ -152,8 +165,7 @@ final class MockQuestions {
 
     private static Sample sample(Random r, String subject, String topic, int difficulty) {
         return switch (subject) {
-            case "TOAN" -> MATHS.entrySet().stream().filter(e -> topic.toLowerCase(Locale.ROOT).matches(".*(" + e.getKey() + ").*")).map(Map.Entry::getValue)
-                    .findFirst().orElse(MockQuestions::shop).make(r, difficulty);
+            case "TOAN" -> Objects.requireNonNullElse(template(topic), (Template) MockQuestions::shop).make(r, difficulty);
             case "ANH" -> english(r, difficulty);
             default -> new Sample("Câu mẫu số " + (1000 + r.nextInt(9000)) + " về chủ đề \"" + topic + "\". Phương án nào được đánh dấu là đúng?",
                     List.of("Phương án đúng", "Phương án sai thứ nhất", "Phương án sai thứ hai", "Phương án sai thứ ba"),

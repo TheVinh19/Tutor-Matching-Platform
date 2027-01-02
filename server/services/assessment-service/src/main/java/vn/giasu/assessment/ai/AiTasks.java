@@ -9,6 +9,7 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.BiFunction;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,7 +34,8 @@ import vn.giasu.common.web.ApiException;
 public class AiTasks {
     /** What a task works on. At most one runs for each. */
     public enum On {
-        DRAFT("draft_id", "đề này"), REPORT("report_id", "báo cáo này"), PRACTICE("practice_id", "đề luyện này"), LIBRARY("library_item_id", "mục này");
+        DRAFT("draft_id", "đề này"), REPORT("report_id", "báo cáo này"), PRACTICE("practice_id", "đề luyện này"), LIBRARY("library_item_id", "mục này"),
+        MISTAKE("analysis_id", "câu này");
 
         private final String column;
         private final String name;
@@ -48,6 +50,8 @@ public class AiTasks {
                        boolean simulated, OffsetDateTime createdAt, OffsetDateTime finishedAt) {}
     /** produced: how many of the questions asked for. result: what the page shows besides them. */
     public record Outcome(int produced, Map<String, ?> result, String provider, String model) {}
+
+    public record Earlier(UUID task, UUID target) {}
 
     private static final Logger log = LoggerFactory.getLogger(AiTasks.class);
 
@@ -71,6 +75,12 @@ public class AiTasks {
     /** Part of the caller's transaction. The same request sent twice is one task, and `target` has at most one running. */
     public <T> UUID start(UUID owner, UUID clientRequestId, On on, UUID target, String kind, Object request, int requested, Supplier<T> ask,
                           BiFunction<UUID, T, Outcome> write) {
+        return startAs(owner, clientRequestId, on, target, kind, request, requested, id -> ask.get(), write);
+    }
+
+    /** As start; ask gets the id of the task, which is the operation ai-service counts and logs. */
+    public <T> UUID startAs(UUID owner, UUID clientRequestId, On on, UUID target, String kind, Object request, int requested, Function<UUID, T> ask,
+                            BiFunction<UUID, T, Outcome> write) {
         UUID id = UUID.randomUUID();
         int added = jdbc.sql("""
                 INSERT INTO ai_tasks (id, owner_id, %s, kind, client_request_id, request, requested) VALUES (?, ?, ?, ?, ?, ?::jsonb, ?)
@@ -81,9 +91,19 @@ public class AiTasks {
         }
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
-            public void afterCommit() { pool.execute(() -> run(id, ask, write)); }
+            public void afterCommit() { pool.execute(() -> run(id, () -> ask.apply(id), write)); }
         });
         return id;
+    }
+
+    /** What the request sent under this id works on, if there was one. Something else sent under the same id is refused. */
+    public Optional<Earlier> earlier(UUID owner, UUID clientRequestId, On on, Object request) {
+        record Found(UUID task, UUID target, boolean same) {}
+        return jdbc.sql("SELECT id AS task, " + on.column + " AS target, request = ?::jsonb AS same FROM ai_tasks WHERE owner_id = ? AND client_request_id = ?")
+                .params(json.writeValueAsString(request), owner, clientRequestId).query(Found.class).optional().map(f -> {
+                    if (!f.same() || f.target() == null) throw new ApiException(HttpStatus.CONFLICT, "REQUEST_ID_REUSED", "Mã yêu cầu này đã dùng cho nội dung khác. Tải lại trang rồi gửi lại nhé");
+                    return new Earlier(f.task(), f.target());
+                });
     }
 
     public Task get(UUID id, UUID owner) {

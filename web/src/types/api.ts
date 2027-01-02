@@ -434,7 +434,7 @@ export type PracticeProgress = {
   topics: { topicId: string; topic: string; correct: number; total: number; percent: number; weak: boolean }[]; sessions: PracticeSession[];
 };
 export type MistakeStatus = "UNFIXED" | "PRACTISING" | "MASTERED" | "WAITING";
-export type MistakeSource = "EXAM" | "PRACTICE" | "MOCK_EXAM" | "HOMEWORK";
+export type MistakeSource = "EXAM" | "PRACTICE" | "MOCK_EXAM" | "HOMEWORK" | "SIMILAR";
 /** One question of the notebook. topic: null for one typed into homework. wrong: how often it went wrong. practicable: false for an essay and for a question that is only on a page. nextReview: null once it is mastered. */
 export type Mistake = {
   key: string; subjectCode: string; topicId: string | null; topic: string | null; difficulty: number; type: QuestionType; format: TextFormat; content: string; paper: PaperPlace | null;
@@ -445,13 +445,21 @@ export type MistakeList = { items: Mistake[]; total: number; waiting: number };
 export type MistakeTopic = { subjectCode: string; topicId: string | null; topic: string | null; total: number; mastered: number; due: number };
 /** due: of every subject, now. */
 export type Reminders = { enabled: boolean; due: number };
-/** chosen, correctOption: in the letters shown there. link: the page of this very answer. pages: of an exam on pages. */
+/** observed: seen in what the learner wrote. possible: guesses. findings: once it is DONE; message: why it FAILED. */
+export type MistakeAnalysis = {
+  id: string; status: "RUNNING" | "DONE" | "FAILED"; message: string | null; simulated: boolean; createdAt: string;
+  findings: { observed: string[]; possible: string[]; ask: string | null; steps: string[]; review: string[] } | null;
+};
+/** What a session of similar questions counts as. outcome: null when too few questions count. */
+export type SimilarDone = { sessionId: string; at: string; right: number; total: number; outcome: Outcome | null };
+export type SimilarFor = Omit<SimilarDone, "sessionId" | "at"> & { key: string; title: string | null; occurrence: Pick<MistakeAnswer, "source" | "ref" | "item"> };
+/** source, ref, item: name this answer in a request. analyses: the latest first. chosen, correctOption: in the letters shown there. link: the page of this very answer. pages: of an exam on pages. */
 export type MistakeAnswer = {
-  source: MistakeSource; title: string | null; at: string; outcome: Outcome; link: string; type: QuestionType; format: TextFormat; numeric: boolean; passage: string; passageFormat: TextFormat;
+  source: MistakeSource; ref: string; item: string | null; analyses: MistakeAnalysis[]; title: string | null; at: string; outcome: Outcome; link: string; type: QuestionType; format: TextFormat; numeric: boolean; passage: string; passageFormat: TextFormat;
   content: string; options: string[]; chosen: string | null; text: string | null; correctOption: string | null; accepted: AcceptedAnswer[]; explanation: string | null; explanationClosed: boolean;
   comment: string | null; paper: PaperPlace | null; pages: string[];
 };
-export type MistakeView = Pick<Mistake, "key" | "subjectCode" | "topic" | "difficulty" | "type" | "status" | "streak" | "nextReview" | "selfCheckedAt" | "practicable"> & { note: string; answers: MistakeAnswer[] };
+export type MistakeView = Pick<Mistake, "key" | "subjectCode" | "topic" | "difficulty" | "type" | "status" | "streak" | "nextReview" | "selfCheckedAt" | "practicable"> & { note: string; answers: MistakeAnswer[]; similar: SimilarDone[] };
 /** created: false when an unfinished session of the subject was there already, which this is. */
 export type MistakePractice = { sessionId: string; created: boolean; skipped: { key: string; reason: "ESSAY" | "PAPER" | "CLOSED" }[] };
 /** A question some learner says is wrong; bankQuestionId is empty for one written by AI. */
@@ -496,6 +504,17 @@ export type DraftView = { draft: Draft; questions: DraftQuestion[] };
 export type Kept = { id: string; folderId: string | null; tags: string[]; starred: boolean; deletedAt: string | null };
 /** exams: how many were given from it. */
 export type DraftSummary = Omit<Draft, "instructions" | "config" | "layout" | "createdAt" | "paper"> & Kept & { questionCount: number; exams: number };
+/** answers: those that are marked. The first four numbers add up to it; waiting is apart. */
+export type StatCount = { answers: number; right: number; partial: number; wrong: number; blank: number; waiting: number };
+/** version: only when the question was changed between two classes. missed, fixed: learners who got it wrong and those who have it in hand now, null for fewer than three. */
+export type StatQuestion = {
+  id: string; position: number; type: QuestionType; format: TextFormat; content: string; topic: string; section: string; difficulty: number; version: number | null; count: StatCount;
+  /** An estimate. */ seconds: number | null; timed: number; missed: number | null; fixed: number | null;
+};
+export type ExamStats = {
+  exam: { exams: number; attempts: number; count: StatCount; averageScore: number | null; scored: number; timed: number; untimed: number; missed: number | null; fixed: number | null };
+  sections: { name: string; count: StatCount }[]; topics: { name: string; count: StatCount }[]; questions: StatQuestion[]; difficulty: { difficulty: number; questions: number; count: StatCount }[]; hardest: string[];
+};
 /** versionNo: the version of the draft the class got. */
 export type DraftUse = { examId: string; title: string; planId: string; learnerId: string; versionNo: number; assignedAt: string };
 /** version counts its changes. attempts and right: of the learners whose exam has its score. */

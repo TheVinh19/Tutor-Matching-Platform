@@ -8,6 +8,7 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -45,6 +46,7 @@ import vn.giasu.assessment.questions.QuestionBody;
 import vn.giasu.assessment.questions.QuestionType;
 import vn.giasu.assessment.exams.ItemResult;
 import vn.giasu.assessment.exams.ItemResult.Outcome;
+import vn.giasu.assessment.practice.SimilarPractice.Original;
 import vn.giasu.assessment.questions.QuestionBody.Accepted;
 import vn.giasu.assessment.questions.QuestionBody.Format;
 import vn.giasu.assessment.questions.QuestionBody.Rule;
@@ -60,7 +62,7 @@ import vn.giasu.common.web.ApiException;
 @Component
 public class Practice {
     enum Mode { PRACTICE, MOCK_EXAM }
-    /** MISTAKES: made from the notebook of mistakes. */
+    /** MISTAKES: made from the notebook of mistakes. SIMILAR: questions like one of them. */
     enum Origin { NORMAL, MISTAKES, SIMILAR }
     enum Again { WRONG_ONLY, SAME, WEAK_TOPICS }
     /** topicIds empty: any topic. difficulty empty: 30/50/20 percent easy, medium and hard. minutes: for a mock exam. */
@@ -144,7 +146,7 @@ public class Practice {
              AS open FROM practice_questions q WHERE q.session_id = s.id) o) c""";
     private static final String OPEN = "status IN ('GENERATING', 'IN_PROGRESS')";
     /** A question a session may take. source: the bank question it is a copy of, or itself. Only what AI just wrote has no id and no key. */
-    private record Candidate(UUID id, UUID source, String textKey, String content) {
+    record Candidate(UUID id, UUID source, String textKey, String content) {
         /** Practising the one would give away the other; a tutor may have typed or changed it, so the text is compared too. */
         boolean like(Candidate o) {
             return source != null && source.equals(o.source) || textKey != null && textKey.equals(o.textKey) || DraftRules.similarity(content, o.content) >= DraftRules.SIMILAR;
@@ -209,7 +211,7 @@ public class Practice {
             return fill(learner, s.mode(), s.subjectCode(), s.levelCode(), s.grade(), c, chosen, id);
         }
         Mode mode = type == Again.WRONG_ONLY ? Mode.PRACTICE : s.mode();
-        UUID copy = insert(learner, mode, s.subjectCode(), s.levelCode(), s.grade(), s.config(), id, s.origin());
+        UUID copy = insert(learner, mode, s.subjectCode(), s.levelCode(), s.grade(), s.config(), id, s.origin(), original(id));
         if (copy == null) return open(learner, s.subjectCode()).orElseThrow();
         List<Candidate> closed = inClosedExams(learner);
         List<UUID> wanted = jdbc.sql("SELECT q.id, q.source_question_id AS source, q.text_key, q.content FROM practice_questions q WHERE q.session_id = ? AND q.reported_reason IS NULL AND (? OR q.is_correct = false) AND "
@@ -233,7 +235,7 @@ public class Practice {
         List<Candidate> closed = inClosedExams(learner);
         List<Pick> may = picks.stream().filter(p -> closed.stream().noneMatch(new Candidate(null, p.sourceQuestionId(), p.key(), p.content())::like)).toList();
         if (may.isEmpty()) throw new ApiException(HttpStatus.CONFLICT, "NOTHING_TO_PRACTICE", "Không có câu nào luyện được lúc này");
-        UUID id = insert(learner, Mode.PRACTICE, subject, level, grade, new Config(may.size(), List.of(), null, null), null, Origin.MISTAKES);
+        UUID id = insert(learner, Mode.PRACTICE, subject, level, grade, new Config(may.size(), List.of(), null, null), null, Origin.MISTAKES, null);
         if (id == null) return new Made(open(learner, subject).orElseThrow(), false, List.of());
         for (Pick p : may) {
             jdbc.sql("""
@@ -249,20 +251,20 @@ public class Practice {
     }
 
     /** The questions in exams of the learner whose answers are not open to them: the same rule as Releases. */
-    private List<Candidate> inClosedExams(UUID learner) {
+    List<Candidate> inClosedExams(UUID learner) {
         return jdbc.sql("""
                 SELECT x.id, x.source_question_id AS source, x.text_key, x.content FROM exam_questions x JOIN exams e ON e.id = x.exam_id
                 WHERE e.learner_id = ? AND e.cancelled_at IS NULL AND NOT\s""" + Exams.ANSWERS_OPEN).param(learner).query(Candidate.class).list();
     }
 
     private UUID fill(UUID learner, Mode mode, String subject, String level, Integer grade, Config c, List<Topic> chosen, UUID source) {
-        UUID id = insert(learner, mode, subject, level, grade, c, source, Origin.NORMAL);
+        UUID id = insert(learner, mode, subject, level, grade, c, source, Origin.NORMAL, null);
         if (id == null) return open(learner, subject).orElseThrow();
         Integer d = c.difficulty();
         List<Target> missing = new ArrayList<>();
         for (Target t : Targets.of(new DraftConfig(c.questionCount(), d == null ? null : d == 1 ? 100 : 0, d == null ? null : d == 2 ? 100 : 0,
                 d == null ? null : d == 3 ? 100 : 0, chosen.stream().map(x -> new TopicWeight(x.id(), 1)).toList(), null))) {
-            int found = fromBank(learner, id, List.of(t.topicId()), t.difficulty(), t.count());
+            int found = fromBank(learner, id, List.of(t.topicId()), t.difficulty(), null, t.count(), List.of());
             if (found < t.count()) missing.add(new Target(t.topicId(), t.difficulty(), t.count() - found));
         }
         if (missing.isEmpty()) {
@@ -296,15 +298,12 @@ public class Practice {
             Topic t = chosen.get(Integer.parseInt(q.topic().substring(1)) - 1);
             Candidate c = new Candidate(null, null, null, q.content());
             if (closed.stream().anyMatch(c::like)) continue; // AI may come up with a question of an exam whose answers are still closed
-            written += jdbc.sql("""
-                    INSERT INTO practice_questions (id, session_id, source, topic_id, topic, difficulty, content, body, explanation)
-                    VALUES (:id, :session, 'AI', :topic, :name, :difficulty, :content, :body::jsonb, :explanation)""").param("id", UUID.randomUUID()).param("session", id)
-                    .param("topic", t.id()).param("name", t.name()).param("difficulty", q.difficulty()).param("content", q.content())
-                    .param("body", QuestionBody.plain(q.options(), q.correct()).json()).param("explanation", q.explanation()).update();
+            add(id, t.id(), t.name(), q);
+            written++;
         }
         int wanted = s.config().questionCount();
         int total = s.total() + written;
-        if (total < wanted) total += fromBank(learner, id, chosen.stream().map(Topic::id).toList(), null, wanted - total);
+        if (total < wanted) total += fromBank(learner, id, chosen.stream().map(Topic::id).toList(), null, null, wanted - total, List.of());
         String reason = got.error() == null ? "AI không soạn đủ câu đạt kiểm tra." : got.error().getMessage();
         if (total == 0) {
             throw got.error() != null ? got.error() : new ApiException(HttpStatus.CONFLICT, "NOT_ENOUGH_QUESTIONS", reason);
@@ -313,26 +312,49 @@ public class Practice {
         return new AiTasks.Outcome(written, Map.of(), got.written() == null ? null : got.written().provider(), got.written() == null ? null : got.written().model());
     }
 
-    /** Null when the learner has an unfinished session of the subject by now. */
-    private UUID insert(UUID learner, Mode mode, String subject, String level, Integer grade, Config c, UUID source, Origin origin) {
+    /** One question AI wrote. */
+    void add(UUID session, UUID topicId, String topic, AiClient.Question q) {
+        jdbc.sql("""
+                INSERT INTO practice_questions (id, session_id, source, topic_id, topic, difficulty, content, body, explanation)
+                VALUES (gen_random_uuid(), :session, 'AI', :topic, :name, :difficulty, :content, :body::jsonb, :explanation)""").param("session", session)
+                .param("topic", topicId).param("name", topic == null ? UNKNOWN_TOPIC : topic).param("difficulty", q.difficulty()).param("content", q.content())
+                .param("body", QuestionBody.plain(q.options(), q.correct()).json()).param("explanation", q.explanation()).update();
+    }
+
+    /** What a session of similar questions is for; null of any other. */
+    private Original original(UUID session) {
+        return jdbc.sql("""
+                SELECT source_key AS key, source_kind AS kind, source_ref AS ref, source_item AS item, NULL AS subject, NULL AS level, NULL::int AS grade, NULL::uuid AS topic_id, NULL AS topic,
+                    0 AS difficulty, NULL AS content FROM practice_sessions WHERE id = ? AND source_key IS NOT NULL""").param(session).query(Original.class).optional().orElse(null);
+    }
+
+    /** Null when the learner has an unfinished session of the subject by now. like: with Origin.SIMILAR only. */
+    UUID insert(UUID learner, Mode mode, String subject, String level, Integer grade, Config c, UUID source, Origin origin, Original like) {
         UUID id = UUID.randomUUID();
         int added = jdbc.sql("""
-                INSERT INTO practice_sessions (id, learner_id, mode, subject_code, level_code, grade, config, source_session_id, origin) VALUES (?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?)
+                INSERT INTO practice_sessions (id, learner_id, mode, subject_code, level_code, grade, config, source_session_id, origin, source_key, source_kind, source_ref, source_item)
+                VALUES (:id, :learner, :mode, :subject, :level, :grade, :config::jsonb, :source, :origin, :key, :kind, :ref, :item)
                 ON CONFLICT (learner_id, subject_code) WHERE status IN ('GENERATING', 'IN_PROGRESS') DO NOTHING""")
-                .params(id, learner, mode.name(), subject, level, grade, json.writeValueAsString(c), source, origin.name()).update();
+                .param("id", id).param("learner", learner).param("mode", mode.name()).param("subject", subject).param("level", level).param("grade", grade, Types.SMALLINT)
+                .param("config", json.writeValueAsString(c)).param("source", source, Types.OTHER).param("origin", origin.name()).param("key", like == null ? null : like.key(), Types.VARCHAR)
+                .param("kind", like == null ? null : like.kind(), Types.VARCHAR).param("ref", like == null ? null : like.ref(), Types.OTHER).param("item", like == null ? null : like.item(), Types.OTHER).update();
         return added == 0 ? null : id;
     }
 
-    /** Copies up to n questions that everybody may use, first those this learner has not practised yet. Returns how many there were. */
-    private int fromBank(UUID learner, UUID session, Collection<UUID> topicIds, Integer difficulty, int n) {
-        List<Candidate> closed = inClosedExams(learner);
+    /**
+     * Copies up to n questions that everybody may use, first those this learner has not practised yet, then those closest to near. not: none like these.
+     * Returns how many there were.
+     */
+    int fromBank(UUID learner, UUID session, Collection<UUID> topicIds, Integer difficulty, Integer near, int n, List<Candidate> not) {
+        List<Candidate> closed = Stream.concat(inClosedExams(learner).stream(), not.stream()).toList();
         List<UUID> picked = jdbc.sql("""
                 SELECT q.id, q.id AS source, q.text_key, q.content FROM questions q
                 WHERE q.status = 'APPROVED' AND q.type <> 'ESSAY' AND q.owner_tutor_id IS NULL AND q.topic_id IN (:topics)
                   AND (cast(:difficulty AS smallint) IS NULL OR q.difficulty = :difficulty)
                   AND NOT EXISTS (SELECT 1 FROM practice_questions p WHERE p.session_id = :session AND p.source_question_id = q.id)
                 ORDER BY EXISTS (SELECT 1 FROM practice_questions p JOIN practice_sessions s ON s.id = p.session_id
-                                 WHERE s.learner_id = :learner AND p.source_question_id = q.id), random()""")
+                                 WHERE s.learner_id = :learner AND p.source_question_id = q.id), abs(q.difficulty - cast(:near AS smallint)), random()""")
+                .param("near", near)
                 .param("session", session).param("topics", topicIds).param("difficulty", difficulty).param("learner", learner).query(Candidate.class).list()
                 .stream().filter(c -> closed.stream().noneMatch(c::like)).limit(n).map(Candidate::id).toList();
         return picked.isEmpty() ? 0 : jdbc.sql("""
@@ -343,10 +365,11 @@ public class Practice {
                 FROM questions q WHERE q.id IN (:picked)""").param("session", session).param("picked", picked).update();
     }
 
-    /** Mixes questions and options and opens the session; the time of a mock exam starts now. */
-    private void ready(UUID id, String note) {
+    /** Mixes questions and options (similar ones go from easy to hard) and opens the session; the time of a mock exam starts now. */
+    void ready(UUID id, String note) {
         List<Row> rows = new ArrayList<>(rows(id));
         Collections.shuffle(rows);
+        if (original(id) != null) rows.sort(Comparator.comparingInt(Row::difficulty));
         for (int i = 0; i < rows.size(); i++) {
             Row r = rows.get(i);
             jdbc.sql("UPDATE practice_questions SET position = ?, option_order = ? WHERE id = ?")
@@ -483,7 +506,7 @@ public class Practice {
                 .param(learner).update();
     }
 
-    private Optional<UUID> open(UUID learner, String subject) {
+    Optional<UUID> open(UUID learner, String subject) {
         requireNoExam(learner);
         settle(learner);
         return jdbc.sql("SELECT id FROM practice_sessions WHERE learner_id = ? AND subject_code = ? AND " + OPEN).params(learner, subject).query(UUID.class).optional();

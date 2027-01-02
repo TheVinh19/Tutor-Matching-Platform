@@ -13,6 +13,7 @@ DELETE FROM exam_questions;
 DELETE FROM exams;
 DELETE FROM ai_proposals;
 DELETE FROM ai_tasks;
+DELETE FROM mistake_analyses;
 DELETE FROM learning_reports;
 DELETE FROM mistake_notes;
 DELETE FROM review_settings;

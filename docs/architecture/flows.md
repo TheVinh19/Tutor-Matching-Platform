@@ -370,7 +370,9 @@ flowchart TD
 - Mỗi yêu cầu của một lượt ghi rõ mã lượt, nên tab cũ của lượt 1 không ghi được vào lượt 2. Bảng điểm, so sánh và báo cáo dùng lượt chính thức.
 - Tự luyện là luồng riêng của học sinh, không vào bảng điểm và bị chặn khi đang làm bài chính thức.
 - Câu sai, đúng một phần hoặc bỏ trống tự vào sổ tay lỗi sai khi đáp án mở. Câu nắm vững khi đúng ba lần liên tiếp trong ít nhất hai ngày; sai lại thì tính lại từ đầu. Khoảng cách ôn theo số lần đúng liên tiếp: 1, 3, 7, 14, 30 ngày.
+- Học sinh nhờ AI xem một lần sai hoặc viết 5 câu tương tự. AI chỉ nhận chữ của câu, đáp án, câu trả lời và lời giải đang mở; không nhận ảnh, tên, ghi chú, nhận xét của gia sư. Mốc mở đáp án được kiểm ngay trước khi gọi AI và trước khi lưu. Một phiên tương tự có từ 3 câu đã trả lời là một lần đúng (từ 80%) hoặc sai của câu nguồn; các câu trong phiên không tự vào sổ tay. Bài nguồn đóng đáp án thì phiên vẫn làm được nhưng không nói câu nguồn và không tính.
 - Người thuê tự bật nhắc ôn. Lúc 18:00 giờ Việt Nam, hệ thống đếm câu đến hạn của từng người đã bật; có câu thì gửi một thông báo trên web, chỉ nói số câu. Không lưu lịch nhắc trước, nên đóng đáp án trước 18:00 thì câu đó không được tính.
+- Thống kê đề được đếm khi đọc, từ kết quả từng câu của lượt đầu mỗi bài, nên sửa điểm là số đổi theo. Câu bị sửa giữa hai lần giao thành hai dòng. Tỷ lệ khắc phục đọc sổ tay của học sinh nhưng chỉ hiện số gộp từ 3 người.
 
 ## 9. Trạng thái bài kiểm tra (`state`, tính khi đọc)
 

@@ -9,15 +9,19 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.json.JsonMapper;
 import vn.giasu.assessment.exams.Exams;
 import vn.giasu.assessment.exams.Exams.Spot;
 import vn.giasu.assessment.exams.ItemResult.Outcome;
 import vn.giasu.assessment.mistakes.Answers.Full;
+import vn.giasu.assessment.mistakes.Answers.Ref;
 import vn.giasu.assessment.mistakes.Answers.Short;
+import vn.giasu.assessment.mistakes.Answers.Similar;
 import vn.giasu.assessment.mistakes.Answers.Source;
 import vn.giasu.assessment.mistakes.Mastery.Answered;
 import vn.giasu.assessment.mistakes.Mastery.Status;
@@ -36,7 +40,7 @@ import vn.giasu.common.web.ApiException;
  * shortcut: every request goes through all answers of the learner, keep a summary once that takes longer than 300 ms.
  */
 @Component
-class Mistakes {
+public class Mistakes {
     /** Empty: any. from and to: days in Vietnam, both included, of the mistake. due: only what is to be reviewed now. */
     record Filter(String subject, UUID topicId, Source source, Status status, LocalDate from, LocalDate to, boolean due) {}
     /** wrong: how often it went wrong. paper, practicable: see {@link #practicable}. topic: empty when nobody has given it one. */
@@ -45,11 +49,18 @@ class Mistakes {
     /** total: of everything the filter lets through. waiting: questions that wait for a tutor, which are in no other number. */
     record Page(List<Item> items, int total, int waiting) {}
     record TopicMistakes(String subjectCode, UUID topicId, String topic, int total, int mastered, int due) {}
-    /** chosen, correctOption: letters as shown there. link: the page of this very answer. paper, pages: of an exam on pages. */
-    record Said(Source source, String title, OffsetDateTime at, Outcome outcome, String link, QuestionType type, Format format, boolean numeric, String passage, String passageFormat, String content,
-                List<String> options, String chosen, String text, String correctOption, List<Accepted> accepted, String explanation, boolean explanationClosed, String comment, Spot paper, List<UUID> pages) {}
+    /** observed: seen in what the learner wrote. possible: guesses. ask: what AI would like to see. */
+    record Findings(List<String> observed, List<String> possible, String ask, List<String> steps, List<String> review) {}
+    /** status: RUNNING, DONE or FAILED; message: why it failed. */
+    record Analysed(UUID id, String status, String message, Findings findings, boolean simulated, OffsetDateTime createdAt) {}
+    record SimilarDone(UUID sessionId, OffsetDateTime at, int right, int total, Outcome outcome) {}
+    /** What a session of similar questions is for. title: of the exam or homework. */
+    record SimilarFor(String key, Ref occurrence, String title, int right, int total, Outcome outcome) {}
+    /** analyses: the latest first. chosen, correctOption: letters as shown there. link: the page of this very answer. paper, pages: of an exam on pages. */
+    record Said(Source source, UUID ref, UUID item, String title, OffsetDateTime at, Outcome outcome, String link, QuestionType type, Format format, boolean numeric, String passage, String passageFormat, String content,
+                List<String> options, String chosen, String text, String correctOption, List<Accepted> accepted, String explanation, boolean explanationClosed, String comment, Spot paper, List<UUID> pages, List<Analysed> analyses) {}
     record Detail(String key, String subjectCode, String topic, int difficulty, QuestionType type, Status status, int streak, OffsetDateTime nextReview, OffsetDateTime selfCheckedAt, String note,
-                  boolean practicable, List<Said> answers) {}
+                  boolean practicable, List<Said> answers, List<SimilarDone> similar) {}
     /** ESSAY: nobody marks it in practice. PAPER: the question is only on a page of the exam. CLOSED: an exam keeps its answers closed, or it is not in the notebook. */
     enum Why { ESSAY, PAPER, CLOSED }
     record Skipped(String key, Why reason) {}
@@ -64,6 +75,7 @@ class Mistakes {
         boolean due(OffsetDateTime now) { return !waiting() && mastery.nextReview() != null && !mastery.nextReview().isAfter(now); }
         List<Short> counted() { return answers.stream().filter(a -> waiting() ? a.outcome() == Outcome.WAITING : mistake(a.outcome())).toList(); }
     }
+    private record Written(UUID id, Source source, UUID ref, UUID item, String content, boolean withSolution, boolean simulated, OffsetDateTime createdAt, String status, String message) {}
     private record Kept(String textKey, String note, OffsetDateTime selfCheckedAt) {}
 
     static final int PAGE = 20;
@@ -71,28 +83,38 @@ class Mistakes {
     private final Answers answers;
     private final Practice practice;
     private final Exams exams;
+    private final JsonMapper json;
 
-    Mistakes(JdbcClient jdbc, Answers answers, Practice practice, Exams exams) {
+    Mistakes(JsonMapper json, JdbcClient jdbc, Answers answers, Practice practice, Exams exams) {
+        this.json = json;
         this.jdbc = jdbc;
         this.answers = answers;
         this.practice = practice;
         this.exams = exams;
     }
 
-    private static boolean mistake(Outcome o) { return o == Outcome.WRONG || o == Outcome.PARTIAL || o == Outcome.BLANK; }
+    static boolean mistake(Outcome o) { return o == Outcome.WRONG || o == Outcome.PARTIAL || o == Outcome.BLANK; }
 
     /** Everything in the notebook. */
     List<Group> groups(UUID learner) {
         Map<String, OffsetDateTime> checked = new LinkedHashMap<>();
         jdbc.sql("SELECT text_key, note, self_checked_at FROM mistake_notes WHERE learner_id = ? AND self_checked_at IS NOT NULL").param(learner).query(Kept.class).list()
                 .forEach(k -> checked.put(k.textKey(), k.selfCheckedAt()));
+        Map<String, List<Similar>> similar = answers.similar(learner).stream().filter(s -> s.outcome() != null).collect(Collectors.groupingBy(Similar::textKey));
         List<Group> all = new ArrayList<>();
         answers.of(learner).stream().collect(Collectors.groupingBy(Short::textKey, LinkedHashMap::new, Collectors.toList())).forEach((key, list) -> {
             boolean wrong = list.stream().anyMatch(a -> mistake(a.outcome()));
             if (!wrong && list.stream().noneMatch(a -> a.outcome() == Outcome.WAITING)) return;
-            all.add(new Group(key, list, wrong ? Mastery.of(list.stream().map(a -> new Answered(a.at(), a.outcome())).toList(), checked.get(key)) : Mastery.WAITING, checked.get(key)));
+            List<Short> every = Stream.concat(list.stream(), similar.getOrDefault(key, List.of()).stream().filter(s -> list.stream().anyMatch(s.of()::of))
+                    .map(s -> new Short(key, Source.SIMILAR, s.at(), s.outcome(), list.getLast().subjectCode(), list.getLast().type(), null, null, s.id(), null))).sorted(Comparator.comparing(Short::at)).toList();
+            all.add(new Group(key, every, wrong ? Mastery.of(every.stream().map(a -> new Answered(a.at(), a.outcome())).toList(), checked.get(key)) : Mastery.WAITING, checked.get(key)));
         });
         return all;
+    }
+
+    /** By question: what the learner got wrong, and whether they have it in hand now. */
+    public Map<String, Boolean> mastered(UUID learner) {
+        return groups(learner).stream().filter(g -> !g.waiting()).collect(Collectors.toMap(Group::key, g -> g.mastery().status() == Status.MASTERED));
     }
 
     /** The latest mistake first. */
@@ -138,24 +160,50 @@ class Mistakes {
         if (all.isEmpty()) throw notFound(); // closed just now
         Full last = all.getFirst();
         String note = jdbc.sql("SELECT note FROM mistake_notes WHERE learner_id = ? AND text_key = ?").params(learner, key).query(String.class).optional().orElse("");
+        List<Written> written = written(learner, all);
         return new Detail(key, last.subjectCode(), g.topic().name(), last.difficulty(), last.type(), g.mastery().status(), g.mastery().streak(), g.mastery().nextReview(), g.selfCheckedAt(), note,
-                practicable(last) == null, all.stream().map(this::said).toList());
+                practicable(last) == null, all.stream().map(a -> said(a, written)).toList(),
+                answers.similar(learner).stream().filter(s -> s.textKey().equals(key) && s.at() != null && all.stream().anyMatch(s.of()::of))
+                        .map(s -> new SimilarDone(s.id(), s.at(), s.hits(), s.total(), s.outcome())).toList());
     }
 
-    private Said said(Full a) {
+    private List<Written> written(UUID learner, List<Full> all) {
+        return jdbc.sql("""
+                SELECT m.id, m.source, m.source_ref AS ref, m.source_item AS item, m.content, m.with_solution, m.simulated, m.created_at, t.status, t.message
+                FROM mistake_analyses m JOIN ai_tasks t ON t.analysis_id = m.id WHERE m.learner_id = :learner AND m.source_ref IN (:refs) ORDER BY t.created_at DESC""")
+                .param("learner", learner).param("refs", all.stream().map(Full::ref).toList()).query(Written.class).list();
+    }
+
+    /** One that failed is told only while nothing newer is there. */
+    private List<Analysed> analyses(Full a, List<Written> written) {
+        List<Written> here = written.stream().filter(w -> new Ref(w.source(), w.ref(), w.item()).of(a) && (a.explanationOpen() || !w.withSolution())).toList();
+        return here.stream().filter(w -> w.content() != null || w.equals(here.getFirst())).map(w -> w.content() != null
+                ? new Analysed(w.id(), "DONE", null, json.readValue(w.content(), Findings.class), w.simulated(), w.createdAt())
+                : new Analysed(w.id(), w.status().equals("RUNNING") ? "RUNNING" : "FAILED", w.message(), null, false, w.createdAt())).toList();
+    }
+
+    /** For the page of a session of similar questions. Once the answer it is for is closed, nobody is told which it was. */
+    SimilarFor similarFor(UUID learner, UUID session) {
+        practice.requireNoExam(learner);
+        Similar s = answers.similar(learner).stream().filter(x -> x.id().equals(session)).findFirst().orElseThrow(Mistakes::notFound);
+        Full a = answers.full(learner, List.of(s.textKey())).stream().filter(s.of()::of).findFirst().orElseThrow(Mistakes::notFound);
+        return new SimilarFor(s.textKey(), s.of(), a.title(), s.hits(), s.total(), s.outcome());
+    }
+
+    private Said said(Full a, List<Written> written) {
         String order = a.optionOrder() == null ? a.body().ids() : a.optionOrder();
         Spot paper = spot(a);
-        return new Said(a.source(), a.title(), a.at(), a.outcome(), link(a), a.type(), a.body().format(), a.body().numeric(), a.passage(), a.passageFormat(), a.content(),
+        return new Said(a.source(), a.ref(), a.item(), a.title(), a.at(), a.outcome(), link(a), a.type(), a.body().format(), a.body().numeric(), a.passage(), a.passageFormat(), a.content(),
                 a.type().lettered() ? order.chars().mapToObj(c -> a.body().text((char) c)).toList() : List.of(), AnswerCode.shown(a.type(), a.answer(), order), a.answerText(),
                 AnswerCode.shown(a.type(), a.body().correct(), order), a.body().accepted(), a.explanationOpen() && !a.explanation().isBlank() ? a.explanation() : null, !a.explanationOpen(), a.comment(),
-                paper, paper == null ? List.of() : exams.pages(a.home()));
+                paper, paper == null ? List.of() : exams.pages(a.home()), analyses(a, written));
     }
 
     private static String link(Full a) {
         return switch (a.source()) {
             case EXAM -> "/learner/exams/" + a.home() + "?luot=" + a.no();
             case HOMEWORK -> "/learner/homework/" + a.home() + "?tab=ket-qua&lan=" + a.no();
-            case PRACTICE, MOCK_EXAM -> "/learner/practice/" + a.home();
+            case PRACTICE, MOCK_EXAM, SIMILAR -> "/learner/practice/" + a.home();
         } + "#q" + a.place();
     }
 
@@ -203,7 +251,7 @@ class Mistakes {
         return new Started(made.sessionId(), made.created(), skipped);
     }
 
-    private Group group(UUID learner, String key) { return groups(learner).stream().filter(g -> g.key().equals(key)).findFirst().orElseThrow(Mistakes::notFound); }
+    Group group(UUID learner, String key) { return groups(learner).stream().filter(g -> g.key().equals(key)).findFirst().orElseThrow(Mistakes::notFound); }
 
-    private static ApiException notFound() { return new ApiException(HttpStatus.NOT_FOUND, "MISTAKE_NOT_FOUND", "Câu này không có trong sổ tay của bạn"); }
+    static ApiException notFound() { return new ApiException(HttpStatus.NOT_FOUND, "MISTAKE_NOT_FOUND", "Câu này không có trong sổ tay của bạn"); }
 }

@@ -75,6 +75,14 @@ public class AiClient {
     public record Exercise(String type, String content, List<String> options, String correct, String explanation, int difficulty) {}
     public record Material(String text, List<String> goals, String preparation, List<Part> parts, String examples, String practice, String answers, List<Exercise> questions,
                            String provider, String model) {}
+    /** One question out of the notebook of mistakes, in words. correct: the answer itself, never a letter. explanation: empty while it is closed. */
+    public record Asked(String type, String content, String passage, List<String> options, String correct, String explanation) {}
+    /** answer, working, message: the learner's own words. */
+    public record AnalyseRequest(UUID operationId, UUID userId, String role, String subject, String level, Integer grade, Asked question, String answer, String working, String message) {}
+    public record Analysis(List<String> observed, List<String> possible, String ask, List<String> steps, List<String> review, String provider, String model) {}
+    /** difficulty: of each question wanted. avoid: what the learner has practised. */
+    public record SimilarRequest(UUID operationId, UUID userId, String role, String subject, String level, Integer grade, String topic, Asked question, List<Integer> difficulty, List<String> avoid) {}
+    public record Similar(List<Question> items, int missing, String provider, String model) {}
     public record Explained(String text, String provider, String model, boolean simulated) {}
 
     private static final Logger log = LoggerFactory.getLogger(AiClient.class);
@@ -105,6 +113,10 @@ public class AiClient {
     public Explained explain(ExplainRequest r) { return post("/api/v1/ai/internal/questions/explain", r, Explained.class); }
 
     public Material material(MaterialRequest r) { return post("/api/v1/ai/internal/materials/write", r, Material.class); }
+
+    public Analysis analyse(AnalyseRequest r) { return post("/api/v1/ai/internal/mistakes/analyse", r, Analysis.class); }
+
+    public Similar similar(SimilarRequest r) { return post("/api/v1/ai/internal/mistakes/similar", r, Similar.class); }
 
     private <T> T post(String uri, Object body, Class<T> type) {
         try {
