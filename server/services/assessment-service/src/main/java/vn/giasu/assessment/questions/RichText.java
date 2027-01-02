@@ -32,6 +32,9 @@ public final class RichText {
 
     public static boolean pictureWithoutText(String text) { return PICTURE_WITHOUT_TEXT.matcher(text).find(); }
 
+    /** One sign of a plain text so that it stands for itself. A number with a point or a dash at the beginning of a line is a list in both. */
+    public static String escaped(char c) { return "\\*_$|`".indexOf(c) >= 0 ? "\\" + c : String.valueOf(c); }
+
     /** What cannot be drawn and where, or null. */
     public static String problem(String text) {
         String[] lines = text.split("\\r?\\n", -1);
