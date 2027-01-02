@@ -370,6 +370,7 @@ flowchart TD
 - Mỗi yêu cầu của một lượt ghi rõ mã lượt, nên tab cũ của lượt 1 không ghi được vào lượt 2. Bảng điểm, so sánh và báo cáo dùng lượt chính thức.
 - Tự luyện là luồng riêng của học sinh, không vào bảng điểm và bị chặn khi đang làm bài chính thức.
 - Câu sai, đúng một phần hoặc bỏ trống tự vào sổ tay lỗi sai khi đáp án mở. Câu nắm vững khi đúng ba lần liên tiếp trong ít nhất hai ngày; sai lại thì tính lại từ đầu. Khoảng cách ôn theo số lần đúng liên tiếp: 1, 3, 7, 14, 30 ngày.
+- Người thuê tự bật nhắc ôn. Lúc 18:00 giờ Việt Nam, hệ thống đếm câu đến hạn của từng người đã bật; có câu thì gửi một thông báo trên web, chỉ nói số câu. Không lưu lịch nhắc trước, nên đóng đáp án trước 18:00 thì câu đó không được tính.
 
 ## 9. Trạng thái bài kiểm tra (`state`, tính khi đọc)
 

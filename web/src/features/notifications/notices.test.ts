@@ -92,6 +92,7 @@ test("homework to do, to correct and to mark is on the to-do list", () => {
   assert.deepEqual(liveTodos({ ...none, homework: mine }, "LEARNER", NOW, () => "").map((t) => `${t.label} ${t.href}`), ["Sửa bài /learner/homework/redo", "Làm bài /learner/homework/any"]);
   const handed = [{ homeworkId: "h", no: 2, title: "Đạo hàm" } as GradingRow];
   assert.deepEqual(liveTodos({ ...none, toGrade: handed }, "TUTOR", NOW, () => "").map((t) => t.href), ["/tutor/homework/h/submissions/2"]);
+  assert.equal(linkOf(notice("n", "MISTAKES_DUE", "MISTAKES", null), "LEARNER", NOW, null)?.href, "/learner/mistakes?trang-thai=DUE");
   assert.equal(linkOf(notice("n", "HOMEWORK_RETURNED", "HOMEWORK", "h"), "LEARNER", NOW, null)?.href, "/learner/homework/h");
 });
 

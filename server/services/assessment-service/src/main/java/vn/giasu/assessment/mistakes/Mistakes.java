@@ -37,8 +37,8 @@ import vn.giasu.common.web.ApiException;
  */
 @Component
 class Mistakes {
-    /** Empty: any. from and to: days in Vietnam, both included, of the mistake. */
-    record Filter(String subject, UUID topicId, Source source, Status status, LocalDate from, LocalDate to) {}
+    /** Empty: any. from and to: days in Vietnam, both included, of the mistake. due: only what is to be reviewed now. */
+    record Filter(String subject, UUID topicId, Source source, Status status, LocalDate from, LocalDate to, boolean due) {}
     /** wrong: how often it went wrong. paper, practicable: see {@link #practicable}. topic: empty when nobody has given it one. */
     record Item(String key, String subjectCode, UUID topicId, String topic, int difficulty, QuestionType type, Format format, String content, Spot paper, Status status, int streak,
                 OffsetDateTime nextReview, OffsetDateTime selfCheckedAt, int wrong, OffsetDateTime lastAt, List<Source> sources, boolean practicable) {}
@@ -100,7 +100,8 @@ class Mistakes {
         practice.requireNoExam(learner);
         List<Group> all = groups(learner).stream().filter(g -> (f.subject() == null || f.subject().equals(g.last().subjectCode())) && (f.topicId() == null || f.topicId().equals(g.topic().id()))
                 && g.counted().stream().anyMatch(a -> (f.source() == null || a.source() == f.source()) && within(a.at(), f))).toList();
-        List<Group> shown = all.stream().filter(g -> f.status() == null ? !g.waiting() : g.mastery().status() == f.status())
+        OffsetDateTime now = AppTime.now();
+        List<Group> shown = all.stream().filter(g -> !f.due() || g.due(now)).filter(g -> f.status() == null ? !g.waiting() : g.mastery().status() == f.status())
                 .sorted(Comparator.comparing((Group g) -> g.counted().getLast().at()).reversed().thenComparing(Group::key)).toList();
         List<Group> here = shown.stream().skip((long) page * PAGE).limit(PAGE).toList();
         Map<String, Full> last = new LinkedHashMap<>();

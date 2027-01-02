@@ -443,6 +443,8 @@ export type Mistake = {
 /** waiting: questions that wait for the tutor, not in total. */
 export type MistakeList = { items: Mistake[]; total: number; waiting: number };
 export type MistakeTopic = { subjectCode: string; topicId: string | null; topic: string | null; total: number; mastered: number; due: number };
+/** due: of every subject, now. */
+export type Reminders = { enabled: boolean; due: number };
 /** chosen, correctOption: in the letters shown there. link: the page of this very answer. pages: of an exam on pages. */
 export type MistakeAnswer = {
   source: MistakeSource; title: string | null; at: string; outcome: Outcome; link: string; type: QuestionType; format: TextFormat; numeric: boolean; passage: string; passageFormat: TextFormat;

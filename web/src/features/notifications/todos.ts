@@ -89,6 +89,7 @@ export function linkOf(n: Notice, role: Role, now: number, live: Live | null): (
   // What an admin decided about a tutor: an edit shows on the profile page, everything else is reviewed on the teaching page.
   if (n.refType === "TUTOR_PROFILE") return role === "TUTOR" ? see("/tutor/profile", "Xem hồ sơ") : null;
   if (n.refType === "TEACHING_PROFILE") return role === "TUTOR" ? see("/tutor/teaching-profile", "Xem hồ sơ giảng dạy") : null;
+  if (n.refType === "MISTAKES") return see("/learner/mistakes?trang-thai=DUE", "Xem câu cần ôn");
   if (!id) return null;
   switch (n.refType) {
     case "PLAN": {

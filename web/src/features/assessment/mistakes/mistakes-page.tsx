@@ -3,21 +3,23 @@ import { useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Empty, ErrorBox, Field, Loading, NativeSelect, PageTitle, Pager, StatusBadge } from "@/components/common";
+import { Empty, ErrorBox, Field, Loading, NativeSelect, PageTitle, Pager, StatusBadge, useAction } from "@/components/common";
 import { RichText } from "@/components/rich-text";
 import { DIFFICULTY_LABEL, MISTAKE_SOURCE, MISTAKE_STATUS, QUESTION_TYPE } from "@/config/labels";
 import { useCatalog } from "@/features/tutors/catalog";
 import { useLoad } from "@/hooks/use-load";
 import { useUrlState } from "@/hooks/use-url-state";
-import { ApiError, fmtDate } from "@/lib/api";
+import { api, ApiError, fmtDate } from "@/lib/api";
 import { appNow } from "@/lib/app-time";
 import { isUuid } from "@/lib/url-state";
 import { cn } from "@/lib/utils";
 import { PractiseNews, type News } from "./practise-news";
 import { MAX_PRACTICE, usePractise } from "./practise";
-import type { Mistake, MistakeList, MistakeTopic } from "@/types/api";
+import type { Mistake, MistakeList, MistakeTopic, Reminders } from "@/types/api";
 
 const SIZE = 20;
+/** In the address, as a status: only what is to be reviewed now. */
+const DUE = "DUE";
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 export const UNKNOWN_TOPIC = "Chưa rõ chủ đề";
 
@@ -26,7 +28,8 @@ export function MistakesPage() {
   const topics = useLoad<MistakeTopic[]>("/v1/assessments/mistakes/summary");
   const { subject: nameOf } = useCatalog();
   const [picked, setPicked] = useUrlState<string>("mon", "", (v) => /^[A-Z0-9_]{2,32}$/.test(v));
-  const subject = picked || topics.data?.[0]?.subjectCode || "";
+  const dueOf = (s: string) => (topics.data ?? []).reduce((n, t) => n + (t.subjectCode === s ? t.due : 0), 0);
+  const subject = picked || (topics.data ?? []).map((t) => t.subjectCode).sort((a, b) => dueOf(b) - dueOf(a))[0] || ""; // the most to review first
   const subjects = [...new Set([...(topics.data ?? []).map((t) => t.subjectCode), ...(subject ? [subject] : [])])];
   return (
     <>
@@ -35,9 +38,10 @@ export function MistakesPage() {
       {(topics.error as ApiError | null)?.code === "EXAM_IN_PROGRESS" && <Link href="/learner/exams" className="mt-3 inline-block text-sm text-primary hover:underline">Về bài kiểm tra đang làm</Link>}
       {!topics.data ? !topics.error && <Loading className="h-96" /> : (
         <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
+          <Remind />
           {subjects.length > 1 && (
             <div className="flex flex-wrap gap-2" role="group" aria-label="Môn">
-              {subjects.map((s) => <Button key={s} size="sm" variant={s === subject ? "default" : "outline"} aria-pressed={s === subject} onClick={() => setPicked(s)}>{nameOf(s)}</Button>)}
+              {subjects.map((s) => <Button key={s} size="sm" variant={s === subject ? "default" : "outline"} aria-pressed={s === subject} onClick={() => setPicked(s)}>{nameOf(s)}{dueOf(s) > 0 && ` · ${dueOf(s)} cần ôn`}</Button>)}
             </div>
           )}
           <Notebook key={subject} subject={subject} topics={topics.data.filter((t) => t.subjectCode === subject)} />
@@ -47,13 +51,29 @@ export function MistakesPage() {
   );
 }
 
+function Remind() {
+  const { data, error, reload } = useLoad<Reminders>("/v1/assessments/mistakes/reminders");
+  const { run, pending, error: failed } = useAction();
+  if (!data) return error && <ErrorBox error={error} onRetry={() => void reload()} />;
+  return (
+    <div className="grid gap-2">
+      <label className="flex w-fit cursor-pointer items-start gap-3 text-sm">
+        <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-primary" checked={data.enabled} disabled={pending}
+          onChange={(e) => { const enabled = e.target.checked; void run(async () => { await api("/v1/assessments/mistakes/reminders", { method: "PUT", body: { enabled } }); await reload(); }); }} />
+        <span>Nhắc tôi lúc 18:00 khi có câu cần ôn<span className="block text-muted-foreground">Mỗi ngày nhiều nhất một thông báo trên Lumi, chỉ nói số câu.</span></span>
+      </label>
+      <ErrorBox error={failed ?? error} />
+    </div>
+  );
+}
+
 function Notebook({ subject, topics }: { subject: string; topics: MistakeTopic[] }) {
   const [topic, setTopic] = useUrlState<string>("chu-de", "", isUuid);
   const [source, setSource] = useUrlState<string>("nguon", "", (v) => v in MISTAKE_SOURCE);
-  const [status, setStatus] = useUrlState<string>("trang-thai", "", (v) => v in MISTAKE_STATUS);
+  const [status, setStatus] = useUrlState<string>("trang-thai", "", (v) => v === DUE || v in MISTAKE_STATUS);
   const [from, setFrom] = useUrlState<string>("tu", "", (v) => DAY.test(v));
   const [to, setTo] = useUrlState<string>("den", "", (v) => DAY.test(v));
-  const filter = new URLSearchParams(Object.entries({ subject, topicId: topics.some((t) => t.topicId === topic) ? topic : "", source, status, from, to }).filter(([, v]) => v)).toString();
+  const filter = new URLSearchParams(Object.entries({ subject, topicId: topics.some((t) => t.topicId === topic) ? topic : "", source, ...(status === DUE ? { due: "true" } : { status }), from, to }).filter(([, v]) => v)).toString();
   return (
     <>
       {topics.length > 0 && (
@@ -67,7 +87,7 @@ function Notebook({ subject, topics }: { subject: string; topics: MistakeTopic[]
             <option value="">Mọi nguồn</option>{Object.entries(MISTAKE_SOURCE).map(([v, label]) => <option key={v} value={v}>{label}</option>)}
           </NativeSelect></Field>
           <Field label="Trạng thái" optional><NativeSelect value={status} onChange={(e) => setStatus(e.target.value)}>
-            <option value="">Mọi câu sai</option>{Object.entries(MISTAKE_STATUS).map(([v, [label]]) => <option key={v} value={v}>{label}</option>)}
+            <option value="">Mọi câu sai</option><option value={DUE}>Cần ôn hôm nay</option>{Object.entries(MISTAKE_STATUS).map(([v, [label]]) => <option key={v} value={v}>{label}</option>)}
           </NativeSelect></Field>
           <Field label="Sai từ ngày" optional><Input type="date" max={to || undefined} value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
           <Field label="Đến ngày" optional><Input type="date" min={from || undefined} value={to} onChange={(e) => setTo(e.target.value)} /></Field>

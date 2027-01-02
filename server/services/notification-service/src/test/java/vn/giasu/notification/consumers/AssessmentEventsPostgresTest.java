@@ -81,6 +81,15 @@ class AssessmentEventsPostgresTest {
     }
 
     @Test
+    void questionsToReviewAreOnlyOnTheWebAndSayOnlyHowMany() {
+        String due = event(UUID.randomUUID(), "MISTAKES_DUE", ",\"count\":6");
+        events.on(due);
+        events.on(due);
+        assertEquals(1, jdbc.sql("SELECT count(*) FROM notifications WHERE recipient_id = ? AND title = 'Bạn có 6 câu cần ôn' AND ref_type = 'MISTAKES' AND ref_id IS NULL").param(learner).query(Integer.class).single());
+        assertEquals(List.of("WEB"), jdbc.sql("SELECT channel FROM deliveries WHERE recipient_id = ?").param(learner).query(String.class).list());
+    }
+
+    @Test
     void anEventThatFailedIsNotCountedAsDone() {
         UUID id = UUID.randomUUID();
         assertThrows(RuntimeException.class, () -> events.on(event(id, "EXAM_ASSIGNED", ""))); // no title

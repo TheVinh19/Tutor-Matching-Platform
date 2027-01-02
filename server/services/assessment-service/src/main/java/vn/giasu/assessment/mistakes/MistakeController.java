@@ -29,6 +29,7 @@ import vn.giasu.assessment.mistakes.Mistakes.Filter;
 import vn.giasu.assessment.mistakes.Mistakes.Page;
 import vn.giasu.assessment.mistakes.Mistakes.Started;
 import vn.giasu.assessment.mistakes.Mistakes.TopicMistakes;
+import vn.giasu.assessment.mistakes.ReviewJob.Reminders;
 import vn.giasu.assessment.practice.Practice;
 
 /** The notebook of mistakes of the signed-in learner. Nobody else reads it. */
@@ -39,19 +40,32 @@ class MistakeController {
     record NoteRequest(@NotNull @Size(max = 2000) String note) {}
     record PracticeRequest(@NotEmpty @Size(max = Practice.MAX_QUESTIONS) List<@NotNull @Size(max = 64) String> keys) {}
 
-    private final Mistakes mistakes;
+    record RemindRequest(@NotNull Boolean enabled) {}
 
-    MistakeController(Mistakes mistakes) { this.mistakes = mistakes; }
+    private final Mistakes mistakes;
+    private final ReviewJob review;
+
+    MistakeController(Mistakes mistakes, ReviewJob review) {
+        this.mistakes = mistakes;
+        this.review = review;
+    }
 
     @GetMapping
     Page list(@AuthenticationPrincipal Jwt jwt, @RequestParam(required = false) String subject, @RequestParam(required = false) UUID topicId, @RequestParam(required = false) Source source,
               @RequestParam(required = false) Status status, @RequestParam(required = false) LocalDate from, @RequestParam(required = false) LocalDate to,
-              @RequestParam(defaultValue = "0") @Min(0) @Max(1000) int page) {
-        return mistakes.list(caller(jwt), new Filter(subject, topicId, source, status, from, to), page);
+              @RequestParam(defaultValue = "false") boolean due, @RequestParam(defaultValue = "0") @Min(0) @Max(1000) int page) {
+        return mistakes.list(caller(jwt), new Filter(subject, topicId, source, status, from, to, due), page);
     }
 
     @GetMapping("/summary")
     List<TopicMistakes> summary(@AuthenticationPrincipal Jwt jwt) { return mistakes.summary(caller(jwt)); }
+
+    @GetMapping("/reminders")
+    Reminders reminders(@AuthenticationPrincipal Jwt jwt) { return review.reminders(caller(jwt)); }
+
+    @PutMapping("/reminders")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void remind(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody RemindRequest r) { review.remind(caller(jwt), r.enabled()); }
 
     @GetMapping("/{key}")
     Detail detail(@AuthenticationPrincipal Jwt jwt, @PathVariable String key) { return mistakes.detail(caller(jwt), key); }

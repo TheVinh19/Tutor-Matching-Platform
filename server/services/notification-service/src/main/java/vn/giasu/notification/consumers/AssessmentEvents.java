@@ -12,7 +12,7 @@ import vn.giasu.common.events.ProcessedEvents.Event;
 import vn.giasu.notification.delivery.Notices;
 import vn.giasu.common.time.AppTime;
 
-/** assessment.events: tells the learner about a new, withdrawn or graded exam, an answered question about a score and a published report, and the tutor about a submitted exam and such a question. */
+/** assessment.events: tells the learner about a new, withdrawn or graded exam, an answered question about a score and a published report and questions to review, and the tutor about a submitted exam and such a question. */
 @Component
 class AssessmentEvents {
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy").withZone(AppTime.VN);
@@ -44,6 +44,8 @@ class AssessmentEvents {
             case "EXAM_REVIEW_KEPT" -> notify(p, "learnerId", event.type(), "Gia sư đã trả lời yêu cầu xem lại điểm", title(p));
             case "EXAM_REVIEW_ASKED" -> notify(p, "tutorId", event.type(), "Học sinh xin xem lại điểm", title(p));
             case "REPORT_PUBLISHED" -> notify(p, "learnerId", event.type(), "Gia sư đã gửi báo cáo học tập", title(p), "PROGRESS", "planId");
+            case "MISTAKES_DUE" -> notices.add(UUID.randomUUID(), UUID.fromString(p.required("learnerId").asString()), event.type(),
+                    "Bạn có " + p.required("count").asInt() + " câu cần ôn", "Luyện lại trong sổ tay lỗi sai.", "MISTAKES", null);
             default -> {} // a type added by a later version of assessment-service
         }
     }
