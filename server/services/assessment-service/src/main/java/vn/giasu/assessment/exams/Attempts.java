@@ -2,7 +2,6 @@ package vn.giasu.assessment.exams;
 
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -10,11 +9,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Random;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,8 +23,12 @@ import vn.giasu.assessment.exams.Exams.AttemptSummary;
 import vn.giasu.assessment.exams.Exams.Exam;
 import vn.giasu.assessment.exams.Exams.Graded;
 import vn.giasu.assessment.exams.Exams.Row;
+import vn.giasu.assessment.questions.AnswerCode;
+import vn.giasu.assessment.questions.Marking;
 import vn.giasu.assessment.questions.QuestionBank;
 import vn.giasu.assessment.questions.QuestionBank.Candidate;
+import vn.giasu.assessment.questions.QuestionBody;
+import vn.giasu.assessment.questions.QuestionType;
 import vn.giasu.common.events.Outbox;
 import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
@@ -38,21 +43,25 @@ class Attempts {
      * version: the one the browser has of this answer; choice null clears it. answerId: made by the browser for every choice. sent, only looked at
      * in a submission: the ids of earlier choices that got no reply, so one of them may be here already. text: an essay, which has no choice.
      */
-    record Answer(@NotNull @Min(1) Integer position, @Pattern(regexp = "[ABCD]") String choice, @Min(0) Integer version, @Size(max = 40) String answerId,
+    record Answer(@NotNull @Min(1) Integer position, @Size(max = AnswerCode.MAX) String choice, @Min(0) Integer version, @Size(max = 40) String answerId,
                   List<@NotNull String> sent, @Size(max = MAX_TEXT) String text) {}
     record Saved(int position, int version) {}
     /** Another device changed this answer: what the server has now. */
     record Conflict(int position, String choice, String text, int version, String answerId) {}
     record SaveResult(List<Saved> saved, List<Conflict> conflicts) {}
-    record ItemView(int position, String topic, String type, Double maxPoints, String content, List<String> options, String chosen, String text, int version,
+    record ItemView(int position, String topic, QuestionType type, Double maxPoints, String content, List<String> options, String chosen, String text, int version,
                     String answerId) {}
     /** now: business time of the server, because the clock of the learner's device may be wrong. */
     record AttemptView(UUID attemptId, UUID examId, OffsetDateTime deadlineAt, OffsetDateTime now, List<ItemView> items) {}
+    private record Asked(UUID id, QuestionType type, QuestionBody body) {
+        String order(Random rnd) { return AnswerCode.order(type, body, rnd); }
+    }
     private record Open(UUID id, UUID examId, OffsetDateTime submittedAt, boolean over) {}
 
     /** Of one essay, in characters. */
     static final int MAX_TEXT = 20_000;
     private static final String CUT_OFF = Exams.CUT_OFF;
+    private static final RowMapper<Asked> ASKED = QuestionBody.rows(Asked.class);
     private static final String OPEN = "SELECT id, exam_id, submitted_at, " + CUT_OFF + " <= app_now() AS over FROM attempts";
 
     private final JdbcClient jdbc;
@@ -81,16 +90,16 @@ class Attempts {
             default -> {}
         }
         if (jdbc.sql("SELECT snapshot_at IS NULL FROM exams WHERE id = ?").param(examId).query(Boolean.class).single()) copyPicked(e);
-        List<UUID> questions = jdbc.sql("SELECT id FROM exam_questions WHERE exam_id = ? ORDER BY position").param(examId).query(UUID.class).list();
+        List<Asked> questions = jdbc.sql("SELECT id, type, body FROM exam_questions WHERE exam_id = ? ORDER BY position").param(examId).query(ASKED).list();
         UUID attemptId = UUID.randomUUID();
         jdbc.sql("""
                 INSERT INTO attempts (id, exam_id, learner_id, deadline_at, total)
                 SELECT ?, id, learner_id, least(app_now() + make_interval(mins => duration_minutes), due_at),
-                    (SELECT count(*) FROM exam_questions q WHERE q.exam_id = exams.id AND q.type = 'MULTIPLE_CHOICE') FROM exams WHERE id = ?""")
+                    (SELECT count(*) FROM exam_questions q WHERE q.exam_id = exams.id AND q.type <> 'ESSAY') FROM exams WHERE id = ?""")
                 .params(attemptId, examId).update();
         for (int i = 0; i < questions.size(); i++) {
             jdbc.sql("INSERT INTO attempt_items (attempt_id, position, exam_question_id, option_order) VALUES (?, ?, ?, ?)")
-                    .params(attemptId, i + 1, questions.get(i), e.shuffleOptions() ? Exams.shuffledOrder(ThreadLocalRandom.current()) : Exams.LETTERS).update();
+                    .params(attemptId, i + 1, questions.get(i).id(), questions.get(i).order(e.shuffleOptions() ? ThreadLocalRandom.current() : null)).update();
         }
         return view(e);
     }
@@ -134,10 +143,14 @@ class Attempts {
      */
     private void close(Open a) {
         if (a.submittedAt() != null) return;
-        jdbc.sql("""
-                UPDATE attempt_items i SET correct = CASE q.type WHEN 'MULTIPLE_CHOICE' THEN coalesce(i.answer = q.correct, false) END,
-                    essay_points = CASE WHEN q.type = 'ESSAY' AND i.answer_text IS NULL THEN 0 END
-                FROM exam_questions q WHERE q.id = i.exam_question_id AND i.attempt_id = ?""").param(a.id()).update();
+        for (Row r : exams.rows(a.id())) {
+            if (r.essay()) {
+                if (r.answerText() == null) jdbc.sql("UPDATE attempt_items SET essay_points = 0 WHERE attempt_id = ? AND position = ?").params(a.id(), r.position()).update();
+                continue;
+            }
+            double credit = Marking.credit(r.type(), r.body(), r.answer());
+            jdbc.sql("UPDATE attempt_items SET credit = ?, correct = ? WHERE attempt_id = ? AND position = ?").params(credit, credit == 1, a.id(), r.position()).update();
+        }
         int correct = jdbc.sql("SELECT count(*) FROM attempt_items WHERE attempt_id = ? AND correct").param(a.id()).query(Integer.class).single();
         int total = jdbc.sql("SELECT total FROM attempts WHERE id = ?").param(a.id()).query(Integer.class).single();
         String kind = a.over() ? "AUTO" : "LEARNER";
@@ -190,7 +203,7 @@ class Attempts {
             Row row = rows.get(answer.position());
             if (row == null) throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_POSITION", "Câu " + answer.position() + " không có trong bài");
             if (row.essay() ? answer.choice() != null : answer.text() != null) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_ANSWER", "Câu " + answer.position() + (row.essay() ? " là bài viết" : " là câu trắc nghiệm"));
+                throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_ANSWER", "Câu " + answer.position() + (row.essay() ? " là bài viết" : " không phải bài viết"));
             }
             String original = row.essay() ? text(answer.text()) : row.original(answer.choice());
             boolean current = row.answerVersion() == (answer.version() == null ? 0 : answer.version());
@@ -238,17 +251,16 @@ class Attempts {
         }
         for (int i = 0; i < picked.size(); i++) {
             jdbc.sql("""
-                    INSERT INTO exam_questions (id, exam_id, position, source_question_id, topic_id, topic, difficulty, content,
-                        option_a, option_b, option_c, option_d, correct, explanation)
-                    SELECT gen_random_uuid(), ?, ?, id, topic_id, topic, difficulty, content, option_a, option_b, option_c, option_d, correct,
-                        explanation FROM questions WHERE id = ?""").params(e.id(), i + 1, picked.get(i)).update();
+                    INSERT INTO exam_questions (id, exam_id, position, source_question_id, topic_id, topic, difficulty, type, content, body, passage,
+                        passage_format, explanation)
+                    SELECT gen_random_uuid(), ?, ?, id, topic_id, topic, difficulty, type, content, body, passage, passage_format, explanation FROM questions WHERE id = ?""").params(e.id(), i + 1, picked.get(i)).update();
         }
         jdbc.sql("UPDATE exams SET snapshot_at = app_now() WHERE id = ?").param(e.id()).update();
     }
 
     private List<Candidate> candidates(String subject, String level, UUID tutor, List<String> topics) {
         String sql = """
-                SELECT id, difficulty FROM questions WHERE status = 'APPROVED' AND subject_code = :subject AND level_code = :level
+                SELECT id, difficulty FROM questions WHERE status = 'APPROVED' AND type <> 'ESSAY' AND subject_code = :subject AND level_code = :level
                   AND (owner_tutor_id IS NULL OR owner_tutor_id = :tutor)""" + (topics.isEmpty() ? "" : " AND topic_key(topic) IN (SELECT topic_key(t) FROM unnest(ARRAY[:topics]) t)");
         JdbcClient.StatementSpec spec = jdbc.sql(sql).param("subject", subject).param("level", level).param("tutor", tutor);
         if (!topics.isEmpty()) spec = spec.param("topics", topics);

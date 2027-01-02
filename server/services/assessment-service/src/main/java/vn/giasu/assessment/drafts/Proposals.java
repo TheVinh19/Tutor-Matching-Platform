@@ -19,12 +19,14 @@ import tools.jackson.databind.json.JsonMapper;
 import vn.giasu.assessment.ai.AiTasks.Task;
 import vn.giasu.assessment.drafts.AiAction.Field;
 import vn.giasu.assessment.drafts.Drafts.Draft;
+import vn.giasu.assessment.questions.QuestionBody;
+import vn.giasu.assessment.questions.QuestionType;
 import vn.giasu.common.web.ApiException;
 
 /** What AI proposes for a draft that already has questions. The draft changes only when the tutor accepts. */
 @Component
 class Proposals {
-    /** What a question says. topic: the name at the time, for the page. */
+    /** What a question with four options says; AI writes no other kind. topic: the name at the time, for the page. */
     record Text(String content, List<String> options, String correct, String explanation, UUID topicId, String topic, int difficulty) {
         static Text of(DraftQuestion q) {
             return new Text(q.content(), q.options(), q.correct(), q.explanation(), q.topicId(), q.topic(), q.difficulty());
@@ -138,8 +140,9 @@ class Proposals {
     private static DraftQuestion accepted(Proposal p, DraftQuestion q, boolean read) {
         Text t = q == null || p.status().equals("STALE") ? p.after() : Text.of(q).with(p.after(), p.fields());
         boolean written = q == null || p.action() == AiAction.REPLACE; // nothing is left of where it came from
-        return new DraftQuestion(q == null ? UUID.randomUUID() : q.id(), 0, q == null ? "MULTIPLE_CHOICE" : q.type(), q == null ? null : q.maxPoints(), t.topicId(),
-                t.topic(), t.difficulty(), t.content(), t.options(), t.correct(), t.explanation(), 0, false, read, written ? "AI" : q.origin(), "AI",
+        QuestionBody body = q == null || !q.classic() ? QuestionBody.plain(t.options(), t.correct()) : q.body().with(t.options(), t.correct());
+        return new DraftQuestion(q == null ? UUID.randomUUID() : q.id(), 0, QuestionType.MULTIPLE_CHOICE, q == null ? null : q.maxPoints(), t.topicId(),
+                t.topic(), t.difficulty(), t.content(), body, t.explanation(), 0, false, read, written ? "AI" : q.origin(), "AI",
                 written ? null : q.sourceQuestionId(), p.taskId(), false);
     }
 
@@ -168,7 +171,7 @@ class Proposals {
 
     /** Compared by what it says, not by version: moving the question or changing another field does not spoil a proposal. */
     private static boolean fresh(DraftQuestion q, Text before, List<Field> fields) {
-        return q != null && Stream.concat(CORE.stream(), fields.stream()).allMatch(f -> Text.of(q).same(before, f));
+        return q != null && q.classic() && Stream.concat(CORE.stream(), fields.stream()).allMatch(f -> Text.of(q).same(before, f));
     }
 
     /** The explanation stays, so it may still speak of an option that goes. */

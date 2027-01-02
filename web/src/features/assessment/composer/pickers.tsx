@@ -8,7 +8,7 @@ import { DIFFICULTY_LABEL } from "@/config/labels";
 import { topicLabel } from "@/features/assessment/topics";
 import { useLoad } from "@/hooks/use-load";
 import { cn } from "@/lib/utils";
-import { LETTERS, QuestionText } from "./question-text";
+import { questionText, QuestionText } from "./question-text";
 import type { DraftStore } from "./use-draft";
 import type { Draft, DraftQuestion, DraftSummary, DraftView, Page, Question, Topic } from "@/types/api";
 
@@ -37,8 +37,10 @@ export function BankPicker({ open, onClose, ...rest }: {
 /** onPick: takes some at random; left out where that is not offered. */
 type BankProps = {
   draft: Pick<Draft, "subjectCode" | "levelCode">; questions: Pick<DraftQuestion, "sourceQuestionId">[]; topics: Topic[]; onAdd: (ids: string[], questions: Question[]) => Promise<unknown>; onPick?: DraftStore["pick"];
+  /** Only questions with four plain options and one answer. */
+  classic?: boolean;
 };
-function Bank({ onClose, draft, questions, topics, onAdd, onPick }: { onClose: () => void } & BankProps) {
+function Bank({ onClose, draft, questions, topics, onAdd, onPick, classic }: { onClose: () => void } & BankProps) {
   const [topic, setTopic] = useState("");
   const [difficulty, setDifficulty] = useState("");
   const [typed, setTyped] = useState("");
@@ -47,7 +49,7 @@ function Bank({ onClose, draft, questions, topics, onAdd, onPick }: { onClose: (
   const [picked, setPicked] = useState<Question[]>([]);
   const chosen = picked.map((q) => q.id);
   const [count, setCount] = useState("10");
-  const query = new URLSearchParams(Object.entries({ subject: draft.subjectCode, level: draft.levelCode, topicId: topic, difficulty, q: search, page: String(page), size: "10" }).filter(([, v]) => v));
+  const query = new URLSearchParams(Object.entries({ subject: draft.subjectCode, level: draft.levelCode, topicId: topic, difficulty, q: search, page: String(page), size: "10", classic: classic ? "true" : "" }).filter(([, v]) => v));
   const { data, error } = useLoad<Page<Question>>(`/v1/assessments/questions/bank?${query}`);
   const add = useAction();
   const used = questions.map((q) => q.sourceQuestionId);
@@ -86,7 +88,7 @@ function Bank({ onClose, draft, questions, topics, onAdd, onPick }: { onClose: (
         {data?.items.map((q) => (
           <Choice key={q.id} id={q.id} checked={chosen.includes(q.id)} disabled={used.includes(q.id)} onChange={(_, on) => setPicked(on ? [...picked, q] : picked.filter((x) => x.id !== q.id))}
             note={`${q.topic} · ${DIFFICULTY_LABEL[q.difficulty]}${q.ownerTutorId ? " · Câu của tôi" : ""}${used.includes(q.id) ? " · Đã có trong đề" : ""}`}>
-            <QuestionText q={{ ...q, options: LETTERS.map((l) => q[`option${l}`]) }} answers />
+            <QuestionText q={questionText(q)} answers />
           </Choice>
         ))}
       </ul>

@@ -48,7 +48,7 @@ test("an old order still works after questions were added or removed", () => {
 
 const text = { topicId: "t1", difficulty: 1, content: "Cũ", options: ["1", "2", "3", "4"], correct: "A" as const, explanation: "" };
 const question = (id: string, more: Partial<DraftQuestion> = {}): DraftQuestion => ({
-  id, position: 1, type: "MULTIPLE_CHOICE", maxPoints: null, topic: "T", ...text, version: 1, locked: false, reviewed: true, origin: "MANUAL", lastChangedBy: "TUTOR",
+  id, position: 1, type: "MULTIPLE_CHOICE", maxPoints: null, topic: "T", body: { format: "PLAIN", options: [], correct: null, rule: null, accepted: [], fixedOrder: false, rubric: [], paper: null }, ...text, version: 1, locked: false, reviewed: true, origin: "MANUAL", lastChangedBy: "TUTOR",
   sourceQuestionId: null, ...more,
 });
 

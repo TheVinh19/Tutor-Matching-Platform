@@ -36,6 +36,7 @@ import vn.giasu.assessment.exams.Exams.Exam;
 import vn.giasu.assessment.exams.Exams.ExamView;
 import vn.giasu.assessment.exams.Exams.Row;
 import vn.giasu.assessment.exams.Exams.TopicScore;
+import vn.giasu.assessment.questions.QuestionType;
 import vn.giasu.common.events.Outbox;
 import vn.giasu.common.web.ApiException;
 
@@ -51,7 +52,7 @@ class ExamController {
     record UpdateRequest(OffsetDateTime dueAt, Boolean answersReleased, @Size(max = 2000) String tutorComment) {}
     record GradeRequest(@NotNull @DecimalMin("0") @DecimalMax("10") @Digits(integer = 2, fraction = 2) BigDecimal points, @Size(max = 2000) String comment) {}
     /** An essay has maxPoints, text, points and comment instead of options and letters; the learner gets the last two once all essays are graded. */
-    record ResultItem(int position, String topic, String type, String content, List<String> options, String chosen, String correctOption,
+    record ResultItem(int position, String topic, QuestionType type, String content, List<String> options, String chosen, String correctOption,
                       Boolean correct, String explanation, Double maxPoints, String text, Double points, String comment) {}
     /** items is empty while the caller may not see the answers, percent while an essay waits for the tutor. */
     record Result(Exam exam, AttemptSummary attempt, Double percent, List<TopicScore> byTopic, boolean answersVisible, List<ResultItem> items) {}
@@ -198,7 +199,7 @@ class ExamController {
         boolean visible = Exams.answersVisible(e, a, learner);
         boolean graded = !learner || a.graded();
         List<ResultItem> items = visible ? rows.stream().map(r -> new ResultItem(r.position(), r.topic(), r.type(), r.content(), r.displayed(), r.shown(r.answer()),
-                r.shown(r.rightAnswer()), r.correct(), r.explanation(), r.maxPoints(), r.answerText(), graded ? r.essayPoints() : null,
+                r.shown(r.body().correct()), r.correct(), r.explanation(), r.maxPoints(), r.answerText(), graded ? r.essayPoints() : null,
                 graded ? r.essayComment() : null)).toList() : List.of();
         return new Result(e, a, a.percent(), Exams.byTopic(rows, a.graded()), visible, items);
     }

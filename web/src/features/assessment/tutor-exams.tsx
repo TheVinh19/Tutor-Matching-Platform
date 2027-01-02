@@ -144,7 +144,7 @@ function MyQuestions() {
           {data?.length === 0 && <p className="text-sm text-muted-foreground">Chưa có câu nào.</p>}
           {data?.map((q) => (
             <div key={q.id} className="grid gap-1 rounded-md border p-2 text-sm">
-              <span className="text-xs text-muted-foreground">{subject(q.subjectCode)} {level(q.levelCode)} · {q.topic} · {DIFFICULTY_LABEL[q.difficulty]} · đúng: {q.correct}</span>
+              <span className="text-xs text-muted-foreground">{subject(q.subjectCode)} {level(q.levelCode)} · {q.topic} · {DIFFICULTY_LABEL[q.difficulty]} · đúng: {q.body.correct}</span>
               <MathText text={q.content} className="line-clamp-2" />
             </div>
           ))}

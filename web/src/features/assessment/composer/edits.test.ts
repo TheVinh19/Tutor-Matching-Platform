@@ -4,7 +4,7 @@ import { change, patchOf, rebase, reopen, saved, sending, withEdit, type Edits }
 import type { DraftQuestion } from "@/types/api";
 
 const q = (id: string, version: number, extra: Partial<DraftQuestion> = {}): DraftQuestion => ({
-  id, position: 1, type: "MULTIPLE_CHOICE", maxPoints: null, topicId: null, topic: null, difficulty: 2, content: "", options: ["1", "2", "3", "4"],
+  id, position: 1, type: "MULTIPLE_CHOICE", maxPoints: null, topicId: null, topic: null, difficulty: 2, content: "", body: { format: "PLAIN", options: [], correct: null, rule: null, accepted: [], fixedOrder: false, rubric: [], paper: null }, options: ["1", "2", "3", "4"],
   correct: null, explanation: "", version, locked: false, reviewed: true, origin: "MANUAL", lastChangedBy: "TUTOR", sourceQuestionId: null, ...extra,
 });
 

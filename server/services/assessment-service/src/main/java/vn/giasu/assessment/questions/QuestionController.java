@@ -18,6 +18,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -55,15 +56,16 @@ class QuestionController {
     record LineError(int line, String message) {}
     record NoteRequest(@Size(max = 1000) String note) {}
     public record Question(UUID id, String subjectCode, String levelCode, Integer grade, UUID topicId, String topic, int difficulty,
-                           String content, String optionA, String optionB, String optionC, String optionD, String correct, String explanation,
+                           QuestionType type, String content, QuestionBody body, String passage, String passageFormat, String explanation,
                            String source, String origin, String status, UUID ownerTutorId, UUID createdBy, UUID reviewedBy, String reviewNote,
                            OffsetDateTime createdAt, OffsetDateTime reviewedAt) {}
 
     record QuestionPage(List<Question> items, int page, int size, long total) {}
 
     static final String SELECT = """
-            SELECT id, subject_code, level_code, grade, topic_id, topic, difficulty, content, option_a, option_b, option_c, option_d, correct, explanation,
+            SELECT id, subject_code, level_code, grade, topic_id, topic, difficulty, type, content, body, passage, passage_format, explanation,
                    source, origin, status, owner_tutor_id, created_by, reviewed_by, review_note, created_at, reviewed_at FROM questions""";
+    private static final RowMapper<Question> QUESTION = QuestionBody.rows(Question.class);
     static final int MAX_IMPORT_ROWS = 1000;
 
     private final JdbcClient jdbc;
@@ -145,7 +147,7 @@ class QuestionController {
         return jdbc.sql(SELECT + " WHERE (cast(:status AS varchar) IS NULL OR status = :status)"
                         + " AND (cast(:subject AS varchar) IS NULL OR subject_code = :subject)"
                         + " AND (cast(:level AS varchar) IS NULL OR level_code = :level) ORDER BY created_at DESC LIMIT 200")
-                .param("status", status).param("subject", subject).param("level", level).query(Question.class).list();
+                .param("status", status).param("subject", subject).param("level", level).query(QUESTION).list();
     }
 
     @PostMapping("/api/v1/assessments/admin/questions/{id}/approve")
@@ -176,23 +178,25 @@ class QuestionController {
     @PreAuthorize("hasRole('TUTOR')")
     List<Question> mine(@AuthenticationPrincipal Jwt jwt) {
         return jdbc.sql(SELECT + " WHERE owner_tutor_id = ? ORDER BY created_at DESC LIMIT 200").param(UUID.fromString(jwt.getSubject()))
-                .query(Question.class).list();
+                .query(QUESTION).list();
     }
 
-    /** What a tutor may put into a draft: the shared bank and their own questions. */
+    /** What a tutor may put into a draft: the shared bank and their own questions. classic: only those homework can use. */
     @GetMapping("/api/v1/assessments/questions/bank")
     @PreAuthorize("hasRole('TUTOR')")
     QuestionPage bank(@AuthenticationPrincipal Jwt jwt, @RequestParam String subject, @RequestParam String level, @RequestParam(required = false) UUID topicId,
                       @RequestParam(required = false) Integer difficulty, @RequestParam(required = false) String q,
+                      @RequestParam(defaultValue = "false") boolean classic,
                       @RequestParam(defaultValue = "0") @Min(0) int page, @RequestParam(defaultValue = "20") @Min(1) @Max(50) int size) {
         Map<String, Object> params = new HashMap<>(Map.of("subject", subject, "level", level, "tutor", UUID.fromString(jwt.getSubject())));
         StringBuilder where = new StringBuilder(" WHERE " + QuestionBank.USABLE);
         if (topicId != null) { where.append(" AND topic_id = :topic"); params.put("topic", topicId); }
         if (difficulty != null) { where.append(" AND difficulty = :difficulty"); params.put("difficulty", difficulty); }
+        if (classic) where.append(" AND ").append(QuestionBank.CLASSIC);
         if (q != null && !q.isBlank()) { where.append(" AND strpos(lower(content), lower(:q)) > 0"); params.put("q", q.strip()); }
         long total = jdbc.sql("SELECT count(*) FROM questions" + where).params(params).query(Long.class).single();
         List<Question> items = jdbc.sql(SELECT + where + " ORDER BY topic, difficulty, created_at, id LIMIT :limit OFFSET :offset").params(params)
-                .param("limit", size).param("offset", (long) page * size).query(Question.class).list();
+                .param("limit", size).param("offset", (long) page * size).query(QUESTION).list();
         return new QuestionPage(items, page, size, total);
     }
 
@@ -210,15 +214,14 @@ class QuestionController {
         UUID id = UUID.randomUUID();
         Topic topic = topics.require(r.topicId(), r.subjectCode(), r.levelCode());
         jdbc.sql("""
-                INSERT INTO questions (id, subject_code, level_code, grade, topic_id, topic, difficulty, content, option_a, option_b, option_c, option_d, correct,
+                INSERT INTO questions (id, subject_code, level_code, grade, topic_id, topic, difficulty, content, body,
                     explanation, source, origin, status, owner_tutor_id, created_by, reviewed_by, reviewed_at)
-                VALUES (:id, :subject, :level, :grade, :topicId, :topic, :difficulty, :content, :a, :b, :c, :d, :correct, :explanation, :source, :origin, :status,
+                VALUES (:id, :subject, :level, :grade, :topicId, :topic, :difficulty, :content, :body::jsonb, :explanation, :source, :origin, :status,
                     cast(:owner AS uuid), :createdBy, cast(:reviewedBy AS uuid), CASE WHEN cast(:reviewedBy AS uuid) IS NULL THEN NULL ELSE app_now() END)""")
                 .param("id", id).param("subject", r.subjectCode()).param("level", r.levelCode()).param("grade", topic.grade())
                 .param("topicId", topic.id()).param("topic", topic.name())
                 .param("difficulty", r.difficulty()).param("content", r.content().strip())
-                .param("a", r.options().get(0).strip()).param("b", r.options().get(1).strip())
-                .param("c", r.options().get(2).strip()).param("d", r.options().get(3).strip()).param("correct", r.correct())
+                .param("body", QuestionBody.plain(r.options().stream().map(String::strip).toList(), r.correct()).json())
                 .param("explanation", r.explanation() == null ? "" : r.explanation().strip())
                 .param("source", r.source() == null ? "" : r.source().strip()).param("origin", origin).param("status", status)
                 .param("owner", owner == null ? null : owner.toString()).param("createdBy", createdBy)
@@ -228,7 +231,7 @@ class QuestionController {
     }
 
     Question get(UUID id) {
-        return jdbc.sql(SELECT + " WHERE id = ?").param(id).query(Question.class).optional()
+        return jdbc.sql(SELECT + " WHERE id = ?").param(id).query(QUESTION).optional()
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "QUESTION_NOT_FOUND", "Không tìm thấy câu hỏi"));
     }
 }

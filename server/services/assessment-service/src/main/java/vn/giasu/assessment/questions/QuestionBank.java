@@ -20,6 +20,9 @@ public class QuestionBank {
 
     static final String USABLE = "status = 'APPROVED' AND subject_code = :subject AND level_code = :level AND (owner_tutor_id IS NULL OR owner_tutor_id = :tutor)";
 
+    /** SQL: what homework and AI can work with. */
+    static final String CLASSIC = QuestionBody.CLASSIC.formatted("");
+
     private final JdbcClient jdbc;
 
     QuestionBank(JdbcClient jdbc) { this.jdbc = jdbc; }
@@ -42,13 +45,15 @@ public class QuestionBank {
 
     public record Copy(String content, List<String> options, String correct, String explanation) {}
 
-    /** The text of a question this tutor may use. subject, level null: any. */
+    /** The text of a question this tutor may use in homework, which knows four plain options only. subject, level null: any. */
     public Optional<Copy> copy(UUID question, String subject, String level, UUID tutor) {
-        return jdbc.sql("SELECT content, option_a, option_b, option_c, option_d, correct, explanation, subject_code, level_code FROM questions"
-                        + " WHERE id = ? AND status = 'APPROVED' AND (owner_tutor_id IS NULL OR owner_tutor_id = ?)").params(question, tutor)
-                .query((rs, n) -> subject != null && !subject.equals(rs.getString("subject_code")) || level != null && !level.equals(rs.getString("level_code")) ? null
-                        : new Copy(rs.getString("content"), List.of(rs.getString("option_a"), rs.getString("option_b"), rs.getString("option_c"), rs.getString("option_d")),
-                                rs.getString("correct"), rs.getString("explanation"))).list().stream().filter(Objects::nonNull).findFirst();
+        return jdbc.sql("SELECT content, body, explanation, subject_code, level_code FROM questions"
+                        + " WHERE id = ? AND status = 'APPROVED' AND " + CLASSIC + " AND (owner_tutor_id IS NULL OR owner_tutor_id = ?)").params(question, tutor)
+                .query((rs, n) -> {
+                    if (subject != null && !subject.equals(rs.getString("subject_code")) || level != null && !level.equals(rs.getString("level_code"))) return null;
+                    QuestionBody body = QuestionBody.of(rs.getString("body"));
+                    return new Copy(rs.getString("content"), body.texts(), body.correct(), rs.getString("explanation"));
+                }).list().stream().filter(Objects::nonNull).findFirst();
     }
 
     /** Puts a copy of a complete draft question into the shared bank, waiting for an admin. Null when the bank already has it, waiting or approved. */
@@ -56,14 +61,13 @@ public class QuestionBank {
         // One at a time for the same text: two drafts, or two tutors, may suggest it at once. Its own statement, so the insert sees what the other one did.
         jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended(content, 0)) FROM draft_questions WHERE id = ?").param(draftQuestion).query((rs, n) -> 0).list();
         return jdbc.sql("""
-                INSERT INTO questions (id, subject_code, level_code, grade, topic_id, topic, difficulty, content, option_a, option_b, option_c, option_d, correct,
+                INSERT INTO questions (id, subject_code, level_code, grade, topic_id, topic, difficulty, type, content, body,
                     explanation, source, origin, status, created_by)
-                SELECT gen_random_uuid(), d.subject_code, d.level_code, t.grade, t.id, t.name, q.difficulty, q.content, q.option_a, q.option_b, q.option_c, q.option_d,
-                    q.correct, q.explanation, 'Gia sư đề xuất', CASE WHEN q.origin = 'AI' THEN 'AI' ELSE 'TUTOR' END, 'PENDING', :tutor
+                SELECT gen_random_uuid(), d.subject_code, d.level_code, t.grade, t.id, t.name, q.difficulty, q.type, q.content, q.body,
+                    q.explanation, 'Gia sư đề xuất', CASE WHEN q.origin = 'AI' THEN 'AI' ELSE 'TUTOR' END, 'PENDING', :tutor
                 FROM draft_questions q JOIN exam_drafts d ON d.id = q.draft_id JOIN topics t ON t.id = q.topic_id
                 WHERE q.id = :question AND NOT EXISTS (SELECT 1 FROM questions b WHERE b.owner_tutor_id IS NULL AND b.status IN ('PENDING', 'APPROVED')
-                    AND b.subject_code = d.subject_code AND b.level_code = d.level_code AND b.content = q.content
-                    AND ARRAY[b.option_a, b.option_b, b.option_c, b.option_d] @> ARRAY[q.option_a, q.option_b, q.option_c, q.option_d])
+                    AND b.subject_code = d.subject_code AND b.level_code = d.level_code AND b.text_key = question_key(q.type, q.content, q.body, ''))
                 RETURNING id""").param("tutor", tutor).param("question", draftQuestion).query(UUID.class).optional().orElse(null);
     }
 

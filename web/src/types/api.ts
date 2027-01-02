@@ -312,7 +312,14 @@ export type AttemptSummary = {
   submitKind: "LEARNER" | "AUTO" | null; /** Out of 10; null until submitted and every essay is graded. */ score: number | null;
 };
 export type ExamView = { exam: Exam; attempt: AttemptSummary | null; state: ExamState };
-export type QuestionType = "MULTIPLE_CHOICE" | "ESSAY";
+export type QuestionType = "MULTIPLE_CHOICE" | "MULTI_SELECT" | "TRUE_FALSE" | "SHORT_ANSWER" | "ESSAY";
+/** One answer that counts as right. tolerance is for numbers, matchCase and spaces are for text. */
+export type AcceptedAnswer = { kind: "NUMBER" | "TEXT"; value: string; tolerance: string | null; matchCase: boolean; spaces: "COLLAPSE" | "IGNORE" | "KEEP" | null };
+/** What depends on the type. The id of an option is its letter and stays when options move. correct is written like an answer: "B", "AC", "A1B0C1D0". */
+export type QuestionBody = {
+  format: "PLAIN" | "RICH"; options: { id: string; text: string }[]; correct: string | null; rule: "ALL_OR_NOTHING" | "PARTIAL" | "STEPS" | "EQUAL" | null;
+  accepted: AcceptedAnswer[]; fixedOrder: boolean; rubric: { id: string; name: string; points: number }[]; paper: { fileId: string; page: number; no: number } | null;
+};
 /** An essay has maxPoints and text, a multiple-choice question options and chosen. */
 export type AttemptItem = {
   position: number; topic: string; type: QuestionType; maxPoints: number | null; content: string; options: string[]; chosen: Choice | null; text: string | null;
@@ -377,7 +384,7 @@ export type PracticeProgress = {
 /** A question some learner says is wrong; bankQuestionId is empty for one written by AI. */
 export type PracticeReport = {
   id: string; source: "BANK" | "AI"; bankQuestionId: string | null; subjectCode: string; levelCode: string; grade: number | null; topic: string;
-  difficulty: number; content: string; optionA: string; optionB: string; optionC: string; optionD: string; correct: Choice; explanation: string;
+  difficulty: number; type: QuestionType; content: string; body: QuestionBody; explanation: string;
   reason: string; reportedAt: string; resolvedAt: string | null;
 };
 /** questionCount: approved questions of the shared bank. mergedInto: this name now belongs to another topic. */
@@ -387,15 +394,15 @@ export type Topic = {
 };
 export type QuestionStatus = "PENDING" | "APPROVED" | "REJECTED";
 export type Question = {
-  id: string; subjectCode: string; levelCode: string; grade: number | null; topicId: string | null; topic: string; difficulty: number; content: string;
-  optionA: string; optionB: string; optionC: string; optionD: string; correct: Choice; explanation: string | null; source: string | null;
+  id: string; subjectCode: string; levelCode: string; grade: number | null; topicId: string | null; topic: string; difficulty: number; type: QuestionType;
+  content: string; body: QuestionBody; explanation: string | null; source: string | null;
   origin: string; status: QuestionStatus; ownerTutorId: string | null; createdBy: string;
   reviewedBy: string | null; reviewNote: string | null; createdAt: string; reviewedAt: string | null;
 };
 /** version: the draft revision of its last change. reviewed is false for text written by AI that the tutor has not read. */
 export type DraftQuestion = {
   id: string; position: number; type: QuestionType; maxPoints: number | null; topicId: string | null; topic: string | null;
-  difficulty: number; content: string; options: string[]; correct: Choice | null; explanation: string; version: number; locked: boolean;
+  difficulty: number; content: string; body: QuestionBody; options: string[]; correct: Choice | null; explanation: string; version: number; locked: boolean;
   reviewed: boolean; origin: "MANUAL" | "AI" | "BANK" | "REUSED"; lastChangedBy: "TUTOR" | "AI"; sourceQuestionId: string | null;
 };
 export type DraftStatus = "ACTIVE" | "ARCHIVED";

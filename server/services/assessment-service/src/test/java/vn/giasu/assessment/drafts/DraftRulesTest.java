@@ -12,13 +12,15 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import vn.giasu.assessment.drafts.DraftRules.Issue;
 import vn.giasu.assessment.drafts.DraftRules.Level;
+import vn.giasu.assessment.questions.QuestionBody;
+import vn.giasu.assessment.questions.QuestionType;
 import vn.giasu.common.text.Formulas;
 
 class DraftRulesTest {
     static final UUID TOPIC = UUID.randomUUID();
 
     static DraftQuestion question(int position, String content, List<String> options, String correct, String explanation) {
-        return new DraftQuestion(UUID.randomUUID(), position, "MULTIPLE_CHOICE", null, TOPIC, "Đại số", 1, content, options, correct, explanation,
+        return new DraftQuestion(UUID.randomUUID(), position, QuestionType.MULTIPLE_CHOICE, null, TOPIC, "Đại số", 1, content, QuestionBody.plain(options, correct), explanation,
                 1, false, true, "MANUAL", "TUTOR", null, null, true);
     }
 
@@ -35,7 +37,7 @@ class DraftRulesTest {
 
     @Test
     void everyMissingPartIsListedWithItsQuestion() {
-        DraftQuestion empty = new DraftQuestion(UUID.randomUUID(), 7, "MULTIPLE_CHOICE", null, null, null, 2, " ", List.of("", "x", "", "x"), null, "",
+        DraftQuestion empty = new DraftQuestion(UUID.randomUUID(), 7, QuestionType.MULTIPLE_CHOICE, null, null, null, 2, " ", QuestionBody.plain(List.of("", "x", "", "x"), null), "",
                 1, false, false, "AI", "AI", null, null, false);
         List<Issue> issues = DraftRules.check(List.of(empty), false);
         assertEquals(List.of("CONTENT_MISSING", "TOPIC_MISSING", "OPTION_MISSING", "OPTIONS_SAME", "CORRECT_MISSING", "NOT_REVIEWED"),
@@ -46,7 +48,7 @@ class DraftRulesTest {
     }
 
     static DraftQuestion essay(int position, Double points) {
-        return new DraftQuestion(UUID.randomUUID(), position, "ESSAY", points, TOPIC, "Nghị luận xã hội", 2, "Đề số " + position + " " + "x".repeat(position), List.of(), null, "",
+        return new DraftQuestion(UUID.randomUUID(), position, QuestionType.ESSAY, points, TOPIC, "Nghị luận xã hội", 2, "Đề số " + position + " " + "x".repeat(position), QuestionBody.EMPTY, "",
                 1, false, true, "MANUAL", "TUTOR", null, null, true);
     }
 

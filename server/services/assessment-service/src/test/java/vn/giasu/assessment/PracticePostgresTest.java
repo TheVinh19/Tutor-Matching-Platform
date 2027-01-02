@@ -64,7 +64,7 @@ class PracticePostgresTest extends TakenExamsPostgresTest {
 
     String letter(String question, boolean well) {
         String order = jdbc.sql("SELECT option_order FROM practice_questions WHERE id = ?::uuid").param(question).query(String.class).single();
-        String right = jdbc.sql("SELECT correct FROM practice_questions WHERE id = ?::uuid").param(question).query(String.class).single();
+        String right = jdbc.sql("SELECT body ->> 'correct' FROM practice_questions WHERE id = ?::uuid").param(question).query(String.class).single();
         return String.valueOf("ABCD".charAt((order.indexOf(right) + (well ? 0 : 1)) % 4));
     }
 

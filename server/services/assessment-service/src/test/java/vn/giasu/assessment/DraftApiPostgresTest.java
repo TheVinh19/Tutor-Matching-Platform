@@ -268,7 +268,7 @@ class DraftApiPostgresTest extends ApiPostgresTest {
         call(post(API + "/drafts/" + second + "/questions"), tutor, "TUTOR", chosen.formatted(used)).andExpect(jsonPath("$.questions[1].origin").value("REUSED"));
         String theirs = read(call(post(API + "/drafts"), UUID.randomUUID(), "TUTOR", "{\"subjectCode\":\"DR7\",\"levelCode\":\"THCS\"}"), "$.draft.id");
         String hidden = UUID.randomUUID().toString();
-        jdbc.sql("INSERT INTO draft_questions (id, draft_id, position, content, version, origin, last_changed_by) VALUES (?::uuid, ?::uuid, 1, 'x', 1, 'MANUAL', 'TUTOR')")
+        jdbc.sql("INSERT INTO draft_questions (id, draft_id, position, content, body, version, origin, last_changed_by) VALUES (?::uuid, ?::uuid, 1, 'x', '{}', 1, 'MANUAL', 'TUTOR')")
                 .params(hidden, theirs).update();
         call(post(API + "/drafts/" + second + "/questions"), tutor, "TUTOR", chosen.formatted(hidden)).andExpect(status().isNotFound());
 
@@ -299,8 +299,8 @@ class DraftApiPostgresTest extends ApiPostgresTest {
                 INSERT INTO exams (id, plan_id, tutor_id, learner_id, kind, subject_code, level_code, title, question_count, duration_minutes, snapshot_at)
                 VALUES (?::uuid, ?, ?, ?, 'FINAL', 'DR8', 'THCS', 'Cuối kỳ', 1, 40, app_now())""").params(exam, planId, tutor, learner).update();
         jdbc.sql("""
-                INSERT INTO exam_questions (id, exam_id, position, topic_id, topic, difficulty, content, option_a, option_b, option_c, option_d, correct)
-                SELECT gen_random_uuid(), ?::uuid, 1, id, name, 3, 'Câu đã giao', '1', '2', '3', '4', 'C' FROM topics
+                INSERT INTO exam_questions (id, exam_id, position, topic_id, topic, difficulty, content, body)
+                SELECT gen_random_uuid(), ?::uuid, 1, id, name, 3, 'Câu đã giao', classic_body('1', '2', '3', '4', 'C') FROM topics
                 WHERE subject_code = 'DR8' AND name = 'Đại số'""").param(exam).update();
         call(post(API + "/drafts"), tutor, "TUTOR", "{\"fromExamId\":\"" + exam + "\"}").andExpect(status().isCreated())
                 .andExpect(jsonPath("$.draft.durationMinutes").value(40)).andExpect(jsonPath("$.questions[0].content").value("Câu đã giao"))

@@ -2,22 +2,24 @@ package vn.giasu.assessment.exams;
 
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Random;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import vn.giasu.assessment.exams.Comparison.Change;
 import vn.giasu.assessment.exams.Comparison.Line;
 import vn.giasu.assessment.exams.Comparison.Standing;
 import vn.giasu.assessment.exams.Comparison.Warning;
+import vn.giasu.assessment.questions.AnswerCode;
+import vn.giasu.assessment.questions.QuestionBody;
+import vn.giasu.assessment.questions.QuestionType;
 import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
 
@@ -50,29 +52,18 @@ public class Exams {
     record Graded(UUID topicId, String topic, Integer grade, int difficulty, Boolean correct, double points, double maxPoints) {}
     private record Mark(UUID topicId, String topic, Integer grade, int difficulty, Boolean correct, Double essayPoints, Double maxPoints) {}
     /**
-     * One question of an attempt. answer and rightAnswer are original letters; the learner sees them through optionOrder. An essay has maxPoints
-     * and text instead of options and letters.
+     * One question of an attempt. answer and body.correct are in original letters; the learner sees them through optionOrder. An essay has maxPoints
+     * and text instead of an answer.
      */
     record Row(int position, String optionOrder, String answer, int answerVersion, String answerId, Boolean correct, String topic, String content,
-               String optionA, String optionB, String optionC, String optionD, String rightAnswer, String explanation, String type, Double maxPoints,
-               String answerText, Double essayPoints, String essayComment) {
-        boolean essay() { return type.equals("ESSAY"); }
+               QuestionBody body, String explanation, QuestionType type, Double maxPoints, String answerText, Double essayPoints, String essayComment) {
+        boolean essay() { return type.essay(); }
         boolean ungraded() { return essay() && essayPoints == null; }
-        String text(char original) {
-            return switch (original) { case 'A' -> optionA; case 'B' -> optionB; case 'C' -> optionC; default -> optionD; };
-        }
-        List<String> displayed() {
-            return essay() ? List.of() : List.of(text(optionOrder.charAt(0)), text(optionOrder.charAt(1)), text(optionOrder.charAt(2)), text(optionOrder.charAt(3)));
-        }
-        String shown(String original) {
-            return original == null ? null : String.valueOf(LETTERS.charAt(optionOrder.indexOf(original)));
-        }
-        String original(String shown) {
-            return shown == null ? null : String.valueOf(optionOrder.charAt(LETTERS.indexOf(shown)));
-        }
+        List<String> displayed() { return type.lettered() ? optionOrder.chars().mapToObj(c -> body.text((char) c)).toList() : List.of(); }
+        String shown(String original) { return AnswerCode.shown(type, original, optionOrder); }
+        String original(String shown) { return AnswerCode.original(type, shown, optionOrder); }
     }
 
-    static final String LETTERS = "ABCD";
     /** SQL: until when answers to an attempt are taken, because the last ones may still be on their way at the deadline. */
     public static final String CUT_OFF = "deadline_at + make_interval(secs => 60)";
     private static final String EXAM = """
@@ -81,13 +72,14 @@ public class Exams {
     private static final String ATTEMPT = """
             SELECT id, started_at, deadline_at, submitted_at, late, correct_count, total, submit_kind, score FROM attempts""";
     private static final String ROWS = """
-            SELECT i.position, i.option_order, i.answer, i.answer_version, i.answer_id, i.correct, q.topic, q.content, q.option_a, q.option_b, q.option_c,
-                   q.option_d, q.correct AS right_answer, q.explanation, q.type, q.max_points, i.answer_text, i.essay_points, i.essay_comment
+            SELECT i.position, i.option_order, i.answer, i.answer_version, i.answer_id, i.correct, q.topic, q.content, q.body, q.explanation, q.type, q.max_points, i.answer_text, i.essay_points, i.essay_comment
             FROM attempt_items i JOIN exam_questions q ON q.id = i.exam_question_id WHERE i.attempt_id = ? ORDER BY i.position""";
+
+    private static final RowMapper<Row> ROW = QuestionBody.rows(Row.class);
 
     private static final String GRADED = """
             SELECT coalesce(m.id, t.id) AS topic_id, coalesce(m.name, t.name, q.topic) AS topic, coalesce(m.grade, t.grade) AS grade,
-                   q.difficulty, CASE q.type WHEN 'MULTIPLE_CHOICE' THEN coalesce(i.correct, false) END AS correct, i.essay_points, q.max_points
+                   q.difficulty, CASE WHEN q.type <> 'ESSAY' THEN coalesce(i.correct, false) END AS correct, i.essay_points, q.max_points
             FROM attempt_items i JOIN exam_questions q ON q.id = i.exam_question_id LEFT JOIN topics t ON t.id = q.topic_id
             LEFT JOIN topics m ON m.id = t.merged_into WHERE i.attempt_id = ? ORDER BY i.position""";
     static final int MAX_COMPARED = 6;
@@ -100,12 +92,6 @@ public class Exams {
     public boolean taking(UUID learner) {
         return jdbc.sql("SELECT EXISTS (SELECT 1 FROM attempts WHERE learner_id = ? AND submitted_at IS NULL AND " + CUT_OFF + " > app_now())").param(learner)
                 .query(Boolean.class).single();
-    }
-
-    public static String shuffledOrder(Random rnd) {
-        List<String> order = new ArrayList<>(List.of("A", "B", "C", "D"));
-        Collections.shuffle(order, rnd);
-        return String.join("", order);
     }
 
     Exam get(UUID id) { return find(id, ""); }
@@ -127,7 +113,7 @@ public class Exams {
 
     Optional<AttemptSummary> attempt(UUID examId) { return jdbc.sql(ATTEMPT + " WHERE exam_id = ?").param(examId).query(AttemptSummary.class).optional(); }
 
-    List<Row> rows(UUID attemptId) { return jdbc.sql(ROWS).param(attemptId).query(Row.class).list(); }
+    List<Row> rows(UUID attemptId) { return jdbc.sql(ROWS).param(attemptId).query(ROW).list(); }
 
     /** In the order of {@link #rows}. The one place that gives points to a question. */
     List<Graded> graded(UUID attemptId) {

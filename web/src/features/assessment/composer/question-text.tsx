@@ -1,7 +1,7 @@
 import { Check } from "lucide-react";
 import { MathText } from "@/components/math-text";
 import { cn } from "@/lib/utils";
-import type { Choice, DraftQuestion } from "@/types/api";
+import type { Choice, DraftQuestion, Question } from "@/types/api";
 
 export const LETTERS: Choice[] = ["A", "B", "C", "D"];
 
@@ -22,6 +22,10 @@ export function OptionList({ options, correct, show }: { options: string[]; corr
     </ol>
   );
 }
+
+/** A question of the bank in the shape QuestionText draws. */
+export const questionText = (q: Pick<Question, "content" | "body" | "explanation">) =>
+  ({ content: q.content, options: q.body.options.map((o) => o.text), correct: q.body.correct as Choice | null, explanation: q.explanation });
 
 /** Closed until the tutor wants to read it. */
 export function Explanation({ text }: { text: string }) {

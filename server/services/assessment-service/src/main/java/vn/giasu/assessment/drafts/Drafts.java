@@ -15,7 +15,10 @@ import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import vn.giasu.assessment.questions.QuestionBody;
+import vn.giasu.assessment.questions.QuestionType;
 import vn.giasu.common.web.ApiException;
 
 /**
@@ -86,23 +89,19 @@ public class Drafts {
 
     /** Adds the question at the end, or replaces the one with the same id. */
     public void save(UUID draft, DraftQuestion q, int version) {
-        List<String> o = q.options();
         jdbc.sql("""
-                INSERT INTO draft_questions (id, draft_id, position, type, max_points, topic_id, difficulty, content, option_a, option_b, option_c, option_d,
-                    correct, explanation, version, locked, reviewed, origin, last_changed_by, edited_by_tutor, source_question_id, ai_task_id)
+                INSERT INTO draft_questions (id, draft_id, position, type, max_points, topic_id, difficulty, content, body, explanation, version, locked, reviewed, origin, last_changed_by, edited_by_tutor, source_question_id, ai_task_id)
                 VALUES (:id, :draft, (SELECT coalesce(max(position), 0) + 1 FROM draft_questions WHERE draft_id = :draft), :type, :points,
-                    (SELECT coalesce(merged_into, id) FROM topics WHERE id = :topic), :difficulty, :content, :a, :b, :c, :d, :correct, :explanation,
+                    (SELECT coalesce(merged_into, id) FROM topics WHERE id = :topic), :difficulty, :content, :body::jsonb, :explanation,
                     :version, :locked, :reviewed, :origin, :changedBy, :edited, :source, :task)
                 ON CONFLICT (id) DO UPDATE SET type = excluded.type, max_points = excluded.max_points, topic_id = excluded.topic_id,
-                    difficulty = excluded.difficulty, content = excluded.content, option_a = excluded.option_a, option_b = excluded.option_b,
-                    option_c = excluded.option_c, option_d = excluded.option_d, correct = excluded.correct, explanation = excluded.explanation,
+                    difficulty = excluded.difficulty, content = excluded.content, body = excluded.body, explanation = excluded.explanation,
                     version = excluded.version, locked = excluded.locked, reviewed = excluded.reviewed, origin = excluded.origin,
                     last_changed_by = excluded.last_changed_by, edited_by_tutor = excluded.edited_by_tutor,
                     source_question_id = excluded.source_question_id, ai_task_id = excluded.ai_task_id""")
-                .param("id", q.id()).param("draft", draft).param("type", q.type()).param("points", q.maxPoints()).param("topic", q.topicId())
+                .param("id", q.id()).param("draft", draft).param("type", q.type().name()).param("points", q.maxPoints()).param("topic", q.topicId())
                 .param("difficulty", q.difficulty()).param("content", q.content())
-                .param("a", o.isEmpty() ? "" : o.get(0)).param("b", o.isEmpty() ? "" : o.get(1)).param("c", o.isEmpty() ? "" : o.get(2))
-                .param("d", o.isEmpty() ? "" : o.get(3)).param("correct", q.correct()).param("explanation", q.explanation()).param("version", version)
+                .param("body", q.body().json()).param("explanation", q.explanation()).param("version", version)
                 .param("locked", q.locked()).param("reviewed", q.reviewed()).param("origin", q.origin()).param("changedBy", q.lastChangedBy())
                 .param("edited", q.editedByTutor()).param("source", q.sourceQuestionId()).param("task", q.aiTaskId()).update();
     }
@@ -116,24 +115,19 @@ public class Drafts {
         if (wanted.isEmpty()) return;
         requireRoom(d.id(), wanted.size());
         int copied = jdbc.sql("""
-                INSERT INTO draft_questions (id, draft_id, position, type, max_points, topic_id, difficulty, content, option_a, option_b, option_c, option_d,
-                    correct, explanation, version, reviewed, origin, last_changed_by, edited_by_tutor, source_question_id)
+                INSERT INTO draft_questions (id, draft_id, position, type, max_points, topic_id, difficulty, content, body, explanation, version, reviewed, origin, last_changed_by, edited_by_tutor, source_question_id)
                 SELECT gen_random_uuid(), :draft, w.n + (SELECT coalesce(max(position), 0) FROM draft_questions WHERE draft_id = :draft),
-                       s.type, s.max_points, coalesce(t.merged_into, t.id), s.difficulty, s.content, s.option_a, s.option_b, s.option_c, s.option_d,
-                       s.correct, s.explanation, :version, s.reviewed, s.origin, s.last_changed_by, false, s.source
+                       s.type, s.max_points, coalesce(t.merged_into, t.id), s.difficulty, s.content, s.body, s.explanation, :version, s.reviewed, s.origin, s.last_changed_by, false, s.source
                 FROM (
-                    SELECT id, 'MULTIPLE_CHOICE' AS type, NULL::numeric AS max_points, topic_id, difficulty, content, option_a, option_b, option_c, option_d,
-                           correct, explanation, true AS reviewed, 'BANK' AS origin, 'TUTOR' AS last_changed_by, id AS source
+                    SELECT id, type, NULL::numeric AS max_points, topic_id, difficulty, content, body, explanation, true AS reviewed, 'BANK' AS origin, 'TUTOR' AS last_changed_by, id AS source
                     FROM questions WHERE status = 'APPROVED' AND (owner_tutor_id IS NULL OR owner_tutor_id = :tutor)
                       AND subject_code = :subject AND level_code = :level
                     UNION ALL
-                    SELECT q.id, q.type, q.max_points, q.topic_id, q.difficulty, q.content, q.option_a, q.option_b, q.option_c, q.option_d,
-                           q.correct, q.explanation, q.reviewed, 'REUSED', q.last_changed_by, coalesce(q.source_question_id, q.id)
+                    SELECT q.id, q.type, q.max_points, q.topic_id, q.difficulty, q.content, q.body, q.explanation, q.reviewed, 'REUSED', q.last_changed_by, coalesce(q.source_question_id, q.id)
                     FROM draft_questions q JOIN exam_drafts d ON d.id = q.draft_id
                     WHERE d.tutor_id = :tutor AND d.subject_code = :subject AND d.level_code = :level
                     UNION ALL
-                    SELECT q.id, q.type, q.max_points, q.topic_id, q.difficulty, q.content, coalesce(q.option_a, ''), coalesce(q.option_b, ''),
-                           coalesce(q.option_c, ''), coalesce(q.option_d, ''), q.correct, q.explanation, true, 'REUSED', 'TUTOR', coalesce(q.source_question_id, q.id)
+                    SELECT q.id, q.type, q.max_points, q.topic_id, q.difficulty, q.content, q.body, q.explanation, true, 'REUSED', 'TUTOR', coalesce(q.source_question_id, q.id)
                     FROM exam_questions q JOIN exams e ON e.id = q.exam_id
                     WHERE e.tutor_id = :tutor AND e.subject_code = :subject AND e.level_code = :level
                 ) s JOIN unnest(ARRAY[:ids]::uuid[]) WITH ORDINALITY w(id, n) ON w.id = s.id LEFT JOIN topics t ON t.id = s.topic_id""")
@@ -189,7 +183,9 @@ public class Drafts {
     void restore(Draft d, int no) {
         String saved = jdbc.sql("SELECT snapshot::text FROM draft_versions WHERE draft_id = ? AND no = ?").params(d.id(), no).query(String.class).optional()
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "VERSION_NOT_FOUND", "Không tìm thấy phiên bản này"));
-        Snapshot s = json.readValue(saved, Snapshot.class);
+        JsonNode read = json.readTree(saved);
+        read.path("questions").forEach(QuestionBody::upgrade);
+        Snapshot s = json.treeToValue(read, Snapshot.class);
         saveVersion(d, "BEFORE_RESTORE", "Trước khi quay lại bản " + no);
         Map<UUID, UUID> merged = new HashMap<>();
         jdbc.sql("SELECT id, merged_into FROM topics WHERE merged_into IS NOT NULL").query((rs, n) ->
@@ -202,7 +198,7 @@ public class Drafts {
             UUID topic = merged.getOrDefault(old.topicId(), old.topicId());
             DraftQuestion present = now.get(old.id());
             DraftQuestion back = new DraftQuestion(old.id(), old.position(), old.type(), old.maxPoints(), topic, old.topic(), old.difficulty(), old.content(),
-                    old.options(), old.correct(), old.explanation(), version, old.locked(), old.reviewed() && !old.lastChangedBy().equals("AI"),
+                    old.body(), old.explanation(), version, old.locked(), old.reviewed() && !old.lastChangedBy().equals("AI"),
                     old.origin(), old.lastChangedBy(), old.sourceQuestionId(), old.aiTaskId(), old.editedByTutor());
             if (present != null && present.sameText(back)) back = back.read(present.reviewed());
             save(d.id(), back, version);
@@ -226,12 +222,10 @@ public class Drafts {
     }
 
     private static DraftQuestion question(ResultSet rs) throws SQLException {
-        boolean essay = rs.getString("type").equals("ESSAY");
         BigDecimal points = rs.getBigDecimal("max_points");
-        return new DraftQuestion(rs.getObject("id", UUID.class), rs.getInt("position"), rs.getString("type"), points == null ? null : points.doubleValue(),
+        return new DraftQuestion(rs.getObject("id", UUID.class), rs.getInt("position"), QuestionType.valueOf(rs.getString("type")), points == null ? null : points.doubleValue(),
                 rs.getObject("topic_id", UUID.class), rs.getString("topic"), rs.getInt("difficulty"), rs.getString("content"),
-                essay ? List.of() : List.of(rs.getString("option_a"), rs.getString("option_b"), rs.getString("option_c"), rs.getString("option_d")),
-                rs.getString("correct"), rs.getString("explanation"), rs.getInt("version"), rs.getBoolean("locked"), rs.getBoolean("reviewed"),
+                QuestionBody.of(rs.getString("body")), rs.getString("explanation"), rs.getInt("version"), rs.getBoolean("locked"), rs.getBoolean("reviewed"),
                 rs.getString("origin"), rs.getString("last_changed_by"), rs.getObject("source_question_id", UUID.class), rs.getObject("ai_task_id", UUID.class),
                 rs.getBoolean("edited_by_tutor"));
     }

@@ -46,6 +46,8 @@ import vn.giasu.assessment.drafts.Drafts.Version;
 import vn.giasu.assessment.exams.Exams;
 import vn.giasu.assessment.questions.QuestionBank;
 import vn.giasu.assessment.questions.QuestionBank.Candidate;
+import vn.giasu.assessment.questions.QuestionBody;
+import vn.giasu.assessment.questions.QuestionType;
 import vn.giasu.assessment.topics.Topics;
 import vn.giasu.assessment.topics.Topics.Topic;
 import vn.giasu.common.events.Outbox;
@@ -63,7 +65,6 @@ class DraftController {
     enum Status { ACTIVE, ARCHIVED }
     /** What a change can empty. */
     enum Clear { TOPIC, CORRECT, POINTS }
-    enum Type { MULTIPLE_CHOICE, ESSAY }
     enum Action { DELETE, DUPLICATE, LOCK, UNLOCK, SET_DIFFICULTY, SET_TOPIC }
 
     record CreateRequest(UUID planId, @Pattern(regexp = "[A-Z0-9_]{2,32}") String subjectCode, @Pattern(regexp = "[A-Z0-9_]{2,32}") String levelCode,
@@ -77,7 +78,7 @@ class DraftController {
      */
     record QuestionRequest(Integer version, UUID topicId, @Min(1) @Max(3) Integer difficulty, @Size(max = 4000) String content,
                            @Size(min = 4, max = 4) List<@NotNull @Size(max = 1000) String> options, @Pattern(regexp = "[ABCD]") String correct,
-                           @Size(max = 4000) String explanation, Boolean reviewed, Set<Clear> clear, Type type,
+                           @Size(max = 4000) String explanation, Boolean reviewed, Set<Clear> clear, QuestionType type,
                            @DecimalMin("0.01") @DecimalMax("10") @Digits(integer = 2, fraction = 2) BigDecimal maxPoints) {
         static QuestionRequest of(UUID topicId, Integer difficulty) { return new QuestionRequest(null, topicId, difficulty, null, null, null, null, null, null, null, null); }
     }
@@ -115,9 +116,9 @@ class DraftController {
 
     private static final Set<String> RUNNING = Set.of("CONFIRMED");
     private static final Set<String> RUNNING_OR_ENDED = Set.of("CONFIRMED", "HOAN_TAT_NGHIA_VU", "KET_THUC_CO_HOAN_MOT_PHAN", "HET_KY_CON_NGHIA_VU");
-    private static final DraftQuestion BLANK = new DraftQuestion(null, 0, "MULTIPLE_CHOICE", null, null, null, 2, "", List.of("", "", "", ""), null, "",
+    private static final DraftQuestion BLANK = new DraftQuestion(null, 0, QuestionType.MULTIPLE_CHOICE, null, null, null, 2, "", QuestionBody.plain(List.of("", "", "", ""), null), "",
             0, false, true, "MANUAL", "TUTOR", null, null, false);
-    private static final DraftQuestion BLANK_ESSAY = new DraftQuestion(null, 0, "ESSAY", null, null, null, 2, "", List.of(), null, "",
+    private static final DraftQuestion BLANK_ESSAY = new DraftQuestion(null, 0, QuestionType.ESSAY, null, null, null, 2, "", QuestionBody.EMPTY, "",
             0, false, true, "MANUAL", "TUTOR", null, null, false);
     /** Literature: the only subject with essays. */
     private static final String ESSAY_SUBJECT = "VAN";
@@ -219,14 +220,14 @@ class DraftController {
         } else {
             drafts.requireRoom(id, 1);
             QuestionRequest q = r.question() == null ? QuestionRequest.of(null, null) : r.question();
-            if (q.type() == Type.ESSAY && !d.subjectCode().equals(ESSAY_SUBJECT)) {
+            if (q.type() == QuestionType.ESSAY && !d.subjectCode().equals(ESSAY_SUBJECT)) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "ESSAY_NOT_ALLOWED", "Chỉ môn Văn có bài viết");
             }
             boolean unread = Boolean.FALSE.equals(q.reviewed());
             UUID source = r.sourceQuestionId() != null && bank.usable(r.sourceQuestionId(), d.subjectCode(), d.levelCode(), d.tutorId()) ? r.sourceQuestionId() : null;
-            DraftQuestion filled = edited(d, q.type() == Type.ESSAY ? BLANK_ESSAY : BLANK, q);
+            DraftQuestion filled = edited(d, q.type() == QuestionType.ESSAY ? BLANK_ESSAY : BLANK, q);
             drafts.save(id, new DraftQuestion(UUID.randomUUID(), 0, filled.type(), filled.maxPoints(), filled.topicId(), filled.topic(), filled.difficulty(),
-                    filled.content(), filled.options(), filled.correct(), filled.explanation(), version, false, !unread, unread ? "AI" : source == null ? "MANUAL" : "BANK",
+                    filled.content(), filled.body(), filled.explanation(), version, false, !unread, unread ? "AI" : source == null ? "MANUAL" : "BANK",
                     unread ? "AI" : "TUTOR", source, null, false), version);
         }
         if (r.position() != null && r.position() <= before.size()) {
@@ -413,10 +414,8 @@ class DraftController {
                 .param("chain", chain).param("version", version).param("request", r.clientRequestId()).param("content", r.content(id)).update();
         if (added == 0) throw idReused(); // the same id came for another draft at the same moment
         jdbc.sql("""
-                INSERT INTO exam_questions (id, exam_id, position, source_question_id, topic_id, topic, difficulty, type, max_points, content,
-                    option_a, option_b, option_c, option_d, correct, explanation)
-                SELECT gen_random_uuid(), :exam, q.position, q.source_question_id, t.id, t.name, q.difficulty, q.type, q.max_points, q.content,
-                    nullif(q.option_a, ''), nullif(q.option_b, ''), nullif(q.option_c, ''), nullif(q.option_d, ''), q.correct, q.explanation
+                INSERT INTO exam_questions (id, exam_id, position, source_question_id, topic_id, topic, difficulty, type, max_points, content, body, explanation)
+                SELECT gen_random_uuid(), :exam, q.position, q.source_question_id, t.id, t.name, q.difficulty, q.type, q.max_points, q.content, q.body, q.explanation
                 FROM draft_questions q JOIN topics t ON t.id = q.topic_id WHERE q.draft_id = :draft""").param("exam", exam).param("draft", id).update();
         Map<String, Object> event = new HashMap<>(Map.of("examId", exam, "planId", plan.id(), "learnerId", plan.learnerId(), "tutorId", tutor,
                 "kind", d.kind(), "title", d.title()));
@@ -449,7 +448,7 @@ class DraftController {
         return new DraftQuestion(q.id(), q.position(), q.type(), q.essay() ? points : null, newTopic ? topic.id() : noTopic ? null : q.topicId(),
                 newTopic ? topic.name() : noTopic ? null : q.topic(),
                 r.difficulty() == null ? q.difficulty() : r.difficulty(), r.content() == null ? q.content() : r.content(),
-                q.essay() || r.options() == null ? q.options() : r.options(), q.essay() ? null : r.correct() != null ? r.correct() : clear.contains(Clear.CORRECT) ? null : q.correct(),
+                q.essay() ? q.body() : q.body().with(r.options() == null ? q.options() : r.options(), r.correct() != null ? r.correct() : clear.contains(Clear.CORRECT) ? null : q.correct()),
                 r.explanation() == null ? q.explanation() : r.explanation(), q.version(), q.locked(), r.reviewed() == null ? q.reviewed() : r.reviewed(),
                 q.origin(), q.lastChangedBy(), q.sourceQuestionId(), q.aiTaskId(), q.editedByTutor());
     }
