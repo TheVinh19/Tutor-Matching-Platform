@@ -917,11 +917,11 @@ erDiagram
         varchar(100) topic
         smallint difficulty
         text content
-        text option_a
-        text option_b
-        text option_c
-        text option_d
-        char(1) correct "A | B | C | D"
+        text option_a "nullable"
+        text option_b "nullable"
+        text option_c "nullable"
+        text option_d "nullable"
+        char(1) correct "nullable, A | B | C | D"
         text explanation
         varchar(300) source
         varchar(8) origin "MANUAL | IMPORT | AI | TUTOR"
@@ -934,6 +934,16 @@ erDiagram
         timestamptz reviewed_at "nullable"
         uuid topic_id FK "nullable"
         smallint grade "nullable"
+        varchar(16) type
+        jsonb body
+        text passage
+        varchar(8) passage_format
+        text text_key "nullable"
+        uuid folder_id FK "nullable"
+        text[] tags
+        boolean starred
+        timestamptz deleted_at "nullable"
+        uuid deleted_with "nullable"
     }
     exam_drafts {
         uuid id PK
@@ -951,20 +961,27 @@ erDiagram
         varchar(16) status "ACTIVE | ARCHIVED"
         timestamptz created_at
         timestamptz updated_at
+        jsonb layout "nullable"
+        jsonb paper "nullable"
+        uuid folder_id FK "nullable"
+        text[] tags
+        boolean starred
+        timestamptz deleted_at "nullable"
+        uuid deleted_with "nullable"
     }
     draft_questions {
         uuid id PK
         uuid draft_id FK
         smallint position
         varchar(16) type "MULTIPLE_CHOICE | ESSAY"
-        numeric(4_2) max_points "nullable, chỉ bài viết"
+        numeric(6_2) max_points "nullable, chỉ bài viết"
         uuid topic_id FK "nullable"
         smallint difficulty
         text content
-        text option_a
-        text option_b
-        text option_c
-        text option_d
+        text option_a "nullable"
+        text option_b "nullable"
+        text option_c "nullable"
+        text option_d "nullable"
         char(1) correct "nullable, A | B | C | D"
         text explanation
         integer version "chống ghi đè"
@@ -975,6 +992,11 @@ erDiagram
         boolean edited_by_tutor
         uuid source_question_id "nullable"
         uuid ai_task_id "nullable"
+        jsonb body
+        uuid section_id "nullable"
+        uuid stimulus_id "nullable"
+        boolean pinned
+        text[] problems
     }
     draft_versions {
         uuid id PK
@@ -1011,6 +1033,21 @@ erDiagram
         uuid draft_version_id FK "nullable"
         uuid client_request_id "nullable, giao hai lần vẫn là một bài"
         text client_request "nullable"
+        jsonb layout "nullable"
+        timestamptz answers_visible_at "nullable"
+        timestamptz explanations_visible_at "nullable"
+        timestamptz answers_opened_once_at "nullable"
+        jsonb paper "nullable"
+        integer max_attempts
+        varchar(16) retake_rule
+        numeric(4_2) retake_below "nullable"
+        integer retake_wait_minutes
+        varchar(8) official_rule
+        uuid official_attempt_id FK "nullable"
+        timestamptz ended_at "nullable"
+        varchar(16) score_policy
+        varchar(16) explanation_policy
+        boolean watch
     }
     exam_questions {
         uuid id PK
@@ -1021,7 +1058,7 @@ erDiagram
         varchar(100) topic
         smallint difficulty
         varchar(16) type
-        numeric(4_2) max_points "nullable, chỉ bài viết"
+        numeric(6_2) max_points "nullable, chỉ bài viết"
         text content
         text option_a "nullable"
         text option_b "nullable"
@@ -1029,6 +1066,13 @@ erDiagram
         text option_d "nullable"
         char(1) correct "nullable"
         text explanation
+        jsonb body
+        text passage
+        varchar(8) passage_format
+        text text_key "nullable"
+        uuid section_id "nullable"
+        uuid stimulus_id "nullable"
+        boolean pinned
     }
     attempts {
         uuid id PK
@@ -1043,27 +1087,39 @@ erDiagram
         varchar(8) submit_kind "nullable, LEARNER | AUTO"
         timestamptz last_saved_at "nullable"
         numeric(4_2) score "nullable, thang 10, trống khi còn chờ chấm"
+        timestamptz score_visible_at "nullable"
+        integer no
+        varchar(8) variant_code "nullable"
+        timestamptz returned_at "nullable"
     }
     attempt_items {
         uuid attempt_id PK, FK
         smallint position PK
-        uuid question_id FK "nullable"
-        char(4) option_order "thứ tự phương án đã đảo"
-        char(1) answer "nullable"
+        uuid question_id "nullable"
+        varchar(26) option_order "thứ tự phương án đã đảo"
+        text answer "nullable"
         boolean correct "nullable"
         uuid exam_question_id FK
         integer answer_version "chống ghi đè giữa hai máy"
         varchar(40) answer_id "nullable"
         text answer_text "nullable, bài viết"
-        numeric(4_2) essay_points "nullable"
+        numeric(6_2) essay_points "nullable"
         varchar(2000) essay_comment "nullable"
         timestamptz graded_at "nullable"
+        float8 credit "nullable"
+        varchar(8) outcome "nullable"
+        numeric(6_2) override_points "nullable"
+        uuid id
+        integer files_version
+        jsonb criteria "nullable"
+        integer grade_version
     }
     answer_explanations {
         uuid exam_question_id PK, FK
-        char(1) chosen PK
+        text chosen PK
         text text
         timestamptz created_at
+        boolean with_solution PK
     }
     learning_reports {
         uuid id PK
@@ -1098,6 +1154,11 @@ erDiagram
         uuid source_session_id FK "nullable"
         timestamptz created_at
         timestamptz finished_at "nullable"
+        varchar(8) origin
+        text source_key "nullable"
+        varchar(16) source_kind "nullable"
+        uuid source_ref "nullable"
+        uuid source_item "nullable"
     }
     practice_questions {
         uuid id PK
@@ -1105,24 +1166,33 @@ erDiagram
         smallint position
         varchar(8) source "BANK | AI"
         uuid source_question_id "nullable"
-        uuid topic_id FK
+        uuid topic_id FK "nullable"
         varchar(100) topic
         smallint difficulty
         text content
-        text option_a
-        text option_b
-        text option_c
-        text option_d
-        char(1) correct "A | B | C | D"
+        text option_a "nullable"
+        text option_b "nullable"
+        text option_c "nullable"
+        text option_d "nullable"
+        char(1) correct "nullable, A | B | C | D"
         text explanation
-        char(4) option_order
-        char(1) answer "nullable, A | B | C | D"
+        varchar(26) option_order
+        text answer "nullable, A | B | C | D"
         boolean is_correct "nullable"
         timestamptz answered_at "nullable"
         jsonb turns
         varchar(500) reported_reason "nullable"
         timestamptz reported_at "nullable"
         timestamptz report_resolved_at "nullable"
+        varchar(16) type
+        jsonb body
+        text passage
+        varchar(8) passage_format
+        text text_key "nullable"
+        uuid source_ref "nullable"
+        uuid source_item "nullable"
+        float8 credit "nullable"
+        varchar(8) outcome "nullable"
     }
     ai_tasks {
         uuid id PK
@@ -1144,6 +1214,7 @@ erDiagram
         uuid report_id FK "nullable"
         uuid practice_id FK "nullable"
         uuid library_item_id FK "nullable"
+        uuid analysis_id FK "nullable"
     }
     ai_proposals {
         uuid id PK
@@ -1157,8 +1228,6 @@ erDiagram
         varchar(8) status "PENDING | ACCEPTED | REJECTED | STALE"
         timestamptz decided_at "nullable"
     }
-
-    %% học liệu và bài tập (giai đoạn 5)
     files {
         uuid id PK
         uuid owner_id
@@ -1166,10 +1235,11 @@ erDiagram
         varchar(150) name
         varchar(100) mime
         bigint size
-        character sha256
+        char(64) sha256
         bytea data "nullable"
         timestamptz created_at
         timestamptz purged_at "nullable"
+        timestamptz source_at "nullable"
     }
     file_quotas {
         uuid account_id PK
@@ -1180,7 +1250,7 @@ erDiagram
     file_uses {
         varchar(20) kind PK
         uuid ref_id PK
-        uuid file_id FK, PK
+        uuid file_id PK, FK
         smallint position
         varchar(500) note
         timestamptz expired_at "nullable"
@@ -1232,7 +1302,7 @@ erDiagram
         boolean starred
         boolean in_library
         jsonb content "nullable"
-        int revision
+        integer revision
         bigint size
         timestamptz created_at
         timestamptz updated_at
@@ -1243,7 +1313,7 @@ erDiagram
     item_versions {
         uuid id PK
         uuid item_id FK
-        int no
+        integer no
         varchar(2000) url "nullable"
         timestamptz created_at
     }
@@ -1260,7 +1330,7 @@ erDiagram
         uuid session_id FK "nullable"
         varchar(16) mode
         timestamptz release_at "nullable"
-        int offset_minutes
+        integer offset_minutes
         boolean can_download
         timestamptz due_at "nullable"
         timestamptz released_at "nullable"
@@ -1269,22 +1339,22 @@ erDiagram
         timestamptz created_at
     }
     material_views {
-        uuid share_id FK, PK
+        uuid share_id PK, FK
         uuid learner_id
-        int opens
-        int downloads
+        integer opens
+        integer downloads
         timestamptz first_opened_at "nullable"
         timestamptz last_opened_at "nullable"
         timestamptz read_at "nullable"
         boolean starred
     }
     session_lessons {
-        uuid session_id FK, PK
+        uuid session_id PK, FK
         uuid plan_id FK
         uuid tutor_id
         uuid source_item_id FK "nullable"
         jsonb content
-        int revision
+        integer revision
         jsonb published "nullable"
         timestamptz published_at "nullable"
         uuid[] published_ids
@@ -1301,11 +1371,11 @@ erDiagram
         uuid learner_id
         uuid source_item_id FK "nullable"
         varchar(160) title
-        int version
+        integer version
         varchar(16) grading
-        numeric(5,2) max_points "nullable"
+        numeric(5_2) max_points "nullable"
         varchar(8) answer_mode
-        int max_submissions
+        integer max_submissions
         varchar(16) due_mode
         uuid due_session_id FK "nullable"
         boolean due_waiting
@@ -1328,7 +1398,7 @@ erDiagram
     homework_versions {
         uuid id PK
         uuid homework_id FK
-        int no
+        integer no
         varchar(160) title
         jsonb content
         varchar(1000) note
@@ -1343,13 +1413,13 @@ erDiagram
         timestamptz created_at
     }
     homework_reminders {
-        uuid homework_id FK, PK
+        uuid homework_id PK, FK
         varchar(16) kind PK
         timestamptz due_at PK
     }
     homework_drafts {
-        uuid homework_id FK, PK
-        int revision
+        uuid homework_id PK, FK
+        integer revision
         jsonb answers
         text text
         timestamptz saved_at
@@ -1357,9 +1427,9 @@ erDiagram
     submissions {
         uuid id PK
         uuid homework_id FK
-        int no
+        integer no
         uuid client_id
-        int version_no
+        integer version_no
         jsonb answers
         text text
         uuid actor_id
@@ -1371,16 +1441,16 @@ erDiagram
         uuid redo_id FK, UK "nullable"
     }
     grade_drafts {
-        uuid submission_id FK, PK
-        int revision
+        uuid submission_id PK, FK
+        integer revision
         jsonb marks
         timestamptz saved_at
     }
     grade_versions {
         uuid id PK
         uuid submission_id FK
-        int no
-        numeric(5,2) score "nullable"
+        integer no
+        numeric(5_2) score "nullable"
         jsonb marks
         uuid actor_id "nullable"
         varchar(500) reason "nullable"
@@ -1401,16 +1471,115 @@ erDiagram
     homework_comments {
         uuid id PK
         uuid homework_id FK
-        int submission_no "nullable"
+        integer submission_no "nullable"
         uuid author_id
         uuid client_id
         varchar(2000) body
         timestamptz created_at
     }
     homework_comment_reads {
-        uuid homework_id FK, PK
+        uuid homework_id PK, FK
         uuid account_id PK
         timestamptz read_at
+    }
+    attempt_events {
+        uuid attempt_id PK, FK
+        uuid client_id PK
+        varchar(16) kind
+        timestamptz device_at "nullable"
+        timestamptz received_at
+    }
+    attempt_times {
+        uuid attempt_id PK, FK
+        varchar(40) tab_id PK
+        integer position PK
+        integer seconds
+        timestamptz updated_at
+    }
+    exam_import_reads {
+        uuid import_id PK, FK
+        integer no PK
+        varchar(8) status
+        varchar(64) error_code "nullable"
+        varchar(500) message "nullable"
+        integer draft_revision
+        jsonb blocks "nullable"
+        jsonb parsed "nullable"
+        timestamptz created_at
+        timestamptz started_at "nullable"
+    }
+    exam_imports {
+        uuid id PK
+        uuid tutor_id
+        uuid client_request_id
+        uuid draft_id FK
+        varchar(8) kind
+        uuid topic_id FK "nullable"
+        integer applied_no "nullable"
+        timestamptz created_at
+    }
+    exam_variants {
+        uuid exam_id PK, FK
+        varchar(8) code PK
+        jsonb places
+    }
+    import_questions {
+        uuid import_id PK, FK
+        uuid question_id PK
+        text[] refs
+        text[] blocks
+        text suggested "nullable"
+    }
+    mistake_analyses {
+        uuid id PK
+        uuid learner_id
+        varchar(16) source
+        uuid source_ref
+        uuid source_item "nullable"
+        jsonb content "nullable"
+        boolean with_solution
+        boolean simulated
+        timestamptz created_at
+    }
+    mistake_notes {
+        uuid learner_id PK
+        text text_key PK
+        varchar(2000) note
+        timestamptz self_checked_at "nullable"
+    }
+    question_versions {
+        uuid question_id PK, FK
+        integer no PK
+        jsonb snapshot
+        timestamptz created_at
+    }
+    review_settings {
+        uuid learner_id PK
+        boolean enabled
+        date last_sent_on "nullable"
+    }
+    score_changes {
+        uuid id PK
+        uuid attempt_id FK
+        integer position
+        uuid actor_id
+        uuid review_id FK "nullable"
+        numeric(6_2) before
+        numeric(6_2) after
+        varchar(1000) reason
+        timestamptz created_at
+    }
+    score_reviews {
+        uuid id PK
+        uuid attempt_id FK
+        integer position
+        uuid learner_id
+        varchar(1000) reason
+        varchar(8) status
+        varchar(1000) answer "nullable"
+        uuid decided_by "nullable"
+        timestamptz created_at
+        timestamptz decided_at "nullable"
     }
 
     %% ===== ai_db (ai-service) =====
@@ -1747,6 +1916,21 @@ erDiagram
     ai_prompts ||..o{ ai_logs : "feature, prompt_version"
 
     %% ===== khóa ngoại khác =====
+    library_folders ||--o{ questions : "folder_id"
+    attempts ||--o{ exams : "official_attempt_id"
+    library_folders ||--o{ exam_drafts : "folder_id"
+    mistake_analyses ||--o{ ai_tasks : "analysis_id"
+    topics ||--o{ exam_imports : "topic_id"
+    exam_drafts ||--o{ exam_imports : "draft_id"
+    exam_imports ||--o{ exam_import_reads : "import_id"
+    exam_imports ||--o{ import_questions : "import_id"
+    questions ||--o{ question_versions : "question_id"
+    exams ||--o{ exam_variants : "exam_id"
+    attempts ||--o{ score_reviews : "attempt_id"
+    attempts ||--o{ score_changes : "attempt_id"
+    score_reviews ||--o{ score_changes : "review_id"
+    attempts ||--o{ attempt_events : "attempt_id"
+    attempts ||--o{ attempt_times : "attempt_id"
     files ||--o{ file_uses : ""
     class_plans ||--o{ class_sessions : ""
     library_folders ||--o{ library_folders : "parent_id"
