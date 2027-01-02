@@ -39,7 +39,7 @@ import vn.giasu.common.web.PrivateFile;
 
 /** Reads a Word file (.docx) into blocks: what it says, the numbers Word adds by itself, formulas, tables and pictures, and how the text looked. */
 public final class DocxReader {
-    private static final int MAX_PICTURES = 200, MAX_PICTURE = PrivateFile.MAX_BYTES, MAX_BLOCKS = 5_000;
+    private static final int MAX_PICTURES = 200, MAX_PICTURE = PrivateFile.MAX_BYTES, MAX_BLOCKS = 5_000, MAX_CHARS = 1_000_000;
     private static final long MAX_PIXELS = 25_000_000;
     private static final Pattern QUESTION_IN_CELL = Pattern.compile("(?iu)(câu|bài|question)\\s*\\d+\\s*[.:)]\\s*\\S.*", Pattern.DOTALL);
     /** What the tutor may have typed as LaTeX already; 5$ and 10$ are prices. */
@@ -100,7 +100,7 @@ public final class DocxReader {
     private final DocxNumbers numbers;
     private Look base = Look.PLAIN;
     private String normal; // the style of a paragraph that names none
-    private int paragraphs, tables;
+    private int paragraphs, tables, chars;
 
     private DocxReader(byte[] file) {
         this.file = file;
@@ -134,7 +134,8 @@ public final class DocxReader {
     }
 
     private void add(Block b) {
-        if (blocks.size() >= MAX_BLOCKS) throw broken("tài liệu quá dài");
+        chars += b.text().length();
+        if (blocks.size() >= MAX_BLOCKS || chars > MAX_CHARS) throw broken("tài liệu quá dài");
         blocks.add(b);
     }
 

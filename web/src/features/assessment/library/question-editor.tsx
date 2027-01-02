@@ -54,7 +54,7 @@ function Form({ question, folder, onSaved, onClose, setDirty }: { question: OwnQ
   const shown: DraftQuestion = { ...text, explanation: text.explanation ?? "", id: base?.id ?? "new", position: 0, maxPoints: null, topic: base?.topic ?? null, options: [], correct: null, version: 0, locked: false, reviewed: true,
     origin: "MANUAL", lastChangedBy: "TUTOR", sourceQuestionId: null, sectionId: null, stimulusId: null, pinned: false, problems: [] };
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-4 text-sm">
+    <fieldset disabled={act.pending} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 text-sm">
       {base ? <p className="text-muted-foreground">{subject(subjectCode)} {level(levelCode)}. Sửa câu trong kho không làm đổi đề đang soạn hay bài đã giao.</p> : (
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Môn"><NativeSelect required value={subjectCode} onChange={(e) => { setSubject(e.target.value); set({ topicId: null }); }}><option value="">Chọn môn</option>{catalog?.subjects.map((s) => <option key={s.code} value={s.code}>{s.name}</option>)}</NativeSelect></Field>
@@ -82,6 +82,6 @@ function Form({ question, folder, onSaved, onClose, setDirty }: { question: OwnQ
       <div className="sticky -bottom-1 flex justify-end border-t bg-white pt-3 pb-1">
         <Button onClick={() => void save()} disabled={act.pending || !text.topicId || !!theirs}>{act.pending ? "Đang lưu…" : base ? "Lưu câu hỏi" : "Thêm vào kho"}</Button>
       </div>
-    </div>
+    </fieldset>
   );
 }

@@ -22,7 +22,7 @@ import type { AnswerPolicy, DraftIssue, DraftQuestion, DraftUse, ExamPart, Offic
 /** One round of giving the draft: every class of it gets the draft of the same revision. Kept while the dialog is closed, so the classes that failed can be tried again. */
 type Round = {
   /** Of the draft the first class got; null before that. */ revision: number | null;
-  terms: ExamTerms; acceptMock: boolean; rows: Record<string, { openAt: string; dueAt: string }>; done: Record<string, { openAt?: string }>; failed: Record<string, Error>;
+  terms: ExamTerms; acceptMock: boolean; rows: Record<string, { openAt: string; dueAt: string }>; done: Record<string, { openAt?: string; examId: string }>; failed: Record<string, Error>;
 };
 type Props = DialogProps & {
   issues: DraftIssue[]; questions: DraftQuestion[]; parts: ExamPart[]; /** issues and parts are of the draft before the last change. */ checking: boolean; unchecked: Error | null; onCheck: () => Promise<void>; shuffle: boolean; onShuffle: (on: boolean) => void;
@@ -68,17 +68,17 @@ function AssignForm({ draft, onClose, round, setRound, onFresh, issues, question
     await before?.();
     try {
       const classes = chosen.map((p) => ({ planId: p.id, shuffleOptions: shuffle, openAt: fromInputTime(round.rows[p.id].openAt), dueAt: fromInputTime(round.rows[p.id].dueAt), ...terms, acceptMock }));
-      const { revision: sent, failed } = await onAssign.start(classes, revision ?? undefined);
+      const { revision: sent, failed, made } = await onAssign.start(classes, revision ?? undefined);
       const done = classes.filter((c) => !failed[c.planId]);
-      setRound((r) => ({ ...r, revision: done.length > 0 ? sent : r.revision, rows: without(r.rows, ...done.map((c) => c.planId)), failed, done: { ...r.done, ...Object.fromEntries(done.map((c) => [c.planId, { openAt: c.openAt }])) } }));
+      setRound((r) => ({ ...r, revision: done.length > 0 ? sent : r.revision, rows: without(r.rows, ...done.map((c) => c.planId)), failed, done: { ...r.done, ...Object.fromEntries(done.map((c) => [c.planId, { openAt: c.openAt, examId: made[c.planId] }])) } }));
     } finally {
       setWaiting(onAssign.waiting());
     }
   });
   const again = (w: AssignRequest) => void act.run(async () => {
     try {
-      await onAssign.again(w.clientRequestId);
-      setRound((r) => ({ ...r, revision: w.revision, rows: without(r.rows, w.planId), failed: without(r.failed, w.planId), done: { ...r.done, [w.planId]: { openAt: w.openAt } } }));
+      const { examId } = await onAssign.again(w.clientRequestId);
+      setRound((r) => ({ ...r, revision: w.revision, rows: without(r.rows, w.planId), failed: without(r.failed, w.planId), done: { ...r.done, [w.planId]: { openAt: w.openAt, examId } } }));
     } finally {
       setWaiting(onAssign.waiting());
     }
@@ -86,7 +86,7 @@ function AssignForm({ draft, onClose, round, setRound, onFresh, issues, question
   const drop = (w: AssignRequest) => { onAssign.drop(w.clientRequestId); setRound((r) => ({ ...r, rows: without(r.rows, w.planId), failed: without(r.failed, w.planId) })); setWaiting(onAssign.waiting()); };
   /** The version the class got that is named, then the rest gets the same. */
   const asBefore = () => give(null, async () => {
-    const version = (await api<DraftUse[]>(`/v1/assessments/drafts/${draft.id}/uses`)).find((u) => u.planId === given[0]);
+    const version = (await api<DraftUse[]>(`/v1/assessments/drafts/${draft.id}/uses`)).find((u) => u.examId === round.done[given[0]].examId);
     if (!version) throw new Error("Không tìm thấy bản đã giao");
     await onRestore(version.versionNo);
   });
@@ -162,6 +162,7 @@ function AssignForm({ draft, onClose, round, setRound, onFresh, issues, question
       </label>
       {draft.paper && <p className="text-muted-foreground">Không đảo được, vì thứ tự câu và phương án đã in trên trang đề.</p>}
       {known && issues.filter((i) => i.code === "REGION_MISSING").map((i) => <p key={i.code} className="rounded-lg bg-warning-soft px-3 py-2">{i.message}.</p>)}
+      {known && issues.filter((i) => i.code === "SOURCE_SHARED").map((i) => <p key={i.message} className="rounded-lg bg-warning-soft px-3 py-2 wrap-anywhere">{i.message}. Muốn dừng chia sẻ, mở <Link href="/tutor/library" target="_blank" className="text-primary underline">Kho học liệu</Link>.</p>)}
       {unchecked ? <ErrorBox error={unchecked} onRetry={() => void onCheck()} /> : checking && <p role="status" className="text-muted-foreground">Đang kiểm tra lại đề…</p>}
       {known && parts.some((p) => p.groups.length > 0) && <PartsTable parts={parts} />}
       {known && errors.length > 0 && (

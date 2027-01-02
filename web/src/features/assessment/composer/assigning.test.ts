@@ -103,6 +103,11 @@ test("a late reply to an older request leaves the newer one alone", async () => 
   }
 });
 
+test("whoever gives the draft learns which exam it became", async () => {
+  const a = assigning("me", "exam-id", async () => "exam 1");
+  assert.equal(await a.start(options, 7), "exam 1");
+});
+
 test("the same draft can be given again on purpose: after success and after dropping the request", async () => {
   const s = server();
   const a = assigning("me", "draft", s.post);

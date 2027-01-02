@@ -104,13 +104,12 @@ function Review({ view, accountId, reload, onAgain, busy }: { view: ExamImport; 
   const originals = useOriginals();
   const current = questions?.find((q) => q.id === selected) ?? null;
   const put = async (q: DraftQuestion, cuts: Cut[]) => {
-    let texts: Pick<DraftQuestion, "content" | "explanation" | "body"> = q;
+    const ids: string[] = [];
     for (const { box, ...page } of cuts) {
       const file = await pictureFile(await originals!.draw({ ...page, turns: 0, crop: box }, 1600), `hinh-cau-${q.position}.jpg`);
-      const { id } = await sendFile(crypto.randomUUID(), file, () => {}, new AbortController().signal);
-      texts = { ...texts, ...withPicture(texts, id, `Hình câu ${q.position}`) };
+      ids.push((await sendFile(crypto.randomUUID(), file, () => {}, new AbortController().signal)).id);
     }
-    store.edit(q.id, { content: texts.content, explanation: texts.explanation, body: texts.body });
+    store.editWith(q.id, (now) => ids.reduce<Pick<DraftQuestion, "content" | "explanation" | "body">>((t, id) => ({ ...t, ...withPicture(t, id, `Hình câu ${q.position}`) }), { content: now.content, explanation: now.explanation, body: now.body }));
   };
   const unreadable = useMemo(() => new Map(view.questions.map((o) => [o.questionId, view.blocks.filter((b) => b.kind === "UNREADABLE" && o.blocks.includes(b.id)).flatMap((b): Cut[] => (b.page && b.box ? [{ ...b.page, box: b.box }] : []))])), [view]);
   const marked = useMemo(() => {

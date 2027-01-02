@@ -117,11 +117,18 @@ test("a PDF in two columns becomes questions, and its picture is kept", async ({
   const draft = await call(tutor, "GET", `/assessments/drafts/${(await call(tutor, "GET", `/assessments/imports/${page.url().split("/").pop()}`)).draftId}`);
   expect(draft.questions.map((q: { content: string; body: { options: { text: string }[] }; correct: string }) => [q.content.replace("[hình]", "").trim(), ...q.body.options.map((o) => o.text), q.correct]))
     .toEqual(QUESTIONS.map((q, i) => [...q.split("|"), "ACDACA"[i]]));
+  // What is typed while the picture is on its way stays.
+  let send = () => {};
+  await page.route("**/coursework/files**", async (r) => { if (r.request().method() === "POST") await new Promise<void>((go) => { send = go; }); await r.continue(); }, { times: 1 });
+  await question(page, 2).getByRole("button", { name: "Sửa" }).click();
   await question(page, 2).getByRole("button", { name: "Giữ hình bằng ảnh" }).click();
+  await page.waitForTimeout(1500);
+  await question(page, 2).getByLabel("Nội dung câu hỏi").fill("Số nào là số nguyên tố trong các số này? [hình]");
+  send();
   await expect(question(page, 2).getByRole("img", { name: "Hình câu 2" })).toBeVisible();
   await expect(question(page, 2).getByRole("button", { name: "Đã đọc, đúng" })).toBeVisible();
   // The learner gets the picture that was cut out, never the file.
-  expect((await call(tutor, "GET", `/assessments/drafts/${draft.draft.id}`)).questions[1].content).not.toContain("[hình]");
+  await expect.poll(async () => (await call(tutor, "GET", `/assessments/drafts/${draft.draft.id}`)).questions[1].content).toMatch(/^Số nào là số nguyên tố trong các số này\? !\[Hình câu 2\]\(file:/);
 });
 
 test("photos in the wrong order, one of them askew and one on its side", async ({ page, browser }) => {

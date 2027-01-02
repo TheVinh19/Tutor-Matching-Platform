@@ -200,6 +200,17 @@ class DocxReaderTest {
         assertEquals(List.of(read.pictures().getFirst().id()), List.copyOf(RichText.files(read.blocks().getFirst().text())));
     }
 
+    /** A label of Word that repeats its number thousands of times, before thousands of paragraphs. */
+    @Test
+    void aLabelCannotBlowUpTheText() {
+        byte[] numbering = xml("w:numbering", "<w:abstractNum w:abstractNumId='5'><w:lvl w:ilvl='0'><w:start w:val='2000000000'/><w:numFmt w:val='decimal'/><w:lvlText w:val='" + "%1".repeat(20_000) + "'/></w:lvl></w:abstractNum>"
+                + "<w:num w:numId='1'><w:abstractNumId w:val='5'/></w:num>");
+        String one = p("<w:pPr><w:numPr><w:ilvl w:val='0'/><w:numId w:val='1'/></w:numPr></w:pPr>" + r("một"));
+        Read read = DocxReader.read(file(one.repeat(50), Map.of("word/numbering.xml", numbering)));
+        assertTrue(texts(read).stream().allMatch(t -> t.length() < 300), () -> "" + texts(read).getFirst().length());
+        refused(file(p(r("a".repeat(1_000))).repeat(2_100), Map.of()));
+    }
+
     private static void refused(byte[] docx) {
         ApiException e = assertThrows(ApiException.class, () -> DocxReader.read(docx));
         assertEquals(422, e.status().value());

@@ -18,16 +18,22 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import vn.giasu.common.time.DemoJob;
 
 /** The tutor's own exams and questions, in the folders of the library. */
 class ExamLibraryPostgresTest extends TakenExamsPostgresTest {
     private static final String QUESTIONS = API + "/questions", DRAFTS = API + "/drafts", FOLDERS = "/api/v1/coursework/library/folders";
     @Autowired List<DemoJob> jobs;
+    @Autowired PlatformTransactionManager transactions;
 
     private ResultActions as(MockHttpServletRequestBuilder req, String json) throws Exception { return call(req, tutor, "TUTOR", json); }
 
@@ -90,6 +96,34 @@ class ExamLibraryPostgresTest extends TakenExamsPostgresTest {
         mine("folderId=top").andExpect(jsonPath("$.total").value(229));
         as(patch(QUESTIONS + "/" + id), "{\"folderId\":\"top\"}").andExpect(jsonPath("$.folderId").value(nullValue())).andExpect(jsonPath("$.starred").value(true));
         as(patch(QUESTIONS + "/" + id), "{\"folderId\":\"" + UUID.randomUUID() + "\"}").andExpect(status().isNotFound());
+    }
+
+    /** A question that is put into a folder while it goes into the bin goes with it. */
+    @Test
+    void nothingStaysBehindInAFolderInTheBin() throws Exception {
+        use("ELX", "Đại số");
+        String folder = folder("Sắp xóa", null), question = question("ELX", "Vào thư mục");
+        CompletableFuture<Integer> trashed = new TransactionTemplate(transactions).execute(tx -> {
+            jdbc.sql("SELECT id FROM library_folders WHERE id = ?::uuid FOR SHARE").param(folder).query(UUID.class).single();
+            jdbc.sql("UPDATE questions SET folder_id = ?::uuid WHERE id = ?::uuid").params(folder, question).update();
+            CompletableFuture<Integer> waits = CompletableFuture.supplyAsync(() -> {
+                try {
+                    return as(delete(FOLDERS + "/" + folder), null).andReturn().getResponse().getStatus();
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+            try {
+                waits.get(1, TimeUnit.SECONDS); // it must wait for the lock of this transaction
+                throw new AssertionError("did not wait");
+            } catch (TimeoutException e) {
+                return waits;
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        assertEquals(204, trashed.get(10, TimeUnit.SECONDS));
+        assertEquals(folder, jdbc.sql("SELECT deleted_with::text FROM questions WHERE id = ?::uuid").param(question).query(String.class).optional().orElse(null));
     }
 
     @Test

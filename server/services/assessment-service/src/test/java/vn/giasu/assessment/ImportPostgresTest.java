@@ -10,12 +10,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -178,6 +180,38 @@ class ImportPostgresTest extends CourseworkPostgresTest {
         again(q(1, "không?"), q(2, "một?"), q(3, "hai?"), q(4, "ba đọc lại?"), q(5, "bốn khác?"), q(6, "năm?"));
         done();
         call(get(IMPORTS + "/" + id + "/changes"), tutor, "TUTOR", null).andExpect(jsonPath("$.items[*].change", contains("DELETED")));
+    }
+
+    /** Another order is the tutor's work too, also when nothing else differs or a question comes in between. */
+    @Test
+    void theOrderOfTheTutorStays() throws Exception {
+        pages("", q(1, "một?"), q(2, "hai?"), q(3, "ba?"));
+        call(put(API + "/drafts/" + draft + "/order"), tutor, "TUTOR", "{\"revision\":%d,\"questionIds\":[\"%s\",\"%s\",\"%s\"]}".formatted(revision(), at(3), at(1), at(2))).andExpect(status().isOk());
+        assertEquals(List.of("ba?", "một?", "hai?"), contents());
+        again("", q(1, "một?"), q(2, "hai?"), q(3, "ba?"));
+        done();
+        assertEquals(List.of("ba?", "một?", "hai?"), contents());
+
+        again("", q(1, "một?"), q(2, "hai?"), q(3, "ba?"), q(4, "bốn?"), q(5, "năm?"));
+        done();
+        ResultActions changes = call(get(IMPORTS + "/" + id + "/changes"), tutor, "TUTOR", null);
+        List<String> added = read(changes, "$.items[*].key");
+        if (!added.isEmpty()) send(IMPORTS + "/" + id + "/apply", "\"readNo\":3,\"accept\":[\"" + String.join("\",\"", added) + "\"]").andExpect(status().isOk());
+        assertEquals(List.of("ba?", "bốn?", "năm?", "một?", "hai?"), contents());
+    }
+
+    /** On pages a new question may get the name that one of the last reading had. */
+    @Test
+    void aQuestionThatCameAndOneThatWentUnderTheSameName() throws Exception {
+        pages(q(1, "một?"), q(2, "hai?"));
+        change(at(1), "\"content\":\"Của tôi\"").andExpect(status().isOk());
+        again("", "", "", "", "", "", "", "", q(1, "khác?"));
+        done().andExpect(jsonPath("$.pending").value(true));
+        ResultActions changes = call(get(IMPORTS + "/" + id + "/changes"), tutor, "TUTOR", null).andExpect(jsonPath("$.items[*].change", contains("ADDED", "REMOVED", "REMOVED")));
+        List<String> keys = read(changes, "$.items[*].key");
+        assertEquals(3, new HashSet<>(keys).size());
+        send(IMPORTS + "/" + id + "/apply", "\"readNo\":2,\"accept\":[\"" + String.join("\",\"", keys) + "\"]").andExpect(status().isOk());
+        assertEquals(List.of("khác?"), contents());
     }
 
     @Test

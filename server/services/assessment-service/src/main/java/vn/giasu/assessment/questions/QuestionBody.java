@@ -103,6 +103,7 @@ public record QuestionBody(Format format, List<Option> options, String correct, 
                         || a.tolerance() != null && Marking.number(a.tolerance()).filter(t -> !t.negative()).isEmpty())
                 || rubric.stream().anyMatch(c -> c.id() == null || c.id().length() > 36 || c.name() == null || c.name().isBlank() || c.name().length() > AnswerCode.MAX
                         || !(c.points() > 0 && c.points() <= 100))
+                || rubric.stream().map(Criterion::id).distinct().count() < rubric.size()
                 || sure && rule != null && (type == QuestionType.TRUE_FALSE) != (rule == Rule.STEPS || rule == Rule.EQUAL)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_BODY", "Nội dung câu hỏi không hợp lệ");
         }

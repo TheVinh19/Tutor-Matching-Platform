@@ -3,6 +3,7 @@ package vn.giasu.assessment.imports;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
@@ -22,6 +23,7 @@ import vn.giasu.assessment.imports.Block.Style;
 import vn.giasu.assessment.imports.Parsed.Question;
 import vn.giasu.assessment.imports.Parsed.Source;
 import vn.giasu.assessment.questions.QuestionType;
+import vn.giasu.common.web.ApiException;
 
 class ExamSplitterTest {
     /** One block for each text; what is between two ~ is bold. */
@@ -114,6 +116,27 @@ class ExamSplitterTest {
         Parsed byHand = ExamSplitter.split(blocks, new ExamSplitter.Pairing(0, Map.of(0, p.questions().get(4).ref())));
         assertEquals("B", byHand.questions().get(4).correct());
         assertEquals(List.of(Parsed.MISSING), byHand.questions().getFirst().problems());
+    }
+
+    /** In a table with the numbers above the answers and in one that names them, a doubtful answer is none. */
+    @Test
+    void anAnswerInDoubtIsNone() {
+        for (String doubt : List.of("B hoặc C", "B/C", "B?", "B sai")) {
+            Parsed p = exam("Câu 1. Một? A. 1 B. 2 C. 3 D. 4", "Câu 2. Hai? A. 1 B. 2 C. 3 D. 4", "BẢNG ĐÁP ÁN", "Câu 1: A", "Câu 2: " + doubt);
+            assertNull(p.questions().get(1).correct(), doubt);
+        }
+    }
+
+    @Test
+    void aPairThatIsNotInTheTableIsRefused() {
+        List<Block> blocks = blocks("Câu 1. Một? A. 1 B. 2 C. 3 D. 4", "BẢNG ĐÁP ÁN", "1.A");
+        String ref = ExamSplitter.split(blocks).questions().getFirst().ref();
+        for (int at : new int[] {-1, 1, 99}) {
+            ApiException e = assertThrows(ApiException.class, () -> ExamSplitter.split(blocks, new ExamSplitter.Pairing(0, Map.of(at, ref))));
+            assertEquals("INVALID_KEY_MAPPING", e.code());
+        }
+        assertThrows(ApiException.class, () -> ExamSplitter.split(blocks, new ExamSplitter.Pairing(0, Map.of(0, "khong-co"))));
+        assertEquals("A", ExamSplitter.split(blocks, new ExamSplitter.Pairing(0, Map.of(0, ref))).questions().getFirst().correct());
     }
 
     @Test

@@ -30,6 +30,7 @@ final class AnswerKeys {
     private static final int SHORT = 40, WORDS = 5;
     private static final String CHOICE = "[A-J](?:\\s*(?:,|;|&|\\+|và)?\\s*[A-J](?![\\p{L}]))*", JUDGED = "(?iu:đúng|sai|đ|s|t|f)(?!\\p{L})", STEPS = "(?:[a-jA-J]\\s*[).:\\-–]?\\s*" + JUDGED + "[\\s,;.]*)+";
     private static final Pattern CHOICES = Pattern.compile("(" + CHOICE + ")(?![\\p{L}\\p{N}])"), STEP = Pattern.compile("([a-jA-J])\\s*[).:\\-–]?\\s*(" + JUDGED + ")"),
+            DOUBT = Pattern.compile("(?iu)\\s*(?:\\?|[/|]\\s*[A-J](?!\\p{L})|(?:hoặc|hay|or)(?!\\p{L})|(?:là\\s+)?(?:sai|không đúng|chưa đúng)(?!\\p{L})).*"),
             ROW = Pattern.compile("(?:[ĐSTF][\\s,;\\-–]*){2,10}"),
             LISTED = Pattern.compile("\\G[\\s;,.|]*(?:[Cc]âu\\s*)?(\\d{1,3})\\s*[.:)\\-–]?\\s*(" + STEPS + "|" + CHOICE + ")(?![\\p{L}\\p{N}])"),
             NAMED = Pattern.compile("(?iu)(?:câu|bài|question)\\s*(\\d{1,3})\\s*[.:)\\-–]?\\s*(.*)"), NUMBERED = Pattern.compile("(\\d{1,3})\\s*[.:)]\\s*(\\S.*)"),
@@ -43,7 +44,7 @@ final class AnswerKeys {
         switch (type) {
             case MULTIPLE_CHOICE, MULTI_SELECT -> {
                 Matcher m = CHOICES.matcher(text);
-                if (!m.lookingAt()) return null;
+                if (!m.lookingAt() || DOUBT.matcher(text.substring(m.end()).replace('\n', ' ')).matches()) return null;
                 String letters = m.group(1).replaceAll("[^A-J]", "").chars().sorted().distinct().mapToObj(Character::toString).collect(Collectors.joining());
                 return letters.chars().allMatch(c -> ids.indexOf(c) >= 0) ? letters : null;
             }

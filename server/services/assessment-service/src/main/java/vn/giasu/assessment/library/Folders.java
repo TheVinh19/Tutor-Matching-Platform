@@ -87,10 +87,15 @@ class Folders {
     void trash(UUID tutor, UUID id) {
         lock(tutor);
         live(id, tutor);
+        trashIn(id); // before the folders, in the order in which others lock them
+        jdbc.sql(BRANCH + "UPDATE library_folders SET deleted_at = app_now(), deleted_with = :id WHERE deleted_at IS NULL AND id IN (SELECT id FROM branch)").param("id", id).update();
+        trashIn(id); // and what was being put into them while this waited for the folders
+    }
+
+    private void trashIn(UUID id) {
         for (String table : IN_FOLDERS) {
             jdbc.sql(BRANCH + "UPDATE " + table + " SET deleted_at = app_now(), deleted_with = :id WHERE deleted_at IS NULL AND folder_id IN (SELECT id FROM branch)").param("id", id).update();
         }
-        jdbc.sql(BRANCH + "UPDATE library_folders SET deleted_at = app_now(), deleted_with = :id WHERE deleted_at IS NULL AND id IN (SELECT id FROM branch)").param("id", id).update();
     }
 
     /** Brings back what went with it; at the top when its own place is gone. */

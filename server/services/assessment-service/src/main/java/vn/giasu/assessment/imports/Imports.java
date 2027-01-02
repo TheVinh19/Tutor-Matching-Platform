@@ -72,7 +72,7 @@ class Imports {
     /** read: the last one. missing: numbers of the file that no question has. blocks and the rest: of the reading that is in the draft. pending: the last one waits for the tutor's choice. shared: learners can read the file itself. */
     record View(UUID id, UUID draftId, Kind kind, List<UsedFile> files, boolean shared, ReadState read, Integer appliedNo, boolean pending, List<Block> blocks, List<Origin> questions,
                 List<Leftover> leftovers, KeyTable keyTable, List<Integer> missing) {}
-    /** key: what to accept it by. edited: the tutor changed the question of the draft. chosen: what happens unless the tutor says otherwise. position: in the draft. */
+    /** key: what to accept it by; a new question may have the ref that a removed one had. edited: the tutor changed the question of the draft. chosen: what happens unless the tutor says otherwise. position: in the draft. */
     record Difference(String key, Change change, boolean edited, boolean chosen, Integer position, Question before, Question after) {}
     record Changes(int readNo, int revision, List<Difference> items) {}
 
@@ -245,7 +245,7 @@ class Imports {
             List<Row> live = live(rows, q.ref(), present);
             if (match.containsValue(q.ref()) || live.isEmpty()) continue;
             boolean edited = edited(live, present);
-            found.add(new Difference(q.ref(), Change.REMOVED, edited, !edited, present.get(live.getFirst().questionId()).position(), q, null));
+            found.add(new Difference("-" + q.ref(), Change.REMOVED, edited, !edited, present.get(live.getFirst().questionId()).position(), q, null));
         }
         return found;
     }
@@ -287,7 +287,7 @@ class Imports {
 
         Map<String, Difference> byRef = accepted.stream().collect(Collectors.toMap(Difference::key, Function.identity()));
         Set<UUID> gone = new LinkedHashSet<>();
-        accepted.stream().filter(x -> x.change() == Change.REMOVED).forEach(x -> live(rows, x.key(), present).forEach(row -> gone.add(row.questionId())));
+        accepted.stream().filter(x -> x.change() == Change.REMOVED).forEach(x -> live(rows, x.before().ref(), present).forEach(row -> gone.add(row.questionId())));
         List<Row> next = new ArrayList<>();
         List<UUID> order = new ArrayList<>();
         Set<UUID> saved = new HashSet<>();
@@ -307,10 +307,8 @@ class Imports {
             if (!order.contains(id)) order.add(id);
         }
         drafts.delete(d.id(), gone);
-        // Whatever the tutor kept or added stays behind the question it stood behind.
-        List<UUID> before = present.values().stream().map(DraftQuestion::id).filter(x -> !gone.contains(x)).toList();
-        for (int n = 0; n < before.size(); n++) if (!order.contains(before.get(n))) order.add(n == 0 ? 0 : order.indexOf(before.get(n - 1)) + 1, before.get(n));
-        drafts.arrange(d.id(), order);
+        List<UUID> before = present.keySet().stream().filter(x -> !gone.contains(x)).toList();
+        drafts.arrange(d.id(), moved(i, rows, present) ? merged(before, order) : merged(order, before));
         drafts.syncFiles(d);
 
         Set<UUID> written = next.stream().map(Row::questionId).collect(Collectors.toSet());
@@ -324,6 +322,20 @@ class Imports {
         jdbc.sql("DELETE FROM import_questions WHERE import_id = ?").param(i.id()).update();
         next.forEach(row -> save(i.id(), row));
         jdbc.sql("UPDATE exam_imports SET applied_no = ? WHERE id = ?").params(r.no(), i.id()).update();
+    }
+
+    /** Whether the questions of the file stand in another order than in the reading they came from: then that is the order the tutor wants. */
+    private boolean moved(Import i, List<Row> rows, Map<UUID, DraftQuestion> present) {
+        if (i.appliedNo() == null) return false;
+        List<UUID> file = reading(i.id(), i.appliedNo()).parsed().questions().stream().flatMap(q -> live(rows, q.ref(), present).stream()).map(Row::questionId).distinct().toList();
+        return !file.equals(present.keySet().stream().filter(file::contains).toList());
+    }
+
+    /** What is only in the other list comes behind the one it stood behind there. */
+    private static List<UUID> merged(List<UUID> list, List<UUID> other) {
+        List<UUID> all = new ArrayList<>(list);
+        for (int n = 0; n < other.size(); n++) if (!all.contains(other.get(n))) all.add(n == 0 ? 0 : all.indexOf(other.get(n - 1)) + 1, other.get(n));
+        return all;
     }
 
     private Map<String, String> match(Import i, Reading r) {

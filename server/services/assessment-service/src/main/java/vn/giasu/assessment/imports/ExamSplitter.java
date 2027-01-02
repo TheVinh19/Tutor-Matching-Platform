@@ -15,6 +15,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import org.springframework.http.HttpStatus;
 import vn.giasu.assessment.imports.Block.Kind;
 import vn.giasu.assessment.imports.Block.Style;
 import vn.giasu.assessment.imports.Parsed.Key;
@@ -27,6 +28,7 @@ import vn.giasu.assessment.imports.Parsed.Source.Where;
 import vn.giasu.assessment.imports.Parsed.Stimulus;
 import vn.giasu.assessment.questions.Marking;
 import vn.giasu.assessment.questions.QuestionType;
+import vn.giasu.common.web.ApiException;
 
 /**
  * Finds the parts of an exam by the way people set them: PHẦN I, Câu 1., A. B. C. D., a) b) c) d), Đáp án, Lời giải and a table of keys at the end.
@@ -410,7 +412,8 @@ public final class ExamSplitter {
         Map<Integer, Draft> found = new LinkedHashMap<>();
         boolean matched = true;
         if (pairing != null && !pairing.map().isEmpty()) {
-            pairing.map().forEach((at, ref) -> questions.stream().filter(q -> q.ref.equals(ref)).findFirst().ifPresent(q -> found.put(at, q)));
+            pairing.map().forEach((at, ref) -> found.put(at, questions.stream().filter(q -> q.ref.equals(ref) && at >= 0 && at < entries.size()).findFirst()
+                    .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "INVALID_KEY_MAPPING", "Cách ghép không khớp bảng đáp án. Tải lại trang rồi ghép lại"))));
         } else {
             Map<Integer, Integer> runs = runs(entries);
             matched = runs != null;

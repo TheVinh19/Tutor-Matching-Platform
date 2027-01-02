@@ -107,6 +107,16 @@ class GradingPostgresTest extends CourseworkPostgresTest {
         ask(exam, attempt, 3).andExpect(status().isConflict());
     }
 
+    /** Points are typed by the id of a criterion. */
+    @Test
+    void everyCriterionHasItsOwnId() throws Exception {
+        String topic = topic("GRA", "Đại số"), draft = read(call(post(API + "/drafts"), tutor, "TUTOR", "{\"subjectCode\":\"GRA\",\"levelCode\":\"THCS\",\"title\":\"Tiêu chí\"}").andExpect(status().isCreated()), "$.draft.id");
+        for (String second : List.of("x", "y")) {
+            call(post(API + "/drafts/" + draft + "/questions"), tutor, "TUTOR", ("{\"question\":{\"topicId\":\"%s\",\"difficulty\":1,\"type\":\"ESSAY\",\"maxPoints\":2,\"content\":\"Giải\",\"body\":{\"rubric\":["
+                    + "{\"id\":\"x\",\"name\":\"Một\",\"points\":1},{\"id\":\"%s\",\"name\":\"Hai\",\"points\":1}]}}}").formatted(topic, second)).andExpect(status().is(second.equals("x") ? 400 : 201));
+        }
+    }
+
     @Test
     void theSecondTabIsToldAndKeepsWhatItTyped() throws Exception {
         String exam = given("GR4", ""), attempt = taken(exam, 1), path = PATH + exam + "/attempts/" + attempt + "/questions/3/grade";
@@ -154,6 +164,53 @@ class GradingPostgresTest extends CourseworkPostgresTest {
         assertEquals(3, events(exam).stream().filter("EXAM_SCORE_CHANGED"::equals).count());
     }
 
+    /** The first attempt counts and still waits: the second has a score that is not the one of the exam. */
+    @Test
+    void theGradebookHasNoScoreWhileTheOneThatCountsWaits() throws Exception {
+        String exam = given("GR7", ",\"maxAttempts\":2,\"officialRule\":\"FIRST\""), first = taken(exam, 1), second = taken(exam, 2);
+        mark(exam, 3, "\"points\":8").andExpect(status().isOk()); // of the second
+        handBack(exam).andExpect(status().isOk()).andExpect(jsonPath("$.attempt.id").value(second));
+        for (boolean learner : new boolean[] {true, false}) {
+            call(get(API + "/plans/" + course.plan() + "/gradebook"), learner ? course.learner() : tutor, learner ? "LEARNER" : "TUTOR", null).andExpect(jsonPath("$.exams[0].grading").value(true))
+                    .andExpect(jsonPath("$.exams[0].percent").value(nullValue()));
+        }
+        String path = PATH + exam + "/attempts/" + first;
+        call(put(path + "/questions/3/grade"), tutor, "TUTOR", "{\"version\":0,\"points\":1}").andExpect(status().isOk());
+        call(post(path + "/return"), tutor, "TUTOR", null).andExpect(status().isOk());
+        learner(get(API + "/plans/" + course.plan() + "/gradebook"), null).andExpect(jsonPath("$.exams[0].percent").value(20.0));
+    }
+
+    /** Points by topic tell the score of an essay, also in a report. */
+    @Test
+    void aReportDoesNotTellAClosedScore() throws Exception {
+        String exam = given("GR8", ",\"scorePolicy\":\"WHEN_RELEASED\""), attempt = taken(exam, 1);
+        mark(exam, 3, "\"points\":7").andExpect(status().isOk());
+        handBack(exam).andExpect(status().isOk());
+        String report = read(call(post(API + "/plans/" + course.plan() + "/reports"), tutor, "TUTOR", "{\"examIds\":[\"" + exam + "\"],\"useAi\":false}").andExpect(status().isCreated()), "$.id");
+        call(patch(API + "/reports/" + report), tutor, "TUTOR", "{\"tutorContent\":{\"SUMMARY\":\"Tốt\"}}").andExpect(status().isOk());
+        call(post(API + "/reports/" + report + "/publish"), tutor, "TUTOR", null).andExpect(status().isOk());
+        result(exam, attempt).andExpect(jsonPath("$.answersVisible").value(true)).andExpect(jsonPath("$.attempt.score").value(nullValue()));
+        learner(get(API + "/reports/" + report), null).andExpect(jsonPath("$.metrics.exams[0].percent").value(nullValue())).andExpect(jsonPath("$.metrics.topics", hasSize(0)));
+        call(post(PATH + exam + "/release"), tutor, "TUTOR", "{\"score\":\"OPEN\"}").andExpect(status().isOk());
+        learner(get(API + "/reports/" + report), null).andExpect(jsonPath("$.metrics.topics", hasSize(1)));
+    }
+
+    /** The tutor answers what they see: points changed in another tab meanwhile are not written over. */
+    @Test
+    void aDecisionIsAboutThePointsThatWereSeen() throws Exception {
+        String exam = given("GR9", ""), attempt = taken(exam, 1), path = PATH + exam + "/attempts/" + attempt + "/questions/3/grade";
+        mark(exam, 3, "\"points\":4").andExpect(status().isOk());
+        handBack(exam).andExpect(status().isOk());
+        String review = read(ask(exam, attempt, 3).andExpect(status().isCreated()), "$.id");
+        call(put(path), tutor, "TUTOR", "{\"version\":1,\"points\":6,\"reason\":\"Tab kia\"}").andExpect(status().isOk());
+        for (String decision : List.of("\"decision\":\"CHANGE\",\"points\":5", "\"decision\":\"KEEP\"")) {
+            decide(review, "{\"version\":1,\"answer\":\"x\"," + decision + "}").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("GRADE_CHANGED"));
+        }
+        call(get(API + "/score-reviews?status=OPEN"), tutor, "TUTOR", null).andExpect(jsonPath("$", hasSize(1)));
+        decide(review, "{\"answer\":\"x\",\"decision\":\"KEEP\"}").andExpect(status().isBadRequest());
+        decide(review, "{\"version\":2,\"answer\":\"Đã cộng\",\"decision\":\"KEEP\"}").andExpect(jsonPath("$.status").value("KEPT"));
+    }
+
     @Test
     void aLearnerAsksOnceForAQuestionWithinSevenDaysOfThatAttempt() throws Exception {
         String exam = given("GR6", ",\"maxAttempts\":2"), first = taken(exam, 1);
@@ -172,10 +229,10 @@ class GradingPostgresTest extends CourseworkPostgresTest {
         call(get(API + "/score-reviews"), UUID.randomUUID(), "TUTOR", null).andExpect(jsonPath("$", hasSize(0)));
         call(get(API + "/score-reviews"), course.learner(), "LEARNER", null).andExpect(status().isForbidden());
 
-        decide(keep, "{\"decision\":\"KEEP\"}").andExpect(status().isBadRequest());
-        call(put(API + "/score-reviews/" + keep), UUID.randomUUID(), "TUTOR", "{\"decision\":\"KEEP\",\"answer\":\"x\"}").andExpect(status().isNotFound());
-        decide(keep, "{\"decision\":\"KEEP\",\"answer\":\"B chưa đúng\"}").andExpect(jsonPath("$.status").value("KEPT"));
-        decide(change, "{\"decision\":\"CHANGE\",\"points\":4,\"answer\":\"x\"}").andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("SAME_POINTS"));
+        decide(keep, "{\"version\":0,\"decision\":\"KEEP\"}").andExpect(status().isBadRequest());
+        call(put(API + "/score-reviews/" + keep), UUID.randomUUID(), "TUTOR", "{\"version\":0,\"decision\":\"KEEP\",\"answer\":\"x\"}").andExpect(status().isNotFound());
+        decide(keep, "{\"version\":0,\"decision\":\"KEEP\",\"answer\":\"B chưa đúng\"}").andExpect(jsonPath("$.status").value("KEPT"));
+        decide(change, "{\"version\":1,\"decision\":\"CHANGE\",\"points\":4,\"answer\":\"x\"}").andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("SAME_POINTS"));
         assertEquals(0, jdbc.sql("SELECT count(*) FROM score_changes WHERE attempt_id = ?::uuid").param(second).query(Integer.class).single());
 
         // two tabs decide at once
@@ -183,7 +240,7 @@ class GradingPostgresTest extends CourseworkPostgresTest {
         try (var pool = Executors.newFixedThreadPool(2)) {
             var both = Stream.of(5, 6).map(points -> pool.submit(() -> {
                 together.await();
-                return decide(change, "{\"decision\":\"CHANGE\",\"points\":" + points + ",\"answer\":\"Cộng thêm\"}").andReturn().getResponse().getStatus();
+                return decide(change, "{\"version\":1,\"decision\":\"CHANGE\",\"points\":" + points + ",\"answer\":\"Cộng thêm\"}").andReturn().getResponse().getStatus();
             })).toList();
             assertEquals(List.of(200, 409), Stream.of(both.get(0).get(), both.get(1).get()).sorted().toList());
         }

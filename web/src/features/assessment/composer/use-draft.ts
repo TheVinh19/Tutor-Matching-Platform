@@ -43,7 +43,7 @@ export function useDraft(id: string, accountId: string) {
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const stored = useRef(true);
-  const [exams] = useState(() => assigning(accountId, id, (body) => api(`${base}/assign`, { method: "POST", body })));
+  const [exams] = useState(() => assigning(accountId, id, (body) => api<{ examId: string }>(`${base}/assign`, { method: "POST", body })));
 
   const update = useCallback((patch: Partial<State>) => {
     now.current = { ...now.current, ...patch };
@@ -147,6 +147,12 @@ export function useDraft(id: string, accountId: string) {
     });
     soon();
   }, [soon, update]);
+
+  /** The same from the question as it is now, for what took a while to make. */
+  const editWith = useCallback((qid: string, make: (q: DraftQuestion) => QuestionFields) => {
+    const q = now.current.view?.questions.find((x) => x.id === qid);
+    if (q) edit(qid, make(withEdit(q, now.current.edits[qid])));
+  }, [edit]);
 
   /**
    * Any other request about the draft; unsaved text goes first. strict: refuse to go on while something is still unsaved, because
@@ -368,10 +374,10 @@ export function useDraft(id: string, accountId: string) {
     waiting: exams.waiting, drop: exams.drop,
     start: (classes: AssignOptions[], revision?: number) => request(async (draft) => {
       const from = revision ?? draft.revision;
-      const failed: Record<string, Error> = {};
-      for (const c of classes) await exams.start(c, from).catch((e: Error) => { failed[c.planId] = e; });
+      const failed: Record<string, Error> = {}, made: Record<string, string> = {};
+      for (const c of classes) await exams.start(c, from).then((e) => { made[c.planId] = e.examId; }, (e: Error) => { failed[c.planId] = e; });
       if (Object.values(failed).some((e) => e instanceof ApiError && e.code === "DRAFT_CHANGED")) await load();
-      return { revision: from, failed };
+      return { revision: from, failed, made };
     }, true),
     again: (requestId: string) => request(() => exams.again(requestId)),
   }), [exams, load, request]);
@@ -386,8 +392,8 @@ export function useDraft(id: string, accountId: string) {
     edits, conflicts, saving, loadError, busy,
     unsaved: Object.keys(edits).length > 0,
     canUndo: history.past.length > 0 && !busy, canRedo: history.future.length > 0 && !busy,
-    reload, request, edit, addBlank, suggest, copyFrom, pick, fill, decide, duplicate, remove, move, layout, lock, setAll, undo, redo, resolve, settle, paper, settings, saveVersion, restore, takeBack, assign,
-  }), [view, edits, conflicts, saving, loadError, busy, history, reload, request, edit, addBlank, suggest, copyFrom, pick, fill, decide, duplicate, remove, move, layout, lock, setAll,
+    reload, request, edit, editWith, addBlank, suggest, copyFrom, pick, fill, decide, duplicate, remove, move, layout, lock, setAll, undo, redo, resolve, settle, paper, settings, saveVersion, restore, takeBack, assign,
+  }), [view, edits, conflicts, saving, loadError, busy, history, reload, request, edit, editWith, addBlank, suggest, copyFrom, pick, fill, decide, duplicate, remove, move, layout, lock, setAll,
     undo, redo, resolve, settle, paper, settings, saveVersion, restore, takeBack, assign]);
 }
 export type DraftStore = ReturnType<typeof useDraft>;

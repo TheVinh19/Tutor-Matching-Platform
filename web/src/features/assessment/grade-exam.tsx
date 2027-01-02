@@ -48,7 +48,7 @@ export function GradeForm({ path, item, no, returned, onSaved, onDirty }: {
   const newer = item.gradeVersion > base;
   const ids = (list: UsedFile[]) => list.map((f) => f.id).join();
   const changed = !sameMarks(item, typed) || comment.trim() !== (item.comment ?? "") || ids(files) !== ids(item.marked);
-  const dirty = open && (changed || busy) && !pending;
+  const dirty = open && (changed || busy); // also while it is being saved
   useEffect(() => { onDirty(no, dirty); return () => onDirty(no, false); }, [no, dirty, onDirty]);
   const asksReason = returned && points !== null && points !== item.points;
   const take = () => { setTyped(typedOf(item)); setComment(item.comment ?? ""); setFiles(item.marked); setBase(item.gradeVersion); };

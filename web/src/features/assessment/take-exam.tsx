@@ -43,8 +43,9 @@ export function TakeExam({ id, accountId }: { id: string; accountId: string }) {
   const [attempt, setAttempt] = useState<AttemptView | null>(null);
   const { run, pending, error: startError } = useAction();
 
-  /** no: the attempt to start; none to go on with the one that runs. */
-  const begin = useCallback((no?: number) => run(async () => {
+  const { reload: reloadList } = list;
+  /** no: the attempt to start; none to go on with the one that runs. meant: its number as this tab knows it. */
+  const begin = useCallback((no?: number, meant = no) => run(async () => {
     try {
       setAttempt(await api<AttemptView>(`/v1/assessments/exams/${id}/start`, { method: "POST", body: no && { no } }));
       setResult(null);
@@ -52,17 +53,22 @@ export function TakeExam({ id, accountId }: { id: string; accountId: string }) {
       if (!isOver(e)) throw e;
       const { attempt } = await api<ExamDetail>(`/v1/assessments/exams/${id}`);
       if (!attempt) throw e;
+      if (attempt.no !== meant) { // another tab or device has gone on: that attempt is not for this tab to hand in
+        await Promise.all([reload(), reloadList()]);
+        return;
+      }
       setResult(await api<ExamResult>(`/v1/assessments/exams/${id}/attempts/${attempt.id}/submit`, { method: "POST", body: { answers: [] } }));
     }
-  }), [id, run]);
-  const resuming = view?.state === "IN_PROGRESS";
-  useEffect(() => { if (resuming) void begin(); }, [resuming, begin]);
+  }), [id, run, reload, reloadList]);
+  const resuming = view?.state === "IN_PROGRESS" ? view.attempt!.no : null;
+  useEffect(() => { if (resuming) void begin(undefined, resuming); }, [resuming, begin]);
 
   const back = <Link href="/learner/exams" className="max-md:tap mb-4 inline-block text-sm text-primary hover:underline">← Bài kiểm tra</Link>;
   if (view && attempt) {
     return <>{back}<AttemptForm key={attempt.attemptId} accountId={accountId} exam={view.exam} attempt={attempt} onDone={(r) => { setResult(r); setAttempt(null); at.choose(null); if (view.exam.maxAttempts > 1) { void reload(); void list.reload(); } }} /></>;
   }
-  const shown = result && (!at.chosen || at.chosen === result.attempt.no) ? result : loaded.data;
+  const own = result && (!at.chosen || at.chosen === result.attempt.no) ? result : null; // what handing in said, until the same is loaded
+  const shown = own && own.attempt.id !== loaded.data?.attempt.id ? own : loaded.data;
   if (shown) {
     return (
       <>{back}
@@ -77,7 +83,7 @@ export function TakeExam({ id, accountId }: { id: string; accountId: string }) {
     );
   }
   const failed = error ?? list.error ?? loaded.error ?? (resuming ? startError : null);
-  if (failed) return <>{back}<ErrorBox error={failed} onRetry={() => void (error ? reload() : list.error ? list.reload() : loaded.error ? loaded.reload() : begin())} /></>;
+  if (failed) return <>{back}<ErrorBox error={failed} onRetry={() => void (error ? reload() : list.error ? list.reload() : loaded.error ? loaded.reload() : begin(undefined, resuming ?? undefined))} /></>;
   if (!view || HANDED_IN.includes(view.state) || resuming) return <>{back}<Loading className="h-64" /></>;
 
   const e = view.exam;

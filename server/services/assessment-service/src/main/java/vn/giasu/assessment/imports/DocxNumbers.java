@@ -8,7 +8,7 @@ import vn.giasu.assessment.imports.Ooxml.Node;
 
 /** The numbers Word writes before paragraphs by itself: "Câu 1." and "A." are often nowhere in the text. */
 final class DocxNumbers {
-    private static final int LEVELS = 9;
+    private static final int LEVELS = 9, LONGEST = 200; // characters before a paragraph: a label can name its number thousands of times
     private final Map<String, String> abstractOf = new HashMap<>(); // of a list
     private final Map<String, Node[]> levels = new HashMap<>(); // of a list, with what it changes of the abstract one
     private final Map<String, Integer> restart = new HashMap<>(); // "list level": where this list begins again
@@ -66,9 +66,11 @@ final class DocxNumbers {
         String format = own[level].val("w:numFmt"), text = own[level].val("w:lvlText");
         if ("bullet".equals(format)) return "- ";
         if (text == null || text.isBlank() || "none".equals(format)) return "";
+        if (text.length() > LONGEST) text = text.substring(0, LONGEST);
         for (int i = 0; i <= level; i++) {
             if (own[i] != null) text = text.replace("%" + (i + 1), written(own[i].val("w:numFmt"), count[i] == 0 ? start(own[i]) : count[i]));
         }
+        if (text.length() > LONGEST) text = text.substring(0, LONGEST);
         return text.strip() + ("nothing".equals(own[level].val("w:suff")) ? "" : " ");
     }
 

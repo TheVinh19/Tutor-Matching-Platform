@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -7,11 +7,12 @@ import { RichText } from "@/components/rich-text";
 import { Explain } from "@/features/assessment/explain";
 import { EXAM_KIND, OUTCOME, QUESTION_TYPE } from "@/config/labels";
 import { FileList } from "@/features/coursework/files/files-field";
+import { useLeaveGuard } from "@/features/coursework/lessons/use-leave-guard";
 import { useHashTarget } from "@/hooks/use-hash-target";
 import { fmtDateTime, fmtScore } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { GradeForm, HandBack } from "./grade-exam";
-import { AskReview, DecideReview, ReviewOutcome } from "./score-review";
+import { AskByNumber, AskReview, DecideReview, ReviewOutcome } from "./score-review";
 import { QuestionView } from "./questions/question-view";
 import { numberOf } from "./questions/groups";
 import { Sections } from "./questions/sections";
@@ -21,14 +22,18 @@ import type { AttemptSummary, ExamResult, PaperPlace, ResultItem } from "@/types
 /**
  * Graded attempt (P16): score, the tutor's comment, then, unless the tutor keeps the answers closed, per-topic scores and every question with the
  * chosen and the correct answer and the explanation. children go between the scores and the questions. onChanged: loads the result again after the tutor marked something or the learner asked about it.
+ * onUnsaved: whether the tutor typed something that is not saved.
  */
-export function ResultView({ result: r, tutor, onChanged, children }: { result: ExamResult; tutor?: boolean; onChanged: () => Promise<void>; children?: React.ReactNode }) {
+export function ResultView({ result: r, tutor, onChanged, onUnsaved, children }: { result: ExamResult; tutor?: boolean; onChanged: () => Promise<void>; onUnsaved?: (any: boolean) => void; children?: React.ReactNode }) {
   const a = r.attempt, path = `/v1/assessments/exams/${r.exam.id}/attempts/${a.id}`;
   const essays = r.exam.questionCount > a.total;
   const byPoints = r.items.some((i) => i.type !== "MULTIPLE_CHOICE"); // right or wrong does not tell it all
   const waiting = r.items.filter((i) => i.type === "ESSAY" && i.points === null).map((i) => numberOf(i.position, i.paper));
   const [unsaved, setUnsaved] = useState<number[]>([]);
   const onDirty = useCallback((no: number, dirty: boolean) => setUnsaved((now) => (now.includes(no) === dirty ? now : dirty ? [...now, no].sort((a, b) => a - b) : now.filter((n) => n !== no))), []);
+  const typing = unsaved.length > 0;
+  useLeaveGuard(typing);
+  useEffect(() => { onUnsaved?.(typing); return () => onUnsaved?.(false); }, [typing, onUnsaved]);
   const paper = usePaper(), { open } = paper;
   useHashTarget(true);
   const questions = <Sections layout={r} items={r.items} render={(item) => <Item key={item.position} item={item} tutor={tutor} attempt={a} path={path} onChanged={onChanged} onDirty={onDirty} onPage={open} />} />;
@@ -77,6 +82,7 @@ export function ResultView({ result: r, tutor, onChanged, children }: { result: 
           Đáp án của bài này chưa mở{r.exam.answerPolicy === "AFTER_DUE" && r.exam.dueAt ? `, chờ tới sau hạn nộp ${fmtDateTime(r.exam.dueAt)}` : r.exam.answerPolicy === "AFTER_SUBMIT" ? " vì bạn còn lượt thi" : ""}. Khi đáp án mở, bạn xem được câu đúng, câu sai và điểm theo chủ đề.
         </p>
       )}
+      {!tutor && !r.answersVisible && a.score !== null && a.score < 10 && <AskByNumber path={path} count={r.exam.questionCount} until={a.reviewUntil} onDone={onChanged} />}
       {r.answersVisible && !r.explanationsVisible && <p className="text-sm text-muted-foreground">Lời giải của bài này chưa mở.</p>}
       {r.pages.length > 0 ? <PaperSplit pages={r.pages} paper={paper}>{questions}</PaperSplit> : questions}
     </div>
@@ -114,7 +120,7 @@ function Item({ item, tutor, attempt, path, onChanged, onDirty, onPage }: {
       {!tutor && item.comment && <div className="grid gap-1 rounded-md bg-accent px-3 py-2"><span className="text-xs">Nhận xét của gia sư</span><p className="whitespace-pre-line wrap-anywhere">{item.comment}</p></div>}
       {!tutor && item.marked.length > 0 && <div className="grid gap-1"><span className="text-xs text-muted-foreground">Bài gia sư đã chữa</span><FileList files={item.marked} /></div>}
       <ReviewOutcome item={item} />
-      {tutor ? (item.review?.status === "OPEN" ? <DecideReview review={item.review} item={item} onDone={onChanged} />
+      {tutor ? (item.review?.status === "OPEN" ? <DecideReview review={item.review} item={item} no={no} onDone={onChanged} onDirty={onDirty} />
         : !(essay && item.outcome === "BLANK") && <GradeForm path={path} item={item} no={no} returned={attempt.returnedAt !== null} onSaved={onChanged} onDirty={onDirty} />)
         : <AskReview path={path} item={item} no={no} until={attempt.reviewUntil} onDone={onChanged} />}
       {classic && item.outcome !== "RIGHT" && <Explain path={path} position={item.position} role={tutor ? "TUTOR" : "LEARNER"} />}

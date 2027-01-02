@@ -30,7 +30,11 @@ export function SourcePages({ originals, blocks, marked, visible, target, onPict
   const { run, error, pending } = useAction();
   // In the order they were read; a page that was left out is not here.
   const pages = useMemo(() => [...new Map(blocks.flatMap((b) => (b.page ? [[pageKey(b.page), { ...b.page, turns, crop: null }] as const] : []))).values()], [blocks, turns]);
-  useEffect(() => () => stopOcr(), []);
+  const here = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const control = here.current = new AbortController();
+    return () => { control.abort(); stopOcr(); };
+  }, []);
   useEffect(() => {
     const first = marked.find((b) => b.page && b.box), frame = room.current;
     if (!first || !frame?.clientHeight) return; // behind the tab: again once it is shown
@@ -42,7 +46,7 @@ export function SourcePages({ originals, blocks, marked, visible, target, onPict
   const original = (): Cut => ({ fileId: chosen!.fileId, index: chosen!.index, box: toOriginal({ turns, crop: null }, cut!.box) });
   const readText = () => run(async () => {
     const picture = await originals.draw({ ...chosen!, crop: cut!.box }, 1600);
-    setText(linesOf(await readPicture(picture), picture.width).map((l) => l.text).join("\n"));
+    setText(linesOf(await readPicture(picture, here.current!.signal), picture.width).map((l) => l.text).join("\n"));
   });
   return (
     <div className="flex h-full min-h-0 flex-col">

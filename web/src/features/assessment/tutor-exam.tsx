@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import Link from "next/link";
 import { Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -32,6 +32,9 @@ export function TutorExam({ id }: { id: string }) {
   const shown = result.data;
   const [exporting, setExporting] = useState(false);
   const failed = error ?? list.error ?? result.error;
+  const unsaved = useRef(false);
+  const onUnsaved = useCallback((any: boolean) => { unsaved.current = any; }, []);
+  const show = (no: number) => { if (no !== shown?.attempt.no && (!unsaved.current || window.confirm("Bạn có điểm hoặc nhận xét chưa lưu. Xem lượt khác thì mất phần đó. Vẫn xem?"))) at.choose(no); };
   const changed = async () => { await Promise.all([reload(), list.reload(), result.reload()]); };
   return (
     <>
@@ -40,13 +43,13 @@ export function TutorExam({ id }: { id: string }) {
         {view && <Button variant="outline" onClick={() => setExporting(true)}><Download aria-hidden /> Xuất đề</Button>}
       </div>
       <ExportDialog of={`exams/${id}`} open={exporting} onClose={() => setExporting(false)} />
-      {failed ? <ErrorBox error={failed} onRetry={() => void (error ? reload() : list.error ? list.reload() : result.reload())} />
-        : !view || (HANDED_IN.includes(view.state) && !shown) || (several && !list.data) ? <Loading className="h-64" />
-          : (
+      {failed && <div className="mb-4"><ErrorBox error={failed} onRetry={() => void (error ? reload() : list.error ? list.reload() : result.reload())} /></div>}
+      {!view || (HANDED_IN.includes(view.state) && !shown) || (several && !list.data) ? !failed && <Loading className="h-64" />
+          : ( // also beside an error: what is typed in it stays
             <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
-              {several && list.data ? <Attempts view={view} onChanged={changed}><AttemptHistory list={list.data} shown={shown?.attempt.no ?? null} onShow={at.choose} /></Attempts>
+              {several && list.data ? <Attempts view={view} onChanged={changed}><AttemptHistory list={list.data} shown={shown?.attempt.no ?? null} onShow={show} /></Attempts>
                 : !shown && <Unfinished view={view} onChanged={reload} />}
-              {shown && <ResultView key={shown.attempt.id} result={shown} tutor onChanged={changed}><Feedback view={view} onChanged={changed} />{view.exam.watch && <Timeline path={`${base}/attempts/${shown.attempt.id}/events`} />}</ResultView>}
+              {shown && <ResultView key={shown.attempt.id} result={shown} tutor onChanged={changed} onUnsaved={onUnsaved}><Feedback view={view} onChanged={changed} />{view.exam.watch && <Timeline path={`${base}/attempts/${shown.attempt.id}/events`} />}</ResultView>}
             </div>
           )}
     </>

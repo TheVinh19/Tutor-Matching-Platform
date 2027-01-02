@@ -96,7 +96,7 @@ class ExamController {
     /** byTopic, items, sections, stimuli and pages are empty while the caller may not see the answers, percent while an essay waits for the tutor. */
     record Result(Exam exam, AttemptSummary attempt, Double percent, List<TopicScore> byTopic, boolean answersVisible, boolean explanationsVisible, List<ResultItem> items,
                   List<Section> sections, List<Stimulus> stimuli, List<UUID> pages) {}
-    /** attempt: the official one, else the latest. grading: an attempt waits for the tutor, so the score may still change. */
+    /** attempt: the official one, else the latest. percent: of the official one. grading: an attempt waits for the tutor, so the score may still change. */
     record GradebookEntry(Exam exam, AttemptSummary attempt, Double percent, int used, boolean grading) {}
     record Gradebook(List<UUID> planChain, List<GradebookEntry> exams) {}
 
@@ -346,8 +346,8 @@ class ExamController {
         List<UUID> chain = booking.chain(planId).stream().map(PlanSummary::id).toList();
         return new Gradebook(chain, exams.ofPlans(chain).stream().map(e -> {
             ExamView v = exams.view(e, learner(jwt, e));
-            AttemptSummary a = v.official() == null ? v.attempt() : v.official();
-            return new GradebookEntry(e, a, a == null ? null : a.percent(), v.used(), v.grading());
+            AttemptSummary a = v.official();
+            return new GradebookEntry(e, a == null ? v.attempt() : a, a == null ? null : a.percent(), v.used(), v.grading());
         }).toList());
     }
 

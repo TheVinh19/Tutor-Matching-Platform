@@ -1,12 +1,12 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { ErrorBox, Field, useAction } from "@/components/common";
+import { ErrorBox, Field, NativeSelect, useAction } from "@/components/common";
 import { useNow } from "@/hooks/use-now";
 import { api, fmtDateTime, fmtScore } from "@/lib/api";
 import { PointsInput } from "./grade-exam";
-import { given, typedOf } from "./grading";
+import { given, sameMarks, typedOf } from "./grading";
 import type { ResultItem, ScoreReview } from "@/types/api";
 
 /** What was asked about the points of a question, what the tutor said, and every change since the attempt was handed back. */
@@ -45,24 +45,60 @@ export function AskReview({ path, item, no, until, onDone }: { /** Of the attemp
   );
 }
 
+/** While the answers are closed the questions are not shown, but the days to ask pass: the learner names one by its number. */
+export function AskByNumber({ path, count, until, onDone }: { /** Of the attempt. */ path: string; count: number; until: string | null; onDone: () => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [no, setNo] = useState("");
+  const [reason, setReason] = useState("");
+  const [sent, setSent] = useState<string | null>(null);
+  const { run, pending, error } = useAction();
+  const now = useNow();
+  if (!until || now >= Date.parse(until)) return null;
+  const send = async () => {
+    if (!(await run(async () => { await api(`${path}/questions/${no}/review`, { method: "POST", body: { reason } }); }))) return;
+    setSent(no); setNo(""); setReason(""); setOpen(false);
+    void onDone();
+  };
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-2 text-sm">
+      {sent && <p role="status">Đã gửi yêu cầu cho câu {sent}.</p>}
+      {!open ? <Button variant="outline" className="w-fit" onClick={() => setOpen(true)}>Xin xem lại điểm</Button> : (
+        <form className="grid gap-3 rounded-lg border bg-white p-3" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+          <Field label="Câu cần xem lại" hint="Đếm theo thứ tự câu trong bài bạn đã làm.">
+            <NativeSelect required autoFocus value={no} onChange={(e) => setNo(e.target.value)}><option value="">Chọn câu</option>{Array.from({ length: count }, (_, i) => <option key={i} value={i + 1}>Câu {i + 1}</option>)}</NativeSelect>
+          </Field>
+          <Field label="Vì sao cần xem lại?" hint={`Mỗi câu hỏi được một lần, tới ${fmtDateTime(until)}.`}><Textarea required maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+          <ErrorBox error={error} />
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" disabled={pending || !no || !reason.trim()}>{pending ? "Đang gửi…" : "Gửi gia sư"}</Button>
+            <Button variant="ghost" disabled={pending} onClick={() => setOpen(false)}>Đóng</Button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}
+
 /** The tutor keeps the points or changes them, always with an answer. */
-export function DecideReview({ review, item, onDone }: { review: ScoreReview; item: ResultItem; onDone: () => Promise<void> }) {
+export function DecideReview({ review, item, no, onDone, onDirty }: { review: ScoreReview; item: ResultItem; no: number; onDone: () => Promise<void>; onDirty: (no: number, dirty: boolean) => void }) {
   const [typed, setTyped] = useState(() => typedOf(item));
   const [answer, setAnswer] = useState("");
   const { run, pending, error } = useAction();
   const { points, criteria } = given(item, typed);
+  const dirty = !!answer.trim() || !sameMarks(item, typed);
+  useEffect(() => { onDirty(no, dirty); return () => onDirty(no, false); }, [no, dirty, onDirty]);
   const decide = (body: object) => run(async () => {
     try {
-      await api(`/v1/assessments/score-reviews/${review.id}`, { method: "PUT", body: { ...body, answer } });
+      await api(`/v1/assessments/score-reviews/${review.id}`, { method: "PUT", body: { version: item.gradeVersion, ...body, answer } });
     } finally {
-      await onDone(); // also after a refusal: another tab may have answered
+      await onDone(); // also after a refusal: another tab may have answered or changed the points
     }
   });
   const silent = pending || !answer.trim();
   return (
-    <div role="group" aria-label={`Trả lời yêu cầu ở câu ${item.paper?.no ?? item.position}`} className="grid gap-3 rounded-lg border border-primary/40 p-3">
+    <div role="group" aria-label={`Trả lời yêu cầu ở câu ${no}`} className="grid gap-3 rounded-lg border border-primary/40 p-3">
       <Field label="Trả lời học sinh"><Textarea required maxLength={1000} value={answer} onChange={(e) => setAnswer(e.target.value)} /></Field>
-      <PointsInput item={item} no={item.paper?.no ?? item.position} typed={typed} onChange={setTyped} />
+      <PointsInput item={item} no={no} typed={typed} onChange={setTyped} />
       <ErrorBox error={error} />
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" disabled={silent} onClick={() => void decide({ decision: "KEEP" })}>Giữ điểm</Button>

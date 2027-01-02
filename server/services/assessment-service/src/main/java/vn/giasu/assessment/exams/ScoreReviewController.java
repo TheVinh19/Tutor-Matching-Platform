@@ -32,7 +32,8 @@ import vn.giasu.assessment.exams.ScoreReviews.Status;
 @RestController
 class ScoreReviewController {
     record AskRequest(@NotBlank @Size(max = 1000) String reason) {}
-    record DecideRequest(@NotNull Decision decision, @DecimalMin("0") @DecimalMax("100") @Digits(integer = 3, fraction = 2) BigDecimal points, @Size(max = 26) Map<String, Double> criteria,
+    /** version: gradeVersion of the question the tutor has before them. */
+    record DecideRequest(@NotNull Integer version, @NotNull Decision decision, @DecimalMin("0") @DecimalMax("100") @Digits(integer = 3, fraction = 2) BigDecimal points, @Size(max = 26) Map<String, Double> criteria,
                          @NotBlank @Size(max = 1000) String answer) {}
 
     private final ScoreReviews reviews;
@@ -58,7 +59,7 @@ class ScoreReviewController {
     @PutMapping("/api/v1/assessments/score-reviews/{id}")
     @PreAuthorize("hasRole('TUTOR')")
     Review decide(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody DecideRequest r) {
-        return reviews.decide(id, caller(jwt), r.decision(), r.points() == null ? null : r.points().doubleValue(), r.criteria(), r.answer());
+        return reviews.decide(id, caller(jwt), r.version(), r.decision(), r.points() == null ? null : r.points().doubleValue(), r.criteria(), r.answer());
     }
 
     private static UUID caller(Jwt jwt) { return UUID.fromString(jwt.getSubject()); }

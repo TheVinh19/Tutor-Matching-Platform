@@ -70,9 +70,9 @@ class ScoreReviews {
         return jdbc.sql(REVIEW + " WHERE attempt_id = ? AND position = ?").params(attemptId, position).query(Review.class).single();
     }
 
-    /** answer: what the learner reads, and the reason of a change. Decided once: whoever comes second gets 409. */
+    /** version: of the points the tutor saw; 409 when they are others by now. answer: what the learner reads, and the reason of a change. Decided once: whoever comes second gets 409. */
     @Transactional
-    Review decide(UUID id, UUID tutor, Decision decision, Double points, Map<String, Double> criteria, String answer) {
+    Review decide(UUID id, UUID tutor, int version, Decision decision, Double points, Map<String, Double> criteria, String answer) {
         record Place(UUID examId, UUID attemptId, int position) {}
         Place at = jdbc.sql("SELECT a.exam_id, r.attempt_id, r.position FROM score_reviews r JOIN attempts a ON a.id = r.attempt_id WHERE r.id = ?").param(id).query(Place.class).optional()
                 .orElseThrow(ScoreReviews::notFound);
@@ -82,12 +82,13 @@ class ScoreReviews {
         int decided = jdbc.sql("UPDATE score_reviews SET status = ?, answer = ?, decided_by = ?, decided_at = app_now() WHERE id = ? AND status = 'OPEN'")
                 .params(change ? Status.CHANGED.name() : Status.KEPT.name(), answer.strip(), tutor, id).update();
         if (decided == 0) throw new ApiException(HttpStatus.CONFLICT, "ALREADY_DECIDED", "Yêu cầu này đã được trả lời");
+        var marked = grading.question(at.attemptId(), at.position());
+        Row r = marked.row();
+        if (r.gradeVersion() != version) throw new ApiException(HttpStatus.CONFLICT, "GRADE_CHANGED", "Điểm câu này vừa được sửa ở nơi khác. Xem lại điểm mới rồi trả lời");
         if (change) {
             if (points == null) throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_POINTS", "Nhập điểm mới");
-            var marked = grading.question(at.attemptId(), at.position());
             if (points == Scoring.score(marked.result().earned())) throw new ApiException(HttpStatus.BAD_REQUEST, "SAME_POINTS", "Điểm mới bằng điểm cũ. Chọn giữ điểm, hoặc nhập điểm khác");
-            Row r = marked.row();
-            grading.grade(e, at.attemptId(), at.position(), new Grade(r.gradeVersion(), points, criteria, r.essayComment(), null, answer), id);
+            grading.grade(e, at.attemptId(), at.position(), new Grade(version, points, criteria, r.essayComment(), null, answer), id);
         } else {
             grading.tell("EXAM_REVIEW_KEPT", e);
         }

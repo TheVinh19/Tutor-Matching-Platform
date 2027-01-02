@@ -289,14 +289,14 @@ public class Exams {
         return new Compared(exams, c.overall(), c.topics(), c.warnings());
     }
 
-    /** The same for the learner, now: the topics of an exam whose answers are closed are left out. An exam with a hidden score looks like one that is not there. */
+    /** The same for the learner, now: the topics of an exam whose answers or score are closed are left out. An exam with a hidden score looks like one that is not there. */
     Compared forLearner(Compared c) {
         List<Taken> exams = new ArrayList<>();
         List<Boolean> open = new ArrayList<>();
         for (Taken t : c.exams()) {
             Exam now = jdbc.sql(EXAM + " WHERE id = ?").param(t.exam().id()).query(Exam.class).optional().orElse(t.exam());
             Seen seen = Releases.seen(now, jdbc.sql(ATTEMPT + " WHERE id = ?").param(t.attempt().id()).query(AttemptSummary.class).optional().orElse(null), true);
-            open.add(seen.answers());
+            open.add(seen.answers() && seen.score()); // points by topic add up to the score
             exams.add(new Taken(now, t.attempt().seen(seen), seen.score() ? t.percent() : null, t.averageDifficulty()));
         }
         Change overall = exams.stream().allMatch(t -> t.percent() != null) ? c.overall() : new Change(null, Trend.NOT_COMPARABLE);

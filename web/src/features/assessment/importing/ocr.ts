@@ -11,6 +11,7 @@ export function stopOcr() {
 
 /** The words of a picture with their places in it. The reader runs in its own thread and is loaded, about 5 MB, the first time. */
 export async function readPicture(picture: HTMLCanvasElement, signal?: AbortSignal): Promise<Word[]> {
+  signal?.throwIfAborted(); // before the reader is loaded for nobody
   started ??= import("tesseract.js").then(({ createWorker }) => createWorker("vie", 1, { workerPath: "/ocr/worker.min.js", corePath: "/ocr", langPath: "/ocr", workerBlobURL: false, errorHandler: () => {} }));
   const stopped = new Promise<never>((_, no) => signal?.addEventListener("abort", () => no(new DOMException("", "AbortError")), { once: true }));
   let worker: Worker;

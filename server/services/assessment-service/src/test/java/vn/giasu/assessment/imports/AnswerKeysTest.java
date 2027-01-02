@@ -45,7 +45,8 @@ class AnswerKeysTest {
 
     @ParameterizedTest
     @CsvSource(nullValues = "-", value = {
-            "MULTIPLE_CHOICE, ABCD, B, B", "MULTIPLE_CHOICE, ABCD, B. 12, B", "MULTIPLE_CHOICE, ABCD, E, -", "MULTIPLE_CHOICE, ABCD, Bình, -", "MULTI_SELECT, ABCD, 'C, A', AC", "MULTI_SELECT, ABCD, A và D, AD",
+            "MULTIPLE_CHOICE, ABCD, B, B", "MULTIPLE_CHOICE, ABCD, B. 12, B", "MULTIPLE_CHOICE, ABCD, E, -", "MULTIPLE_CHOICE, ABCD, Bình, -", "MULTIPLE_CHOICE, ABCD, A hoặc B, -", "MULTIPLE_CHOICE, ABCD, A/B, -", "MULTIPLE_CHOICE, ABCD, A hay C, -", "MULTIPLE_CHOICE, ABCD, A?, -",
+            "MULTIPLE_CHOICE, ABCD, A sai, -", "MULTIPLE_CHOICE, ABCD, A là sai, -", "MULTIPLE_CHOICE, ABCD, A không đúng, -", "MULTIPLE_CHOICE, ABCD, B vì 2 là số nguyên tố, B", "MULTIPLE_CHOICE, ABCD, A. 5/2, A", "MULTI_SELECT, ABCD, 'A, B hoặc C', -", "MULTI_SELECT, ABCD, 'C, A', AC", "MULTI_SELECT, ABCD, A và D, AD",
             "TRUE_FALSE, ABCD, a) Đ b) S c) Đúng d) Sai, A1B0C1D0", "TRUE_FALSE, ABCD, Đ S S Đ, A1B0C0D1", "TRUE_FALSE, ABCD, ĐSĐS, A1B0C1D0", "TRUE_FALSE, ABCD, a) Đ, A1", "TRUE_FALSE, AB, a) Đ c) S, -",
             "TRUE_FALSE, ABCD, a-Đ; b-S, A1B0", "SHORT_ANSWER, '', '3,5', '3,5'", "SHORT_ANSWER, '', $-2$, -2", "SHORT_ANSWER, '', Hà Nội., Hà Nội", "SHORT_ANSWER, '', B, -", "SHORT_ANSWER, '', Ta có x = 2, -"})
     void whatCountsAsAnAnswer(QuestionType type, String ids, String written, String expected) {
