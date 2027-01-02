@@ -300,45 +300,96 @@ export type Exam = {
   /** Newline-separated; null = every topic. */
   topics: string | null; questionCount: number; durationMinutes: number; instructions: string; shuffleOptions: boolean;
   /** null: open at once / no due time. */
-  openAt: string | null; dueAt: string | null; answerPolicy: AnswerPolicy; answersReleasedAt: string | null; cancelledAt: string | null;
+  openAt: string | null; dueAt: string | null; answerPolicy: AnswerPolicy;
+  /** answersOpen, explanationsOpen: the learner may read them now. */
+  answersVisibleAt: string | null; answersOpen: boolean; explanationsOpen: boolean; cancelledAt: string | null;
   tutorComment: string | null; createdAt: string;
+  /** How often it may be taken, and which attempt counts. retakeBelow: only while the official score is less. */
+  maxAttempts: number; retakeBelow: number | null; retakeWaitMinutes: number; officialRule: OfficialRule; endedAt: string | null;
+  /** answersOpened: they were open once, so nobody takes it again. answerPolicy is for the answers alone. */
+  answersOpened: boolean; scorePolicy: AnswerPolicy; explanationPolicy: AnswerPolicy; /** The tutor sees when the page was left during an attempt. */ watch: boolean;
 };
-/** When the learner may see the right answers and explanations: right after submitting, or once the tutor opens them. */
-export type AnswerPolicy = "AFTER_SUBMIT" | "WHEN_RELEASED";
+/** When something shows. AFTER_SUBMIT: the score with the attempt; answers and explanations once there is no attempt left. */
+export type AnswerPolicy = "AFTER_SUBMIT" | "AFTER_DUE" | "WHEN_RELEASED";
+export type OfficialRule = "BEST" | "LATEST" | "FIRST";
 export type ExamState = "SCHEDULED" | "OPEN" | "IN_PROGRESS" | "GRADING" | "SUBMITTED" | "MISSED" | "CANCELLED";
-/** correctCount, total: multiple-choice questions only. */
+/** correctCount, total: without essays. correctCount is null for a learner while the answers are closed, score while scoreOpen is false. */
 export type AttemptSummary = {
-  id: string; startedAt: string; deadlineAt: string; submittedAt: string | null; late: boolean; correctCount: number | null; total: number;
-  submitKind: "LEARNER" | "AUTO" | null; /** Out of 10; null until submitted and every essay is graded. */ score: number | null;
+  id: string; /** Counts from 1. */ no: number; variantCode: string | null; startedAt: string; deadlineAt: string; submittedAt: string | null; late: boolean; correctCount: number | null; total: number;
+  submitKind: "LEARNER" | "AUTO" | null; /** Out of 10; null until submitted and every essay is graded. */ score: number | null; /** For the tutor to grade and hand back; else a score of null is one that is not open. */ waiting: boolean; scoreOpen: boolean;
+  returnedAt: string | null; /** Until when the learner may ask for another look at a question. */ reviewUntil: string | null;
 };
-export type ExamView = { exam: Exam; attempt: AttemptSummary | null; state: ExamState };
-export type QuestionType = "MULTIPLE_CHOICE" | "ESSAY";
-/** An essay has maxPoints and text, a multiple-choice question options and chosen. */
+/** Whether the learner may (still) take it. at: when the exam opens or the wait ends. left: attempts not started. */
+export type RetakeRight = { kind: "NOT_OPEN" | "FIRST" | "CONTINUE" | "AGAIN" | "WAIT" | "WAIT_GRADING" | "NONE"; at: string | null; left: number };
+/** attempt: the running one, else the latest; state is about it. official: the one that counts, null while there is none or its score is closed. grading: some attempt waits for the tutor. */
+export type ExamView = { exam: Exam; attempt: AttemptSummary | null; state: ExamState; official: AttemptSummary | null; used: number; grading: boolean; right: RetakeRight };
+export type AttemptList = { attempts: AttemptSummary[]; officialId: string | null; right: RetakeRight };
+/** What an exam is made of, by section. points: of all questions of the group together. */
+export type ExamPart = { title: string; instructions: string; points: number; groups: { type: QuestionType; rule: MarkRule | null; count: number; points: number }[] };
+export type ExamDetail = ExamView & { parts: ExamPart[] };
+/** id null: the only section of an exam nobody divided. points null: every question has points of its own. */
+export type ExamSection = { id: string | null; title: string; instructions: string; points: number | null; shuffle: boolean };
+/** A text several questions of a section share. */
+export type Stimulus = { id: string; sectionId: string | null; format: TextFormat; content: string };
+export type ExamLayout = { sections: ExamSection[]; stimuli: Stimulus[] };
+export type TextFormat = "PLAIN" | "RICH";
+/** STEPS: 10, 25, 50, 100 percent for 1 to 4 right statements. */
+export type MarkRule = "ALL_OR_NOTHING" | "PARTIAL" | "STEPS" | "EQUAL";
+export type QuestionType = "MULTIPLE_CHOICE" | "MULTI_SELECT" | "TRUE_FALSE" | "SHORT_ANSWER" | "ESSAY";
+/** One answer that counts as right. tolerance is for numbers, matchCase and spaces are for text. */
+export type AcceptedAnswer = { kind: "NUMBER" | "TEXT"; value: string; tolerance: string | null; matchCase: boolean; spaces: "COLLAPSE" | "IGNORE" | "KEEP" | null };
+/** What depends on the type. The id of an option is its letter and stays when options move. correct is written like an answer: "B", "AC", "A1B0C1D0". */
+export type QuestionBody = {
+  format: TextFormat; options: { id: string; text: string }[]; correct: string | null; rule: MarkRule | null;
+  accepted: AcceptedAnswer[]; fixedOrder: boolean; rubric: { id: string; name: string; points: number }[]; paper: PaperPlace & { fileId: string } | null;
+};
+/** Where a question of an exam on pages is: page counts from 1, no is the number printed there, box what was cut out of it, in parts of the page. */
+export type PaperPlace = { page: number; no: number; box: [number, number, number, number] | null };
+/** An essay has text and files, the other types chosen: "B", "AC", "A1B0" or what was typed. numeric: a number is asked for. */
 export type AttemptItem = {
-  position: number; topic: string; type: QuestionType; maxPoints: number | null; content: string; options: string[]; chosen: Choice | null; text: string | null;
-  version: number; answerId: string | null;
+  position: number; sectionId: string | null; stimulusId: string | null; topic: string; type: QuestionType; format: TextFormat; maxPoints: number; rule: MarkRule | null;
+  numeric: boolean; content: string; options: string[]; chosen: string | null; text: string | null; version: number; answerId: string | null;
+  files: UsedFile[]; filesVersion: number; paper: PaperPlace | null;
 };
-/** now: the server's business time, because the clock of this device may be wrong. */
-export type AttemptView = { attemptId: string; examId: string; deadlineAt: string; now: string; items: AttemptItem[] };
+/** An exam or a draft for a file or for paper. key is missing in the copy for learners. code: one of codes, the orders the exam has; none for the order the tutor wrote. */
+export type ExportItem = {
+  position: number; sectionId: string | null; stimulusId: string | null; type: QuestionType; format: TextFormat; maxPoints: number; content: string; options: string[];
+  numeric: boolean; paper?: PaperPlace; key?: { correct: string | null; accepted: AcceptedAnswer[]; rubric: QuestionBody["rubric"]; explanation: string };
+};
+export type ExamExport = ExamLayout & { title: string; durationMinutes: number; instructions: string; questions: ExportItem[]; pages: string[]; code?: string; codes: string[] };
+/** now: the server's business time, because the clock of this device may be wrong. pages: the files of an exam taken on its pages, else none. */
+export type AttemptView = { attemptId: string; no: number; variantCode: string | null; examId: string; deadlineAt: string; now: string; pages: string[]; items: AttemptItem[] } & ExamLayout;
 export type Choice = "A" | "B" | "C" | "D";
 /** correct, total: multiple-choice questions. points and percent count all questions of the topic; null while an essay is not graded. */
 export type TopicScore = { topic: string; correct: number; total: number; points: number | null; maxPoints: number; percent: number | null };
 export type ResultItem = {
-  position: number; topic: string; type: QuestionType; content: string; options: string[]; chosen: Choice | null; correctOption: Choice | null;
-  correct: boolean | null; explanation: string | null; maxPoints: number | null; text: string | null; points: number | null; comment: string | null;
+  position: number; topic: string; type: QuestionType; content: string; options: string[]; chosen: string | null; correctOption: string | null;
+  correct: boolean | null; explanation: string | null; maxPoints: number; text: string | null; points: number | null; comment: string | null;
+  outcome: Outcome; sectionId: string | null; stimulusId: string | null; format: TextFormat; files: UsedFile[]; accepted: AcceptedAnswer[]; paper: PaperPlace | null;
+  /** What an essay is marked by, with the points for each criterion. marked: files of the tutor with the corrections. gradeVersion: to be sent back when marking. */
+  rubric: { id: string; name: string; points: number }[]; criteria: Record<string, number> | null; marked: UsedFile[]; gradeVersion: number;
+  review: ScoreReview | null; /** After the attempt was handed back, the first one first. */ changes: { before: number; after: number; reason: string; createdAt: string }[];
 };
-/** items is empty while answersVisible is false. percent is null while an essay is not graded. */
-export type ExamResult = { exam: Exam; attempt: AttemptSummary; percent: number | null; byTopic: TopicScore[]; answersVisible: boolean; items: ResultItem[] };
+export type WatchKind = "HIDDEN" | "SHOWN" | "FULLSCREEN_LEFT" | "OFFLINE" | "ONLINE";
+/** deviceAt: by the clock of the learner's device, null when that is far off. */
+export type AttemptEvent = { kind: WatchKind; receivedAt: string; deviceAt: string | null };
+/** The learner asked for another look at the points of a question. answer: what the tutor said to it. */
+export type ScoreReview = { id: string; position: number; reason: string; status: "OPEN" | "KEPT" | "CHANGED"; answer: string | null; createdAt: string; decidedAt: string | null };
+export type AskedReview = ScoreReview & { examId: string; title: string; kind: Exam["kind"]; planId: string; learnerId: string; attemptId: string; attemptNo: number };
+export type Outcome = "RIGHT" | "PARTIAL" | "WRONG" | "BLANK" | "WAITING";
+/** byTopic, items, pages, sections and stimuli are empty while answersVisible is false. percent is null while an essay is not graded. */
+export type ExamResult = { exam: Exam; attempt: AttemptSummary; percent: number | null; byTopic: TopicScore[]; answersVisible: boolean; explanationsVisible: boolean; pages: string[]; items: ResultItem[] } & ExamLayout;
 export type Gradebook = {
   planChain: string[];
-  exams: { exam: Exam; attempt: AttemptSummary | null; percent: number | null }[];
+  /** attempt: the official one. grading: another one waits for the tutor. */
+  exams: { exam: Exam; attempt: AttemptSummary | null; percent: number | null; used: number; grading: boolean }[];
 };
 export type Trend = "IMPROVED" | "DECLINED" | "UNCLEAR" | "NOT_ENOUGH_DATA" | "NOT_COMPARABLE";
 /** cells: one per exam, null where it has no question of the topic. change: percentage points from the first exam to the last. */
 export type TopicLine = { topic: string; grade: number | null; cells: (TopicCell | null)[]; change: number | null; trend: Trend };
 /** correct: null when an essay is among the questions. */
 export type TopicCell = { correct: number | null; total: number; percent: number };
-/** Exams in the order they were submitted. warnings[].exam is an index into it, null when all of them are meant. */
+/** Exams in the order they were submitted. A learner gets no cell of an exam whose answers are closed. warnings[].exam is an index into it, null when all of them are meant. */
 export type ExamComparison = {
   exams: { exam: Exam; attempt: AttemptSummary; percent: number; averageDifficulty: number }[];
   overall: { change: number | null; trend: Trend };
@@ -354,30 +405,67 @@ export type LearningReport = {
   id: string; planId: string; examIds: string[]; status: "DRAFT" | "PUBLISHED"; metrics: ExamComparison; content: Partial<Record<ReportSection, string>> | null;
   publishedAt: string | null; sections: ReportSection[] | null; aiContent: ReportDraft | null; tutorContent: Partial<Record<ReportSection, string>> | null;
   enoughData: boolean | null; task: Omit<AiTask, "kind"> | null; updatedAt: string | null;
+  /** Exams whose topics the learner does not see now. */ closedExamIds: string[] | null;
+  /** For the tutor: a score is another one now than in the report. */ scoresChanged: boolean | null;
 };
 export type AnswerExplanation = { text: string; simulated: boolean };
 export type PracticeMode = "PRACTICE" | "MOCK_EXAM";
-/** note: why there are fewer questions than asked for, or none. correctCount and score: once it is done. */
+/** note: why there are fewer questions than asked for, or none. correctCount and score: once it is done.
+ * closed: questions of an exam or homework that keeps its answers closed now; total and the rest leave them out. */
 export type PracticeSession = {
-  id: string; mode: PracticeMode; subjectCode: string; levelCode: string; grade: number | null;
+  id: string; mode: PracticeMode; origin: "NORMAL" | "MISTAKES" | "SIMILAR"; subjectCode: string; levelCode: string; grade: number | null;
   config: { questionCount: number; topicIds: string[]; difficulty: number | null; minutes: number | null };
-  status: "GENERATING" | "IN_PROGRESS" | "DONE" | "FAILED"; note: string | null; deadlineAt: string | null; total: number; answered: number;
+  status: "GENERATING" | "IN_PROGRESS" | "DONE" | "FAILED"; note: string | null; deadlineAt: string | null; total: number; answered: number; closed: number;
   correctCount: number | null; score: number | null; sourceSessionId: string | null; createdAt: string; finishedAt: string | null;
 };
 export type PracticeTurn = { question: string; answer: string; simulated: boolean };
-/** correct, correctOption and explanation stay empty until the learner may see them. */
-export type PracticeQuestion = {
-  id: string; position: number; source: "BANK" | "AI"; topic: string; difficulty: number; content: string; options: string[]; chosen: Choice | null;
-  correct: boolean | null; correctOption: Choice | null; explanation: string | null; turns: PracticeTurn[]; reported: boolean;
-};
+export type PracticeSource = "BANK" | "AI" | "EXAM" | "HOMEWORK";
+/**
+ * closed: what it was copied from keeps its answers closed now. outcome, correctOption, accepted and explanation stay empty until the learner may see them.
+ * explanationClosed: only the explanation is kept closed there. askable: AI can explain it.
+ */
+export type PracticeQuestion = { id: string; position: number; source: PracticeSource } & ({ closed: true } | {
+  closed: false; topic: string; difficulty: number; type: QuestionType; format: TextFormat; rule: MarkRule | null; numeric: boolean; passage: string; passageFormat: TextFormat;
+  content: string; options: string[]; chosen: string | null; correct: boolean | null; outcome: Outcome | null; correctOption: string | null; accepted: AcceptedAnswer[];
+  explanation: string | null; explanationClosed: boolean; askable: boolean; turns: PracticeTurn[]; reported: boolean;
+});
 export type PracticeView = { session: PracticeSession; now: string; questions: PracticeQuestion[] };
 export type PracticeProgress = {
   topics: { topicId: string; topic: string; correct: number; total: number; percent: number; weak: boolean }[]; sessions: PracticeSession[];
 };
+export type MistakeStatus = "UNFIXED" | "PRACTISING" | "MASTERED" | "WAITING";
+export type MistakeSource = "EXAM" | "PRACTICE" | "MOCK_EXAM" | "HOMEWORK" | "SIMILAR";
+/** One question of the notebook. topic: null for one typed into homework. wrong: how often it went wrong. practicable: false for an essay and for a question that is only on a page. nextReview: null once it is mastered. */
+export type Mistake = {
+  key: string; subjectCode: string; topicId: string | null; topic: string | null; difficulty: number; type: QuestionType; format: TextFormat; content: string; paper: PaperPlace | null;
+  status: MistakeStatus; streak: number; nextReview: string | null; selfCheckedAt: string | null; wrong: number; lastAt: string; sources: MistakeSource[]; practicable: boolean;
+};
+/** waiting: questions that wait for the tutor, not in total. */
+export type MistakeList = { items: Mistake[]; total: number; waiting: number };
+export type MistakeTopic = { subjectCode: string; topicId: string | null; topic: string | null; total: number; mastered: number; due: number };
+/** due: of every subject, now. */
+export type Reminders = { enabled: boolean; due: number };
+/** observed: seen in what the learner wrote. possible: guesses. findings: once it is DONE; message: why it FAILED. */
+export type MistakeAnalysis = {
+  id: string; status: "RUNNING" | "DONE" | "FAILED"; message: string | null; simulated: boolean; createdAt: string;
+  findings: { observed: string[]; possible: string[]; ask: string | null; steps: string[]; review: string[] } | null;
+};
+/** What a session of similar questions counts as. outcome: null when too few questions count. */
+export type SimilarDone = { sessionId: string; at: string; right: number; total: number; outcome: Outcome | null };
+export type SimilarFor = Omit<SimilarDone, "sessionId" | "at"> & { key: string; title: string | null; occurrence: Pick<MistakeAnswer, "source" | "ref" | "item"> };
+/** source, ref, item: name this answer in a request. analyses: the latest first. chosen, correctOption: in the letters shown there. link: the page of this very answer. pages: of an exam on pages. */
+export type MistakeAnswer = {
+  source: MistakeSource; ref: string; item: string | null; analyses: MistakeAnalysis[]; title: string | null; at: string; outcome: Outcome; link: string; type: QuestionType; format: TextFormat; numeric: boolean; passage: string; passageFormat: TextFormat;
+  content: string; options: string[]; chosen: string | null; text: string | null; correctOption: string | null; accepted: AcceptedAnswer[]; explanation: string | null; explanationClosed: boolean;
+  comment: string | null; paper: PaperPlace | null; pages: string[];
+};
+export type MistakeView = Pick<Mistake, "key" | "subjectCode" | "topic" | "difficulty" | "type" | "status" | "streak" | "nextReview" | "selfCheckedAt" | "practicable"> & { note: string; answers: MistakeAnswer[]; similar: SimilarDone[] };
+/** created: false when an unfinished session of the subject was there already, which this is. */
+export type MistakePractice = { sessionId: string; created: boolean; skipped: { key: string; reason: "ESSAY" | "PAPER" | "CLOSED" }[] };
 /** A question some learner says is wrong; bankQuestionId is empty for one written by AI. */
 export type PracticeReport = {
-  id: string; source: "BANK" | "AI"; bankQuestionId: string | null; subjectCode: string; levelCode: string; grade: number | null; topic: string;
-  difficulty: number; content: string; optionA: string; optionB: string; optionC: string; optionD: string; correct: Choice; explanation: string;
+  id: string; source: PracticeSource; bankQuestionId: string | null; subjectCode: string; levelCode: string; grade: number | null; topic: string;
+  difficulty: number; type: QuestionType; content: string; body: QuestionBody; explanation: string;
   reason: string; reportedAt: string; resolvedAt: string | null;
 };
 /** questionCount: approved questions of the shared bank. mergedInto: this name now belongs to another topic. */
@@ -387,37 +475,85 @@ export type Topic = {
 };
 export type QuestionStatus = "PENDING" | "APPROVED" | "REJECTED";
 export type Question = {
-  id: string; subjectCode: string; levelCode: string; grade: number | null; topicId: string | null; topic: string; difficulty: number; content: string;
-  optionA: string; optionB: string; optionC: string; optionD: string; correct: Choice; explanation: string | null; source: string | null;
+  id: string; subjectCode: string; levelCode: string; grade: number | null; topicId: string | null; topic: string; difficulty: number; type: QuestionType;
+  content: string; body: QuestionBody; explanation: string | null; source: string | null;
   origin: string; status: QuestionStatus; ownerTutorId: string | null; createdBy: string;
   reviewedBy: string | null; reviewNote: string | null; createdAt: string; reviewedAt: string | null;
 };
-/** version: the draft revision of its last change. reviewed is false for text written by AI that the tutor has not read. */
+/** options and correct repeat body, for questions AI works with. version: the draft revision of its last change. reviewed is false for text written by AI that the tutor has not read. */
 export type DraftQuestion = {
   id: string; position: number; type: QuestionType; maxPoints: number | null; topicId: string | null; topic: string | null;
-  difficulty: number; content: string; options: string[]; correct: Choice | null; explanation: string; version: number; locked: boolean;
-  reviewed: boolean; origin: "MANUAL" | "AI" | "BANK" | "REUSED"; lastChangedBy: "TUTOR" | "AI"; sourceQuestionId: string | null;
+  difficulty: number; content: string; body: QuestionBody; options: string[]; correct: string | null; explanation: string; version: number; locked: boolean;
+  reviewed: boolean; origin: "MANUAL" | "AI" | "BANK" | "REUSED" | "IMPORT"; lastChangedBy: "TUTOR" | "AI"; sourceQuestionId: string | null;
+  sectionId: string | null; stimulusId: string | null; /** Stays where it is when the questions are mixed. */ pinned: boolean;
+  /** What an import could not settle; the question cannot count as read before that. */ problems: ImportProblem[];
 };
 export type DraftStatus = "ACTIVE" | "ARCHIVED";
 /** revision grows with every change of the draft. */
 export type Draft = {
   id: string; planId: string | null; title: string; kind: ExamKind; subjectCode: string; levelCode: string; grade: number | null;
-  instructions: string; durationMinutes: number; config: DraftConfig; revision: number; status: DraftStatus; createdAt: string; updatedAt: string;
+  instructions: string; durationMinutes: number; config: DraftConfig; layout: ExamLayout; revision: number; status: DraftStatus; createdAt: string; updatedAt: string; deletedAt: string | null;
+  /** The exam is taken on these pictures of pages. checkedAt: when the tutor saw them as the learner will. */ paper: { pages: { fileId: string }[]; checkedAt: string | null } | null;
 };
 /** What to ask AI for; null: not chosen. easy, medium and hard are percentages. */
 export type DraftConfig = {
   questionCount: number | null; easy: number | null; medium: number | null; hard: number | null; topics: { topicId: string; weight: number }[] | null; note: string | null;
 };
 export type DraftView = { draft: Draft; questions: DraftQuestion[] };
-export type DraftSummary = Omit<Draft, "instructions" | "config" | "createdAt"> & { questionCount: number };
+/** What an exam or question of the tutor's own library has besides its text. In the bin once deletedAt is set. */
+export type Kept = { id: string; folderId: string | null; tags: string[]; starred: boolean; deletedAt: string | null };
+/** exams: how many were given from it. */
+export type DraftSummary = Omit<Draft, "instructions" | "config" | "layout" | "createdAt" | "paper"> & Kept & { questionCount: number; exams: number };
+/** answers: those that are marked. The first four numbers add up to it; waiting is apart. */
+export type StatCount = { answers: number; right: number; partial: number; wrong: number; blank: number; waiting: number };
+/** version: only when the question was changed between two classes. missed, fixed: learners who got it wrong and those who have it in hand now, null for fewer than three. */
+export type StatQuestion = {
+  id: string; position: number; type: QuestionType; format: TextFormat; content: string; topic: string; section: string; difficulty: number; version: number | null; count: StatCount;
+  /** An estimate. */ seconds: number | null; timed: number; missed: number | null; fixed: number | null;
+};
+export type ExamStats = {
+  exam: { exams: number; attempts: number; count: StatCount; averageScore: number | null; scored: number; timed: number; untimed: number; missed: number | null; fixed: number | null };
+  sections: { name: string; count: StatCount }[]; topics: { name: string; count: StatCount }[]; questions: StatQuestion[]; difficulty: { difficulty: number; questions: number; count: StatCount }[]; hardest: string[];
+};
+/** versionNo: the version of the draft the class got. */
+export type DraftUse = { examId: string; title: string; planId: string; learnerId: string; versionNo: number; assignedAt: string };
+/** version counts its changes. attempts and right: of the learners whose exam has its score. */
+export type OwnQuestion = Question & Kept & { passage: string; passageFormat: TextFormat; version: number; exams: number; attempts: number; right: number };
+export type QuestionVersion = { no: number; createdAt: string; question: Pick<OwnQuestion, "type" | "topicId" | "difficulty" | "content" | "body" | "explanation" | "source" | "passage" | "passageFormat"> };
+/** A question of a draft that the library has in the same words; sameAs: another question of the same request has them. */
+export type Duplicate = { questionId: string; position: number; existing: OwnQuestion | null; sameAs: string | null };
+export type DuplicateDecision = "KEEP_OLD" | "KEEP_BOTH" | "REPLACE";
+export type KeptQuestions = { saved: { questionId: string; id: string; outcome: "ADDED" | "REPLACED" | "KEPT" }[]; similar: { questionId: string; id: string; content: string }[] };
+export type FillCell = { topicId: string; difficulty: number; count: number };
+export type MissingCell = { topicId: string; difficulty: number; wanted: number; available: number };
 /** newItems: approved, with something sent since that still waits for a decision. */
 export type ProfileQueueRow = Pick<TutorProfile, "accountId" | "fullName" | "status" | "submittedAt" | "subjects"> & { newItems: boolean };
 export type Page<T> = { items: T[]; page: number; size: number; total: number };
 /** questionId and position are null for a problem of the whole draft. */
 export type DraftIssue = { questionId: string | null; position: number | null; level: "ERROR" | "WARNING"; code: string; message: string };
 export type DraftVersion = {
-  no: number; reason: "MANUAL" | "BEFORE_AI" | "BEFORE_RESTORE" | "ASSIGNED"; note: string | null; questionCount: number; createdAt: string;
+  no: number; reason: "MANUAL" | "BEFORE_AI" | "BEFORE_RESTORE" | "BEFORE_IMPORT" | "ASSIGNED"; note: string | null; questionCount: number; createdAt: string;
 };
+
+export type ImportProblem = "ANSWER_UNCERTAIN" | "ANSWER_CONFLICT" | "ANSWER_MISSING" | "ANSWER_INCOMPLETE" | "UNREADABLE" | "HARD_TO_READ";
+/** A piece of the original. no: which paragraph of the Word file. page and box, in parts of its width and height: where it is on a page. */
+export type SourceBlock = {
+  id: string; no: number; page: { fileId: string; index: number } | null; box: [number, number, number, number] | null; kind: "TEXT" | "TABLE" | "IMAGE" | "UNREADABLE";
+  text: string; marks: { from: number; to: number; style: "BOLD" | "UNDERLINE" | "COLOR" | "HIGHLIGHT" }[]; note: string | null;
+};
+/** Where a question of the draft stands in the file. */
+export type ImportOrigin = { questionId: string; refs: string[]; blocks: string[]; suggested: string | null; answerFrom: { where: "LINE" | "TABLE" | "EMPHASIS"; value: string; block: string }[] };
+export type ImportKey = { part: number; no: number; value: string | null; block: string; question: string | null };
+/** read: the last reading. pending: it waits for the tutor to choose what goes into the draft. shared: learners can read the file itself. */
+export type ExamImport = {
+  id: string; draftId: string; kind: "DOCX" | "PAGES"; files: { id: string; name: string; mime: string; size: number; purged: boolean }[]; shared: boolean;
+  read: { no: number; status: "READING" | "READY" | "FAILED"; waiting: boolean; errorCode: string | null; message: string | null };
+  appliedNo: number | null; pending: boolean; blocks: SourceBlock[]; questions: ImportOrigin[]; leftovers: { block: string; text: string }[]; keyTable: { keys: ImportKey[]; matched: boolean } | null;
+  /** Numbers left out between two questions. */ missing: number[];
+};
+export type ImportedQuestion = { ref: string; no: number; type: QuestionType; content: string; options: string[]; correct: string | null; suggested: string | null; explanation: string; points: number | null; problems: ImportProblem[] };
+export type ImportChange = { key: string; change: "ADDED" | "CHANGED" | "REMOVED" | "DELETED"; edited: boolean; chosen: boolean; position: number | null; before: ImportedQuestion | null; after: ImportedQuestion | null };
+export type ImportChanges = { readNo: number; revision: number; items: ImportChange[] };
 
 /** Settings read from a sentence. operationId goes with the task that follows, so both are one use. */
 export type AiPlan = { operationId: string; durationMinutes: number | null; config: DraftConfig; simulated: boolean; basis: Standing[] };
@@ -769,7 +905,7 @@ export type LibraryItem = {
   version: { id: string; no: number; url: string | null; file: StoredFile | null } | null;
 };
 export type LibraryPage = { items: LibraryItem[]; total: number };
-export type LibraryFolder = { id: string; parentId: string | null; name: string; starred: boolean; items: number; deletedAt: string | null };
+export type LibraryFolder = { id: string; parentId: string | null; name: string; starred: boolean; items: number; exams: number; questions: number; deletedAt: string | null };
 export type ShareScope = "COURSE" | "PLAN" | "SESSION";
 export type ReleaseMode = "PRIVATE" | "NOW" | "AT" | "BEFORE_SESSION" | "ON_START" | "AFTER_SESSION";
 /** An item in a class. A learner only ever gets those that are released. version < latestVersion: the library has a newer one. */

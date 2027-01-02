@@ -332,6 +332,10 @@ flowchart TD
     A[Gia sư tạo đề nháp cho kỳ đã chốt] --> B{Nguồn câu hỏi}
     B -->|tự soạn, ngân hàng, đề cũ| D[Đề nháp]
     B -->|nhờ AI| C[Tác vụ AI chạy nền]
+    B -->|tệp Word, PDF, ảnh| N[Tách câu, gia sư đối chiếu với bản gốc]
+    N --> D
+    B -->|làm trên trang đề| P[Vẽ lại trang, che đáp án, lập phiếu trả lời]
+    P --> D
     C -->|đề trống| D
     C -->|đề đã có câu: đề xuất| R{Gia sư duyệt từng đề xuất}
     R -->|nhận| D
@@ -352,11 +356,23 @@ flowchart TD
     J -->|gợi ý đề tiếp theo| A
 ```
 
-- Đề đã giao là bản chụp: sửa đề nháp sau đó không đổi bài của học sinh.
+- Đề đã giao là bản chụp: sửa đề nháp sau đó không đổi bài của học sinh. Xóa hẳn đề hoặc câu trong kho cũng vậy; đề đã giao chỉ bị ẩn khỏi kho vì bài còn trỏ tới phiên bản của nó.
+- Giao nhiều lớp là nhiều lệnh giao, mỗi lớp một `clientRequestId` và cùng `revision`. Lớp lỗi thử lại riêng; đề đã sửa giữa chừng thì máy chủ trả `409 DRAFT_CHANGED` và gia sư chọn giao bản mới hoặc khôi phục bản đã giao.
+- Lưu câu từ đề vào kho: câu trùng chắc chắn (cùng `text_key`) phải được chọn cách xử lý từng câu, cả loạt được lưu hoặc không câu nào được lưu.
 - AI không tự sửa đề, không chấm bài viết và không công bố báo cáo. Câu đang khóa thì AI không đổi được.
 - Lỗi của AI nằm ở tác vụ, đề giữ nguyên. Lượt AI được trả lại khi không có kết quả dùng được.
-- Học sinh thấy đáp án sau khi nộp, hoặc khi gia sư mở (`WHEN_RELEASED`). Trước đó đáp án không có trong phản hồi của API.
+- Điểm, đáp án, lời giải mỗi thứ một chính sách: ngay khi làm xong, sau hạn nộp, hoặc khi gia sư mở. `Releases.settle` là nơi duy nhất đặt mốc mở; trước mốc, phần đó không có trong phản hồi của API.
+- Bài có thể thi nhiều lượt. Đáp án chỉ mở khi học sinh không còn quyền làm tiếp (`Retakes.of`): hết lượt, đủ điểm, quá hạn, bỏ thi lại hoặc gia sư kết thúc. Đáp án đã mở một lần thì không ai thi lại nữa, kể cả khi đóng lại.
+- Lượt có bài tự luận chỉ có điểm khi gia sư bấm "Trả bài" (`attempts.returned_at`). Trước đó điểm từng câu, tiêu chí, nhận xét và tệp đã chữa là bản nháp, không đường nào của học sinh trả về. Sau đó mỗi lần đổi điểm ghi vào `score_changes` kèm lý do, rồi tính lại điểm lượt, lượt chính thức và mốc mở trong cùng transaction.
+- Học sinh xin xem lại điểm một lần cho mỗi câu, trong 7 ngày từ khi điểm của lượt đó mở. Báo cáo đã công bố không tự đổi theo điểm mới; gia sư bấm "Cập nhật số liệu".
+- Gia sư xuất đề ra Word hoặc bản in, có hoặc không có đáp án, theo thứ tự gốc hoặc theo mã đề. Máy chủ bỏ đáp án khỏi bản cho học sinh; trình duyệt dựng tệp.
+- Gia sư có thể bật ghi lúc học sinh rời trang, thoát toàn màn hình hoặc mất mạng; học sinh được báo trước khi bắt đầu. Hệ thống chỉ hiện mốc cho gia sư của bài, không kết luận, không trừ điểm. Thời gian mỗi câu đo ở mọi bài, chỉ để ước tính: tổng các tab vượt thời gian thật của lượt thì chia lại theo tỷ lệ (`AttemptTimes`).
+- Mỗi yêu cầu của một lượt ghi rõ mã lượt, nên tab cũ của lượt 1 không ghi được vào lượt 2. Bảng điểm, so sánh và báo cáo dùng lượt chính thức.
 - Tự luyện là luồng riêng của học sinh, không vào bảng điểm và bị chặn khi đang làm bài chính thức.
+- Câu sai, đúng một phần hoặc bỏ trống tự vào sổ tay lỗi sai khi đáp án mở. Câu nắm vững khi đúng ba lần liên tiếp trong ít nhất hai ngày; sai lại thì tính lại từ đầu. Khoảng cách ôn theo số lần đúng liên tiếp: 1, 3, 7, 14, 30 ngày.
+- Học sinh nhờ AI xem một lần sai hoặc viết 5 câu tương tự. AI chỉ nhận chữ của câu, đáp án, câu trả lời và lời giải đang mở; không nhận ảnh, tên, ghi chú, nhận xét của gia sư. Mốc mở đáp án được kiểm ngay trước khi gọi AI và trước khi lưu. Một phiên tương tự có từ 3 câu đã trả lời là một lần đúng (từ 80%) hoặc sai của câu nguồn; các câu trong phiên không tự vào sổ tay. Bài nguồn đóng đáp án thì phiên vẫn làm được nhưng không nói câu nguồn và không tính.
+- Người thuê tự bật nhắc ôn. Lúc 18:00 giờ Việt Nam, hệ thống đếm câu đến hạn của từng người đã bật; có câu thì gửi một thông báo trên web, chỉ nói số câu. Không lưu lịch nhắc trước, nên đóng đáp án trước 18:00 thì câu đó không được tính.
+- Thống kê đề được đếm khi đọc, từ kết quả từng câu của lượt đầu mỗi bài, nên sửa điểm là số đổi theo. Câu bị sửa giữa hai lần giao thành hai dòng. Tỷ lệ khắc phục đọc sổ tay của học sinh nhưng chỉ hiện số gộp từ 3 người.
 
 ## 9. Trạng thái bài kiểm tra (`state`, tính khi đọc)
 
@@ -372,7 +388,7 @@ stateDiagram-v2
     OPEN --> IN_PROGRESS: học sinh bắt đầu
     IN_PROGRESS --> SUBMITTED: nộp hoặc tự nộp, chỉ trắc nghiệm
     IN_PROGRESS --> GRADING: nộp hoặc tự nộp, còn bài viết
-    GRADING --> SUBMITTED: chấm xong bài viết cuối
+    GRADING --> SUBMITTED: gia sư bấm "Trả bài"
     SUBMITTED --> [*]
     CANCELLED --> [*]
 ```

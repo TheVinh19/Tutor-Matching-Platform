@@ -388,7 +388,7 @@
           "response": []
         },
         {
-          "name": "400 – bài viết trong đề Toán",
+          "name": "400 – điểm của câu quá 100",
           "event": [
             {
               "listen": "test",
@@ -396,7 +396,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('HTTP 400', () => pm.response.to.have.status(400));",
-                  "pm.test('Mã lỗi ESSAY_NOT_ALLOWED', () => pm.expect(pm.response.json().code).to.eql('ESSAY_NOT_ALLOWED'));"
+                  "pm.test('Mã lỗi VALIDATION_FAILED', () => pm.expect(pm.response.json().code).to.eql('VALIDATION_FAILED'));"
                 ]
               }
             }
@@ -416,7 +416,7 @@
             "url": "{{baseUrl}}/api/v1/assessments/drafts/{{draftId}}/questions",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"question\": {\n    \"type\": \"ESSAY\",\n    \"maxPoints\": 4,\n    \"content\": \"Phân tích bài thơ.\"\n  }\n}",
+              "raw": "{\n  \"question\": {\n    \"type\": \"ESSAY\",\n    \"maxPoints\": 101,\n    \"content\": \"Phân tích bài thơ.\"\n  }\n}",
               "options": {
                 "raw": {
                   "language": "json"

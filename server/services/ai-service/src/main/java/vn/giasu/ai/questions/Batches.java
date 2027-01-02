@@ -44,8 +44,11 @@ class Batches {
     }
 
     /** missing: the calls for everything still to be done, for batches of the given size. */
-    <A extends AiAnswer> Run run(IntFunction<List<Call<A>>> missing) {
-        Run run = new Run(System.nanoTime() + limit.toNanos());
+    <A extends AiAnswer> Run run(IntFunction<List<Call<A>>> missing) { return run(limit, missing); }
+
+    /** atMost: for an operation that should not take as long as the others. */
+    <A extends AiAnswer> Run run(Duration atMost, IntFunction<List<Call<A>>> missing) {
+        Run run = new Run(System.nanoTime() + (atMost.compareTo(limit) < 0 ? atMost : limit).toNanos());
         run.round(missing.apply(BATCH));
         // Asking again helps after a broken or short answer, not when nobody answered.
         if (run.answered && !run.refused && run.left().compareTo(minRound) >= 0) run.round(missing.apply(SMALLER_BATCH));
@@ -66,6 +69,9 @@ class Batches {
         private AiFailure off;
 
         private Run(long end) { this.end = end; }
+
+        /** It did answer, though maybe nothing of use. */
+        boolean answered() { return answered && !refused && off == null; }
 
         /** Why there is nothing at all. */
         ApiException failure(String outOfScope) {

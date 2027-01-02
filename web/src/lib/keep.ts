@@ -29,7 +29,7 @@ export const unsaved = (accountId: string) => keysOf(accountId).length > 0;
 export function forget(accountId: string) {
   keysOf(accountId).forEach((k) => localStorage.removeItem(k));
   try {
-    const own = Array.from({ length: sessionStorage.length }, (_, i) => sessionStorage.key(i) ?? "").filter((k) => [BOOKING, SEARCH].some((kind) => k.startsWith(`${kind}:${accountId}:`)));
+    const own = Array.from({ length: sessionStorage.length }, (_, i) => sessionStorage.key(i) ?? "").filter((k) => [BOOKING, SEARCH, TIMES].some((kind) => k.startsWith(`${kind}:${accountId}:`)));
     [...own, STUDY_PLACE].forEach((k) => sessionStorage.removeItem(k));
   } catch { /* a browser that stores nothing has nothing to remove */ }
 }
@@ -50,6 +50,10 @@ export function keepBooking(key: string, draft: object | null) {
 export function keptBooking(key: string): unknown {
   try { return JSON.parse(sessionStorage.getItem(key) ?? "null"); } catch { return null; }
 }
+
+/** How long each question of an exam was looked at (features/assessment/use-watch.ts), stored like a booking. */
+const TIMES = "exam-time";
+export const timesKey = (accountId: string, attemptId: string) => `${TIMES}:${accountId}:${attemptId}`;
 
 /** What was typed in the search box of a list (hooks/use-kept-text.ts): this tab only. */
 const SEARCH = "list-search";

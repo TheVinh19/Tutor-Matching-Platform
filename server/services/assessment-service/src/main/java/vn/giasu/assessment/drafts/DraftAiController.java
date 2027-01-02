@@ -43,9 +43,12 @@ import vn.giasu.assessment.ai.AiTasks.Task;
 import vn.giasu.assessment.drafts.DraftConfig.TopicWeight;
 import vn.giasu.assessment.drafts.DraftEdits.IntentView;
 import vn.giasu.assessment.drafts.Drafts.Draft;
+import vn.giasu.assessment.exams.Paper;
 import vn.giasu.assessment.drafts.Proposals.Proposal;
 import vn.giasu.assessment.drafts.Proposals.Result;
 import vn.giasu.assessment.drafts.Targets.Target;
+import vn.giasu.assessment.questions.QuestionBody;
+import vn.giasu.assessment.questions.QuestionType;
 import vn.giasu.assessment.topics.Topics;
 import vn.giasu.assessment.topics.Topics.Topic;
 import vn.giasu.assessment.exams.Comparison.Standing;
@@ -143,6 +146,7 @@ class DraftAiController {
     @Transactional
     Started start(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody TaskRequest r) {
         Draft d = drafts.lock(id, caller(jwt));
+        if (d.paper() != null) throw Paper.fixed("AI chưa soạn được cho đề làm trên trang đề");
         UUID operation = r.operationId() == null ? UUID.randomUUID() : r.operationId();
         if (r.action() != AiAction.GENERATE) {
             return new Started(edits.start(d, r.clientRequestId(), operation, r.action(), Objects.requireNonNullElse(r.questionIds(), List.of()),
@@ -221,8 +225,8 @@ class DraftAiController {
         Draft d = drafts.find(asked.id(), asked.tutorId(), " FOR UPDATE");
         List<DraftQuestion> questions = w.items().stream().map(q -> {
             Topic t = chosen.get(index(q.topic()));
-            return new DraftQuestion(UUID.randomUUID(), 0, "MULTIPLE_CHOICE", null, t.id(), t.name(), q.difficulty(), q.content(), q.options(), q.correct(),
-                    q.explanation(), 0, false, false, "AI", "AI", null, task, false);
+            return new DraftQuestion(UUID.randomUUID(), 0, QuestionType.MULTIPLE_CHOICE, null, t.id(), t.name(), q.difficulty(), q.content(), QuestionBody.plain(q.options(), q.correct()),
+                    q.explanation(), 0, false, false, "AI", "AI", null, task, false, null, null, false, null);
         }).toList();
         if (d.status().equals("ACTIVE") && drafts.questions(d.id()).isEmpty()) {
             int version = drafts.bump(d.id());

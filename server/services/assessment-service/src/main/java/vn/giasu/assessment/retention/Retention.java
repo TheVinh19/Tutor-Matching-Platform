@@ -21,7 +21,7 @@ import vn.giasu.common.time.AppTime;
 import vn.giasu.common.time.DemoJob;
 
 /**
- * Lets go of the files of a class a year after its last period closed. Texts, marks and the names of the files stay. A file that the library or
+ * Lets go of the files of a class a year after its last period closed. Texts, marks, the names of the files and the pictures in exams stay. A file that the library or
  * another class still uses is not touched.
  */
 @Component
@@ -39,7 +39,9 @@ class Retention implements DemoJob {
             SELECT course_id FROM class_plans GROUP BY course_id
             HAVING bool_or(files_expired_at IS NULL) AND bool_and(status NOT IN ('CONFIRMED', 'HET_KY_CON_NGHIA_VU') AND coalesce(closed_at < :end, false))
                AND NOT EXISTS (SELECT 1 FROM submissions s JOIN homework h ON h.id = s.homework_id
-                               WHERE h.course_id = class_plans.course_id AND h.status <> 'CANCELLED' AND s.state IN ('SUBMITTED', 'GRADING'))""";
+                               WHERE h.course_id = class_plans.course_id AND h.status <> 'CANCELLED' AND s.state IN ('SUBMITTED', 'GRADING'))
+               AND NOT EXISTS (SELECT 1 FROM attempts a JOIN exams e ON e.id = a.exam_id JOIN class_plans p ON p.plan_id = e.plan_id
+                               WHERE p.course_id = class_plans.course_id AND a.score IS NULL)""";
 
     /**
      * Every use of a file by the classes :courses. A version counts as theirs when it is not in the library any more, no template names it, and all
@@ -54,6 +56,8 @@ class Retention implements DemoJob {
               OR u.kind IN ('SUBMISSION', 'GRADE_DRAFT') AND u.ref_id IN (SELECT s.id FROM submissions s JOIN homework h ON h.id = s.homework_id WHERE h.course_id IN (:courses))
               OR u.kind = 'GRADE' AND u.ref_id IN
                  (SELECT g.id FROM grade_versions g JOIN submissions s ON s.id = g.submission_id JOIN homework h ON h.id = s.homework_id WHERE h.course_id IN (:courses))
+              OR u.kind IN ('EXAM_ANSWER', 'EXAM_MARKED') AND u.ref_id IN (SELECT i.id FROM attempt_items i JOIN attempts a ON a.id = i.attempt_id
+                 JOIN exams e ON e.id = a.exam_id JOIN class_plans p ON p.plan_id = e.plan_id WHERE p.course_id IN (:courses))
               OR u.kind = 'VERSION' AND u.ref_id IN (
                  SELECT v.id FROM item_versions v JOIN library_items i ON i.id = v.item_id
                  WHERE (i.purged_at IS NOT NULL OR NOT i.in_library)
@@ -130,6 +134,9 @@ class Retention implements DemoJob {
             jdbc.sql("SELECT id FROM library_items WHERE id IN (SELECT item_id FROM material_shares WHERE course_id = ?) ORDER BY id FOR UPDATE").param(course).query(UUID.class).list();
             // And the one handing in takes.
             jdbc.sql("SELECT id FROM homework WHERE course_id = ? ORDER BY id FOR UPDATE").param(course).query(UUID.class).list();
+            // Work for an exam, too.
+            jdbc.sql("SELECT a.id FROM attempts a JOIN exams e ON e.id = a.exam_id JOIN class_plans p ON p.plan_id = e.plan_id WHERE p.course_id = ? ORDER BY a.id FOR UPDATE OF a")
+                    .param(course).query(UUID.class).list();
             if (!over().contains(course)) return 0;
             homeworks.closeCourse(course);
             List<UUID> files = jdbc.sql("UPDATE file_uses u SET expired_at = app_now() FROM (" + USES + ") m WHERE u.kind = m.kind AND u.ref_id = m.ref_id AND u.file_id = m.file_id RETURNING u.file_id")

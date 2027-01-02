@@ -10,7 +10,7 @@ import { ANSWER_MODE, HOMEWORK_GRADING } from "@/config/labels";
 import { BankPicker } from "@/features/assessment/composer/pickers";
 import { useTopics } from "@/features/assessment/topics";
 import { cn } from "@/lib/utils";
-import type { AnswerMode, HomeworkGrading, LibraryItem, Question } from "@/types/api";
+import type { AnswerMode, Choice, HomeworkGrading, LibraryItem, Question } from "@/types/api";
 import { FilesField } from "../files/files-field";
 import { parsePoints, pointsText, splitEvenly, sumPoints } from "../grading/marks";
 import { moved } from "../lessons/lesson-rules";
@@ -18,7 +18,7 @@ import { ItemPicker } from "../library/item-picker";
 import { Options } from "./homework-body";
 import { LETTERS, type ContentForm, type QuestionForm } from "./homework-form";
 
-const fromBank = (q: Question): QuestionForm => ({ id: crypto.randomUUID(), type: "MULTIPLE_CHOICE", content: q.content, options: [q.optionA, q.optionB, q.optionC, q.optionD], correct: q.correct, explanation: q.explanation ?? "", points: "", bankId: q.id });
+const fromBank = (q: Question): QuestionForm => ({ id: crypto.randomUUID(), type: "MULTIPLE_CHOICE", content: q.content, options: q.body.options.map((o) => o.text), correct: q.body.correct as Choice, explanation: q.explanation ?? "", points: "", bankId: q.id });
 const newQuestion = (type: QuestionForm["type"]): QuestionForm => ({ id: crypto.randomUUID(), type, content: "", options: type === "OPEN" ? [] : ["", "", "", ""], correct: null, explanation: "", points: "", bankId: null });
 
 /** Everything of a homework but when it is due. subject, level: of the bank the questions come from; without both the bank stays closed. onBusy: a file is on its way. */
@@ -121,7 +121,7 @@ export function HomeworkEditor({ value: f, onChange, subject, level, onBusy }: {
         </div>
       </details>
 
-      <BankPicker open={picking === "bank"} onClose={() => setPicking(null)} draft={{ subjectCode: subject, levelCode: level }} questions={f.questions.map((q) => ({ sourceQuestionId: q.bankId }))} topics={topics}
+      <BankPicker classic open={picking === "bank"} onClose={() => setPicking(null)} draft={{ subjectCode: subject, levelCode: level }} questions={f.questions.map((q) => ({ sourceQuestionId: q.bankId }))} topics={topics}
         onAdd={async (_, all) => onChange((now) => ({ ...now, questions: [...now.questions, ...all.map(fromBank)].slice(0, 50) }))} />
       <ItemPicker title="Thêm tài liệu tham khảo" kinds={["DOC", "LINK"]} open={picking === "reference"} onClose={() => setPicking(null)}
         onPick={(items: LibraryItem[]) => onChange((now) => ({ ...now, references: [...now.references, ...items.map((i) => ({ title: i.title, file: i.version?.file ?? null, url: i.version?.url ?? null })).filter((r) => r.file || r.url)].slice(0, 20) }))} />

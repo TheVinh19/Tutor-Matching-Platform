@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { LibraryFolder } from "@/types/api";
 import { folderTree, pathOf } from "./folders.ts";
 
-const folder = (id: string, parentId: string | null): LibraryFolder => ({ id, parentId, name: id, starred: false, items: 0, deletedAt: null });
+const folder = (id: string, parentId: string | null): LibraryFolder => ({ id, parentId, name: id, starred: false, items: 0, exams: 0, questions: 0, deletedAt: null });
 const all = [folder("c", "b"), folder("a", null), folder("b", "a"), folder("d", null)];
 
 test("the path goes from the top to the folder", () => {

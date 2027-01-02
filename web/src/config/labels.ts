@@ -1,5 +1,5 @@
-import type { Charge, CheckReason, MinutePromise, NoticeState, ChargeKind, ChargeStatus, DeliveryStatus, EvidenceKind, FundKind, FundStatus, LedgerState, OrderStatus, PayoutLineResult, PayoutStatus, PracticeMode, PracticeSession, ReceiptStatus, ReconcileKind, ReconcileSource, ReconcileStatus, RecoveryView, Refund, RefundReason, WaitingReceipt,
-  AiCallStatus, AiFeature, AiMinorsRule, AiPrompt, AiProvider, AiTaskKind, AnswerPolicy, CaseInfo, CaseOutcome, Channel, DraftVersion, ExamKind, ExamState, ExpEntry, FraudFlag, FraudStatus, LearningReport, Language, Mode, PlanStatus, ProfileStatus, QuestionStatus, RankFlag, ReportSection, ReviewStatus, SessionStatus, Strike,
+import type { MistakeSource, MistakeStatus, WatchKind, Charge, CheckReason, MinutePromise, NoticeState, ChargeKind, ChargeStatus, DeliveryStatus, EvidenceKind, FundKind, FundStatus, LedgerState, OrderStatus, PayoutLineResult, PayoutStatus, PracticeMode, PracticeSession, ReceiptStatus, ReconcileKind, ReconcileSource, ReconcileStatus, RecoveryView, Refund, RefundReason, WaitingReceipt,
+  AiCallStatus, AiFeature, AiMinorsRule, AiPrompt, AiProvider, AiTaskKind, AnswerPolicy, CaseInfo, CaseOutcome, Channel, DraftVersion, ExamKind, ExamState, ImportProblem, MarkRule, Outcome, QuestionType, ExpEntry, FraudFlag, FraudStatus, LearningReport, Language, Mode, OfficialRule, PlanStatus, ProfileStatus, QuestionStatus, RankFlag, ReportSection, ReviewStatus, SessionStatus, Strike,
   StrikeProposal, FaqStatus, ItemKind, LookupSection, TicketCategory, TicketPriority, TicketStatus, Topic, Trend, TrialOffer, TrialStatus, AnswerMode, HomeworkGrading, HomeworkProgress, HomeworkStatus, SolutionPolicy, SubmissionState,
 } from "@/types/api";
 
@@ -195,7 +195,7 @@ export const EXAM_KIND: Record<ExamKind, string> = {
   PLACEMENT: "Đầu kỳ", PERIODIC: "Định kỳ", MIDTERM: "Giữa kỳ", FINAL: "Cuối kỳ", CUSTOM: "Tùy chọn",
 };
 export const EXAM_STATE: Record<ExamState, [string, Tone]> = {
-  SCHEDULED: ["Chưa mở", "secondary"], OPEN: ["Chưa làm", "secondary"], IN_PROGRESS: ["Đang làm", "info"], GRADING: ["Chờ chấm bài viết", "warning"], SUBMITTED: ["Đã nộp", "success"],
+  SCHEDULED: ["Chưa mở", "secondary"], OPEN: ["Chưa làm", "secondary"], IN_PROGRESS: ["Đang làm", "info"], GRADING: ["Chờ chấm tự luận", "warning"], SUBMITTED: ["Đã nộp", "success"],
   MISSED: ["Quá hạn, chưa làm", "destructive"], CANCELLED: ["Đã thu hồi", "outline"],
 };
 /** What the server's comparison rules say about a topic or a whole exam. */
@@ -207,10 +207,33 @@ export const REPORT_STATUS: Record<LearningReport["status"], [string, Tone]> = {
 export const REPORT_SECTION: Record<ReportSection, string> = {
   SUMMARY: "Nhận xét chung", STRENGTHS: "Điểm mạnh", WEAKNESSES: "Cần ôn", ADVICE: "Việc nên làm", NOTE: "Ghi chú",
 };
-export const ANSWER_POLICY: Record<AnswerPolicy, string> = { AFTER_SUBMIT: "Ngay sau khi nộp", WHEN_RELEASED: "Khi tôi mở đáp án" };
+export const ANSWER_POLICY: Record<AnswerPolicy, string> = { AFTER_SUBMIT: "Ngay khi làm xong", AFTER_DUE: "Sau hạn nộp", WHEN_RELEASED: "Khi tôi mở" };
+export const OFFICIAL_RULE: Record<OfficialRule, string> = { BEST: "Lượt cao nhất", LATEST: "Lượt mới nhất", FIRST: "Lượt đầu" };
 export const VERSION_REASON: Record<DraftVersion["reason"], string> = {
-  MANUAL: "Bạn tự lưu", BEFORE_AI: "Trước khi dùng đề xuất của AI", BEFORE_RESTORE: "Trước khi quay lại bản cũ", ASSIGNED: "Bản đã giao",
+  MANUAL: "Bạn tự lưu", BEFORE_AI: "Trước khi dùng đề xuất của AI", BEFORE_RESTORE: "Trước khi quay lại bản cũ", BEFORE_IMPORT: "Trước khi sửa theo tệp gốc", ASSIGNED: "Bản đã giao",
 };
+/** What an import leaves to the tutor: what is wrong, and what the button that settles it says. */
+export const IMPORT_PROBLEM: Record<ImportProblem, [string, string]> = {
+  ANSWER_UNCERTAIN: ["Đáp án chỉ thấy qua chữ nhấn mạnh trong tệp.", "Bỏ qua gợi ý"],
+  ANSWER_CONFLICT: ["Tệp ghi hai đáp án khác nhau cho câu này.", "Đáp án đã đúng"],
+  ANSWER_MISSING: ["Không tìm thấy đáp án trong tệp.", "Tôi sẽ tự chọn"],
+  ANSWER_INCOMPLETE: ["Tệp chỉ ghi đáp án của một số ý.", "Đáp án đã đủ"],
+  UNREADABLE: ["Có phần không đọc được. So với bản gốc rồi bổ sung.", "Đã so với bản gốc"],
+  HARD_TO_READ: ["Có chữ khó đọc. So với bản gốc.", "Đã so với bản gốc"],
+};
+export const QUESTION_TYPE: Record<QuestionType, string> = {
+  MULTIPLE_CHOICE: "Một đáp án", MULTI_SELECT: "Nhiều đáp án", TRUE_FALSE: "Đúng/Sai", SHORT_ANSWER: "Trả lời ngắn", ESSAY: "Tự luận",
+};
+export const MARK_RULE: Record<MarkRule, string> = {
+  ALL_OR_NOTHING: "đúng hết mới có điểm", PARTIAL: "chấm từng phần", STEPS: "đúng 1, 2, 3, 4 ý được 10%, 25%, 50%, 100% điểm", EQUAL: "mỗi ý đúng được phần điểm bằng nhau",
+};
+export const OUTCOME: Record<Outcome, [string, Tone]> = {
+  RIGHT: ["Đúng", "success"], PARTIAL: ["Đúng một phần", "warning"], WRONG: ["Sai", "destructive"], BLANK: ["Không trả lời", "outline"], WAITING: ["Chờ chấm", "warning"],
+};
+export const MISTAKE_STATUS: Record<MistakeStatus, [string, Tone]> = {
+  UNFIXED: ["Chưa khắc phục", "destructive"], PRACTISING: ["Đang luyện", "info"], MASTERED: ["Đã nắm vững", "success"], WAITING: ["Chờ chấm", "warning"],
+};
+export const MISTAKE_SOURCE: Record<MistakeSource, string> = { EXAM: "Bài kiểm tra", PRACTICE: "Tự luyện", MOCK_EXAM: "Thi thử", HOMEWORK: "Bài tập", SIMILAR: "Câu tương tự" };
 export const DIFFICULTY_LABEL = ["", "Dễ", "Trung bình", "Khó"];
 export const QUESTION_STATUS: Record<QuestionStatus, [string, Tone]> = {
   PENDING: ["Chờ duyệt", "warning"], APPROVED: ["Đã duyệt", "success"], REJECTED: ["Bị từ chối", "destructive"],
@@ -285,4 +308,8 @@ export const HOMEWORK_PROGRESS: Record<HomeworkProgress, [string, Tone]> = {
 };
 export const SUBMISSION_STATE: Record<SubmissionState, [string, Tone]> = {
   SUBMITTED: ["Chờ chấm", "warning"], REPLACED: ["Đã nộp lại", "outline"], GRADING: ["Đang chấm", "info"], REDO: ["Đã yêu cầu sửa", "warning"], RETURNED: ["Đã trả", "success"],
+};
+/** What the tutor reads about an attempt, without a judgement. */
+export const WATCH_KIND: Record<WatchKind, string> = {
+  HIDDEN: "Rời trang làm bài", SHOWN: "Trở lại trang làm bài", FULLSCREEN_LEFT: "Thoát toàn màn hình", OFFLINE: "Mất kết nối", ONLINE: "Có kết nối lại",
 };

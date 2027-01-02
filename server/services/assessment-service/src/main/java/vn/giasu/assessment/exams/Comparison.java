@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.stream.IntStream;
 import vn.giasu.assessment.exams.Exams.Graded;
 
 /**
@@ -30,20 +31,27 @@ public record Comparison(List<Double> averageDifficulty, Change overall, List<Li
     public enum Trend { IMPROVED, DECLINED, UNCLEAR, NOT_ENOUGH_DATA, NOT_COMPARABLE }
     /** change: percentage points, empty when the exams cannot be compared. */
     record Change(Double change, Trend trend) {}
-    /** correct: empty when an essay is among the questions, because an essay is not right or wrong. percent: of the points. */
+    /** correct: empty unless every question is right or wrong and worth the same. percent: of the points. */
     record Cell(Integer correct, int total, double percent) {}
     /** Points earned and available, exact. */
     private record Sum(Integer correct, int total, double points, double max) {
         static Sum of(List<Graded> questions) {
             if (questions.isEmpty()) return null;
-            Integer correct = questions.stream().anyMatch(q -> q.correct() == null) ? null : (int) questions.stream().filter(Graded::correct).count();
+            boolean alike = questions.stream().allMatch(q -> q.correct() != null && q.maxPoints() == questions.getFirst().maxPoints());
+            Integer correct = !alike ? null : (int) questions.stream().filter(Graded::correct).count();
             return new Sum(correct, questions.size(), questions.stream().mapToDouble(Graded::points).sum(), questions.stream().mapToDouble(Graded::maxPoints).sum());
         }
         double share() { return correct == null ? 100 * points / max : 100.0 * correct / total; } // counts are exact, points may not be
         Cell cell() { return new Cell(correct, total, Scoring.round(share(), 10)); }
     }
     /** One cell per exam, null where the exam has no question of the topic. */
-    record Line(UUID topicId, String topic, Integer grade, List<Cell> cells, Double change, Trend trend) {}
+    record Line(UUID topicId, String topic, Integer grade, List<Cell> cells, Double change, Trend trend) {
+        /** Only the exams marked open. What changed between exams is not told when one of them is closed. */
+        Line without(List<Boolean> open) {
+            if (IntStream.range(0, cells.size()).allMatch(i -> open.get(i) || cells.get(i) == null)) return this;
+            return new Line(topicId, topic, grade, IntStream.range(0, cells.size()).mapToObj(i -> open.get(i) ? cells.get(i) : null).toList(), null, Trend.NOT_ENOUGH_DATA);
+        }
+    }
     /** Where a learner stands in a topic: the last exam with enough questions of it, and the change since the first such exam. */
     public record Standing(UUID topicId, String topic, double percent, Trend trend, boolean weak) {}
     /** exam: index of the exam the warning is about, empty when it is about all of them. */

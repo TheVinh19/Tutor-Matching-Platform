@@ -7,18 +7,24 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
+import vn.giasu.assessment.drafts.DraftLibrary;
+import vn.giasu.assessment.library.Shelf.Kind;
+import vn.giasu.assessment.questions.PrivateQuestions;
 import vn.giasu.common.web.ApiException;
 
 /** Folders of a library. Every change first locks the tutor's tree, so two moves at once cannot make a circle. */
 @Component
 class Folders {
-    record Folder(UUID id, UUID parentId, String name, boolean starred, int items, OffsetDateTime deletedAt) {}
+    record Folder(UUID id, UUID parentId, String name, boolean starred, int items, int exams, int questions, OffsetDateTime deletedAt) {}
 
     private static final int MAX_DEPTH = 5;
     private static final int MAX_FOLDERS = 500;
+    private static final List<String> IN_FOLDERS = List.of("library_items", Kind.EXAM.table, Kind.QUESTION.table);
     private static final String SELECT = """
             SELECT f.id, f.parent_id, f.name, f.starred, f.deleted_at,
-                   (SELECT count(*) FROM library_items i WHERE i.folder_id = f.id AND i.deleted_at IS NOT DISTINCT FROM f.deleted_at AND i.purged_at IS NULL)::int AS items
+                   (SELECT count(*) FROM library_items i WHERE i.folder_id = f.id AND i.deleted_at IS NOT DISTINCT FROM f.deleted_at AND i.purged_at IS NULL)::int AS items,
+                   (SELECT count(*) FROM exam_drafts i WHERE i.folder_id = f.id AND i.deleted_at IS NOT DISTINCT FROM f.deleted_at)::int AS exams,
+                   (SELECT count(*) FROM questions i WHERE i.folder_id = f.id AND i.deleted_at IS NOT DISTINCT FROM f.deleted_at)::int AS questions
             FROM library_folders f""";
     /** The folder :id and everything below it. */
     private static final String BRANCH = """
@@ -27,10 +33,16 @@ class Folders {
 
     private final JdbcClient jdbc;
     private final Library library;
+    private final Shelf shelf;
+    private final DraftLibrary exams;
+    private final PrivateQuestions questions;
 
-    Folders(JdbcClient jdbc, Library library) {
+    Folders(JdbcClient jdbc, Library library, Shelf shelf, DraftLibrary exams, PrivateQuestions questions) {
         this.jdbc = jdbc;
         this.library = library;
+        this.shelf = shelf;
+        this.exams = exams;
+        this.questions = questions;
     }
 
     /** trash: only the folders that were deleted themselves, not what went with them. */
@@ -75,8 +87,15 @@ class Folders {
     void trash(UUID tutor, UUID id) {
         lock(tutor);
         live(id, tutor);
-        jdbc.sql(BRANCH + "UPDATE library_items SET deleted_at = app_now(), deleted_with = :id WHERE deleted_at IS NULL AND folder_id IN (SELECT id FROM branch)").param("id", id).update();
+        trashIn(id); // before the folders, in the order in which others lock them
         jdbc.sql(BRANCH + "UPDATE library_folders SET deleted_at = app_now(), deleted_with = :id WHERE deleted_at IS NULL AND id IN (SELECT id FROM branch)").param("id", id).update();
+        trashIn(id); // and what was being put into them while this waited for the folders
+    }
+
+    private void trashIn(UUID id) {
+        for (String table : IN_FOLDERS) {
+            jdbc.sql(BRANCH + "UPDATE " + table + " SET deleted_at = app_now(), deleted_with = :id WHERE deleted_at IS NULL AND folder_id IN (SELECT id FROM branch)").param("id", id).update();
+        }
     }
 
     /** Brings back what went with it; at the top when its own place is gone. */
@@ -87,6 +106,9 @@ class Folders {
         jdbc.sql("UPDATE library_folders f SET parent_id = (SELECT p.id FROM library_folders p WHERE p.id = f.parent_id AND p.deleted_at IS NULL) WHERE f.id = ?").param(id).update();
         jdbc.sql("UPDATE library_folders SET deleted_at = NULL, deleted_with = NULL WHERE deleted_with = ? AND tutor_id = ?").params(id, tutor).update();
         jdbc.sql("UPDATE library_items SET deleted_at = NULL, deleted_with = NULL WHERE deleted_with = ? AND tutor_id = ? AND purged_at IS NULL").params(id, tutor).update();
+        for (Kind kind : Kind.values()) {
+            jdbc.sql("UPDATE " + kind.table + " SET deleted_at = NULL, deleted_with = NULL WHERE deleted_with = ? AND " + kind.owner + " = ?").params(id, tutor).update();
+        }
         return get(id, tutor);
     }
 
@@ -109,6 +131,8 @@ class Folders {
     /** What was put into the bin before the folder went stays there on its own. The id of a folder comes from the browser: it may be that of somebody's item. */
     private void empty(UUID tutor, UUID id) {
         jdbc.sql("SELECT id FROM library_items WHERE deleted_with = ? AND tutor_id = ? AND purged_at IS NULL ORDER BY id").params(id, tutor).query(UUID.class).list().forEach(library::purge);
+        shelf.gone(Kind.EXAM, id, tutor).forEach(exams::purge);
+        shelf.gone(Kind.QUESTION, id, tutor).forEach(questions::purge);
         jdbc.sql("DELETE FROM library_folders WHERE deleted_with = ? AND tutor_id = ?").params(id, tutor).update();
     }
 

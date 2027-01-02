@@ -6,19 +6,19 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Empty, ErrorBox, Loading, NativeSelect, PageTitle, StatusBadge, TabBar } from "@/components/common";
-import { MathText } from "@/components/math-text";
-import { DIFFICULTY_LABEL, EXAM_KIND, PLAN_STATUS, STARTED_PLAN, shortId } from "@/config/labels";
+import { EXAM_KIND, PLAN_STATUS, STARTED_PLAN, shortId } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { useUrlState } from "@/hooks/use-url-state";
 import { isUuid } from "@/lib/url-state";
 import { fmtDate, fmtDateTime } from "@/lib/api";
 import { useCatalog } from "@/features/tutors/catalog";
-import { DraftList, useCreateDraft } from "@/features/assessment/composer/draft-list";
+import { useCreateDraft } from "@/features/assessment/composer/use-create-draft";
 import { Gradebook } from "@/features/assessment/gradebook";
 import { examFacts, ExamStateBadge } from "@/features/assessment/learner-exams";
-import { QuestionForm } from "@/features/assessment/question-form";
+import { ExamLibrary } from "@/features/assessment/library/exam-library";
+import { QuestionLibrary } from "@/features/assessment/library/question-library";
 import { learnerTag } from "@/features/booking/courses";
-import type { ExamView, Plan, PlanCard, Question } from "@/types/api";
+import type { AskedReview, ExamView, Plan, PlanCard } from "@/types/api";
 
 const TABS = [["exams", "Bài đã giao"], ["drafts", "Đề của tôi"], ["questions", "Câu hỏi của tôi"]] as const;
 type Tab = (typeof TABS)[number][0];
@@ -30,7 +30,7 @@ export function TutorExams() {
     <>
       <PageTitle title="Khảo thí" description="Soạn đề rồi giao cho kỳ học đã chốt. Điểm chỉ để theo dõi tiến bộ, không ảnh hưởng EXP hay Hạng." />
       <TabBar tabs={TABS} value={tab} onChange={setTab} />
-      {tab === "exams" ? <AssignedExams /> : tab === "drafts" ? <DraftList /> : <MyQuestions />}
+      {tab === "exams" ? <AssignedExams /> : tab === "drafts" ? <ExamLibrary /> : <QuestionLibrary />}
     </>
   );
 }
@@ -42,9 +42,10 @@ function AssignedExams() {
   const [chosen, setChosen] = useUrlState<string>("ky", "", isUuid);
   const plan = started.find((p) => p.id === chosen) ?? started[0];
   const toGrade = useLoad<ExamView[]>("/v1/assessments/exams/to-grade");
+  const asked = useLoad<AskedReview[]>("/v1/assessments/score-reviews?status=OPEN");
   if (error && !plans) return <ErrorBox error={error} onRetry={reload} />;
   if (!plans) return <Loading className="h-64" />;
-  const learnerOf = (e: ExamView["exam"]) => { const own = plans.find((p) => p.id === e.planId); return own ? learnerTag(own) : `Học sinh #${shortId(e.learnerId)}`; };
+  const learnerOf = (e: { planId: string; learnerId: string }) => { const own = plans.find((p) => p.id === e.planId); return own ? learnerTag(own) : `Học sinh #${shortId(e.learnerId)}`; };
   if (!plan) return <Empty>Chưa có kỳ học nào đã chốt để giao bài.</Empty>;
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
@@ -55,12 +56,31 @@ function AssignedExams() {
           <CardContent>
             <ul className="grid gap-2">
               {toGrade.data.map(({ exam: e, attempt }) => (
-                <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm">
+                <li key={attempt!.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm">
                   <span className="grid min-w-0 gap-0.5">
                     <span className="font-medium wrap-anywhere">{EXAM_KIND[e.kind]} · {e.title}</span>
-                    <span className="text-muted-foreground">{learnerOf(e)} · nộp {fmtDateTime(attempt?.submittedAt)}</span>
+                    <span className="text-muted-foreground">{learnerOf(e)}{e.maxAttempts > 1 && ` · lượt ${attempt!.no}`} · nộp {fmtDateTime(attempt?.submittedAt)}</span>
                   </span>
-                  <Link href={`/tutor/exams/${e.id}`} aria-label={`Chấm bài ${e.title}`} className={buttonVariants()}>Chấm bài</Link>
+                  <Link href={`/tutor/exams/${e.id}?luot=${attempt!.no}`} aria-label={`Chấm bài ${e.title}`} className={buttonVariants()}>Chấm bài</Link>
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      )}
+      <ErrorBox error={asked.error} onRetry={asked.reload} />
+      {!!asked.data?.length && (
+        <Card>
+          <CardHeader><CardTitle>Học sinh xin xem lại điểm ({asked.data.length})</CardTitle></CardHeader>
+          <CardContent>
+            <ul className="grid gap-2">
+              {asked.data.map((r) => (
+                <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm">
+                  <span className="grid min-w-0 gap-0.5">
+                    <span className="font-medium wrap-anywhere">{EXAM_KIND[r.kind]} · {r.title}</span>
+                    <span className="text-muted-foreground wrap-anywhere">{learnerOf(r)} · câu {r.position}: {r.reason}</span>
+                  </span>
+                  <Link href={`/tutor/exams/${r.examId}?luot=${r.attemptNo}#q${r.position}`} aria-label={`Xem yêu cầu ở bài ${r.title}, câu ${r.position}`} className={buttonVariants({ variant: "outline" })}>Xem yêu cầu</Link>
                 </li>
               ))}
             </ul>
@@ -119,36 +139,6 @@ function PlanExams({ plan }: { plan: Plan }) {
       <Card className="self-start">
         <CardHeader><CardTitle>Bảng điểm</CardTitle></CardHeader>
         <CardContent><Gradebook key={gradebookKey} planId={plan.id} base="/tutor" /></CardContent>
-      </Card>
-    </div>
-  );
-}
-
-function MyQuestions() {
-  const { data, error, reload } = useLoad<Question[]>("/v1/assessments/questions/mine");
-  const { subject, level } = useCatalog();
-  return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
-      <Card className="self-start">
-        <CardHeader><CardTitle>Thêm câu hỏi riêng</CardTitle></CardHeader>
-        <CardContent>
-          <p className="mb-3 text-sm text-muted-foreground">Câu riêng dùng được ngay trong bài bạn giao, không vào ngân hàng chung.</p>
-          <QuestionForm endpoint="/v1/assessments/questions" onSaved={() => void reload()} />
-        </CardContent>
-      </Card>
-      <Card className="self-start">
-        <CardHeader><CardTitle>Câu hỏi của tôi{data && ` (${data.length})`}</CardTitle></CardHeader>
-        <CardContent className="grid gap-2">
-          <ErrorBox error={error} onRetry={reload} />
-          {!data && !error && <Loading />}
-          {data?.length === 0 && <p className="text-sm text-muted-foreground">Chưa có câu nào.</p>}
-          {data?.map((q) => (
-            <div key={q.id} className="grid gap-1 rounded-md border p-2 text-sm">
-              <span className="text-xs text-muted-foreground">{subject(q.subjectCode)} {level(q.levelCode)} · {q.topic} · {DIFFICULTY_LABEL[q.difficulty]} · đúng: {q.correct}</span>
-              <MathText text={q.content} className="line-clamp-2" />
-            </div>
-          ))}
-        </CardContent>
       </Card>
     </div>
   );

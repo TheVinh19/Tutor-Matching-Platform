@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Empty, ErrorBox, Loading, NativeSelect, StatusBadge } from "@/components/common";
 import { MathText } from "@/components/math-text";
 import { SUBMISSION_STATE } from "@/config/labels";
+import { useHashTarget } from "@/hooks/use-hash-target";
 import { useLoad } from "@/hooks/use-load";
 import { fmtDateTime } from "@/lib/api";
 import type { HomeworkQuestion, HomeworkResult, LearnerSubmission, SubmissionLine } from "@/types/api";
@@ -46,6 +47,7 @@ export function MyResults({ id, lines, no, onNo }: { id: string; lines: Submissi
   const line = lines.find((l) => l.no === no) ?? lines[0];
   const loaded = useLoad<LearnerSubmission>(line ? `/v1/coursework/homework/${id}/submissions/${line.no}` : null);
   const [older, setOlder] = useState(false);
+  useHashTarget(!!loaded.data);
   if (!line) return <Empty>Bạn chưa nộp bài này.</Empty>;
   const s = loaded.data?.no === line.no ? loaded.data : null;
   const results = [...(s?.results ?? [])].reverse();

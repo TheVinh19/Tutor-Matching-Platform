@@ -24,9 +24,9 @@ Các quy tắc đã thống nhất trong tài liệu nghiệp vụ. Cách chia s
 | `server/services/booking-service/` | Kết nối/trao đổi, lịch trống, kế hoạch, giữ lịch, kỳ học, buổi học và vụ việc. |
 | `server/services/payment-service/` | Giá, QR mô phỏng, giao dịch, sổ tiền, hoàn/thu hồi/chi mô phỏng. |
 | `server/services/notification-service/` | Thông báo web, email và lịch sử gửi. |
-| `server/services/assessment-service/` | Khảo thí mức 2 theo P16 (cổng 8086): ngân hàng câu hỏi, nhập CSV, đề nháp có AI hỗ trợ, bài đầu vào/định kỳ/cuối kỳ, chấm tự động và chấm bài viết môn Văn, bảng điểm nối qua gia hạn, so sánh, báo cáo, tự luyện. Cũng chứa học liệu và bài tập: kho của gia sư, tài liệu của lớp, giáo án, bài tập về nhà. |
+| `server/services/assessment-service/` | Khảo thí mức 2 theo P16 (cổng 8086): ngân hàng câu hỏi, nhập CSV, đề nháp có AI hỗ trợ, bài đầu vào/định kỳ/cuối kỳ, năm dạng câu hỏi, kho đề và câu hỏi riêng của gia sư, thi nhiều lượt với mã đề, chấm tự động, gia sư chấm theo tiêu chí rồi trả bài, xem lại điểm, mốc rời trang lúc thi khi gia sư bật, nhập đề từ Word, PDF và ảnh, xuất đề, thống kê đề, bảng điểm nối qua gia hạn, so sánh, báo cáo, tự luyện, sổ tay lỗi sai và nhắc ôn. Cũng chứa học liệu và bài tập: kho của gia sư, tài liệu của lớp, giáo án, bài tập về nhà. |
 | `server/services/care-service/` | Chăm sóc khách hàng theo P18 (cổng 8087): yêu cầu hỗ trợ, tệp đính kèm, FAQ, nhật ký tra cứu. |
-| `server/services/ai-service/` | AI theo P17 (cổng 8089): cửa duy nhất gọi mô hình, trợ lý hỏi đáp, sinh nội dung cho khảo thí. Admin chọn provider, mặc định Mock. |
+| `server/services/ai-service/` | AI theo P17 (cổng 8089): cửa duy nhất gọi mô hình, trợ lý hỏi đáp, sinh nội dung cho khảo thí, phân tích lỗi sai và viết câu tương tự. Admin chọn provider, mặc định Mock. |
 | `web/src/app/` | Next.js App Router cho giao diện công khai và các vai trò Người thuê, Gia sư, Nhân viên CSKH, Admin. |
 | `mock/` | Giả lập nhà cung cấp thanh toán. |
 | `infra/` | Hạ tầng local, cấu hình chạy, database, Kafka, Redis, Mailpit và volume. |
@@ -103,8 +103,10 @@ Khảo thí là service con phục vụ dạy và học, làm đến mức 2 the
 - Sở hữu danh mục chủ đề (admin quản lý) và ngân hàng câu hỏi theo môn/cấp/chủ đề/độ khó, nguồn, người soạn/duyệt và phiên bản; câu gia sư đề xuất (kể cả câu AI soạn) chỉ vào ngân hàng sau khi admin duyệt.
 - Sở hữu đề nháp của gia sư, việc nền giao cho AI và đề xuất của AI. AI chỉ thêm câu vào đề còn trống hoặc đề xuất thay đổi; gia sư chấp nhận thì đề mới đổi. Ai-service lỗi hoặc tắt thì soạn tay, giao bài và chấm bài vẫn chạy.
 - Sở hữu bài kiểm tra đầu kỳ, định kỳ, cuối kỳ do gia sư giao, lượt làm, điểm theo chủ đề và bảng điểm theo kỳ; nối lịch sử điểm khi gia hạn.
-- Đề môn Văn có thêm bài viết do gia sư của bài chấm. Còn bài viết chưa chấm thì bài chưa có điểm và chưa được tính ở bảng điểm, so sánh, tín hiệu chăm sóc. AI không đọc bài viết.
+- Câu hỏi có năm dạng, chữ có định dạng, bảng, biểu đồ và ảnh; đề chia thành phần thi và có ngữ liệu dùng chung. Bài tự luận do gia sư của bài chấm. Còn bài viết chưa chấm thì bài chưa có điểm và chưa được tính ở bảng điểm, so sánh, tín hiệu chăm sóc. AI không đọc bài viết.
+- Sở hữu đề nhập từ tệp và đề làm trên trang đề. Gia sư đọc tệp gốc ngay cạnh câu đã tách; học sinh không bao giờ nhận tệp gốc. Với đề làm trên trang, học sinh nhận ảnh vẽ lại trong trình duyệt của gia sư sau khi che đáp án, và chỉ giao được khi gia sư đã xem đúng bản đó.
 - Sở hữu báo cáo học tập: số liệu do assessment tính, AI viết nháp, gia sư sửa rồi công bố. Học sinh chỉ đọc bản đã công bố; CSKH không đọc báo cáo.
+- Sổ tay lỗi sai không có bảng riêng cho câu: mỗi lần mở đều tính lại từ bài thi, tự luyện và bài tập mà học sinh đang được xem đáp án. Chỉ ghi chú và lần tự đánh giá được lưu, và chỉ học sinh đó đọc được.
 - Sở hữu phiên tự luyện của học sinh và câu bị báo sai. Chỉ học sinh đó đọc được phiên; gia sư, CSKH và admin không thấy, admin chỉ nhận nội dung câu bị báo.
 - Đọc kỳ học và người tham gia từ booking qua API nội bộ để kiểm tra quyền giao bài/xem kết quả; không ghi database của booking.
 - Đề xuất (chưa áp dụng): điểm không ảnh hưởng nghiệm thu, tiền, EXP hay Hạng.
@@ -176,7 +178,7 @@ Mỗi service là chủ database riêng, không có transaction chung. Các lu�
 | Người thuê | `/learner/schedule` (`?xem=`, `?ngay=`, `?buoi=`) | Thời khóa biểu theo tuần, ngày hoặc danh sách; `buoi` mở sẵn một buổi. |
 | Người thuê | `/learner/sessions/[id]` | Trang một buổi học: chuẩn bị, điểm danh, vào lớp, báo cáo, xác nhận hoặc phản đối. Thông báo và email dẫn tới đây. |
 | Người thuê | `/learner/trials/[id]` | Một buổi học thử. Danh sách ở `/learner/requests?tab=hoc-thu`. |
-| Người thuê | `/learner/exams`, `/learner/exams/[id]`, `/learner/practice`, `/learner/practice/[id]` | Làm bài được giao, kết quả, tự luyện. |
+| Người thuê | `/learner/exams`, `/learner/exams/[id]`, `/learner/practice`, `/learner/practice/[id]`, `/learner/mistakes`, `/learner/mistakes/[key]` | Làm bài được giao, kết quả, tự luyện, sổ tay lỗi sai. |
 | Người thuê | `/learner/cases/[id]`, `/learner/support`, `/learner/support/[id]`, `/learner/notifications` | Vụ việc, bằng chứng, kháng nghị; yêu cầu hỗ trợ; thông báo. |
 | Gia sư | `/tutor`, `/tutor/profile` (`?tab=`), `/tutor/profile/edit` | Tổng quan; hồ sơ cá nhân, tài khoản nhận tiền. Hồ sơ đã duyệt thì bản sửa chờ admin duyệt. |
 | Gia sư | `/tutor/teaching-profile` (`?muc=thong-tin\|mon-day\|minh-chung\|kiem-tra`) | Hồ sơ giảng dạy: môn và cấp học, phạm vi dạy, minh chứng và video cần xét duyệt. |

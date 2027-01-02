@@ -3,15 +3,18 @@ import { memo, useState } from "react";
 import { Check, Sparkles, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ErrorBox, useAction } from "@/components/common";
-import { Formula, MATH_TEXT, MathText } from "@/components/math-text";
+import { RichText } from "@/components/rich-text";
+import { Formula, MATH_TEXT } from "@/components/math-text";
 import { DIFFICULTY_LABEL } from "@/config/labels";
 import { mathParts } from "@/lib/math";
 import { cn } from "@/lib/utils";
+import { isClassic } from "./body";
 import { compare } from "./diff";
-import { Explanation, OptionList } from "./question-text";
+import { OptionList } from "@/features/assessment/questions/question-view";
+import { Explanation } from "./question-text";
 import { doing } from "./scope";
 import type { Assistant } from "./assistant";
-import type { AiField, AiProposal, DraftQuestion } from "@/types/api";
+import type { AiField, AiProposal, DraftQuestion, TextFormat } from "@/types/api";
 
 /** What only the text of today has, and what only the proposal has. */
 type Side = "del" | "ins";
@@ -25,9 +28,9 @@ function Mark({ side: Tag, block, children }: { side: Side; block?: boolean; chi
 }
 
 /** One of two texts. Words the other one does not have are marked, unless the two have too little in common. */
-const Words = memo(function Words({ side, text, other }: { side: Side; text: string; other: string }) {
-  const pieces = side === "del" ? compare(mathParts(text), mathParts(other))?.before : compare(mathParts(other), mathParts(text))?.after;
-  if (!pieces) return <MathText text={text} />;
+const Words = memo(function Words({ side, text, other, format }: { side: Side; text: string; other: string; format: TextFormat }) {
+  const pieces = format === "RICH" ? null : side === "del" ? compare(mathParts(text), mathParts(other))?.before : compare(mathParts(other), mathParts(text))?.after;
+  if (!pieces) return <RichText text={text} format={format} />;
   return (
     <span className={MATH_TEXT}>
       {pieces.map((p, i) => {
@@ -52,6 +55,7 @@ export function Compare({ q, topic, p, busy, onDecide, onAgain, onOpen }: {
   const { run, pending, error } = useAction();
   const [given, setGiven] = useState<number | null>(null); // the version of the question the tutor agrees to lose
   const stale = p.status === "STALE";
+  const fits = isClassic(q); // else AI's version, which has four options and nothing more, would throw away what the question has become
   const differs = (f: AiField) => (stale || p.fields.includes(f)) && JSON.stringify(q[PROPERTY[f]]) !== JSON.stringify(p.after[PROPERTY[f]]);
   const content = differs("CONTENT");
   const options = differs("OPTIONS") || differs("CORRECT");
@@ -65,18 +69,19 @@ export function Compare({ q, topic, p, busy, onDecide, onAgain, onOpen }: {
 
   const column = (side: Side) => {
     const [mine, other] = side === "del" ? [q, p.after] : [p.after, q];
+    const format = side === "del" ? q.body.format : "PLAIN"; // all AI writes
     return (
       <div className={cn("@container grid min-w-0 content-start gap-2 rounded-lg border p-3", side === "ins" && "border-primary/50")}>
         <p className="text-xs font-medium text-muted-foreground">{side === "del" ? "Hiện tại" : "Đề xuất"}</p>
-        {content && <Words side={side} text={mine.content} other={other.content} />}
+        {content && <Words side={side} format={format} text={mine.content} other={other.content} />}
         {options && (
-          <OptionList options={mine.options} correct={mine.correct}
-            show={(o, i) => (o === other.options[i] ? undefined : <Mark side={side} block><MathText text={o} /></Mark>)} />
+          <OptionList options={mine.options} format={format} correct={mine.correct}
+            show={(o, i) => (o === other.options[i] ? undefined : <Mark side={side} block><RichText text={o} format={format} /></Mark>)} />
         )}
         {explanation && (
           <div>
             <p className="text-xs text-muted-foreground">Lời giải</p>
-            {mine.explanation ? <Words side={side} text={mine.explanation} other={other.explanation} /> : <p className="text-muted-foreground italic">Chưa có</p>}
+            {mine.explanation ? <Words side={side} format={format} text={mine.explanation} other={other.explanation} /> : <p className="text-muted-foreground italic">Chưa có</p>}
           </div>
         )}
         {differs("TOPIC") && <p>Chủ đề: <Mark side={side}>{side === "del" ? topic : p.after.topic}</Mark></p>}
@@ -91,14 +96,19 @@ export function Compare({ q, topic, p, busy, onDecide, onAgain, onOpen }: {
         <span className="font-medium text-heading"><Sparkles className="mr-1 inline size-4 align-text-bottom" aria-hidden />AI đề xuất {doing(p.action, "câu này")}.</span>
         {p.instruction && <span className="text-muted-foreground wrap-anywhere"> Yêu cầu: {p.instruction}</span>}
       </p>
-      {!content && <MathText text={q.content} />}
-      {!content && !options && <OptionList options={q.options} correct={q.correct} />}
+      {!content && <RichText text={q.content} format={q.body.format} />}
+      {!content && !options && <OptionList options={q.options} format={q.body.format} correct={q.correct} />}
       {!same && <div className="grid gap-2 @lg:grid-cols-2">{column("del")}{column("ins")}</div>}
-      {content && !options && <OptionList options={q.options} correct={q.correct} />}
-      {!explanation && q.explanation && <Explanation text={q.explanation} />}
+      {content && !options && <OptionList options={q.options} format={q.body.format} correct={q.correct} />}
+      {!explanation && q.explanation && <Explanation text={q.explanation} format={q.body.format} />}
       {p.warning && !stale && <p className="flex items-start gap-1.5 text-warning"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden /> {p.warning}</p>}
       {same ? <p>Câu này giờ đã giống bản AI đề xuất.</p>
-        : stale && <p className="rounded-lg bg-warning-soft px-3 py-2 text-warning">Câu này đã thay đổi sau khi bạn nhờ AI, nên đề xuất có thể không còn khớp. Dùng bản AI thì cả câu trở thành bản đề xuất.</p>}
+        : stale && (
+          <p className="rounded-lg bg-warning-soft px-3 py-2 text-warning">
+            Câu này đã thay đổi sau khi bạn nhờ AI, nên đề xuất có thể không còn khớp.{" "}
+            {fits ? "Dùng bản AI thì cả câu trở thành bản đề xuất." : "Giờ câu không còn là câu bốn phương án bằng chữ nên không dùng bản AI được."}
+          </p>
+        )}
       {q.locked && !same && <p className="text-muted-foreground">Câu đang khóa. Mở khóa rồi mới chấp nhận được.</p>}
       <ErrorBox error={error} />
       <div className="flex flex-wrap items-center gap-2">
@@ -107,7 +117,7 @@ export function Compare({ q, topic, p, busy, onDecide, onAgain, onOpen }: {
         {!stale && !q.locked && (
           <Button variant="ghost" disabled={pending} onClick={() => void run(async () => { if ((await accept())[0]?.status === "ACCEPTED") onOpen(q.id); })}>Chấp nhận rồi sửa tiếp</Button>
         )}
-        {stale && !q.locked && !same && (
+        {stale && !q.locked && !same && fits && (
           <>
             <Button variant="outline" disabled={pending || busy} onClick={() => void run(() => onAgain(p))}>Nhờ AI làm lại từ bản hiện tại</Button>
             <Button variant="outline" disabled={pending || given !== q.version} onClick={() => void run(overwrite)}>Dùng bản AI</Button>

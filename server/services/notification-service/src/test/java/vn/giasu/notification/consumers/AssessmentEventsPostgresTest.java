@@ -48,7 +48,7 @@ class AssessmentEventsPostgresTest {
         assertEquals(List.of("EXAM_ASSIGNED|Có bài kiểm tra mới|Giữa kỳ|EXAM|" + exam), notices(learner));
 
         events.on(event(UUID.randomUUID(), "EXAM_SUBMITTED", ",\"title\":\"Giữa kỳ\",\"correctCount\":7,\"total\":10"));
-        assertEquals(List.of("EXAM_SUBMITTED|Học sinh đã nộp bài|Giữa kỳ: 7/10|EXAM|" + exam), notices(tutor));
+        assertEquals(List.of("EXAM_SUBMITTED|Học sinh đã nộp bài|Giữa kỳ|EXAM|" + exam), notices(tutor));
         events.on(event(UUID.randomUUID(), "ADDED_IN_A_LATER_VERSION", ""));
         assertEquals(1, notices(learner).size());
     }
@@ -60,17 +60,17 @@ class AssessmentEventsPostgresTest {
         assertEquals(List.of("EXAM_ASSIGNED|Có bài kiểm tra mới|Giữa kỳ. Mở lúc 08:30 26/12/2026. Hạn nộp 00:00 28/12/2026|EXAM|" + exam,
                 "EXAM_CANCELLED|Gia sư đã thu hồi bài kiểm tra|Giữa kỳ|EXAM|" + exam), notices(learner));
         events.on(event(UUID.randomUUID(), "EXAM_SUBMITTED", ",\"title\":\"Giữa kỳ\",\"correctCount\":7,\"total\":10,\"submitKind\":\"AUTO\""));
-        assertEquals(List.of("EXAM_SUBMITTED|Bài kiểm tra tự nộp khi hết giờ|Giữa kỳ: 7/10|EXAM|" + exam), notices(tutor));
+        assertEquals(List.of("EXAM_SUBMITTED|Bài kiểm tra tự nộp khi hết giờ|Giữa kỳ|EXAM|" + exam), notices(tutor));
     }
 
     @Test
-    void theTutorHearsAboutEssaysToGradeAndTheLearnerAboutTheScore() {
+    void theTutorHearsAboutEssaysToGradeAndTheLearnerThatItIsGraded() {
         events.on(event(UUID.randomUUID(), "EXAM_SUBMITTED", ",\"title\":\"Bài Văn\",\"correctCount\":6,\"total\":8,\"needsGrading\":true"));
         events.on(event(UUID.randomUUID(), "EXAM_SUBMITTED", ",\"title\":\"Viết\",\"correctCount\":0,\"total\":0,\"needsGrading\":true"));
-        assertEquals(List.of("EXAM_SUBMITTED|Học sinh đã nộp bài|Bài Văn: 6/8. Có bài viết chờ bạn chấm|EXAM|" + exam,
+        assertEquals(List.of("EXAM_SUBMITTED|Học sinh đã nộp bài|Bài Văn. Có bài viết chờ bạn chấm|EXAM|" + exam,
                 "EXAM_SUBMITTED|Học sinh đã nộp bài|Viết. Có bài viết chờ bạn chấm|EXAM|" + exam), notices(tutor));
         events.on(event(UUID.randomUUID(), "EXAM_GRADED", ",\"title\":\"Bài Văn\",\"score\":7.50"));
-        assertEquals(List.of("EXAM_GRADED|Gia sư đã chấm bài viết|Bài Văn: 7,5/10 điểm|EXAM|" + exam), notices(learner));
+        assertEquals(List.of("EXAM_GRADED|Gia sư đã trả bài kiểm tra|Bài Văn|EXAM|" + exam), notices(learner));
     }
 
     @Test
@@ -78,6 +78,15 @@ class AssessmentEventsPostgresTest {
         UUID plan = UUID.randomUUID();
         events.on(event(UUID.randomUUID(), "REPORT_PUBLISHED", ",\"title\":\"Giữa kỳ, Cuối kỳ\",\"planId\":\"" + plan + "\""));
         assertEquals(List.of("REPORT_PUBLISHED|Gia sư đã gửi báo cáo học tập|Giữa kỳ, Cuối kỳ|PROGRESS|" + plan), notices(learner));
+    }
+
+    @Test
+    void questionsToReviewAreOnlyOnTheWebAndSayOnlyHowMany() {
+        String due = event(UUID.randomUUID(), "MISTAKES_DUE", ",\"count\":6");
+        events.on(due);
+        events.on(due);
+        assertEquals(1, jdbc.sql("SELECT count(*) FROM notifications WHERE recipient_id = ? AND title = 'Bạn có 6 câu cần ôn' AND ref_type = 'MISTAKES' AND ref_id IS NULL").param(learner).query(Integer.class).single());
+        assertEquals(List.of("WEB"), jdbc.sql("SELECT channel FROM deliveries WHERE recipient_id = ?").param(learner).query(String.class).list());
     }
 
     @Test

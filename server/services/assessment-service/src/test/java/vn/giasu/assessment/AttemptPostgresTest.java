@@ -129,7 +129,7 @@ class AttemptPostgresTest extends ApiPostgresTest {
         save(exam, "1B0").andExpect(status().isOk());
         start(exam).andExpect(jsonPath("$.items[0].chosen").value("B")).andExpect(jsonPath("$.items[0].options[1]").value(options.get(1)));
         String original = jdbc.sql("""
-                SELECT CASE i.answer WHEN 'A' THEN q.option_a WHEN 'B' THEN q.option_b WHEN 'C' THEN q.option_c ELSE q.option_d END
+                SELECT jsonb_path_query_first(q.body, '$.options[*] ? (@.id == $id).text', jsonb_build_object('id', i.answer)) #>> '{}'
                 FROM attempt_items i JOIN attempts a ON a.id = i.attempt_id JOIN exam_questions q ON q.id = i.exam_question_id
                 WHERE a.exam_id = ?::uuid AND i.position = 1""").param(exam).query(String.class).single();
         assertEquals(options.get(1), original);
@@ -314,7 +314,7 @@ class AttemptPostgresTest extends ApiPostgresTest {
         start(exam).andExpect(content().string(not(containsString("Lời giải"))));
         call(get(API + "/exams/" + exam + "/result"), learner, "LEARNER", null).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("NOT_SUBMITTED"));
         for (ResultActions r : List.of(submit(exam, "1C0", "2A0"), submit(exam), call(get(API + "/exams/" + exam + "/result"), learner, "LEARNER", null))) {
-            r.andExpect(status().isOk()).andExpect(jsonPath("$.percent").value(50.0)).andExpect(jsonPath("$.byTopic[0].percent").value(50.0))
+            r.andExpect(status().isOk()).andExpect(jsonPath("$.percent").value(50.0)).andExpect(jsonPath("$.byTopic", hasSize(0)))
                     .andExpect(jsonPath("$.answersVisible").value(false)).andExpect(jsonPath("$.items", hasSize(0)))
                     .andExpect(content().string(not(containsString("Lời giải"))));
         }

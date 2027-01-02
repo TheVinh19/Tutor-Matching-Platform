@@ -20,7 +20,7 @@ class AssessmentApiPostgresTest extends ApiPostgresTest {
     /** Displayed letters of the right answers, read from the stored option order (the API never reveals them before submit). */
     List<String> rightLetters(String examId) {
         return jdbc.sql("""
-                SELECT substr('ABCD', strpos(i.option_order, q.correct), 1) FROM attempt_items i JOIN attempts a ON a.id = i.attempt_id
+                SELECT substr('ABCD', strpos(i.option_order, q.body ->> 'correct'), 1) FROM attempt_items i JOIN attempts a ON a.id = i.attempt_id
                 JOIN exam_questions q ON q.id = i.exam_question_id WHERE a.exam_id = ? ORDER BY i.position""").param(UUID.fromString(examId))
                 .query(String.class).list();
     }
@@ -93,7 +93,7 @@ class AssessmentApiPostgresTest extends ApiPostgresTest {
         call(post("/api/v1/assessments/exams/" + examId + "/submit"), learner, "LEARNER", answers(rightLetters(examId), 12))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.percent").value(50.0));
         // The exam keeps its own copy: changing the bank does not change a result.
-        jdbc.sql("UPDATE questions SET content = 'Câu đã sửa', correct = 'D' WHERE subject_code = 'TOAN'").update();
+        jdbc.sql("UPDATE questions SET content = 'Câu đã sửa', body = jsonb_set(body, '{correct}', '\"D\"') WHERE subject_code = 'TOAN'").update();
         call(get("/api/v1/assessments/exams/" + examId + "/result"), tutor, "TUTOR", null).andExpect(jsonPath("$.percent").value(50.0))
                 .andExpect(jsonPath("$.items[*].content", not(hasItem("Câu đã sửa"))));
         call(get("/api/v1/assessments/exams/" + examId + "/result"), UUID.randomUUID(), "SUPPORT", null).andExpect(status().isForbidden());

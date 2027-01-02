@@ -138,6 +138,12 @@ class DraftApiPostgresTest extends ApiPostgresTest {
                 .andExpect(jsonPath("$.details.revision").value(revision(id)));
         bulk(id, revision(id), "SET_TOPIC", algebra, q.subList(1, 2)).andExpect(jsonPath("$.questions[1].topic").value("Đại số"))
                 .andExpect(jsonPath("$.questions[0].topic").isEmpty());
+        bulk(id, revision(id), "SET_POINTS", "1.25", q.subList(0, 2)).andExpect(jsonPath("$.questions[*].maxPoints", contains(1.25, 1.25, null, null)));
+        bulk(id, revision(id), "SET_POINTS", null, q.subList(0, 2)).andExpect(jsonPath("$.questions[0].maxPoints").isEmpty());
+        for (String wrong : List.of("0", "1.255", "101", "x")) bulk(id, revision(id), "SET_POINTS", wrong, q.subList(0, 1)).andExpect(status().isBadRequest());
+        jdbc.sql("UPDATE draft_questions SET reviewed = false WHERE draft_id = ?::uuid").param(id).update();
+        bulk(id, revision(id), "MARK_READ", null, q.subList(1, 3)).andExpect(jsonPath("$.questions[*].reviewed", contains(false, true, true, false)));
+        before.set(3, read(view(id), "$.questions[3].version"));
         // Locking protects from AI only. It is not a change of the text, so the version stays.
         bulk(id, revision(id), "LOCK", null, q.subList(3, 4)).andExpect(jsonPath("$.questions[3].locked").value(true))
                 .andExpect(jsonPath("$.questions[3].version").value(before.get(3)));
@@ -268,7 +274,7 @@ class DraftApiPostgresTest extends ApiPostgresTest {
         call(post(API + "/drafts/" + second + "/questions"), tutor, "TUTOR", chosen.formatted(used)).andExpect(jsonPath("$.questions[1].origin").value("REUSED"));
         String theirs = read(call(post(API + "/drafts"), UUID.randomUUID(), "TUTOR", "{\"subjectCode\":\"DR7\",\"levelCode\":\"THCS\"}"), "$.draft.id");
         String hidden = UUID.randomUUID().toString();
-        jdbc.sql("INSERT INTO draft_questions (id, draft_id, position, content, version, origin, last_changed_by) VALUES (?::uuid, ?::uuid, 1, 'x', 1, 'MANUAL', 'TUTOR')")
+        jdbc.sql("INSERT INTO draft_questions (id, draft_id, position, content, body, version, origin, last_changed_by) VALUES (?::uuid, ?::uuid, 1, 'x', '{}', 1, 'MANUAL', 'TUTOR')")
                 .params(hidden, theirs).update();
         call(post(API + "/drafts/" + second + "/questions"), tutor, "TUTOR", chosen.formatted(hidden)).andExpect(status().isNotFound());
 
@@ -299,8 +305,8 @@ class DraftApiPostgresTest extends ApiPostgresTest {
                 INSERT INTO exams (id, plan_id, tutor_id, learner_id, kind, subject_code, level_code, title, question_count, duration_minutes, snapshot_at)
                 VALUES (?::uuid, ?, ?, ?, 'FINAL', 'DR8', 'THCS', 'Cuối kỳ', 1, 40, app_now())""").params(exam, planId, tutor, learner).update();
         jdbc.sql("""
-                INSERT INTO exam_questions (id, exam_id, position, topic_id, topic, difficulty, content, option_a, option_b, option_c, option_d, correct)
-                SELECT gen_random_uuid(), ?::uuid, 1, id, name, 3, 'Câu đã giao', '1', '2', '3', '4', 'C' FROM topics
+                INSERT INTO exam_questions (id, exam_id, position, topic_id, topic, difficulty, content, body)
+                SELECT gen_random_uuid(), ?::uuid, 1, id, name, 3, 'Câu đã giao', classic_body('1', '2', '3', '4', 'C') FROM topics
                 WHERE subject_code = 'DR8' AND name = 'Đại số'""").param(exam).update();
         call(post(API + "/drafts"), tutor, "TUTOR", "{\"fromExamId\":\"" + exam + "\"}").andExpect(status().isCreated())
                 .andExpect(jsonPath("$.draft.durationMinutes").value(40)).andExpect(jsonPath("$.questions[0].content").value("Câu đã giao"))

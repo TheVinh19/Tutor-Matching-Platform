@@ -36,7 +36,7 @@ export function Options({ q, chosen, right, onPick }: { q: HomeworkQuestion; cho
 /** One question. children: the answer, or a place for it. */
 export function Question({ q, no, flag, children }: { q: HomeworkQuestion; no: number; flag?: string; children?: React.ReactNode }) {
   return (
-    <section aria-label={`Câu ${no}`} className={cn("grid grid-cols-[minmax(0,1fr)] gap-2 rounded-xl border p-4 text-sm", flag && "border-warning")}>
+    <section id={`q${no}`} aria-label={`Câu ${no}`} className={cn("grid scroll-mt-20 grid-cols-[minmax(0,1fr)] gap-2 rounded-xl border p-4 text-sm", flag && "border-warning")}>
       <p className="flex flex-wrap items-baseline gap-x-2"><span className="font-semibold text-heading">Câu {no}</span>{q.points !== null && <span className="text-muted-foreground">{pointsText(q.points)} điểm</span>}{flag && <span className="font-medium text-warning">{flag}</span>}</p>
       <MathText text={q.content} />
       {children}

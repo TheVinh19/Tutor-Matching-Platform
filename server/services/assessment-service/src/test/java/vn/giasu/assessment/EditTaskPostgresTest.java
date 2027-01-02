@@ -268,6 +268,20 @@ class EditTaskPostgresTest extends ApiPostgresTest {
         return ",\"overwrite\":{" + String.join(",", seen) + "}";
     }
 
+    /** AI writes four options and nothing else, so taking its version would throw away what the question has become. */
+    @Test
+    void aQuestionThatIsNoLongerForAiCannotBeOverwritten() throws Exception {
+        String draft = draft("ED25", 1), id = ids(draft).getFirst();
+        aiChangesEverything();
+        String task = read(send(draft, "EXPLANATION", List.of(id), "").andExpect(status().isAccepted()), "$.taskId");
+        for (int i = 0; i < 200 && read(task(task), "$.task.status").equals("RUNNING"); i++) Thread.sleep(25);
+        String proposal = jdbc.sql("SELECT id::text FROM ai_proposals WHERE task_id = ?::uuid").param(task).query(String.class).single();
+        question(draft, id, "\"type\":\"SHORT_ANSWER\",\"body\":{\"accepted\":[{\"kind\":\"NUMBER\",\"value\":\"4\"}]}");
+        String row = rows(draft).get(id);
+        decide(task, List.of(proposal), List.of(), overwrite(draft, List.of(id))).andExpect(status().isOk()).andExpect(jsonPath("$.results[0].status").value("STALE"));
+        assertEquals(row, rows(draft).get(id));
+    }
+
     static String difficultyOtherThan(int d) { return String.valueOf(d % 3 + 1); }
 
     String topicId(String subject, String name) {

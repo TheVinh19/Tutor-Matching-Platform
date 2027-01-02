@@ -55,11 +55,11 @@ class FileController {
         return limited(() -> blobs.store(caller(jwt), jwt.getClaimAsString("role"), clientId, PrivateFile.document(file)));
     }
 
-    /** To be shown in the page. share: the place in the class it is opened from. */
+    /** To be shown in the page. share: the place in the class it is opened from. Admins see pictures of the shared bank. */
     @GetMapping("/api/v1/coursework/files/{id}")
-    @PreAuthorize("hasAnyRole('TUTOR', 'LEARNER')")
+    @PreAuthorize("hasAnyRole('TUTOR', 'LEARNER', 'ADMIN')")
     ResponseEntity<byte[]> view(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @RequestParam(required = false) UUID share) {
-        access.requireRead(id, caller(jwt), share);
+        access.requireRead(id, caller(jwt), jwt.getClaimAsString("role"), share);
         return limited(() -> {
             PrivateFile f = content(id);
             if (!f.mime().startsWith("image/") && !f.mime().equals("application/pdf")) {
@@ -72,7 +72,7 @@ class FileController {
     @GetMapping("/api/v1/coursework/files/{id}/download")
     @PreAuthorize("hasAnyRole('TUTOR', 'LEARNER')")
     ResponseEntity<byte[]> download(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @RequestParam(required = false) UUID share) {
-        access.requireDownload(id, caller(jwt), share);
+        access.requireDownload(id, caller(jwt), jwt.getClaimAsString("role"), share);
         ResponseEntity<byte[]> file = limited(() -> content(id).download());
         if (share != null) {
             jdbc.sql("""

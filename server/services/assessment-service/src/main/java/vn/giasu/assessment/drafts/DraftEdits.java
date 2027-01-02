@@ -56,7 +56,7 @@ class DraftEdits {
 
     /** What a sentence asks for. questionIds: those the tutor named already; AI only finds the ones in the sentence when there are none. */
     IntentView intent(Draft d, String message, List<UUID> questionIds) {
-        List<DraftQuestion> all = drafts.questions(d.id()).stream().filter(q -> !q.essay()).toList();
+        List<DraftQuestion> all = drafts.questions(d.id()).stream().filter(DraftQuestion::classic).toList();
         if (all.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "EMPTY_DRAFT", "Đề chưa có câu trắc nghiệm nào");
         UUID operation = UUID.randomUUID();
         Intent i = ai.intent(new IntentRequest(operation, d.tutorId(), "TUTOR", d.subjectCode(), d.levelCode(), d.grade(),
@@ -73,6 +73,7 @@ class DraftEdits {
         List<DraftQuestion> chosen = all.stream().filter(q -> ids.contains(q.id())).toList();
         if (chosen.size() != new HashSet<>(ids).size()) throw Drafts.noQuestion();
         refuse(chosen.stream().filter(DraftQuestion::essay), HttpStatus.BAD_REQUEST, "ESSAY_NOT_FOR_AI", "là bài viết. AI chỉ làm việc với câu trắc nghiệm");
+        refuse(chosen.stream().filter(q -> !q.classic()), HttpStatus.BAD_REQUEST, "TYPE_NOT_FOR_AI", "không phải câu một đáp án với bốn phương án bằng chữ. AI chỉ làm việc với câu như vậy");
         Order order = new Order(operation, instruction, chosen.stream().map(DraftQuestion::id).toList());
         List<Topic> known = topics(d, action, chosen);
         List<Target> targets = chosen.stream().map(q -> target(q, known)).toList();

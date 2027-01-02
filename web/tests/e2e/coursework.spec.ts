@@ -194,7 +194,8 @@ test("one lesson plan and one homework for two classes, from the first release t
   const [support, admin] = [await demo("support"), await demo("admin")];
   for (const path of [`${HW}/${one}`, `${HW}/${one}/submissions/1`, `${HW}/${one}/comments`, `/coursework/files/${file}`]) {
     for (const who of [binh, stranger, rival]) expect(await code(who, path), path).toBe(404);
-    for (const who of [support, admin]) expect(await code(who, path), path).toBe(403);
+    // Admins may ask for a file, because of the pictures in the shared bank; this one does not exist for them.
+    for (const who of [support, admin]) expect(await code(who, path), path).toBe(who === admin && path.includes("/files/") ? 404 : 403);
   }
   expect(await code(rival, `/coursework/sessions/${firstA.id}/lesson`)).toBe(404);
   expect(await code(an, `${HW}/${two}`)).toBe(404);

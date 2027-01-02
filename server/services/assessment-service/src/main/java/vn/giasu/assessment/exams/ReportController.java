@@ -60,7 +60,7 @@ class ReportController {
     List<View> list(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID planId) {
         PlanSummary plan = booking.plan(planId);
         if (!ExamController.mayRead(jwt, plan)) throw BookingClient.notFound();
-        return reports.ofPlans(chain(planId), caller(jwt).equals(plan.tutorId()));
+        return reports.ofPlans(chain(planId), caller(jwt).equals(plan.tutorId()), caller(jwt).equals(plan.learnerId()));
     }
 
     @GetMapping("/reports/{id}")
@@ -89,6 +89,11 @@ class ReportController {
     @PostMapping("/reports/{id}/unpublish")
     @PreAuthorize("hasRole('TUTOR')")
     View unpublish(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) { return reports.unpublish(id, caller(jwt)); }
+
+    /** After a score has changed. */
+    @PostMapping("/reports/{id}/refresh")
+    @PreAuthorize("hasRole('TUTOR')")
+    View refresh(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) { return reports.refresh(id, caller(jwt), chain(reports.get(id, caller(jwt), false).planId())); }
 
     private List<UUID> chain(UUID planId) { return booking.chain(planId).stream().map(PlanSummary::id).toList(); }
 

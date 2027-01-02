@@ -1,6 +1,7 @@
 package vn.giasu.assessment;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -23,6 +24,7 @@ import vn.giasu.assessment.files.Blobs;
 import vn.giasu.assessment.files.Blobs.FileRef;
 import vn.giasu.assessment.files.Blobs.Use;
 import vn.giasu.common.time.DemoJob;
+import vn.giasu.common.web.ApiException;
 
 class FilesPostgresTest extends CourseworkPostgresTest {
     @Autowired Blobs blobs;
@@ -76,7 +78,8 @@ class FilesPostgresTest extends CourseworkPostgresTest {
         call(get(CW + "/files/" + file), UUID.randomUUID(), "TUTOR", null).andExpect(status().isNotFound());
         call(get(CW + "/files/" + file + "/download"), UUID.randomUUID(), "LEARNER", null).andExpect(status().isNotFound());
         call(get(CW + "/files/" + file), UUID.randomUUID(), "SUPPORT", null).andExpect(status().isForbidden());
-        call(get(CW + "/files/" + file), admin, "ADMIN", null).andExpect(status().isForbidden());
+        call(get(CW + "/files/" + file), admin, "ADMIN", null).andExpect(status().isNotFound());
+        call(get(CW + "/files/" + file + "/download"), admin, "ADMIN", null).andExpect(status().isForbidden());
         call(get(CW + "/files/" + UUID.randomUUID()), tutor, "TUTOR", null).andExpect(status().isNotFound());
         call(get(CW + "/files/" + file), null, null, null).andExpect(status().isUnauthorized());
     }
@@ -123,5 +126,48 @@ class FilesPostgresTest extends CourseworkPostgresTest {
         UUID other = UUID.randomUUID();
         call(post(CW + "/library/items"), other, "TUTOR", "{\"id\":\"%s\",\"kind\":\"DOC\",\"title\":\"x\",\"fileId\":\"%s\"}".formatted(UUID.randomUUID(), file)).andExpect(status().isNotFound());
         assertEquals(0, jdbc.sql("SELECT count(*) FROM file_uses WHERE file_id = ?::uuid").param(file).query(Integer.class).single());
+    }
+
+    private void use(Use kind, UUID ref, String... files) {
+        tx.executeWithoutResult(t -> blobs.use(tutor, kind, ref, java.util.Arrays.stream(files).map(f -> new FileRef(UUID.fromString(f), null)).toList()));
+    }
+
+    /** An exam was read from it, so it may hold the answers. */
+    @Test
+    void theSourceOfAnImportNeverBecomesPartOfAnExam() throws Exception {
+        byte[] data = ("%PDF-1.7 " + UUID.randomUUID()).getBytes();
+        String source = read(upload(tutor, "TUTOR", UUID.randomUUID(), "de-goc.pdf", data), "$.id"), again = read(upload(tutor, "TUTOR", UUID.randomUUID(), "ten-khac.pdf", data), "$.id"), other = read(upload(tutor, "TUTOR", UUID.randomUUID(), "anh.pdf", "%PDF-1.7 other".getBytes()), "$.id");
+        UUID draft = UUID.randomUUID(), homework = UUID.randomUUID(), read = UUID.randomUUID();
+        use(Use.EXAM_DRAFT, draft, again, other); // before the import
+        use(Use.DRAFT, homework, source);
+        use(Use.IMPORT, read, source);
+        tx.executeWithoutResult(t -> blobs.release(Use.IMPORT, read)); // also when the import is gone
+        for (Use kind : List.of(Use.EXAM_DRAFT, Use.QUESTION, Use.EXAM, Use.EXAM_SOLUTION)) {
+            for (String file : List.of(source, again)) {
+                assertEquals("SOURCE_FILE", assertThrows(ApiException.class, () -> use(kind, UUID.randomUUID(), other, file)).code());
+            }
+            for (UUID from : List.of(draft, homework)) {
+                assertEquals("SOURCE_FILE", assertThrows(ApiException.class, () -> tx.executeWithoutResult(t -> blobs.copy(from == draft ? Use.EXAM_DRAFT : Use.DRAFT, from, kind, UUID.randomUUID()))).code());
+            }
+        }
+        use(Use.EXAM_DRAFT, draft, other, again); // what the draft had it may keep, or nothing else in it could change
+        use(Use.EXAM_DRAFT, draft, other);
+        use(Use.SUBMISSION, UUID.randomUUID(), source);
+    }
+
+    @Test
+    void anImportAndAnExamCannotBothTakeTheFileAtOnce() throws Exception {
+        for (int i = 0; i < 10; i++) {
+            byte[] data = ("%PDF-1.7 " + UUID.randomUUID()).getBytes();
+            String a = read(upload(tutor, "TUTOR", UUID.randomUUID(), "a.pdf", data), "$.id"), b = read(upload(tutor, "TUTOR", UUID.randomUUID(), "b.pdf", data), "$.id");
+            UUID exam = UUID.randomUUID();
+            CompletableFuture<Void> reading = CompletableFuture.runAsync(() -> use(Use.IMPORT, UUID.randomUUID(), a));
+            boolean refused = false;
+            try { use(Use.EXAM, exam, b); } catch (ApiException e) { refused = true; }
+            reading.join();
+            // Either the exam had it before the import began, or it did not get it.
+            assertEquals(refused ? 0 : 1, jdbc.sql("SELECT count(*) FROM file_uses WHERE ref_id = ?").param(exam).query(Integer.class).single());
+            assertThrows(ApiException.class, () -> use(Use.EXAM, UUID.randomUUID(), b));
+        }
     }
 }

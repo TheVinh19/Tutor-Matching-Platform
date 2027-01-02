@@ -81,6 +81,23 @@ abstract class ApiPostgresTest {
     private UUID first(PlanSummary p) { return p.renewedFrom() == null ? p.id() : first(plans.get(p.renewedFrom())); }
 
     /** Writes a draft for the period with `count` questions of the bank, assigns it and returns the exam id. */
+    /** The tutor of the exam marks a question of the last attempt, with what is there on the screen. fields: "points":4 and more. */
+    ResultActions mark(String exam, int position, String fields) throws Exception {
+        record At(UUID tutor, UUID attempt, Integer version) {}
+        At at = jdbc.sql("""
+                SELECT e.tutor_id AS tutor, a.id AS attempt, (SELECT grade_version FROM attempt_items WHERE attempt_id = a.id AND position = ?) AS version
+                FROM exams e JOIN attempts a ON a.exam_id = e.id WHERE e.id = ?::uuid ORDER BY a.no DESC LIMIT 1""").params(position, exam).query(At.class).single();
+        return call(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(API + "/exams/" + exam + "/attempts/" + at.attempt() + "/questions/" + position + "/grade"),
+                at.tutor(), "TUTOR", "{\"version\":" + (at.version() == null ? 0 : at.version()) + "," + fields + "}");
+    }
+
+    /** The tutor hands the last attempt back; the reply is the result. */
+    ResultActions handBack(String exam) throws Exception {
+        record At(UUID tutor, UUID attempt) {}
+        At at = jdbc.sql("SELECT e.tutor_id AS tutor, a.id AS attempt FROM exams e JOIN attempts a ON a.exam_id = e.id WHERE e.id = ?::uuid ORDER BY a.no DESC LIMIT 1").param(exam).query(At.class).single();
+        return call(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(API + "/exams/" + exam + "/attempts/" + at.attempt() + "/return"), at.tutor(), "TUTOR", null);
+    }
+
     String assign(UUID plan, UUID tutor, String kind, int count) throws Exception {
         String draft = read(call(post(API + "/drafts"), tutor, "TUTOR", "{\"planId\":\"%s\",\"kind\":\"%s\",\"title\":\"Bài %s\"}".formatted(plan, kind, kind))
                 .andExpect(status().isCreated()), "$.draft.id");

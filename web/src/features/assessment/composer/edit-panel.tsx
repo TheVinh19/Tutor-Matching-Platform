@@ -8,6 +8,7 @@ import { MathText } from "@/components/math-text";
 import { AiClosed } from "@/features/ai/ai-closed";
 import { blocked, isHeld } from "@/features/ai/uses";
 import { fmtDateTime } from "@/lib/api";
+import { isClassic } from "./body";
 import { doing, inWords, runs, scopeOf } from "./scope";
 import type { Assistant } from "./assistant";
 import type { AiAction, AiFeature, AiProposal, AiStatus, AiTask, DraftQuestion } from "@/types/api";
@@ -34,7 +35,8 @@ const KEEPS: Partial<Record<AiAction, string>> = {
 const featureOf = (action: AiAction): AiFeature => (action === "REVIEW" ? "REVIEW" : "EDIT");
 
 /** AI on questions the draft already has. What is done and to which questions is settled first, by a button or by a sentence AI reads. */
-export function EditSection({ ai, status, questions, chosen }: { ai: Assistant; status: AiStatus; questions: DraftQuestion[]; chosen: string[] }) {
+export function EditSection({ ai, status, questions: all, chosen }: { ai: Assistant; status: AiStatus; questions: DraftQuestion[]; chosen: string[] }) {
+  const questions = all.filter(isClassic);
   const { edit: { message, ask }, setEdit, start } = ai;
   if (ask) {
     const held = isHeld(status, ask.operationId);
@@ -57,33 +59,36 @@ export function EditSection({ ai, status, questions, chosen }: { ai: Assistant; 
   }
   const scope = scopeOf(questions, chosen, message);
   const ids = scope.questions.map((q) => q.id);
+  const others = scopeOf(all, chosen, message).questions.filter((q) => !isClassic(q)); // meant too, but not for AI
+  const none = others.length > 0 && ids.length === 0;
   const kept = questions.length - scope.free.length;
   return (
     <section aria-label="Sửa câu trong đề" className="grid gap-3">
       <h3 className="font-medium text-heading">Sửa câu trong đề</h3>
       <div className="grid gap-1">
-        {scope.by === "NONE" && <p className="text-muted-foreground">Chọn câu trong đề hoặc ghi số câu vào yêu cầu. Không chọn thì AI hỏi lại trước khi làm cho mọi câu chưa khóa.</p>}
+        {scope.by === "NONE" && !none && <p className="text-muted-foreground">Chọn câu trong đề hoặc ghi số câu vào yêu cầu. Không chọn thì AI hỏi lại trước khi làm cho mọi câu chưa khóa.</p>}
         {scope.free.length > 0 && (
           <p className="flex flex-wrap items-center gap-1">
             Phạm vi: câu {runs(scope.free).map((r) => <Badge key={r} variant="info">{r}</Badge>)} {kept > 0 && <span className="text-muted-foreground">Giữ nguyên {kept} câu.</span>}
           </p>
         )}
         {scope.locked.length > 0 && <p className="text-warning">AI không sửa {inWords(scope.locked)} vì đang khóa.</p>}
+        {others.length > 0 && <p className="text-warning">AI không làm việc với {inWords(others)}: AI chỉ nhận câu một đáp án với bốn phương án bằng chữ, không có định dạng, bảng hay ảnh.</p>}
       </div>
       <div className="flex flex-wrap gap-2">
         {QUICK.filter((b) => !blocked(status, featureOf(b.action))).map((b) => (
-          <Button key={b.label} variant="outline"
+          <Button key={b.label} variant="outline" disabled={none}
             onClick={() => setEdit({ message, ask: { action: b.action, ids, instruction: [b.wish, message.trim()].filter(Boolean).join(". ") } })}>{b.label}</Button>
         ))}
       </div>
       <AiClosed status={status} feature="EDIT">Bạn vẫn sửa tay như thường.</AiClosed>
-      {!blocked(status, "EDIT") && <Sentence ai={ai} ids={ids} />}
+      {!blocked(status, "EDIT") && <Sentence ai={ai} ids={ids} none={none} />}
     </section>
   );
 }
 
 /** ids: the questions chosen or named already; AI looks for others in the sentence only when there are none. */
-function Sentence({ ai: { edit: { message }, setEdit, intent, addInstead }, ids }: { ai: Assistant; ids: string[] }) {
+function Sentence({ ai: { edit: { message }, setEdit, intent, addInstead }, ids, none }: { ai: Assistant; ids: string[]; /** Only questions AI does not work with are meant. */ none: boolean }) {
   const { run, pending, error } = useAction();
   return (
     <form className="grid gap-2" onSubmit={(e) => {
@@ -103,7 +108,7 @@ function Sentence({ ai: { edit: { message }, setEdit, intent, addInstead }, ids 
       </label>
       <p className="text-xs text-muted-foreground">Bấm một nút ở trên thì yêu cầu này cũng được gửi kèm.</p>
       <ErrorBox error={error} />
-      <Button type="submit" variant="outline" className="w-fit" disabled={pending}>{pending ? "Đang đọc…" : "Gửi yêu cầu"}</Button>
+      <Button type="submit" variant="outline" className="w-fit" disabled={pending || none}>{pending ? "Đang đọc…" : "Gửi yêu cầu"}</Button>
     </form>
   );
 }

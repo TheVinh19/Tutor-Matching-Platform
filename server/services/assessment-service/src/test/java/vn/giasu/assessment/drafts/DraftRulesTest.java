@@ -12,20 +12,25 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import vn.giasu.assessment.drafts.DraftRules.Issue;
 import vn.giasu.assessment.drafts.DraftRules.Level;
+import vn.giasu.assessment.exams.Layout;
+import vn.giasu.assessment.exams.Layout.Section;
+import vn.giasu.assessment.questions.QuestionBody;
+import vn.giasu.assessment.questions.QuestionBody.Rule;
+import vn.giasu.assessment.questions.QuestionType;
 import vn.giasu.common.text.Formulas;
 
 class DraftRulesTest {
     static final UUID TOPIC = UUID.randomUUID();
 
     static DraftQuestion question(int position, String content, List<String> options, String correct, String explanation) {
-        return new DraftQuestion(UUID.randomUUID(), position, "MULTIPLE_CHOICE", null, TOPIC, "Đại số", 1, content, options, correct, explanation,
-                1, false, true, "MANUAL", "TUTOR", null, null, true);
+        return new DraftQuestion(UUID.randomUUID(), position, QuestionType.MULTIPLE_CHOICE, null, TOPIC, "Đại số", 1, content, QuestionBody.plain(options, correct), explanation,
+                1, false, true, "MANUAL", "TUTOR", null, null, true, null, null, false, null);
     }
 
     static DraftQuestion good(int position, String content) { return question(position, content, List.of("1", "2", "3", "4"), "A", ""); }
 
     static List<String> codes(boolean shuffle, DraftQuestion... questions) {
-        return DraftRules.check(Arrays.asList(questions), shuffle).stream().map(i -> i.level() + " " + i.code()).toList();
+        return DraftRules.check(Arrays.asList(questions), Layout.DEFAULT, shuffle).stream().map(i -> i.level() + " " + i.code()).toList();
     }
 
     @Test
@@ -35,9 +40,9 @@ class DraftRulesTest {
 
     @Test
     void everyMissingPartIsListedWithItsQuestion() {
-        DraftQuestion empty = new DraftQuestion(UUID.randomUUID(), 7, "MULTIPLE_CHOICE", null, null, null, 2, " ", List.of("", "x", "", "x"), null, "",
-                1, false, false, "AI", "AI", null, null, false);
-        List<Issue> issues = DraftRules.check(List.of(empty), false);
+        DraftQuestion empty = new DraftQuestion(UUID.randomUUID(), 7, QuestionType.MULTIPLE_CHOICE, null, null, null, 2, " ", QuestionBody.plain(List.of("", "x", "", "x"), null), "",
+                1, false, false, "AI", "AI", null, null, false, null, null, false, null);
+        List<Issue> issues = DraftRules.check(List.of(empty), Layout.DEFAULT, false);
         assertEquals(List.of("CONTENT_MISSING", "TOPIC_MISSING", "OPTION_MISSING", "OPTIONS_SAME", "CORRECT_MISSING", "NOT_REVIEWED"),
                 issues.stream().map(Issue::code).toList());
         assertTrue(issues.stream().allMatch(i -> i.level() == Level.ERROR && i.position() == 7 && i.questionId().equals(empty.id())));
@@ -46,17 +51,17 @@ class DraftRulesTest {
     }
 
     static DraftQuestion essay(int position, Double points) {
-        return new DraftQuestion(UUID.randomUUID(), position, "ESSAY", points, TOPIC, "Nghị luận xã hội", 2, "Đề số " + position + " " + "x".repeat(position), List.of(), null, "",
-                1, false, true, "MANUAL", "TUTOR", null, null, true);
+        return new DraftQuestion(UUID.randomUUID(), position, QuestionType.ESSAY, points, TOPIC, "Nghị luận xã hội", 2, "Đề số " + position + " " + "x".repeat(position), QuestionBody.EMPTY, "",
+                1, false, true, "MANUAL", "TUTOR", null, null, true, null, null, false, null);
     }
 
     @Test
     void essaysLeavePointsForTheOtherQuestions() {
         assertEquals(List.of(), codes(true, essay(1, 6.0), good(2, "Tính 2 + 3")));
-        assertEquals(List.of("ERROR ESSAY_POINTS"), codes(true, essay(1, 6.0), essay(2, 4.0), good(3, "Tính 2 + 3")));
+        assertEquals(List.of("ERROR SECTION_POINTS"), codes(true, essay(1, 6.0), essay(2, 4.0), good(3, "Tính 2 + 3")));
         assertEquals(List.of("ERROR POINTS_MISSING"), codes(true, essay(1, null), good(2, "Tính 2 + 3")));
         assertEquals(List.of(), codes(true, essay(1, 3.3), essay(2, 6.7)));
-        assertEquals(List.of("ERROR ESSAY_POINTS"), codes(true, essay(1, 6.0)));
+        assertEquals(List.of("ERROR SECTION_POINTS"), codes(true, essay(1, 6.0)));
     }
 
     @Test
@@ -120,4 +125,60 @@ class DraftRulesTest {
         assertEquals(0.75, DraftRules.similarity("Tính 2 + 3", "Tính 2 + 4"));
         assertFalse(DraftRules.similarity("Hà Nội", "Đà Nẵng") > 0);
     }
+
+    static DraftQuestion of(QuestionType type, Double points, QuestionBody body, UUID section) {
+        return new DraftQuestion(UUID.randomUUID(), 1, type, points, TOPIC, "Đại số", 1, "Câu " + UUID.randomUUID(), body, "", 1, false, true, "MANUAL", "TUTOR", null, null, true, section, null, false, null);
+    }
+
+    static QuestionBody body(int options, String correct, Rule rule) {
+        return new QuestionBody(null, QuestionBody.plain(List.of("1", "2", "3", "4", "5").subList(0, options), null).options(), correct, rule, null, false, null, null);
+    }
+
+    static QuestionBody accepts(String... numbers) {
+        return new QuestionBody(null, null, null, null, Arrays.stream(numbers).map(n -> new QuestionBody.Accepted(QuestionBody.Accepted.Kind.NUMBER, n, null, false, null)).toList(), false, null, null);
+    }
+
+    @Test
+    void everyKindNeedsItsAnswer() {
+        assertEquals(List.of("ERROR CORRECT_MISSING"), codes(true, of(QuestionType.MULTI_SELECT, null, body(4, null, null), null)));
+        assertEquals(List.of("ERROR PARTIAL_NEEDS_WRONG"), codes(true, of(QuestionType.MULTI_SELECT, null, body(3, "ABC", Rule.PARTIAL), null)));
+        assertEquals(List.of(), codes(true, of(QuestionType.MULTI_SELECT, null, body(3, "ABC", Rule.ALL_OR_NOTHING), null)));
+        assertEquals(List.of("ERROR CORRECT_MISSING"), codes(true, of(QuestionType.TRUE_FALSE, null, body(4, "A1B0C1", null), null)));
+        assertEquals(List.of("ERROR STEPS_NEEDS_FOUR"), codes(true, of(QuestionType.TRUE_FALSE, null, body(3, "A1B0C1", Rule.STEPS), null)));
+        assertEquals(List.of(), codes(true, of(QuestionType.TRUE_FALSE, null, body(3, "A1B0C1", null), null)));
+        assertEquals(List.of("ERROR ACCEPTED_MISSING"), codes(true, of(QuestionType.SHORT_ANSWER, null, accepts(), null)));
+        assertEquals(List.of("ERROR ACCEPTED_MISSING"), codes(true, of(QuestionType.SHORT_ANSWER, null, accepts("3,5", "ba"), null)));
+        assertEquals(List.of(), codes(true, of(QuestionType.SHORT_ANSWER, null, accepts("3,5"), null)));
+        assertEquals(List.of("ERROR OPTION_MISSING"), codes(true, of(QuestionType.MULTIPLE_CHOICE, null, body(1, "A", null), null)));
+        QuestionBody rubric = new QuestionBody(null, null, null, null, null, false, List.of(new QuestionBody.Criterion("r1", "Lập luận", 1.5), new QuestionBody.Criterion("r2", "Diễn đạt", 2.5)), null);
+        assertEquals(List.of(), codes(true, of(QuestionType.ESSAY, 4.0, rubric, null), good(2, "Tính 2 + 3")));
+        assertEquals(List.of("ERROR RUBRIC_SUM"), codes(true, of(QuestionType.ESSAY, 5.0, rubric, null), good(2, "Tính 2 + 3")));
+    }
+
+    @Test
+    void textThatPointsAtOptionsIsFineWhereTheyNeverMove() {
+        QuestionBody fixed = new QuestionBody(null, QuestionBody.plain(List.of("1", "2", "Cả A và B"), null).options(), "C", null, null, true, null, null);
+        assertEquals(List.of(), codes(true, of(QuestionType.MULTIPLE_CHOICE, null, fixed, null)));
+    }
+
+    @Test
+    void everySectionHasQuestionsAndEnoughPoints() {
+        UUID one = UUID.randomUUID(), two = UUID.randomUUID();
+        QuestionBody b = body(4, "A", null);
+        QuestionType type = QuestionType.MULTIPLE_CHOICE;
+        assertEquals(List.of("SECTION_EMPTY"), codes(layout(one, 5.0, two, 5.0), of(type, null, b, one)));
+        assertEquals(List.of(), codes(layout(one, 5.0, two, 5.0), of(type, null, b, one), of(type, 5.0, b, two)));
+        assertEquals(List.of("SECTION_POINTS"), codes(layout(one, 5.0, two, 5.0), of(type, null, b, one), of(type, 6.0, b, two)));
+        assertEquals(List.of("SECTION_POINTS"), codes(layout(one, 5.0, two, 5.0), of(type, null, b, one), of(type, 4.0, b, two)));
+        assertEquals(List.of("SECTION_POINTS"), codes(layout(one, 5.0, two, 5.0), of(type, null, b, one), of(type, 5.0, b, two), of(type, null, b, two)));
+        assertEquals(List.of("SECTION_POINTS"), codes(layout(one, 5.0, two, null), of(type, null, b, one), of(type, 5.0, b, two), of(type, null, b, two)));
+        assertEquals(List.of(), codes(layout(one, 5.0, two, null), of(type, null, b, one), of(type, 5.0, b, two)));
+        assertEquals(List.of(), codes(layout(one, 20.0, two, 30.0), of(type, null, b, one), of(QuestionType.ESSAY, 30.0, QuestionBody.EMPTY, two)));
+    }
+
+    static Layout layout(UUID one, Double first, UUID two, Double second) {
+        return new Layout(List.of(new Section(one, "I", "", first, true), new Section(two, "II", "", second, true)), List.of());
+    }
+
+    static List<String> codes(Layout layout, DraftQuestion... questions) { return DraftRules.check(Arrays.asList(questions), layout, true).stream().map(Issue::code).toList(); }
 }

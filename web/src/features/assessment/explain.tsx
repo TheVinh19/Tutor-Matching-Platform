@@ -10,13 +10,13 @@ import { api, ApiError } from "@/lib/api";
 import type { AnswerExplanation } from "@/types/api";
 
 /** AI explains one wrong answer when asked. The terms are shown first if the account has not agreed to them yet. */
-export function Explain({ examId, position, role }: { examId: string; position: number; role: "LEARNER" | "TUTOR" }) {
+export function Explain({ path, position, role }: { /** Of the attempt. */ path: string; position: number; role: "LEARNER" | "TUTOR" }) {
   const [said, setSaid] = useState<AnswerExplanation | null>(null);
   const [consent, setConsent] = useState(false);
   const { pending, error, run } = useAction();
   const ask = () => run(async () => {
     try {
-      setSaid(await api<AnswerExplanation>(`/v1/assessments/exams/${examId}/questions/${position}/explain`, { method: "POST" }));
+      setSaid(await api<AnswerExplanation>(`${path}/questions/${position}/explain`, { method: "POST" }));
     } catch (e) {
       if (!(e instanceof ApiError && e.code === "AI_CONSENT_REQUIRED")) throw e;
       setConsent(true);

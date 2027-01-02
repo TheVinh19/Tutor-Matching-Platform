@@ -1,0 +1,15 @@
+{
+  "about": "cong-thuc.docx. The exam has no answers, so none may be found. Formulas in the notation the reader uses; each was checked against the one Word shows.",
+  "questions": [
+    {"no": 1, "content": "Rút gọn $\\frac{x^2-1}{x+1}$ rồi chọn đáp án đúng.", "options": ["một", "hai", "$\\frac{1}{2}$", "không có"], "correct": null},
+    {"no": 2, "content": "Tính $\\sqrt{x+1}$ rồi chọn đáp án đúng.", "options": ["một", "hai", "$\\frac{1}{2}$", "không có"], "correct": null},
+    {"no": 3, "content": "Tính $\\sqrt[3]{x}$ rồi chọn đáp án đúng.", "options": ["một", "hai", "$\\frac{1}{2}$", "không có"], "correct": null},
+    {"no": 4, "content": "Tính $x_1^2+x_2$ rồi chọn đáp án đúng.", "options": ["một", "hai", "$\\frac{1}{2}$", "không có"], "correct": null},
+    {"no": 5, "content": "Tính $\\int_0^1{x^2dx}$ rồi chọn đáp án đúng.", "options": ["một", "hai", "$\\frac{1}{2}$", "không có"], "correct": null},
+    {"no": 6, "content": "Giải hệ $\\left\\{\\begin{array}{l}x+y=3\\\\x-y=1\\end{array}\\right.$ rồi chọn đáp án đúng.", "options": ["một", "hai", "$\\frac{1}{2}$", "không có"], "correct": null},
+    {"no": 7, "content": "Tính định thức của $\\left(\\begin{matrix}1&2\\\\3&4\\end{matrix}\\right)$ rồi chọn đáp án đúng.", "options": ["một", "hai", "$\\frac{1}{2}$", "không có"], "correct": null},
+    {"no": 8, "content": "Tính tổng $\\sum_{i=1}^ni$ rồi chọn đáp án đúng.", "options": ["một", "hai", "$\\frac{1}{2}$", "không có"], "correct": null},
+    {"no": 9, "content": "Tìm $\\lim_{x→0}{\\frac{\\sin x}{x}}$ rồi chọn đáp án đúng.", "options": ["một", "hai", "$\\frac{1}{2}$", "không có"], "correct": null},
+    {"no": 10, "content": "Cho vectơ $\\overrightarrow{AB}$ rồi chọn đáp án đúng.", "options": ["một", "hai", "$\\frac{1}{2}$", "không có"], "correct": null}
+  ]
+}

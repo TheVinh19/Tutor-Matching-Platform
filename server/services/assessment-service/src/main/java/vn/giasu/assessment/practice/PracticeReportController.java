@@ -17,6 +17,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import vn.giasu.assessment.questions.QuestionBody;
+import vn.giasu.assessment.questions.QuestionType;
 import vn.giasu.common.web.ApiException;
 
 /** Questions learners say are wrong. An admin sees the question and the reason, never who practised it. */
@@ -25,8 +27,8 @@ import vn.giasu.common.web.ApiException;
 @PreAuthorize("hasRole('ADMIN')")
 class PracticeReportController {
     /** bankQuestionId: empty for a question of AI, which is in nobody's bank. */
-    record Report(UUID id, String source, UUID bankQuestionId, String subjectCode, String levelCode, Integer grade, String topic, int difficulty, String content,
-                  String optionA, String optionB, String optionC, String optionD, String correct, String explanation, String reason, OffsetDateTime reportedAt,
+    record Report(UUID id, String source, UUID bankQuestionId, String subjectCode, String levelCode, Integer grade, String topic, int difficulty, QuestionType type,
+                  String content, QuestionBody body, String passage, String passageFormat, String explanation, String reason, OffsetDateTime reportedAt,
                   OffsetDateTime resolvedAt) {}
     /** withdraw: take the question out of the shared bank as well. */
     record ResolveRequest(Boolean withdraw) {}
@@ -40,10 +42,10 @@ class PracticeReportController {
     List<Report> list(@RequestParam(defaultValue = "false") boolean resolved) {
         return jdbc.sql("""
                 SELECT q.id, q.source, CASE WHEN q.source = 'BANK' THEN q.source_question_id END AS bank_question_id, s.subject_code, s.level_code, s.grade, q.topic,
-                       q.difficulty, q.content, q.option_a, q.option_b, q.option_c, q.option_d, q.correct, q.explanation, q.reported_reason AS reason, q.reported_at,
+                       q.difficulty, q.type, q.content, q.body, q.passage, q.passage_format, q.explanation, q.reported_reason AS reason, q.reported_at,
                        q.report_resolved_at AS resolved_at
                 FROM practice_questions q JOIN practice_sessions s ON s.id = q.session_id
-                WHERE q.reported_reason IS NOT NULL AND (q.report_resolved_at IS NOT NULL) = ? ORDER BY q.reported_at LIMIT 200""").param(resolved).query(Report.class).list();
+                WHERE q.reported_reason IS NOT NULL AND (q.report_resolved_at IS NOT NULL) = ? ORDER BY q.reported_at LIMIT 200""").param(resolved).query(QuestionBody.rows(Report.class)).list();
     }
 
     /** Settles every open report about the same question. */

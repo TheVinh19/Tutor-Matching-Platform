@@ -4,6 +4,7 @@ import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
@@ -90,7 +91,7 @@ class EssayPostgresTest extends ApiPostgresTest {
     }
 
     ResultActions grade(String exam, int position, String points, String comment) throws Exception {
-        return call(put(API + "/exams/" + exam + "/questions/" + position + "/grade"), tutor, "TUTOR", "{\"points\":%s,\"comment\":\"%s\"}".formatted(points, comment));
+        return mark(exam, position, "\"points\":%s,\"comment\":\"%s\",\"reason\":\"Xem lại\"".formatted(points, comment));
     }
 
     ResultActions result(String exam, UUID who, String role) throws Exception { return call(get(API + "/exams/" + exam + "/result"), who, role, null); }
@@ -112,15 +113,17 @@ class EssayPostgresTest extends ApiPostgresTest {
         call(get(API + "/exams/to-grade"), tutor, "TUTOR", null).andExpect(jsonPath("$", hasSize(1))).andExpect(jsonPath("$[0].exam.id").value(exam))
                 .andExpect(jsonPath("$[0].state").value("GRADING"));
 
-        grade(exam, 1, "4.25", "Bố cục rõ").andExpect(status().isOk()).andExpect(jsonPath("$.attempt.score").value(7.75)); // 7 x 0.5 + 4.25
+        grade(exam, 1, "4.25", "Bố cục rõ").andExpect(status().isOk());
+        handBack(exam).andExpect(jsonPath("$.attempt.score").value(7.75)); // 7 x 0.5 + 4.25
         result(exam, learner, "LEARNER").andExpect(jsonPath("$.percent").value(77.5)).andExpect(jsonPath("$.items[0].points").value(4.25))
                 .andExpect(jsonPath("$.items[0].comment").value("Bố cục rõ")).andExpect(jsonPath("$.byTopic[0].percent").value(77.5))
                 .andExpect(jsonPath("$.byTopic[0].points").value(7.75)).andExpect(jsonPath("$.byTopic[0].maxPoints").value(10.0));
         call(get(API + "/exams/" + exam), learner, "LEARNER", null).andExpect(jsonPath("$.state").value("SUBMITTED"));
         call(get(API + "/exams/to-grade"), tutor, "TUTOR", null).andExpect(jsonPath("$", hasSize(0)));
-        assertEquals(7.75, JsonPath.<Double>read(events(exam, "EXAM_GRADED").getFirst(), "$.payload.score"));
+        assertFalse(events(exam, "EXAM_GRADED").getFirst().contains("score"));
 
-        grade(exam, 1, "5", "").andExpect(jsonPath("$.attempt.score").value(8.5));
+        grade(exam, 1, "5", "").andExpect(status().isOk());
+        result(exam, learner, "LEARNER").andExpect(jsonPath("$.attempt.score").value(8.5));
         assertEquals(1, events(exam, "EXAM_GRADED").size()); // a correction is not announced again
     }
 
@@ -169,6 +172,8 @@ class EssayPostgresTest extends ApiPostgresTest {
         call(get(API + "/plans/" + plan + "/gradebook"), learner, "LEARNER", null).andExpect(jsonPath("$.exams[0].percent").value(nullValue()));
 
         grade(waiting, 1, "3", "").andExpect(status().isOk());
+        call(get(compare), tutor, "TUTOR", null).andExpect(status().isNotFound());
+        handBack(waiting).andExpect(status().isOk());
         jdbc.sql("UPDATE attempts SET submitted_at = submitted_at - interval '1 day' WHERE exam_id = ?::uuid").param(other).update();
         call(get(compare), tutor, "TUTOR", null).andExpect(status().isOk()).andExpect(jsonPath("$.exams[1].percent").value(70.0))
                 .andExpect(jsonPath("$.exams[0].percent").value(0.0));
@@ -187,7 +192,8 @@ class EssayPostgresTest extends ApiPostgresTest {
                 .andExpect(jsonPath("$.items[0].text").value("Viết dở")).andExpect(jsonPath("$.items[0].points").value(nullValue()))
                 .andExpect(jsonPath("$.items[1].text").value(nullValue())).andExpect(jsonPath("$.items[1].points").value(0.0));
         grade(exam, 2, "1", "").andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_POINTS"));
-        grade(exam, 1, "2.5", "").andExpect(jsonPath("$.attempt.score").value(2.5)).andExpect(jsonPath("$.percent").value(25.0));
+        grade(exam, 1, "2.5", "").andExpect(status().isOk());
+        handBack(exam).andExpect(jsonPath("$.attempt.score").value(2.5)).andExpect(jsonPath("$.percent").value(25.0));
     }
 
     @Test
@@ -210,11 +216,15 @@ class EssayPostgresTest extends ApiPostgresTest {
                 "{\"answers\":[{\"position\":1,\"text\":\"Một\",\"version\":0},{\"position\":2,\"text\":\"Hai\",\"version\":0}]}").andExpect(status().isOk());
         grade(exam, 1, "3", "Tốt").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("NOT_SUBMITTED"));
         submit(exam, 0);
-        grade(exam, 1, "3", "Tốt").andExpect(jsonPath("$.items[0].points").value(3.0)).andExpect(jsonPath("$.attempt.score").value(nullValue()));
+        grade(exam, 1, "3", "Tốt").andExpect(status().isOk()).andExpect(jsonPath("$.version").value(1));
+        result(exam, tutor, "TUTOR").andExpect(jsonPath("$.items[0].points").value(3.0)).andExpect(jsonPath("$.attempt.score").value(nullValue()));
+        handBack(exam).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("NOT_GRADED")).andExpect(jsonPath("$.details.positions[0]").value(2));
         result(exam, learner, "LEARNER").andExpect(jsonPath("$.items[0].points").value(nullValue())).andExpect(jsonPath("$.items[0].comment").value(nullValue()))
                 .andExpect(jsonPath("$.byTopic[0].points").value(nullValue()));
         assertEquals(0, events(exam, "EXAM_GRADED").size());
-        grade(exam, 2, "6", "").andExpect(jsonPath("$.attempt.score").value(9.0));
+        grade(exam, 2, "6", "").andExpect(status().isOk());
+        result(exam, learner, "LEARNER").andExpect(jsonPath("$.items[0].comment").value(nullValue())).andExpect(jsonPath("$.attempt.score").value(nullValue()));
+        handBack(exam).andExpect(jsonPath("$.attempt.score").value(9.0));
         result(exam, learner, "LEARNER").andExpect(jsonPath("$.items[0].comment").value("Tốt"));
     }
 
@@ -223,14 +233,16 @@ class EssayPostgresTest extends ApiPostgresTest {
         String exam = exam();
         write(exam, "Bài viết riêng", 0);
         submit(exam, 1);
-        String path = API + "/exams/" + exam + "/questions/1/grade", points = "{\"points\":1}";
+        String attempt = jdbc.sql("SELECT id::text FROM attempts WHERE exam_id = ?::uuid").param(exam).query(String.class).single();
+        String path = API + "/exams/" + exam + "/attempts/" + attempt + "/questions/1/grade", points = "{\"points\":1,\"version\":0}";
+        call(put(API + "/exams/" + exam + "/questions/1/grade"), tutor, "TUTOR", points).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("RELOAD_NEEDED"));
         call(put(path), UUID.randomUUID(), "TUTOR", points).andExpect(status().isNotFound());
         for (String role : List.of("LEARNER", "SUPPORT", "ADMIN")) call(put(path), learner, role, points).andExpect(status().isForbidden());
         result(exam, UUID.randomUUID(), "SUPPORT").andExpect(status().isForbidden());
         call(get(API + "/exams/to-grade"), UUID.randomUUID(), "SUPPORT", null).andExpect(status().isForbidden());
         call(get(API + "/exams/to-grade"), UUID.randomUUID(), "TUTOR", null).andExpect(jsonPath("$", hasSize(0)));
         for (String wrong : List.of("-1", "6.01", "1.234", "null")) grade(exam, 1, wrong, "").andExpect(status().isBadRequest());
-        grade(exam, 2, "0", "").andExpect(status().isNotFound()); // a multiple-choice question
+        grade(exam, 10, "0", "").andExpect(status().isNotFound());
         grade(exam, 1, "6", "").andExpect(status().isOk());
     }
 
@@ -251,17 +263,17 @@ class EssayPostgresTest extends ApiPostgresTest {
     }
 
     @Test
-    void onlyLiteratureHasEssaysAndAiLeavesThemAlone() throws Exception {
+    void everySubjectHasEssaysAndAiLeavesThemAlone() throws Exception {
         plan(plan, learner, tutor, "ESS1", "CONFIRMED", null);
         topic = topic("ESS1", "Đại số");
         draft = read(call(post(API + "/drafts"), tutor, "TUTOR", "{\"planId\":\"" + plan + "\"}"), "$.draft.id");
-        add("\"type\":\"ESSAY\",\"maxPoints\":5,\"content\":\"Viết\"").andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("ESSAY_NOT_ALLOWED"));
+        add("\"type\":\"ESSAY\",\"maxPoints\":5,\"content\":\"Viết\"").andExpect(status().isCreated());
 
         plan(plan, learner, tutor, "VAN", "CONFIRMED", null);
         draft();
         essay(6);
         String id = read(call(get(API + "/drafts/" + draft), tutor, "TUTOR", null), "$.questions[0].id");
-        assign().andExpect(status().isBadRequest()).andExpect(jsonPath("$.details[0].code").value("ESSAY_POINTS"));
+        assign().andExpect(status().isBadRequest()).andExpect(jsonPath("$.details[0].code").value("SECTION_POINTS"));
         call(post(API + "/drafts/" + draft + "/questions/" + id + "/suggest-to-bank"), tutor, "TUTOR", null).andExpect(status().isUnprocessableContent());
         call(post(API + "/drafts/" + draft + "/ai-tasks"), tutor, "TUTOR", "{\"clientRequestId\":\"%s\",\"action\":\"EXPLANATION\",\"questionIds\":[\"%s\"]}"
                 .formatted(UUID.randomUUID(), id)).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("ESSAY_NOT_FOR_AI"));

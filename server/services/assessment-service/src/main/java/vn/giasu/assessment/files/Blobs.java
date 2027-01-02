@@ -21,12 +21,15 @@ import vn.giasu.common.web.PrivateFile;
 /** Stored files and where they are used. Only `use` ties a file to something, and only a file of the caller's own. */
 @Component
 public class Blobs {
-    public enum Use { VERSION, TEMPLATE, LESSON, HOMEWORK_QUESTION, HOMEWORK_REFERENCE, HOMEWORK_SOLUTION, DRAFT, SUBMISSION, GRADE_DRAFT, GRADE }
+    public enum Use { VERSION, TEMPLATE, LESSON, HOMEWORK_QUESTION, HOMEWORK_REFERENCE, HOMEWORK_SOLUTION, DRAFT, SUBMISSION, GRADE_DRAFT, GRADE,
+                      EXAM_DRAFT, IMPORT, QUESTION, EXAM, EXAM_SOLUTION, EXAM_ANSWER, EXAM_MARKED, PRACTICE, PRACTICE_SOLUTION }
 
     public record StoredFile(UUID id, String name, String mime, long size) {}
     public record FileRef(@NotNull UUID fileId, @Size(max = 500) String note) {}
     /** purged: the content is gone, the name is all there is. */
     public record UsedFile(UUID id, String name, String mime, long size, String note, boolean purged) {}
+
+    private static final Set<Use> PART_OF_EXAM = Set.of(Use.EXAM_DRAFT, Use.QUESTION, Use.EXAM, Use.EXAM_SOLUTION);
 
     private final JdbcClient jdbc;
     private final Quotas quotas;
@@ -60,9 +63,19 @@ public class Blobs {
         Set<UUID> ids = new HashSet<>();
         for (FileRef f : wanted) if (!ids.add(f.fileId())) throw new ApiException(HttpStatus.BAD_REQUEST, "FILE_TWICE", "Một tệp bị chọn hai lần");
         if (!ids.isEmpty()) {
+            boolean change = kind == Use.IMPORT || PART_OF_EXAM.contains(kind); // the stronger lock at once: two that hold the weaker one would wait for each other
+            if (change) same(ids);
             List<UUID> own = jdbc.sql("SELECT id FROM files WHERE id IN (:ids) AND owner_id = :owner AND purged_at IS NULL ORDER BY id FOR SHARE")
                     .param("ids", ids).param("owner", owner).query(UUID.class).list();
             if (own.size() != ids.size()) throw PrivateFile.notFound();
+        }
+        if (kind == Use.IMPORT) {
+            same(ids);
+            jdbc.sql("UPDATE files SET source_at = coalesce(source_at, app_now()) WHERE id IN (:ids)").param("ids", ids).update();
+        } else if (PART_OF_EXAM.contains(kind)) {
+            Set<UUID> added = new HashSet<>(ids);
+            list(kind, ref).forEach(f -> added.remove(f.id())); // what is there already does not keep the tutor from changing the rest
+            refuseSources(added);
         }
         release(kind, ref);
         for (int i = 0; i < wanted.size(); i++) {
@@ -73,9 +86,26 @@ public class Blobs {
 
     /** The same files at another place, for what was copied on the server from something already checked. */
     public void copy(Use from, UUID fromRef, Use to, UUID toRef) {
+        if (PART_OF_EXAM.contains(to)) refuseSources(Set.copyOf(list(from, fromRef).stream().map(UsedFile::id).toList()));
         jdbc.sql("""
                 INSERT INTO file_uses (kind, ref_id, file_id, position, note)
                 SELECT ?, ?, u.file_id, u.position, u.note FROM file_uses u WHERE u.kind = ? AND u.ref_id = ?""").params(to.name(), toRef, from.name(), fromRef).update();
+    }
+
+    /** A file an exam was read from may hold the answers, so neither it nor another upload of the same file may become part of an exam. */
+    void refuseSources(Set<UUID> ids) {
+        List<String> names = same(ids);
+        if (!names.isEmpty()) throw new ApiException(HttpStatus.CONFLICT, "SOURCE_FILE", "Tệp \"" + names.getFirst() + "\" là đề gốc đã nhập, có thể chứa đáp án nên không đưa vào đề được");
+    }
+
+    /** Locks these files and every other upload of the same content by the same owner, so an import and an exam cannot both take it. Returns the names of the sources among them. */
+    private List<String> same(Set<UUID> ids) {
+        if (ids.isEmpty()) return List.of();
+        record Locked(String name, boolean source) {}
+        return jdbc.sql("""
+                SELECT f.name, f.source_at IS NOT NULL AS source FROM files f
+                WHERE EXISTS (SELECT 1 FROM files x WHERE x.id IN (:ids) AND x.owner_id = f.owner_id AND x.sha256 = f.sha256) ORDER BY f.id FOR UPDATE OF f""")
+                .param("ids", ids).query(Locked.class).list().stream().filter(Locked::source).map(Locked::name).toList();
     }
 
     /** The place counts again after its class had expired. False when a content is gone already. */
