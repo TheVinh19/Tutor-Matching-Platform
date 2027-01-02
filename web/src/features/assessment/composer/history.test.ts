@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { changeOf, completeOrder, EMPTY_HISTORY, moved, push, remap, takeRedo, takeUndo, type Step } from "./history.ts";
+import { changeOf, completeOrder, EMPTY_HISTORY, named, push, remap, takeRedo, takeUndo, type Step } from "./history.ts";
 import { plainBody } from "./body.ts";
 import type { DraftQuestion } from "@/types/api";
 
@@ -43,8 +43,9 @@ test("a question that came back with a new id is followed by the other steps", (
 });
 
 test("an old order still works after questions were added or removed", () => {
-  assert.deepEqual(completeOrder(["c", "a", "b"], ["a", "b", "d", "c"]), ["c", "a", "b", "d"]);
-  assert.deepEqual(completeOrder(["c", "gone", "a"], ["a", "c"]), ["c", "a"]);
+  const places = (ids: string) => [...ids].map((id) => ({ id, sectionId: "P", stimulusId: null }));
+  assert.deepEqual(completeOrder(places("cab"), places("abdc")), places("cabd"));
+  assert.deepEqual(completeOrder(places("cxa"), places("ac")), places("ca"));
 });
 
 const text = { type: "MULTIPLE_CHOICE" as const, maxPoints: null, topicId: "t1", difficulty: 1, content: "Cũ", body: plainBody(["1", "2", "3", "4"], "A"), explanation: "" };
@@ -73,7 +74,15 @@ test("questions that were added are taken away again; without a change there is 
   assert.equal(changeOf([a, b], [a, b]), null);
 });
 
-test("a question moves to the position asked for", () => {
-  assert.deepEqual(moved(["a", "b", "c", "d"], "a", 3), ["b", "c", "a", "d"]);
-  assert.deepEqual(moved(["a", "b", "c", "d"], "d", 1), ["d", "a", "b", "c"]);
+test("the one section of an undivided draft gets an id, and its texts stay with it", () => {
+  const section = { title: "", instructions: "", points: 10, shuffle: true }, text = { id: "T", format: "PLAIN" as const, content: "x" };
+  assert.deepEqual(named({ sections: [{ ...section, id: null }], stimuli: [{ ...text, sectionId: null }] }, () => "P"), { sections: [{ ...section, id: "P" }], stimuli: [{ ...text, sectionId: "P" }] });
+  const layout = { sections: [{ ...section, id: "P" }, { ...section, id: "Q" }], stimuli: [{ ...text, sectionId: "Q" }] };
+  assert.deepEqual(named(layout), layout);
+});
+
+test("places in a layout step follow a question that came back with a new id", () => {
+  const places = [{ id: "a", sectionId: "P", stimulusId: null }], layout = { sections: [], stimuli: [] };
+  const h = remap({ past: [{ at: 0, undo: { type: "layout", layout, places }, redo: { type: "order", places } }], future: [] }, "a", "a2");
+  assert.deepEqual([h.past[0].undo, h.past[0].redo], [{ type: "layout", layout, places: [{ ...places[0], id: "a2" }] }, { type: "order", places: [{ ...places[0], id: "a2" }] }]);
 });

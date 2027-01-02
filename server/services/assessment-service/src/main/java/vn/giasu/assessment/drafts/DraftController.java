@@ -74,7 +74,7 @@ class DraftController {
     enum Status { ACTIVE, ARCHIVED }
     /** What a change can empty. */
     enum Clear { TOPIC, CORRECT, POINTS }
-    enum Action { DELETE, DUPLICATE, LOCK, UNLOCK, SET_DIFFICULTY, SET_TOPIC }
+    enum Action { DELETE, DUPLICATE, LOCK, UNLOCK, SET_DIFFICULTY, SET_TOPIC, SET_POINTS, MARK_READ }
 
     record CreateRequest(UUID planId, @Pattern(regexp = "[A-Z0-9_]{2,32}") String subjectCode, @Pattern(regexp = "[A-Z0-9_]{2,32}") String levelCode,
                          @Size(max = 200) String title, Kind kind, @Min(1) @Max(12) Integer grade, UUID fromDraftId, UUID fromExamId) {}
@@ -328,6 +328,11 @@ class DraftController {
                 topics.require(topic, d.subjectCode(), d.levelCode());
                 chosen.forEach(q -> drafts.save(id, edited(d, q, QuestionRequest.of(topic, null)).byTutor(), version));
             }
+            case SET_POINTS -> { // without a value: an equal share again
+                Double points = r.value() == null || r.value().isBlank() ? null : points(r.value());
+                chosen.forEach(q -> drafts.save(id, q.worth(points).byTutor(), version));
+            }
+            case MARK_READ -> chosen.forEach(q -> drafts.save(id, q.read(true), version));
         }
         return view(id, d.tutorId());
     }
@@ -541,6 +546,12 @@ class DraftController {
     }
 
     private DraftView view(UUID id, UUID tutor) { return new DraftView(drafts.get(id, tutor), drafts.questions(id)); }
+
+    private static double points(String value) {
+        double points = value.matches("\\d{1,3}(\\.\\d{1,2})?") ? Double.parseDouble(value) : 0;
+        if (points <= 0 || points > 100) throw invalidValue("Điểm phải lớn hơn 0 và không quá 100, tối đa 2 chữ số thập phân");
+        return points;
+    }
 
     private static ApiException invalidValue(String message) { return new ApiException(HttpStatus.BAD_REQUEST, "INVALID_VALUE", message); }
 

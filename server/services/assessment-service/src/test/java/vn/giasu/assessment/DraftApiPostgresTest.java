@@ -138,6 +138,12 @@ class DraftApiPostgresTest extends ApiPostgresTest {
                 .andExpect(jsonPath("$.details.revision").value(revision(id)));
         bulk(id, revision(id), "SET_TOPIC", algebra, q.subList(1, 2)).andExpect(jsonPath("$.questions[1].topic").value("Đại số"))
                 .andExpect(jsonPath("$.questions[0].topic").isEmpty());
+        bulk(id, revision(id), "SET_POINTS", "1.25", q.subList(0, 2)).andExpect(jsonPath("$.questions[*].maxPoints", contains(1.25, 1.25, null, null)));
+        bulk(id, revision(id), "SET_POINTS", null, q.subList(0, 2)).andExpect(jsonPath("$.questions[0].maxPoints").isEmpty());
+        for (String wrong : List.of("0", "1.255", "101", "x")) bulk(id, revision(id), "SET_POINTS", wrong, q.subList(0, 1)).andExpect(status().isBadRequest());
+        jdbc.sql("UPDATE draft_questions SET reviewed = false WHERE draft_id = ?::uuid").param(id).update();
+        bulk(id, revision(id), "MARK_READ", null, q.subList(1, 3)).andExpect(jsonPath("$.questions[*].reviewed", contains(false, true, true, false)));
+        before.set(3, read(view(id), "$.questions[3].version"));
         // Locking protects from AI only. It is not a change of the text, so the version stays.
         bulk(id, revision(id), "LOCK", null, q.subList(3, 4)).andExpect(jsonPath("$.questions[3].locked").value(true))
                 .andExpect(jsonPath("$.questions[3].version").value(before.get(3)));

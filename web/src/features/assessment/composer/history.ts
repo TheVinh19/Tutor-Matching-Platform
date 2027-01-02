@@ -1,4 +1,5 @@
-import type { DraftQuestion } from "@/types/api";
+import type { DraftQuestion, ExamLayout } from "@/types/api";
+import type { Place } from "../questions/groups";
 import type { QuestionFields } from "./edits";
 
 /** One thing the composer can do, as data, so it can be done again or taken back. Questions are named by id. */
@@ -6,7 +7,8 @@ export type Op =
   | { type: "edit"; changes: { id: string; fields: QuestionFields }[] }
   | { type: "add"; questions: { question: DraftQuestion; position: number }[] }
   | { type: "delete"; ids: string[] }
-  | { type: "order"; ids: string[] };
+  | { type: "order"; places: Place[] }
+  | { type: "layout"; layout: ExamLayout; places: Place[] };
 /** key: the field being typed in; steps with the same key and no pause between them count as one. */
 export type Step = { undo: Op; redo: Op; key?: string; at: number };
 export type History = { past: Step[]; future: Step[] };
@@ -56,7 +58,8 @@ export function remap(h: History, from: string, to: string): History {
     switch (o.type) {
       case "edit": return { ...o, changes: o.changes.map((c) => ({ ...c, id: id(c.id) })) };
       case "add": return { ...o, questions: o.questions.map((a) => ({ ...a, question: { ...a.question, id: id(a.question.id) } })) };
-      default: return { ...o, ids: o.ids.map(id) };
+      case "delete": return { ...o, ids: o.ids.map(id) };
+      default: return { ...o, places: o.places.map((p) => ({ ...p, id: id(p.id) })) };
     }
   };
   const step = (s: Step): Step => ({ ...s, undo: op(s.undo), redo: op(s.redo) });
@@ -64,12 +67,12 @@ export function remap(h: History, from: string, to: string): History {
 }
 
 /** The order asked for, without questions that are gone and with new ones at the end, because the server wants every question. */
-export function completeOrder(wanted: string[], current: string[]): string[] {
-  return [...wanted.filter((id) => current.includes(id)), ...current.filter((id) => !wanted.includes(id))];
+export function completeOrder(wanted: Place[], current: Place[]): Place[] {
+  return [...wanted.filter((p) => current.some((c) => c.id === p.id)), ...current.filter((c) => !wanted.some((p) => p.id === c.id))];
 }
 
-/** position counts from 1. */
-export function moved(ids: string[], id: string, position: number): string[] {
-  const rest = ids.filter((x) => x !== id);
-  return [...rest.slice(0, position - 1), id, ...rest.slice(position - 1)];
+/** The layout with an id for the section of a draft nobody divided yet, because the server wants one from everybody who changes it. */
+export function named({ sections, stimuli }: ExamLayout, newId: () => string = () => crypto.randomUUID()): ExamLayout {
+  const only = sections.some((s) => s.id === null) ? newId() : null;
+  return { sections: sections.map((s) => ({ ...s, id: s.id ?? only })), stimuli: stimuli.map((s) => ({ ...s, sectionId: s.sectionId ?? only })) };
 }

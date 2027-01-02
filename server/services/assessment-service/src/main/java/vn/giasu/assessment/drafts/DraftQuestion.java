@@ -40,6 +40,11 @@ public record DraftQuestion(UUID id, int position, QuestionType type, Double max
                 origin, lastChangedBy, sourceQuestionId, aiTaskId, editedByTutor, sectionId, stimulusId, pinned);
     }
 
+    DraftQuestion worth(Double points) {
+        return new DraftQuestion(id, position, type, points, topicId, topic, difficulty, content, body, explanation, version, locked, reviewed,
+                origin, lastChangedBy, sourceQuestionId, aiTaskId, editedByTutor, sectionId, stimulusId, pinned);
+    }
+
     DraftQuestion byTutor() {
         return new DraftQuestion(id, position, type, maxPoints, topicId, topic, difficulty, content, body, explanation, version, locked, reviewed,
                 origin, "TUTOR", sourceQuestionId, aiTaskId, true, sectionId, stimulusId, pinned);

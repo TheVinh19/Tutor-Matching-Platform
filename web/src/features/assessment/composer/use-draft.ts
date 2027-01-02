@@ -5,8 +5,9 @@ import { keep, kept } from "@/lib/keep";
 import { assigning, type AssignOptions } from "./assigning";
 import { blankBody } from "./body";
 import { change, patchOf, rebase, reopen, saved, sending, withEdit, without, type Edits, type QuestionFields } from "./edits";
-import { changeOf, completeOrder, EMPTY_HISTORY, fieldsOf, moved, push, remap, takeRedo, takeUndo, type History, type Op, type Step } from "./history";
-import type { AiDecision, Draft, DraftQuestion, DraftView, QuestionType } from "@/types/api";
+import { changeOf, completeOrder, EMPTY_HISTORY, fieldsOf, named, push, remap, takeRedo, takeUndo, type History, type Op, type Step } from "./history";
+import { placeOf, tidy, type Place } from "../questions/groups";
+import type { AiDecision, Draft, DraftQuestion, DraftView, ExamLayout, QuestionType } from "@/types/api";
 
 type State = {
   view: DraftView | null;
@@ -16,7 +17,8 @@ type State = {
   history: History;
 };
 export type Saving = { kind: "saved"; at: number | null } | { kind: "saving" } | { kind: "offline" } | { kind: "refused"; message: string };
-type BulkAction = "DELETE" | "DUPLICATE" | "LOCK" | "UNLOCK" | "SET_DIFFICULTY" | "SET_TOPIC";
+type BulkAction = "DELETE" | "DUPLICATE" | "LOCK" | "UNLOCK" | "SET_DIFFICULTY" | "SET_TOPIC" | "SET_POINTS" | "MARK_READ";
+const SET = { difficulty: "SET_DIFFICULTY", topicId: "SET_TOPIC", maxPoints: "SET_POINTS", reviewed: "MARK_READ" } as const;
 
 const SAVE_AFTER_MS = 800;
 const RETRY_AFTER_MS = 5000;
@@ -195,7 +197,8 @@ export function useDraft(id: string, accountId: string) {
     return view.questions.filter((q) => !before.some((old) => old.id === q.id)).map((q) => q.id);
   }, [act, remember]);
 
-  const addBlank = useCallback((type: QuestionType) => adding(() => api(`${base}/questions`, { method: "POST", body: { question: { type, body: blankBody(type) } } })), [adding, base]);
+  /** at: the section and the shared text it goes to; else the end of the draft. */
+  const addBlank = useCallback((type: QuestionType, at?: Omit<Place, "id">) => adding(() => api(`${base}/questions`, { method: "POST", body: { question: { type, body: blankBody(type) }, ...at } })), [adding, base]);
   /** Sends the question, as it is saved, to the admins for the bank every tutor uses. */
   const suggest = useCallback((qid: string) => request(() => api(`${base}/questions/${qid}/suggest-to-bank`, { method: "POST" }), true), [base, request]);
   const copyFrom = useCallback((ids: string[]) => adding(() => api(`${base}/questions`, { method: "POST", body: { fromQuestionIds: ids } })), [adding, base]);
@@ -224,23 +227,40 @@ export function useDraft(id: string, accountId: string) {
     remember({ undo: { type: "add", questions: gone }, redo: { type: "delete", ids } });
   }, [bulk, remember]);
 
-  /** position counts from 1. */
-  const move = useCallback(async (qid: string, position: number) => {
-    let before: string[] = [], after: string[] = [];
-    await act((draft) => {
-      before = idsOf(now.current.view!);
-      after = moved(before, qid, position);
-      return api(`${base}/order`, { method: "PUT", body: { revision: draft.revision, questionIds: after } });
+  const order = useCallback((draft: Draft, items: Place[]): Promise<DraftView> => api(`${base}/order`, { method: "PUT", body: { revision: draft.revision, items } }), [base]);
+  /** change: from the places the questions have by then to new ones; null for none. Returns the draft after it, or null if nothing moved. */
+  const move = useCallback(async (change: (layout: ExamLayout, places: Place[]) => Place[] | null) => {
+    let before: Place[] = [], after: Place[] | null = null;
+    const view = await act(async (draft) => {
+      before = now.current.view!.questions.map(placeOf);
+      after = change(draft.layout, before);
+      return after ? order(draft, after) : now.current.view!;
     });
-    remember({ undo: { type: "order", ids: before }, redo: { type: "order", ids: after } });
-  }, [act, base, remember]);
+    if (!after) return null;
+    remember({ undo: { type: "order", places: before }, redo: { type: "order", places: after } });
+    return view;
+  }, [act, order, remember]);
+
+  const putLayout = useCallback((draft: Draft, { sections, stimuli }: ExamLayout): Promise<DraftView> =>
+    api(`${base}/layout`, { method: "PUT", body: { revision: draft.revision, sections, stimuli } }), [base]);
+  /** Changes sections and shared texts. Questions of a section that goes move to the first one. */
+  const layout = useCallback(async (change: (layout: ExamLayout) => ExamLayout) => {
+    let before: ExamLayout, places: Place[] = [], after: ExamLayout;
+    const view = await act((draft) => {
+      before = named(draft.layout);
+      places = now.current.view!.questions.map(placeOf);
+      after = change(before);
+      return putLayout(draft, after);
+    });
+    remember({ undo: { type: "layout", layout: before!, places }, redo: { type: "layout", layout: after!, places: view.questions.map(placeOf) } });
+  }, [act, putLayout, remember]);
 
   const lock = useCallback((ids: string[], on: boolean) => bulk(on ? "LOCK" : "UNLOCK", ids), [bulk]);
 
-  const setAll = useCallback(async (ids: string[], field: "difficulty" | "topicId", value: number | string) => {
+  const setAll = useCallback(async (ids: string[], field: keyof typeof SET, value: number | string | boolean | null) => {
     const { view, edits } = now.current;
     const old = view!.questions.filter((q) => ids.includes(q.id)).map((q) => ({ id: q.id, fields: { [field]: withEdit(q, edits[q.id])[field] } as QuestionFields }));
-    await bulk(field === "difficulty" ? "SET_DIFFICULTY" : "SET_TOPIC", ids, String(value));
+    await bulk(SET[field], ids, value === null || typeof value === "boolean" ? undefined : String(value));
     remember({ undo: { type: "edit", changes: old }, redo: { type: "edit", changes: ids.map((q) => ({ id: q, fields: { [field]: value } as QuestionFields })) } });
   }, [bulk, remember]);
 
@@ -272,9 +292,11 @@ export function useDraft(id: string, accountId: string) {
         return;
       }
       case "order":
-        await act((draft) => api(`${base}/order`, { method: "PUT", body: { revision: draft.revision, questionIds: completeOrder(op.ids, here()) } }));
+      case "layout":
+        if (op.type === "layout") await act((draft) => putLayout(draft, op.layout));
+        await act((draft) => order(draft, tidy(draft.layout, completeOrder(op.places, now.current.view!.questions.map(placeOf)))));
     }
-  }, [act, base, bulk, lock, soon, update]);
+  }, [act, base, bulk, lock, order, putLayout, soon, update]);
 
   const step = useCallback(async (taken: [Step, History] | null, side: "undo" | "redo") => {
     if (!taken) return;
@@ -321,8 +343,8 @@ export function useDraft(id: string, accountId: string) {
     edits, conflicts, saving, loadError, busy,
     unsaved: Object.keys(edits).length > 0,
     canUndo: history.past.length > 0 && !busy, canRedo: history.future.length > 0 && !busy,
-    reload, request, edit, addBlank, suggest, copyFrom, pick, decide, duplicate, remove, move, lock, setAll, undo, redo, resolve, settings, saveVersion, restore, assign,
-  }), [view, edits, conflicts, saving, loadError, busy, history, reload, request, edit, addBlank, suggest, copyFrom, pick, decide, duplicate, remove, move, lock, setAll,
+    reload, request, edit, addBlank, suggest, copyFrom, pick, decide, duplicate, remove, move, layout, lock, setAll, undo, redo, resolve, settings, saveVersion, restore, assign,
+  }), [view, edits, conflicts, saving, loadError, busy, history, reload, request, edit, addBlank, suggest, copyFrom, pick, decide, duplicate, remove, move, layout, lock, setAll,
     undo, redo, resolve, settings, saveVersion, restore, assign]);
 }
 export type DraftStore = ReturnType<typeof useDraft>;

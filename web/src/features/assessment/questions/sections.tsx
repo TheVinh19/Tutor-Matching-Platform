@@ -12,7 +12,7 @@ import type { ExamLayout, ExamPart, Stimulus } from "@/types/api";
 export function Sections<T extends { position: number; sectionId: string | null; stimulusId: string | null }>({ layout, items, render }: { layout: ExamLayout; items: T[]; render: (item: T) => React.ReactNode }) {
   const named = divided(layout);
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
+    <div className="@container grid grid-cols-[minmax(0,1fr)] gap-6">
       {grouped(layout, items).map(({ section, items: here, groups }, i) => here.length > 0 && (
         <section key={section.id ?? i} aria-label={named ? sectionName(section, i) : undefined} className="grid grid-cols-[minmax(0,1fr)] gap-3">
           {named && (
@@ -25,7 +25,7 @@ export function Sections<T extends { position: number; sectionId: string | null;
             const list = <ol className="grid grid-cols-[minmax(0,1fr)] content-start gap-3">{some.map(render)}</ol>;
             if (!stimulus) return <div key={some[0].position}>{list}</div>;
             return (
-              <div key={some[0].position} className="grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-2">
+              <div key={some[0].position} className="grid grid-cols-[minmax(0,1fr)] gap-3 @3xl:grid-cols-2">
                 <SharedText stimulus={stimulus} from={some[0].position} to={some.at(-1)!.position} />
                 {list}
               </div>
@@ -41,12 +41,12 @@ export function Sections<T extends { position: number; sectionId: string | null;
 function SharedText({ stimulus, from, to }: { stimulus: Stimulus; from: number; to: number }) {
   const [open, setOpen] = useState(false);
   return (
-    <div className="self-start rounded-lg border bg-white p-3 text-sm lg:sticky lg:top-44 lg:max-h-[calc(100dvh-12rem)] lg:overflow-y-auto">
+    <div className="self-start rounded-lg border bg-white p-3 text-sm @3xl:sticky @3xl:top-44 @3xl:max-h-[calc(100dvh-12rem)] @3xl:overflow-y-auto">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-medium">Ngữ liệu cho câu {from === to ? from : `${from}–${to}`}</span>
-        <Button size="sm" variant="outline" className="lg:hidden" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Thu gọn" : "Đọc ngữ liệu"}</Button>
+        <Button size="sm" variant="outline" className="@3xl:hidden" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Thu gọn" : "Đọc ngữ liệu"}</Button>
       </div>
-      <RichText text={stimulus.content} format={stimulus.format} className={cn("mt-2 leading-relaxed", !open && "max-lg:hidden")} />
+      <RichText text={stimulus.content} format={stimulus.format} className={cn("mt-2 leading-relaxed", !open && "@max-3xl:hidden")} />
     </div>
   );
 }

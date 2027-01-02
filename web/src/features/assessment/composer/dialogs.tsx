@@ -11,8 +11,8 @@ import { ANSWER_POLICY, EXAM_KIND, GRADES, PLAN_STATUS, STARTED_PLAN, VERSION_RE
 import { useLoad } from "@/hooks/use-load";
 import { fmtDate, fmtDateTime } from "@/lib/api";
 import { appNow, fromInputTime, toInputTime } from "@/lib/app-time";
-import { PartsTable, Sections } from "@/features/assessment/questions/sections";
-import { QuestionText } from "./question-text";
+import { PartsTable } from "@/features/assessment/questions/sections";
+import { whereOf, type Where } from "./where";
 import type { DraftStore } from "./use-draft";
 import { learnerTag } from "@/features/booking/courses";
 import type { AnswerPolicy, Draft, DraftIssue, DraftQuestion, DraftVersion, ExamKind, PlanCard, ExamPart } from "@/types/api";
@@ -123,29 +123,15 @@ function Versions({ draft, onClose, onSave, onRestore }: { draft: Draft; onClose
   );
 }
 
-export function PreviewDialog({ open, onClose, draft, questions }: DialogProps & { questions: DraftQuestion[] }) {
-  return (
-    <Modal title={draft.title} open={open} onClose={onClose} wide>
-      <div className="grid gap-4 text-sm">
-        <p className="text-muted-foreground">Học sinh thấy đề như dưới đây, không có đáp án và lời giải. {questions.length} câu · {draft.durationMinutes} phút.</p>
-        {draft.instructions && <p className="rounded-lg bg-muted px-3 py-2 whitespace-pre-line">{draft.instructions}</p>}
-        <Sections layout={draft.layout} items={questions} render={(q) => (
-          <li key={q.id} className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-lg border p-3"><span className="font-medium">Câu {q.position}</span><QuestionText q={q} /></li>
-        )} />
-      </div>
-    </Modal>
-  );
-}
-
 export function AssignDialog({ open, onClose, draft, focusAfter, ...rest }: DialogProps & {
-  issues: DraftIssue[]; parts: ExamPart[]; shuffle: boolean; onShuffle: (on: boolean) => void; onAssign: DraftStore["assign"]; onShow: (questionId: string) => void;
+  issues: DraftIssue[]; questions: DraftQuestion[]; parts: ExamPart[]; shuffle: boolean; onShuffle: (on: boolean) => void; onAssign: DraftStore["assign"]; onShow: (where: Where) => void;
   focusAfter: () => HTMLElement | null;
 }) {
   return <Modal title="Giao bài" open={open} onClose={onClose} focusAfter={focusAfter}><AssignForm draft={draft} onClose={onClose} {...rest} /></Modal>;
 }
-function AssignForm({ draft, onClose, issues, parts, shuffle, onShuffle, onAssign, onShow }: {
-  draft: Draft; onClose: () => void; issues: DraftIssue[]; parts: ExamPart[]; shuffle: boolean; onShuffle: (on: boolean) => void; onAssign: DraftStore["assign"];
-  onShow: (questionId: string) => void;
+function AssignForm({ draft, onClose, issues, questions, parts, shuffle, onShuffle, onAssign, onShow }: {
+  draft: Draft; onClose: () => void; issues: DraftIssue[]; questions: DraftQuestion[]; parts: ExamPart[]; shuffle: boolean; onShuffle: (on: boolean) => void; onAssign: DraftStore["assign"];
+  onShow: (where: Where) => void;
 }) {
   const { periods, error } = usePeriods(draft);
   const open = periods?.filter((p) => p.status === "CONFIRMED" || draft.kind === "FINAL");
@@ -244,14 +230,14 @@ function AssignForm({ draft, onClose, issues, parts, shuffle, onShuffle, onAssig
         <div className="grid gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
           <p className="font-medium text-destructive">Còn {errors.length} lỗi cần sửa trước khi giao</p>
           <ul className="grid max-h-60 gap-1 overflow-y-auto">
-            {errors.map((i, n) => (
+            {errors.map((i, n) => { const where = whereOf(i, questions); return (
               <li key={n} className="flex items-start gap-1.5">
                 <TriangleAlert className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden />
-                {i.questionId
-                  ? <button type="button" className="text-left text-primary underline-offset-4 hover:underline" onClick={() => onShow(i.questionId!)}>Câu {i.position}: {i.message}</button>
+                {where
+                  ? <button type="button" className="text-left text-primary underline-offset-4 hover:underline" onClick={() => onShow(where)}>{i.position && `Câu ${i.position}: `}{i.message}</button>
                   : <span>{i.message}</span>}
               </li>
-            ))}
+            ); })}
           </ul>
         </div>
       )}
