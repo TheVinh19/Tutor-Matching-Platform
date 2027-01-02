@@ -110,8 +110,10 @@ class ExamController {
     private final Grading grading;
     private final ScoreReviews reviews;
     private final AttemptEvents events;
+    private final ExamExport export;
 
-    ExamController(JdbcClient jdbc, Exams exams, Attempts attempts, Releases releases, AnswerFiles answerFiles, BookingClient booking, Outbox outbox, Grading grading, ScoreReviews reviews, AttemptEvents events) {
+    ExamController(JdbcClient jdbc, Exams exams, Attempts attempts, Releases releases, AnswerFiles answerFiles, BookingClient booking, Outbox outbox, Grading grading, ScoreReviews reviews, AttemptEvents events, ExamExport export) {
+        this.export = export;
         this.events = events;
         this.grading = grading;
         this.reviews = reviews;
@@ -211,6 +213,11 @@ class ExamController {
     }
 
     /** Attempts at exams of the caller with essays still to grade. */
+    /** The exam for a file or for paper, in the order of a code if one is named. */
+    @GetMapping("/api/v1/assessments/exams/{id}/export")
+    @PreAuthorize("hasRole('TUTOR')")
+    ExamExport.Export export(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @RequestParam ExamExport.Kind kind, @RequestParam(required = false) String code) { return export.of(id, caller(jwt), kind, code); }
+
     @GetMapping("/api/v1/assessments/exams/to-grade")
     @PreAuthorize("hasRole('TUTOR')")
     List<ExamView> toGrade(@AuthenticationPrincipal Jwt jwt) { return exams.toGrade(caller(jwt)); }

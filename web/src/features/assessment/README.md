@@ -1,8 +1,9 @@
 # assessment
 
-- `tutor-exams.tsx`: trang `/tutor/exams` (bài đã giao, "Chờ chấm", đề nháp, câu hỏi riêng). `tutor-exam.tsx`: một bài đã giao; dời hạn, thu hồi, mở đáp án, nhận xét, chấm bài viết bằng `essay-grade.tsx`.
+- `tutor-exams.tsx`: trang `/tutor/exams` (bài đã giao, "Chờ chấm", đề nháp, câu hỏi riêng). `tutor-exam.tsx`: một bài đã giao; dời hạn, thu hồi, mở đáp án, nhận xét, chấm bài viết bằng `grade-exam.tsx`.
 - `composer/`: trình soạn đề `/tutor/exams/drafts/[id]`. `use-draft.ts` giữ đề, tự lưu và hoàn tác (`history.ts`, `edits.ts`); `edit-panel.tsx`, `assistant.tsx`, `scope.ts`, `wishes.ts` là phần nhờ AI; `compare.tsx`, `diff.ts` so bản trước và bản đề xuất; `assigning.ts` giao bài. `sections.tsx` là phần thi và ngữ liệu, `use-drag.ts` kéo thả, `convert.ts` đổi dạng câu, `problems.tsx` và `where.ts` đưa tới chỗ có lỗi, `preview.tsx` xem như học sinh.
 - `library/`: kho đề và câu hỏi riêng. `shelf.tsx` là danh sách chung với thư mục của Kho học liệu; `question-editor.tsx` soạn một câu bằng phần soạn của `composer/question-card.tsx`; `duplicates.tsx` lưu câu từ đề và xử lý câu trùng.
+- `export/`: xuất đề. `docx.ts` dựng tệp Word theo đúng cách bộ nhập đề đọc được (sửa chữ ở `outline.ts` thì chạy lại `export.spec.ts`), `mathml-to-omml.ts` đổi công thức, `print-view.tsx` là trang in `/print/[from]/[id]`.
 - `questions/`: hiển thị và trả lời mọi dạng câu, dùng chung cho làm bài, kết quả, tự luyện và xem trước. `groups.ts` chia câu theo phần và ngữ liệu, tính chỗ mới khi chuyển câu.
 - `take-exam.tsx`: làm bài. `use-attempt.ts` và `attempt-sync.ts` lưu từng câu, gửi lại khi mất mạng, xử lý hai máy cùng sửa; `answers.ts` chứa quy tắc không phụ thuộc React.
 - `watch.ts`, `use-watch.ts`: đo thời gian mỗi câu và, khi gia sư bật, ghi lúc rời trang, thoát toàn màn hình, mất mạng. Chỉ kể lại, không kết luận.

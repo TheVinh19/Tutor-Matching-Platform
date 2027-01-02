@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
+import { Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -14,6 +15,7 @@ import { appNow, fromInputTime, toInputTime } from "@/lib/app-time";
 import { examFacts, ExamStateBadge } from "@/features/assessment/learner-exams";
 import { ResultView } from "@/features/assessment/result-view";
 import { HANDED_IN } from "@/features/assessment/take-exam";
+import { ExportDialog } from "./export/export-dialog";
 import { AttemptHistory, attemptTerms, useAttemptChoice } from "./attempt-history";
 import type { AttemptEvent, AttemptList, Exam, ExamResult, ExamView } from "@/types/api";
 
@@ -28,11 +30,16 @@ export function TutorExam({ id }: { id: string }) {
   const shownId = view?.state !== "IN_PROGRESS" || at.chosen !== null && at.id !== view.attempt?.id ? at.id : list.data?.attempts.findLast((a) => a.submittedAt)?.id ?? null;
   const result = useLoad<ExamResult>(view && shownId && (HANDED_IN.includes(view.state) || several) ? `${base}/attempts/${shownId}/result` : null);
   const shown = result.data;
+  const [exporting, setExporting] = useState(false);
   const failed = error ?? list.error ?? result.error;
   const changed = async () => { await Promise.all([reload(), list.reload(), result.reload()]); };
   return (
     <>
-      <Link href="/tutor/exams" className="max-md:tap mb-4 inline-block text-sm text-primary hover:underline">← Khảo thí</Link>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <Link href="/tutor/exams" className="max-md:tap inline-block text-sm text-primary hover:underline">← Khảo thí</Link>
+        {view && <Button variant="outline" onClick={() => setExporting(true)}><Download aria-hidden /> Xuất đề</Button>}
+      </div>
+      <ExportDialog of={`exams/${id}`} open={exporting} onClose={() => setExporting(false)} />
       {failed ? <ErrorBox error={failed} onRetry={() => void (error ? reload() : list.error ? list.reload() : result.reload())} />
         : !view || (HANDED_IN.includes(view.state) && !shown) || (several && !list.data) ? <Loading className="h-64" />
           : (

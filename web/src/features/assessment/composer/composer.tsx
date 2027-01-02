@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Check, CircleAlert, Copy, Eye, FileText, FolderPlus, History, Library, ListChecks, Lock, LockOpen, Plus, Redo2, Repeat2, Send, Settings2, Sparkles, Trash2, Undo2 } from "lucide-react";
+import { Check, CircleAlert, Copy, Download, Eye, FileText, FolderPlus, History, Library, ListChecks, Lock, LockOpen, Plus, Redo2, Repeat2, Send, Settings2, Sparkles, Trash2, Undo2 } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Empty, ErrorBox, NativeSelect, Skeleton, useAction } from "@/components/common";
@@ -26,6 +26,7 @@ import { BankPicker, FillPicker, ReusePicker } from "./pickers";
 import { KeepDialog } from "../library/duplicates";
 import { PaperCheck, PaperSetup, PaperStart } from "../importing/paper-setup";
 import { QuestionCard } from "./question-card";
+import { ExportDialog } from "../export/export-dialog";
 import { useDraft, type DraftStore } from "./use-draft";
 import type { Draft, DraftIssue, DraftQuestion, ExamLayout, ExamPart, QuestionType } from "@/types/api";
 
@@ -46,7 +47,7 @@ export function Composer({ id, accountId }: { id: string; accountId: string }) {
   );
 }
 
-type Panel = "settings" | "versions" | "preview" | "assign" | "bank" | "reuse" | "fill" | "keep" | "assistant";
+type Panel = "settings" | "versions" | "preview" | "assign" | "bank" | "reuse" | "fill" | "keep" | "assistant" | "export";
 
 function Workbench({ store, draft, questions }: { store: DraftStore; draft: Draft; questions: DraftQuestion[] }) {
   const { subject, level } = useCatalog();
@@ -164,6 +165,7 @@ function Workbench({ store, draft, questions }: { store: DraftStore; draft: Draf
           )}
           {source && <Link href={`/tutor/exams/imports/${source}`} className={buttonVariants({ variant: "outline" })}><FileText aria-hidden /> So với tệp gốc</Link>}
           {!draft.paper && <Button variant="outline" onClick={() => setPanel("preview")}><Eye aria-hidden /> Xem trước</Button>}
+          <Button variant="outline" onClick={() => setPanel("export")}><Download aria-hidden /> Xuất đề</Button>
           {!readOnly && <Button onClick={() => setPanel("assign")}><Send aria-hidden /> Giao bài</Button>}
         </div>
       </header>
@@ -275,6 +277,7 @@ function Workbench({ store, draft, questions }: { store: DraftStore; draft: Draf
       <VersionsDialog open={panel === "versions"} onClose={close} draft={draft} onSave={store.saveVersion} onRestore={store.restore} />
       {draft.paper ? <PaperCheck open={panel === "preview"} onClose={close} draft={draft} onConfirm={store.paper.check} />
         : <PreviewDialog open={panel === "preview"} onClose={close} draft={draft} questions={questions} />}
+      <ExportDialog of={`drafts/${draft.id}`} revision={draft.revision} open={panel === "export"} onClose={close} />
       <AssignDialog open={panel === "assign"} onClose={close} draft={draft} issues={issues} questions={questions} parts={check?.parts ?? []} checking={checking} unchecked={unchecked} onCheck={checkAgain} shuffle={shuffle} onShuffle={setShuffle} onAssign={store.assign} onRestore={store.restore} onShow={show} focusAfter={shown} />
       <BankPicker open={panel === "bank"} onClose={close} draft={draft} questions={questions} topics={topics} onAdd={store.copyFrom} onPick={store.pick} />
       <ReusePicker open={panel === "reuse"} onClose={close} draft={draft} onAdd={store.copyFrom} />

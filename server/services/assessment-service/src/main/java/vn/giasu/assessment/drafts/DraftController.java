@@ -49,6 +49,7 @@ import vn.giasu.assessment.BookingClient.PlanSummary;
 import vn.giasu.assessment.drafts.DraftRules.Issue;
 import vn.giasu.assessment.drafts.Drafts.Draft;
 import vn.giasu.assessment.drafts.Drafts.Version;
+import vn.giasu.assessment.exams.ExamExport;
 import vn.giasu.assessment.exams.Exams;
 import vn.giasu.assessment.exams.Layout;
 import vn.giasu.assessment.exams.Layout.Place;
@@ -556,6 +557,14 @@ class DraftController {
         List<DraftQuestion> questions = drafts.questions(id);
         List<Issue> issues = drafts.check(d, questions, shuffle);
         return new Validation(DraftRules.ready(issues), issues, Parts.of(d.layout(), questions.stream().map(q -> new Parts.Question(q.id(), q.sectionId(), q.maxPoints(), q.type(), q.body())).toList()));
+    }
+
+    /** As it stands now, finished or not. */
+    @GetMapping("/{id}/export")
+    ExamExport.Export export(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @RequestParam ExamExport.Kind kind) {
+        Draft d = drafts.get(id, caller(jwt));
+        return ExamExport.of(d.title(), d.durationMinutes(), d.instructions(), d.layout(), d.paper(), drafts.questions(id).stream()
+                .map(q -> new ExamExport.Question(q.id(), q.sectionId(), q.stimulusId(), q.type(), q.maxPoints(), q.content(), q.body(), q.explanation())).toList(), kind);
     }
 
     @GetMapping("/{id}/versions")

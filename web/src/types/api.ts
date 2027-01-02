@@ -351,6 +351,12 @@ export type AttemptItem = {
   numeric: boolean; content: string; options: string[]; chosen: string | null; text: string | null; version: number; answerId: string | null;
   files: UsedFile[]; filesVersion: number; paper: PaperPlace | null;
 };
+/** An exam or a draft for a file or for paper. key is missing in the copy for learners. code: one of codes, the orders the exam has; none for the order the tutor wrote. */
+export type ExportItem = {
+  position: number; sectionId: string | null; stimulusId: string | null; type: QuestionType; format: TextFormat; maxPoints: number; content: string; options: string[];
+  numeric: boolean; paper?: PaperPlace; key?: { correct: string | null; accepted: AcceptedAnswer[]; rubric: QuestionBody["rubric"]; explanation: string };
+};
+export type ExamExport = ExamLayout & { title: string; durationMinutes: number; instructions: string; questions: ExportItem[]; pages: string[]; code?: string; codes: string[] };
 /** now: the server's business time, because the clock of this device may be wrong. pages: the files of an exam taken on its pages, else none. */
 export type AttemptView = { attemptId: string; no: number; variantCode: string | null; examId: string; deadlineAt: string; now: string; pages: string[]; items: AttemptItem[] } & ExamLayout;
 export type Choice = "A" | "B" | "C" | "D";

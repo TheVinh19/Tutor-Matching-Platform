@@ -194,8 +194,10 @@ public class Exams {
     }
 
     /** Where the question stands on these pages. The file is left out: in an exam without pages it would name one the learner does not get. */
-    static Spot spot(Row r, List<UUID> pages) {
-        QuestionBody.Paper at = r.body().paper();
+    static Spot spot(Row r, List<UUID> pages) { return spot(r.body(), pages); }
+
+    static Spot spot(QuestionBody body, List<UUID> pages) {
+        QuestionBody.Paper at = body.paper();
         return pages.isEmpty() || at == null ? null : new Spot(at.page(), at.no(), at.box());
     }
 
