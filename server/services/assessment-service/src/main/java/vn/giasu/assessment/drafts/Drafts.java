@@ -45,7 +45,7 @@ import vn.giasu.common.web.PrivateFile;
 public class Drafts {
     public record Draft(UUID id, UUID tutorId, UUID planId, String title, String kind, String subjectCode, String levelCode, Integer grade,
                         String instructions, int durationMinutes, DraftConfig config, Layout layout, Paper paper, int revision, String status, OffsetDateTime createdAt,
-                        OffsetDateTime updatedAt) {}
+                        OffsetDateTime updatedAt, OffsetDateTime deletedAt) {}
     public record Version(int no, String reason, String note, int questionCount, OffsetDateTime createdAt) {}
     record Snapshot(String title, String kind, Integer grade, String instructions, int durationMinutes, DraftConfig config, Layout layout, Paper paper, List<DraftQuestion> questions) {}
     private record Passage(UUID id, String content, Format format) {}
@@ -60,9 +60,9 @@ public class Drafts {
             + " WHERE (s ->> 'id')::uuid = q.stimulus_id) p ON true";
     /** What a tutor may put into a draft. passage: the text a question shares with others, wherever it is kept. */
     private static final String USABLE = """
-                    SELECT id, type, NULL::numeric AS max_points, topic_id, difficulty, content, body, explanation, true AS reviewed, 'BANK' AS origin, 'TUTOR' AS last_changed_by, id AS source,
+                    SELECT id, type, CASE WHEN type = 'ESSAY' THEN (SELECT sum((c ->> 'points')::numeric) FROM jsonb_array_elements(body -> 'rubric') c) END AS max_points, topic_id, difficulty, content, body, explanation, true AS reviewed, 'BANK' AS origin, 'TUTOR' AS last_changed_by, id AS source,
                         NULL::uuid AS section_id, NULL::uuid AS stimulus_id, false AS pinned, passage, passage_format, '{}'::text[] AS problems
-                    FROM questions WHERE status = 'APPROVED' AND (owner_tutor_id IS NULL OR owner_tutor_id = :tutor)
+                    FROM questions WHERE status = 'APPROVED' AND deleted_at IS NULL AND (owner_tutor_id IS NULL OR owner_tutor_id = :tutor)
                       AND subject_code = :subject AND level_code = :level
                     UNION ALL
                     SELECT q.id, q.type, q.max_points, q.topic_id, q.difficulty, q.content, q.body, q.explanation, q.reviewed, 'REUSED', q.last_changed_by, coalesce(q.source_question_id, q.id),
@@ -89,15 +89,20 @@ public class Drafts {
 
     public Draft get(UUID id, UUID tutor) { return find(id, tutor, ""); }
 
-    /** Locks the draft for a change. An archived draft is read-only. */
+    /** Locks the draft for a change. An archived draft is read-only, and so is one in the bin. */
     public Draft lock(UUID id, UUID tutor) {
-        Draft d = find(id, tutor, " FOR UPDATE");
+        Draft d = live(find(id, tutor, " FOR UPDATE"));
         if (d.status().equals("ARCHIVED")) throw new ApiException(HttpStatus.CONFLICT, "DRAFT_ARCHIVED", "Đề đã lưu trữ. Khôi phục đề rồi mới sửa được");
         return d;
     }
 
     /** For changes that depend on what the tutor sees now: order, several questions at once, restore, assign. */
     public Draft lock(UUID id, UUID tutor, int revision) { return sameRevision(lock(id, tutor), revision); }
+
+    static Draft live(Draft d) {
+        if (d.deletedAt() != null) throw new ApiException(HttpStatus.CONFLICT, "DRAFT_IN_TRASH", "Đề đang ở trong thùng rác. Lấy lại đề rồi mới dùng được");
+        return d;
+    }
 
     static Draft sameRevision(Draft d, int revision) {
         if (d.revision() != revision) {
@@ -106,9 +111,9 @@ public class Drafts {
         return d;
     }
 
-    /** Includes archived drafts. Somebody else's draft looks like one that does not exist. */
+    /** Includes archived drafts and those in the bin, not one that was purged. Somebody else's draft looks like one that does not exist. */
     public Draft find(UUID id, UUID tutor, String lock) {
-        return jdbc.sql("SELECT * FROM exam_drafts WHERE id = ? AND tutor_id = ?" + lock).params(id, tutor).query((rs, n) -> draft(rs)).optional()
+        return jdbc.sql("SELECT * FROM exam_drafts WHERE id = ? AND tutor_id = ? AND (deleted_at IS NULL OR deleted_with IS NOT NULL)" + lock).params(id, tutor).query((rs, n) -> draft(rs)).optional()
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "DRAFT_NOT_FOUND", "Không tìm thấy đề"));
     }
 
@@ -406,7 +411,7 @@ public class Drafts {
         return new Draft(rs.getObject("id", UUID.class), rs.getObject("tutor_id", UUID.class), rs.getObject("plan_id", UUID.class), rs.getString("title"),
                 rs.getString("kind"), rs.getString("subject_code"), rs.getString("level_code"), rs.getObject("grade", Integer.class),
                 rs.getString("instructions"), rs.getInt("duration_minutes"), json.readValue(rs.getString("config"), DraftConfig.class), Layout.of(rs.getString("layout")), Paper.of(rs.getString("paper")),
-                rs.getInt("revision"), rs.getString("status"), rs.getObject("created_at", OffsetDateTime.class), rs.getObject("updated_at", OffsetDateTime.class));
+                rs.getInt("revision"), rs.getString("status"), rs.getObject("created_at", OffsetDateTime.class), rs.getObject("updated_at", OffsetDateTime.class), rs.getObject("deleted_at", OffsetDateTime.class));
     }
 
     private static DraftQuestion question(ResultSet rs) throws SQLException {

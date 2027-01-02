@@ -165,22 +165,6 @@ class QuestionController {
         return review(jwt, id, "REJECTED", r.note());
     }
 
-    /** A tutor's own question: usable right away, but only in that tutor's exams (never enters the shared bank). */
-    @PostMapping("/api/v1/assessments/questions")
-    @PreAuthorize("hasRole('TUTOR')")
-    @ResponseStatus(HttpStatus.CREATED)
-    Question createPrivate(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody QuestionRequest r) {
-        UUID tutor = UUID.fromString(jwt.getSubject());
-        return get(insert(r, "TUTOR", "APPROVED", tutor, tutor, null));
-    }
-
-    @GetMapping("/api/v1/assessments/questions/mine")
-    @PreAuthorize("hasRole('TUTOR')")
-    List<Question> mine(@AuthenticationPrincipal Jwt jwt) {
-        return jdbc.sql(SELECT + " WHERE owner_tutor_id = ? ORDER BY created_at DESC LIMIT 200").param(UUID.fromString(jwt.getSubject()))
-                .query(QUESTION).list();
-    }
-
     /** What a tutor may put into a draft: the shared bank and their own questions. classic: only those homework can use. */
     @GetMapping("/api/v1/assessments/questions/bank")
     @PreAuthorize("hasRole('TUTOR')")

@@ -57,13 +57,15 @@ public class Library {
     private final JsonMapper json;
     private final Blobs blobs;
     private final Topics topics;
+    private final Shelf shelf;
     private final Map<String, ItemContent> contents;
 
-    Library(JdbcClient jdbc, JsonMapper json, Blobs blobs, Topics topics, List<ItemContent> contents) {
+    Library(JdbcClient jdbc, JsonMapper json, Blobs blobs, Topics topics, Shelf shelf, List<ItemContent> contents) {
         this.jdbc = jdbc;
         this.json = json;
         this.blobs = blobs;
         this.topics = topics;
+        this.shelf = shelf;
         this.contents = contents.stream().collect(Collectors.toMap(ItemContent::kind, Function.identity()));
     }
 
@@ -127,7 +129,7 @@ public class Library {
     public Item create(UUID tutor, UUID id, String kind, UUID folder, Fields f, boolean inLibrary, UUID file, String url, JsonNode content) {
         boolean template = content(kind, content) != null;
         Checked checked = template ? contents.get(kind).check(content, tutor) : null;
-        requireFolder(folder, tutor);
+        shelf.requireFolder(folder, tutor);
         requireTopic(f.subjectCode(), f.levelCode(), f.topicId());
         int added = jdbc.sql("""
                 INSERT INTO library_items (id, tutor_id, folder_id, kind, title, description, source, subject_code, level_code, topic_id, tags, starred, in_library, content)
@@ -169,7 +171,7 @@ public class Library {
     @Transactional
     Item move(UUID id, UUID tutor, UUID folder) {
         lock(id, tutor);
-        requireFolder(folder, tutor);
+        shelf.requireFolder(folder, tutor);
         jdbc.sql("UPDATE library_items SET folder_id = ? WHERE id = ?").params(folder, id).update();
         return item(id, tutor);
     }
@@ -262,7 +264,7 @@ public class Library {
     @Transactional
     public Item keep(UUID id, UUID tutor, UUID folder) {
         revived(lock(id, tutor));
-        requireFolder(folder, tutor);
+        shelf.requireFolder(folder, tutor);
         jdbc.sql("UPDATE library_items SET in_library = true, folder_id = ?, updated_at = app_now() WHERE id = ?").params(folder, id).update();
         return item(id, tutor);
     }
@@ -293,11 +295,6 @@ public class Library {
         return item(id, tutor);
     }
 
-    private void requireFolder(UUID folder, UUID tutor) {
-        if (folder != null && jdbc.sql("SELECT id FROM library_folders WHERE id = ? AND tutor_id = ? AND deleted_at IS NULL FOR SHARE").params(folder, tutor)
-                .query(UUID.class).optional().isEmpty()) throw Folders.notFound();
-    }
-
     private void requireTopic(String subject, String level, UUID topic) {
         if (topic != null) topics.require(topic, subject, level);
     }
@@ -309,7 +306,7 @@ public class Library {
     }
 
     /** Lower case, each once: the search compares them as they are. */
-    private static String[] tags(List<String> tags) {
+    static String[] tags(List<String> tags) {
         return tags == null ? new String[0] : tags.stream().map(t -> t.strip().toLowerCase()).filter(t -> !t.isEmpty()).distinct().toArray(String[]::new);
     }
 

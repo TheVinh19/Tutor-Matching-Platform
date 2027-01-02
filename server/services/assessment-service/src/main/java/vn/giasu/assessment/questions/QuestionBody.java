@@ -1,5 +1,7 @@
 package vn.giasu.assessment.questions;
 
+import java.sql.Array;
+import java.sql.SQLException;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -47,7 +49,16 @@ public record QuestionBody(Format format, List<Option> options, String correct, 
 
     private static final JsonMapper JSON = JsonMapper.builder().disable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES).build();
     private static final DefaultConversionService CONVERSION = new DefaultConversionService();
-    static { CONVERSION.addConverter(Object.class, QuestionBody.class, o -> of(o.toString())); }
+    static {
+        CONVERSION.addConverter(Object.class, QuestionBody.class, o -> of(o.toString()));
+        CONVERSION.addConverter(Array.class, List.class, a -> {
+            try {
+                return List.of((Object[]) a.getArray());
+            } catch (SQLException e) {
+                throw new IllegalStateException(e);
+            }
+        });
+    }
 
     public QuestionBody {
         if (format == null) format = Format.PLAIN;
@@ -67,7 +78,7 @@ public record QuestionBody(Format format, List<Option> options, String correct, 
 
     public String json() { return JSON.writeValueAsString(this); }
 
-    /** Maps columns to a record that has a QuestionBody. */
+    /** Maps columns to a record that has a QuestionBody, or a list for an array. */
     public static <T> RowMapper<T> rows(Class<T> type) { return new SimplePropertyRowMapper<>(type, CONVERSION); }
 
     /** Gives a question saved before questions had a body the one it would have now. */

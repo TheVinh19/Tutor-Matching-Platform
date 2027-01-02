@@ -19,7 +19,7 @@ import { Gradebook } from "@/features/assessment/gradebook";
 import { examFacts, ExamStateBadge } from "@/features/assessment/learner-exams";
 import { QuestionForm } from "@/features/assessment/question-form";
 import { learnerTag } from "@/features/booking/courses";
-import type { ExamView, Plan, PlanCard, Question } from "@/types/api";
+import type { ExamView, Page, Plan, PlanCard, Question } from "@/types/api";
 
 const TABS = [["exams", "Bài đã giao"], ["drafts", "Đề của tôi"], ["questions", "Câu hỏi của tôi"]] as const;
 type Tab = (typeof TABS)[number][0];
@@ -126,7 +126,7 @@ function PlanExams({ plan }: { plan: Plan }) {
 }
 
 function MyQuestions() {
-  const { data, error, reload } = useLoad<Question[]>("/v1/assessments/questions/mine");
+  const { data, error, reload } = useLoad<Page<Question>>("/v1/assessments/questions/mine?size=50");
   const { subject, level } = useCatalog();
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
@@ -138,12 +138,12 @@ function MyQuestions() {
         </CardContent>
       </Card>
       <Card className="self-start">
-        <CardHeader><CardTitle>Câu hỏi của tôi{data && ` (${data.length})`}</CardTitle></CardHeader>
+        <CardHeader><CardTitle>Câu hỏi của tôi{data && ` (${data.total})`}</CardTitle></CardHeader>
         <CardContent className="grid gap-2">
           <ErrorBox error={error} onRetry={reload} />
           {!data && !error && <Loading />}
-          {data?.length === 0 && <p className="text-sm text-muted-foreground">Chưa có câu nào.</p>}
-          {data?.map((q) => (
+          {data?.total === 0 && <p className="text-sm text-muted-foreground">Chưa có câu nào.</p>}
+          {data?.items.map((q) => (
             <div key={q.id} className="grid gap-1 rounded-md border p-2 text-sm">
               <span className="text-xs text-muted-foreground">{subject(q.subjectCode)} {level(q.levelCode)} · {q.topic} · {DIFFICULTY_LABEL[q.difficulty]} · đúng: {q.body.correct}</span>
               <RichText text={q.content} format={q.body.format} className="line-clamp-2" />

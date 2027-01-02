@@ -25,12 +25,14 @@ import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -54,6 +56,8 @@ import vn.giasu.assessment.exams.Layout.Stimulus;
 import vn.giasu.assessment.exams.Paper;
 import vn.giasu.assessment.exams.Parts;
 import vn.giasu.assessment.exams.Parts.Part;
+import vn.giasu.assessment.library.Shelf;
+import vn.giasu.assessment.library.Shelf.Filter;
 import vn.giasu.assessment.questions.QuestionBank;
 import vn.giasu.assessment.questions.QuestionBank.Candidate;
 import vn.giasu.assessment.questions.QuestionBody;
@@ -81,9 +85,12 @@ class DraftController {
 
     record CreateRequest(UUID planId, @Pattern(regexp = "[A-Z0-9_]{2,32}") String subjectCode, @Pattern(regexp = "[A-Z0-9_]{2,32}") String levelCode,
                          @Size(max = 200) String title, Kind kind, @Min(1) @Max(12) Integer grade, UUID fromDraftId, UUID fromExamId) {}
-    /** A field left out keeps its value. */
-    record UpdateRequest(@NotNull Integer revision, UUID planId, @Size(max = 200) @Pattern(regexp = ".*\\S.*", message = "không được để trống") String title, Kind kind, @Min(1) @Max(12) Integer grade,
-                         @Size(max = 2000) String instructions, @Min(5) @Max(180) Integer durationMinutes, @Valid DraftConfig config, Status status) {}
+    /** A field left out keeps its value. revision: only needed to change the draft itself, not to put it somewhere else. */
+    record UpdateRequest(Integer revision, UUID planId, @Size(max = 200) @Pattern(regexp = ".*\\S.*", message = "không được để trống") String title, Kind kind, @Min(1) @Max(12) Integer grade,
+                         @Size(max = 2000) String instructions, @Min(5) @Max(180) Integer durationMinutes, @Valid DraftConfig config, Status status,
+                         @Pattern(regexp = Shelf.PLACE) String folderId, @Size(max = 10) List<@NotNull @Size(max = 30) String> tags, Boolean starred) {
+        boolean changesDraft() { return Stream.of(planId, title, kind, grade, instructions, durationMinutes, config, status).anyMatch(Objects::nonNull); }
+    }
     /**
      * A field left out keeps its value; clear names those to empty. version: the one the tutor started from, for a change. reviewed = false when
      * adding: text written by AI that is still to be read. type: multiple choice when left out; an existing question changes its type only together
@@ -142,9 +149,6 @@ class DraftController {
     record RestoreRequest(@NotNull Integer revision) {}
     record DraftView(Draft draft, List<DraftQuestion> questions) {}
     record QuestionView(DraftQuestion question, int revision) {}
-    record DraftSummary(UUID id, UUID planId, String title, String kind, String subjectCode, String levelCode, Integer grade, int durationMinutes, String status,
-                        int revision, int questionCount, OffsetDateTime updatedAt) {}
-    record DraftPage(List<DraftSummary> items, int page, int size, long total) {}
     record Validation(boolean ready, List<Issue> issues, List<Part> parts) {}
 
     private static final int MAX_PAGES = 30;
@@ -155,14 +159,18 @@ class DraftController {
 
     private final JdbcClient jdbc;
     private final Drafts drafts;
+    private final DraftLibrary library;
+    private final Shelf shelf;
     private final Topics topics;
     private final QuestionBank bank;
     private final BookingClient booking;
     private final Outbox outbox;
 
-    DraftController(JdbcClient jdbc, Drafts drafts, Topics topics, QuestionBank bank, BookingClient booking, Outbox outbox) {
+    DraftController(JdbcClient jdbc, Drafts drafts, DraftLibrary library, Shelf shelf, Topics topics, QuestionBank bank, BookingClient booking, Outbox outbox) {
         this.jdbc = jdbc;
         this.drafts = drafts;
+        this.library = library;
+        this.shelf = shelf;
         this.topics = topics;
         this.bank = bank;
         this.booking = booking;
@@ -178,10 +186,10 @@ class DraftController {
         UUID id = UUID.randomUUID();
         List<UUID> source = List.of();
         if (r.fromDraftId() != null) {
-            source = drafts.questions(drafts.get(r.fromDraftId(), tutor).id()).stream().map(DraftQuestion::id).toList();
+            source = drafts.questions(Drafts.live(drafts.get(r.fromDraftId(), tutor)).id()).stream().map(DraftQuestion::id).toList();
             jdbc.sql("""
-                    INSERT INTO exam_drafts (id, tutor_id, plan_id, title, kind, subject_code, level_code, grade, instructions, duration_minutes, config, layout, paper)
-                    SELECT ?, tutor_id, plan_id, left(title, 190) || ' (bản sao)', kind, subject_code, level_code, grade, instructions, duration_minutes, config, layout, paper
+                    INSERT INTO exam_drafts (id, tutor_id, plan_id, title, kind, subject_code, level_code, grade, instructions, duration_minutes, config, layout, paper, folder_id, tags)
+                    SELECT ?, tutor_id, plan_id, left(title, 190) || ' (bản sao)', kind, subject_code, level_code, grade, instructions, duration_minutes, config, layout, paper, folder_id, tags
                     FROM exam_drafts WHERE id = ?""").params(id, r.fromDraftId()).update();
         } else if (r.fromExamId() != null) {
             int copied = jdbc.sql("""
@@ -206,14 +214,38 @@ class DraftController {
     }
 
     @GetMapping
-    DraftPage list(@AuthenticationPrincipal Jwt jwt, @RequestParam(defaultValue = "ACTIVE") Status status,
-                   @RequestParam(defaultValue = "0") @Min(0) int page, @RequestParam(defaultValue = "20") @Min(1) @Max(50) int size) {
-        long total = jdbc.sql("SELECT count(*) FROM exam_drafts WHERE tutor_id = ? AND status = ?").params(caller(jwt), status.name()).query(Long.class).single();
-        List<DraftSummary> items = jdbc.sql("""
-                SELECT d.*, (SELECT count(*) FROM draft_questions q WHERE q.draft_id = d.id) AS question_count FROM exam_drafts d
-                WHERE d.tutor_id = ? AND d.status = ? ORDER BY d.updated_at DESC, d.id LIMIT ? OFFSET ?""")
-                .params(caller(jwt), status.name(), size, (long) page * size).query(DraftSummary.class).list();
-        return new DraftPage(items, page, size, total);
+    DraftLibrary.Page list(@AuthenticationPrincipal Jwt jwt, @RequestParam(defaultValue = "ACTIVE") Status status, @Valid Filter filter,
+                           @RequestParam(defaultValue = "0") @Min(0) @Max(1_000_000) int page, @RequestParam(defaultValue = "20") @Min(1) @Max(50) int size) {
+        return library.list(caller(jwt), status.name(), filter, page, size);
+    }
+
+    @PostMapping("/{id}/copy")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Transactional
+    DraftView copy(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) { return create(jwt, new CreateRequest(null, null, null, null, null, null, id, null)); }
+
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void trash(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) { library.trash(id, caller(jwt)); }
+
+    @PostMapping("/{id}/restore")
+    DraftView takeBack(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+        library.restore(id, caller(jwt));
+        return view(id, caller(jwt));
+    }
+
+    @PostMapping("/{id}/purge")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void purge(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) { library.purge(id, caller(jwt)); }
+
+    /** The exams given from this draft. */
+    @GetMapping("/{id}/uses")
+    List<DraftLibrary.Use> uses(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) { return library.uses(id, caller(jwt)); }
+
+    @PostMapping("/{id}/fill")
+    DraftView fill(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody DraftLibrary.FillRequest r) {
+        library.fill(id, caller(jwt), r);
+        return view(id, caller(jwt));
     }
 
     @GetMapping("/{id}")
@@ -224,7 +256,10 @@ class DraftController {
     @Transactional
     DraftView update(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody UpdateRequest r) {
         UUID tutor = caller(jwt);
-        Draft d = r.status() == Status.ACTIVE ? drafts.find(id, tutor, " FOR UPDATE") : drafts.lock(id, tutor);
+        Draft d = r.status() == Status.ACTIVE || !r.changesDraft() ? Drafts.live(drafts.find(id, tutor, " FOR UPDATE")) : drafts.lock(id, tutor);
+        shelf.put(Shelf.Kind.EXAM, id, tutor, new Shelf.Place(r.folderId(), r.tags(), r.starred()));
+        if (!r.changesDraft()) return view(id, tutor);
+        if (r.revision() == null) throw new ApiException(HttpStatus.BAD_REQUEST, "REVISION_REQUIRED", "Cần số bản của đề đang sửa");
         Drafts.sameRevision(d, r.revision());
         if (r.planId() != null) {
             requireSameSubject(d, myPlan(tutor, r.planId()));

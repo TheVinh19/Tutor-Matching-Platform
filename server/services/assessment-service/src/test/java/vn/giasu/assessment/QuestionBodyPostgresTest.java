@@ -88,7 +88,7 @@ class QuestionBodyPostgresTest extends ApiPostgresTest {
         assertEquals(5, jdbc.sql("SELECT count(DISTINCT text_key) FROM exam_questions WHERE exam_id = ?").param(exam).query(Integer.class).single());
         call(get(API + "/drafts/" + draft), tutor, "TUTOR", null).andExpect(status().isOk()).andExpect(jsonPath("$.questions", hasSize(5)))
                 .andExpect(jsonPath("$.questions[?(@.type == 'MULTIPLE_CHOICE')].body.options[9].id").value("J"));
-        call(get(API + "/questions/mine"), tutor, "TUTOR", null).andExpect(status().isOk()).andExpect(jsonPath("$", hasSize(5)));
+        call(get(API + "/questions/mine"), tutor, "TUTOR", null).andExpect(status().isOk()).andExpect(jsonPath("$.items", hasSize(5)));
     }
 
     /** Homework knows four plain options only. */

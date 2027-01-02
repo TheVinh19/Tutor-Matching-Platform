@@ -21,7 +21,7 @@ import vn.giasu.assessment.files.ContentFiles;
 public class QuestionBank {
     public record Candidate(UUID id, int difficulty) {}
 
-    static final String USABLE = "status = 'APPROVED' AND subject_code = :subject AND level_code = :level AND (owner_tutor_id IS NULL OR owner_tutor_id = :tutor)";
+    static final String USABLE = "status = 'APPROVED' AND deleted_at IS NULL AND subject_code = :subject AND level_code = :level AND (owner_tutor_id IS NULL OR owner_tutor_id = :tutor)";
 
     /** SQL: what homework and AI can work with. */
     static final String CLASSIC = QuestionBody.CLASSIC.formatted("");
@@ -44,6 +44,23 @@ public class QuestionBank {
         return spec.query(Candidate.class).list();
     }
 
+    /** A question an exam can be filled with. key: see question_key. */
+    public record Fit(UUID id, UUID topicId, int difficulty, String key) {}
+
+    /** In random order, without those the draft has in the same words. folder: with the folders in it; folder, tag empty: everything the tutor may use. */
+    public List<Fit> fitting(UUID draft, String subject, String level, UUID tutor, UUID folder, String tag) {
+        return jdbc.sql("""
+                WITH RECURSIVE branch AS (SELECT cast(:folder AS uuid) AS id UNION ALL SELECT f.id FROM library_folders f JOIN branch b ON f.parent_id = b.id AND f.deleted_at IS NULL)
+                SELECT id, topic_id, difficulty, text_key AS key FROM questions WHERE """ + " " + USABLE + """
+
+                  AND (cast(:folder AS uuid) IS NULL OR folder_id IN (SELECT id FROM branch)) AND (cast(:tag AS text) IS NULL OR lower(:tag) = ANY (tags))
+                  AND text_key NOT IN (SELECT question_key(q.type, q.content, q.body, coalesce(p.content, '')) FROM draft_questions q JOIN exam_drafts d ON d.id = q.draft_id
+                """ + Drafts.STIMULUS + """
+
+                    WHERE d.id = :draft) ORDER BY random()""").param("draft", draft).param("subject", subject).param("level", level).param("tutor", tutor).param("folder", folder)
+                .param("tag", tag == null ? null : tag.strip()).query(Fit.class).list();
+    }
+
     /** False for a question of another subject or level, or one the tutor may not see. */
     public boolean usable(UUID question, String subject, String level, UUID tutor) {
         return jdbc.sql("SELECT count(*) FROM questions WHERE id = :id AND " + USABLE).param("id", question).param("subject", subject)
@@ -55,7 +72,7 @@ public class QuestionBank {
     /** The text of a question this tutor may use in homework, which knows four plain options only. subject, level null: any. */
     public Optional<Copy> copy(UUID question, String subject, String level, UUID tutor) {
         return jdbc.sql("SELECT content, body, explanation, subject_code, level_code FROM questions"
-                        + " WHERE id = ? AND status = 'APPROVED' AND " + CLASSIC + " AND (owner_tutor_id IS NULL OR owner_tutor_id = ?)").params(question, tutor)
+                        + " WHERE id = ? AND status = 'APPROVED' AND deleted_at IS NULL AND " + CLASSIC + " AND (owner_tutor_id IS NULL OR owner_tutor_id = ?)").params(question, tutor)
                 .query((rs, n) -> {
                     if (subject != null && !subject.equals(rs.getString("subject_code")) || level != null && !level.equals(rs.getString("level_code"))) return null;
                     QuestionBody body = QuestionBody.of(rs.getString("body"));

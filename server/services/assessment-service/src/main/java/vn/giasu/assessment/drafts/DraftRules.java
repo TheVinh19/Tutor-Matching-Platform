@@ -75,6 +75,17 @@ public final class DraftRules {
     /** What is wrong with a question by itself. */
     static List<Issue> check(DraftQuestion q, boolean shuffle) { return check(q, shuffle, false); }
 
+    /** Why this question cannot stand in a library by itself; empty when it can. Its topic is for the caller to check. */
+    public static List<String> unfinished(QuestionType type, String content, QuestionBody body, String explanation, String passage, Format passageFormat) {
+        double sum = Scoring.score(body.rubric().stream().mapToDouble(QuestionBody.Criterion::points).sum());
+        DraftQuestion q = new DraftQuestion(null, 0, type, type.essay() ? Double.valueOf(sum > 0 ? sum : 1) : null, new UUID(0, 0), null, 1, content, body, explanation, 0, false, true, null, null,
+                null, null, false, null, null, false, null);
+        List<String> found = new ArrayList<>(check(q, false).stream().filter(i -> i.level() == Level.ERROR).map(Issue::message).toList());
+        String text = passageFormat == Format.RICH ? RichText.problem(passage) : Formulas.problem(passage);
+        if (text != null) found.add("Ngữ liệu: " + text);
+        return found;
+    }
+
     private static void paper(List<Issue> issues, List<DraftQuestion> questions, Paper paper, Set<UUID> broken) {
         if (paper.checkedAt() == null) issues.add(new Issue(null, null, Level.ERROR, "PAPER_NOT_CHECKED", "Bạn chưa xem và xác nhận bản học sinh nhận"));
         if (paper.files().stream().anyMatch(broken::contains)) issues.add(new Issue(null, null, Level.ERROR, "IMAGE_BROKEN", "Có trang đề đã mất nội dung, hãy thay trang đó"));
