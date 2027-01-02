@@ -1,6 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
-import { Check, Combine, ScanSearch, Scissors } from "lucide-react";
+import { Check, Combine, ImagePlus, ScanSearch, Scissors } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ErrorBox, useAction } from "@/components/common";
 import { Modal } from "@/components/modal";
@@ -19,8 +19,9 @@ const NONE: DraftIssue[] = [];
 export type Send = (path: string, body: object) => Promise<unknown>;
 
 /** The questions as they were read, to be corrected and ticked off. onSelect: shows where the question stands in the file. */
-export function ReviewList({ store, draft, questions, view, selected, onSelect, onShow, send }: {
+export function ReviewList({ store, draft, questions, view, selected, onSelect, onShow, send, unreadable, onKeep }: {
   store: DraftStore; draft: Draft; questions: DraftQuestion[]; view: ExamImport; selected: string | null; onSelect: (id: string) => void; onShow: (id: string) => void; send: Send;
+  /** The parts of the pages that are no text, for each question. */ unreadable?: Map<string, unknown[]>; /** Puts those parts into the question as pictures. */ onKeep: (q: DraftQuestion) => Promise<void>;
 }) {
   const topics = useTopics(draft.subjectCode, draft.levelCode).data ?? [];
   const [open, setOpen] = useState<string | null>(null);
@@ -39,6 +40,7 @@ export function ReviewList({ store, draft, questions, view, selected, onSelect, 
         onAdd={(at) => void run(async () => setOpen((await store.addBlank("MULTIPLE_CHOICE", at))[0]))}
         render={(q) => {
           const origin = origins.get(q.id), after = next(q);
+          const notes = q.reviewed ? [] : (origin?.blocks ?? []).flatMap((id) => blocks.get(id)?.note ?? []);
           return (
             <div key={q.id} className={selected === q.id ? "rounded-xl ring-2 ring-info/40" : undefined} onFocusCapture={() => onSelect(q.id)}>
               <ul className="contents">
@@ -47,10 +49,12 @@ export function ReviewList({ store, draft, questions, view, selected, onSelect, 
                   onStep={(id, by) => void run(() => move((l, places) => stepped(l, places, id, by)))}
                   onPlace={(id, to) => void run(() => move((l, places) => ("text" in to ? tidy(l, places.map((p) => (p.id === id ? { ...p, stimulusId: to.text } : p))) : placed(l, places, id, to))))}
                   onCopy={(id) => void run(() => store.duplicate([id]))} onRemove={(id) => void run(() => store.remove([id]))}>
+                  {view.kind === "PAGES" && notes.length > 0 && <p className="text-sm wrap-anywhere text-muted-foreground">{notes.join(". ")}</p>}
                   {!readOnly && (
                     <div className="flex flex-wrap items-center gap-2">
                       {!q.reviewed && q.problems.length === 0 && <Button disabled={pending} onClick={() => store.edit(q.id, { reviewed: true })}><Check aria-hidden /> Đã đọc, đúng</Button>}
                       {origin && <Button variant="outline" className="lg:hidden" onClick={() => onShow(q.id)}><ScanSearch aria-hidden /> Xem bản gốc</Button>}
+                      {q.problems.includes("UNREADABLE") && (unreadable?.get(q.id)?.length ?? 0) > 0 && <Button variant="outline" disabled={pending} onClick={() => void run(() => onKeep(q))}><ImagePlus aria-hidden /> Giữ hình bằng ảnh</Button>}
                       {origin?.suggested && q.correct === null && q.problems.length === 1 && q.problems[0] === "ANSWER_UNCERTAIN" && (
                         <Button variant="outline" disabled={pending} onClick={() => void run(() => send(`/imports/${view.id}/confirm-emphasis`, { questionIds: [q.id] }))}>Nhận đáp án {origin.suggested}</Button>
                       )}

@@ -1,6 +1,8 @@
 package vn.giasu.assessment.imports;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import vn.giasu.assessment.questions.QuestionType;
 
 /** An exam as it was understood. Whatever is not sure is a problem for the tutor, never a guess. */
@@ -25,4 +27,14 @@ public record Parsed(List<Section> sections, List<Stimulus> stimuli, List<Questi
     public record Key(int part, int no, String value, String block, String question) {}
     /** matched: every number belongs to one question and every question has a number. If not, no answer comes from the table until the tutor says how they go together. */
     public record KeyTable(List<Key> keys, boolean matched) {}
+
+    /** The numbers left out between two questions of one part: what the reading may have taken for a piece of the question before. */
+    public List<Integer> missing() {
+        List<Integer> missing = new ArrayList<>();
+        for (int i = 1; i < questions.size(); i++) {
+            Question before = questions.get(i - 1), next = questions.get(i);
+            if (Objects.equals(before.section(), next.section())) for (int no = before.no() + 1; no < next.no() && missing.size() < 50; no++) missing.add(no);
+        }
+        return missing;
+    }
 }

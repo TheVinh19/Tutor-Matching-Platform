@@ -27,6 +27,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -68,9 +69,9 @@ class Imports {
     record ReadState(int no, String status, boolean waiting, String errorCode, String message) {}
     /** Where a question of the draft stands in the file. refs: what the table of keys calls it. suggested: an answer the tutor may accept. */
     record Origin(UUID questionId, List<String> refs, List<String> blocks, String suggested, List<Source> answerFrom) {}
-    /** read: the last one. blocks and the rest: of the reading that is in the draft. pending: the last one waits for the tutor's choice. shared: learners can read the file itself. */
+    /** read: the last one. missing: numbers of the file that no question has. blocks and the rest: of the reading that is in the draft. pending: the last one waits for the tutor's choice. shared: learners can read the file itself. */
     record View(UUID id, UUID draftId, Kind kind, List<UsedFile> files, boolean shared, ReadState read, Integer appliedNo, boolean pending, List<Block> blocks, List<Origin> questions,
-                List<Leftover> leftovers, KeyTable keyTable) {}
+                List<Leftover> leftovers, KeyTable keyTable, List<Integer> missing) {}
     /** key: what to accept it by. edited: the tutor changed the question of the draft. chosen: what happens unless the tutor says otherwise. position: in the draft. */
     record Difference(String key, Change change, boolean edited, boolean chosen, Integer position, Question before, Question after) {}
     record Changes(int readNo, int revision, List<Difference> items) {}
@@ -90,6 +91,7 @@ class Imports {
     private final Drafts drafts;
     private final Topics topics;
     private final TransactionTemplate tx;
+    private final TransactionTemplate snapshot; // everything as it was at one moment
     private final ExecutorService pool = Executors.newFixedThreadPool(2); // a file is in memory as a whole
 
     Imports(JdbcClient jdbc, JsonMapper json, Blobs blobs, Drafts drafts, Topics topics, PlatformTransactionManager txManager) {
@@ -99,6 +101,9 @@ class Imports {
         this.drafts = drafts;
         this.topics = topics;
         this.tx = new TransactionTemplate(txManager);
+        this.snapshot = new TransactionTemplate(txManager);
+        snapshot.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        snapshot.setReadOnly(true);
     }
 
     /** blocks: what the browser read from the pages; a Word file is read here. */
@@ -478,9 +483,15 @@ class Imports {
 
     // ---- storage ----
 
+    /** A reading may end while this looks: without one moment for all of it, its questions would be there and seem not to be in the draft yet. */
     View view(UUID id, UUID tutor) {
-        Import i = find(id, tutor, "");
+        find(id, tutor, "");
         jdbc.sql(FAIL_OVERDUE + " AND import_id = ?").param(id).update();
+        return snapshot.execute(t -> now(id, tutor));
+    }
+
+    private View now(UUID id, UUID tutor) {
+        Import i = find(id, tutor, "");
         Reading applied = i.appliedNo() == null ? null : reading(id, i.appliedNo());
         ReadState last = last(id);
         Map<UUID, DraftQuestion> present = present(i.draftId());
@@ -492,7 +503,13 @@ class Imports {
                     JOIN file_uses u ON u.file_id = x.id AND u.kind = 'VERSION' JOIN material_shares s ON s.version_id = u.ref_id AND s.released_at IS NOT NULL AND s.revoked_at IS NULL
                     WHERE i.kind = 'IMPORT' AND i.ref_id = ?)""").param(id).query(Boolean.class).single();
         return new View(id, i.draftId(), i.kind(), blobs.list(Use.IMPORT, id), shared, last, i.appliedNo(), last.status().equals("READY") && !Objects.equals(i.appliedNo(), last.no()),
-                applied == null ? List.of() : applied.blocks(), origins, applied == null ? List.of() : applied.parsed().leftovers(), applied == null ? null : applied.parsed().keyTable());
+                applied == null ? List.of() : applied.blocks(), origins, applied == null ? List.of() : applied.parsed().leftovers(), applied == null ? null : applied.parsed().keyTable(), applied == null ? List.of() : missing(applied.parsed(), present.size()));
+    }
+
+    /** None once the draft has as many questions as the file has numbers: then the tutor has split or added them. */
+    private static List<Integer> missing(Parsed p, int present) {
+        List<Integer> missing = p.missing();
+        return present >= p.questions().size() + missing.size() ? List.of() : missing;
     }
 
     /** The import a draft was made by, if any. */

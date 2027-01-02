@@ -5,6 +5,7 @@
 **/.next/
 **/target/
 **/*.tsbuildinfo
+web/public/ocr/
 .runtime/
 .idea/
 .vscode/

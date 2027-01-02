@@ -465,6 +465,7 @@ export type ExamImport = {
   id: string; draftId: string; kind: "DOCX" | "PAGES"; files: { id: string; name: string; mime: string; size: number; purged: boolean }[]; shared: boolean;
   read: { no: number; status: "READING" | "READY" | "FAILED"; waiting: boolean; errorCode: string | null; message: string | null };
   appliedNo: number | null; pending: boolean; blocks: SourceBlock[]; questions: ImportOrigin[]; leftovers: { block: string; text: string }[]; keyTable: { keys: ImportKey[]; matched: boolean } | null;
+  /** Numbers left out between two questions. */ missing: number[];
 };
 export type ImportedQuestion = { ref: string; no: number; type: QuestionType; content: string; options: string[]; correct: string | null; suggested: string | null; explanation: string; points: number | null; problems: ImportProblem[] };
 export type ImportChange = { key: string; change: "ADDED" | "CHANGED" | "REMOVED" | "DELETED"; edited: boolean; chosen: boolean; position: number | null; before: ImportedQuestion | null; after: ImportedQuestion | null };

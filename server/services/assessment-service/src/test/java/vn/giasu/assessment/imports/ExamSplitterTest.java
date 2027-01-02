@@ -63,6 +63,12 @@ class ExamSplitterTest {
     }
 
     @Test
+    void numbersNobodyFound() {
+        assertEquals(List.of(3, 4), exam("Câu 1. Một", "Câu 2. Hai", "Cu 3. Ba", "Câu 5. Năm").missing());
+        assertEquals(List.of(), sample("ba-phan").missing(), "every part counts from one");
+    }
+
+    @Test
     void threePartsThatEachCountFromOne() {
         Parsed p = sample("ba-phan");
         assertEquals(List.of("PHẦN I. Trắc nghiệm nhiều lựa chọn (3,0 điểm)", "PHẦN II. Trắc nghiệm đúng sai (4,0 điểm)", "PHẦN III. Trả lời ngắn (3,0 điểm)"), p.sections().stream().map(Parsed.Section::title).toList());
