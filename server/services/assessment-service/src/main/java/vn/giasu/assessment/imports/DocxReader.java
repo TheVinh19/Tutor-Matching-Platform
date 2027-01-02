@@ -53,15 +53,15 @@ public final class DocxReader {
             Map.entry(0xd7, "⋅"), Map.entry(0xb7, "•"), Map.entry(0x2d, "−"), Map.entry(0x2b, "+"), Map.entry(0x3d, "="));
 
     /** How a run looks; raised: 1 above, -1 below the line. */
-    private record Look(boolean bold, boolean italic, boolean underline, boolean color, boolean highlight, boolean caps, int raised) {
-        static final Look PLAIN = new Look(false, false, false, false, false, false, 0);
+    private record Look(boolean bold, boolean underline, boolean color, boolean highlight, boolean caps, int raised) {
+        static final Look PLAIN = new Look(false, false, false, false, false, 0);
 
         /** With these settings over it. */
         Look with(Node rPr) {
             if (rPr == null) return this;
             String color = rPr.val("w:color"), fill = rPr.child("w:shd") == null ? null : rPr.child("w:shd").attributes.get("fill"), mark = rPr.val("w:highlight"), at = rPr.val("w:vertAlign");
             boolean filled = fill == null ? highlight && mark == null : !fill.equalsIgnoreCase("auto") && !fill.equalsIgnoreCase("FFFFFF");
-            return new Look(on(rPr, "w:b", bold), on(rPr, "w:i", italic), rPr.child("w:u") == null ? underline : !"none".equals(rPr.val("w:u")),
+            return new Look(on(rPr, "w:b", bold), rPr.child("w:u") == null ? underline : !"none".equals(rPr.val("w:u")),
                     color == null ? this.color : !color.equalsIgnoreCase("auto") && !color.equals("000000"), filled || mark != null && !mark.equals("none"), on(rPr, "w:caps", caps),
                     at == null ? raised : at.equals("superscript") ? 1 : at.equals("subscript") ? -1 : 0);
         }
@@ -74,7 +74,6 @@ public final class DocxReader {
         Set<Style> styles() {
             Set<Style> s = EnumSet.noneOf(Style.class);
             if (bold) s.add(Style.BOLD);
-            if (italic) s.add(Style.ITALIC);
             if (underline) s.add(Style.UNDERLINE);
             if (color) s.add(Style.COLOR);
             if (highlight) s.add(Style.HIGHLIGHT);
@@ -229,7 +228,7 @@ public final class DocxReader {
                 case "w:br", "w:cr" -> text(n.attributes.containsKey("type") && !n.attributes.get("type").equals("textWrapping") ? "" : "\n", look);
                 case "w:noBreakHyphen" -> text("-", look);
                 case "w:sym" -> symbol(n, look);
-                case "m:oMath" -> OmmlToLatex.latex(n).ifPresentOrElse(f -> pieces.add(new Piece("$" + f + "$", true, look)), () -> lost("công thức", "công thức có phần chưa đọc được"));
+                case "m:oMath" -> OmmlToLatex.latex(n).ifPresentOrElse(f -> pieces.add(new Piece("$" + f + "$", true, look.with(n.first("w:rPr")))), () -> lost("công thức", "công thức có phần chưa đọc được"));
                 case "m:oMathPara" -> n.all("m:oMath").forEach(m -> add(m, look));
                 case "w:instrText" -> field.append(n.text);
                 case "w:fldChar" -> { if (!"begin".equals(n.attributes.get("fldCharType"))) end(); }

@@ -79,6 +79,8 @@ public final class Marking {
         return how.matchCase() ? text : text.toLowerCase(Locale.ROOT);
     }
 
+    public static boolean sameNumber(String a, String b) { return number(a).flatMap(x -> number(b).filter(y -> x.near(y, Ratio.ZERO))).isPresent(); }
+
     /** "3,5", "3.5", "-2" and "1/3". One point or comma is the decimal one; with two it is not clear what is meant, so it is no number. */
     public static Optional<Ratio> number(String text) {
         String[] parts = text.replaceAll("[\\s\\u00a0]+", "").replace('−', '-').split("/", -1);

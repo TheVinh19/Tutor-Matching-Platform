@@ -11,7 +11,7 @@ import java.util.UUID;
  */
 public record Block(String id, int no, PageRef page, List<Double> box, Kind kind, String text, List<Mark> marks, String note) {
     public enum Kind { TEXT, TABLE, IMAGE, UNREADABLE }
-    public enum Style { BOLD, ITALIC, UNDERLINE, COLOR, HIGHLIGHT }
+    public enum Style { BOLD, UNDERLINE, COLOR, HIGHLIGHT }
     /** How the characters from `from` up to `to` looked. Kept apart from the text, because it often shows the right answer. */
     public record Mark(int from, int to, Style style) {}
     /** A page of a file of the tutor; it stays the same when the pages are put in another order. */
