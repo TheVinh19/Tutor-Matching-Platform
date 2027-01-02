@@ -8,11 +8,14 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ErrorBox, NativeSelect, useAction } from "@/components/common";
 import { MathText } from "@/components/math-text";
-import { DIFFICULTY_LABEL } from "@/config/labels";
+import { DIFFICULTY_LABEL, QUESTION_TYPE } from "@/config/labels";
+import { QuestionView } from "@/features/assessment/questions/question-view";
 import { topicLabel } from "@/features/assessment/topics";
 import { cn } from "@/lib/utils";
 import { Compare } from "./compare";
-import { LETTERS, QuestionText } from "./question-text";
+import { AnswerEditor } from "./answer-editor";
+import { QuestionText } from "./question-text";
+import { Preview } from "./text-preview";
 import type { Assistant } from "./assistant";
 import type { DraftStore } from "./use-draft";
 import type { AiProposal, DraftIssue, DraftQuestion, Topic } from "@/types/api";
@@ -42,7 +45,7 @@ export const QuestionCard = memo(function QuestionCard({
           <input type="checkbox" className="size-4" checked={selected} disabled={readOnly} onChange={(e) => onSelect(q.id, e.target.checked)} />
           Câu {q.position}
         </label>
-        <span className="text-muted-foreground">{q.type === "ESSAY" && "Bài viết · "}{DIFFICULTY_LABEL[q.difficulty]} · {topic} · {points}</span>
+        <span className="text-muted-foreground">{q.type !== "MULTIPLE_CHOICE" && `${QUESTION_TYPE[q.type]} · `}{DIFFICULTY_LABEL[q.difficulty]} · {topic} · {points}</span>
         {q.locked && <Badge variant="outline"><Lock aria-hidden /> Đã khóa</Badge>}
         {!q.reviewed && <Badge variant="warning"><Sparkles aria-hidden /> AI soạn · Chưa xem</Badge>}
         {proposal && <Badge variant="info"><Sparkles aria-hidden /> Có đề xuất</Badge>}
@@ -85,21 +88,10 @@ export const QuestionCard = memo(function QuestionCard({
 });
 
 const HINT = "Đặt công thức giữa hai dấu $, ví dụ $x^2 + 1$. Viết \\$ để có dấu đô la.";
-/** Shown only when it differs from what is typed. */
-function Preview({ text, className }: { text: string; className?: string }) {
-  if (!/[$\\]/.test(text)) return null;
-  return (
-    <div className={cn("flex items-baseline gap-2 rounded-lg bg-muted px-3 py-2 text-sm", className)}>
-      <span className="shrink-0 text-xs text-muted-foreground">Xem trước</span>
-      <MathText text={text} className="min-w-0" />
-    </div>
-  );
-}
-
 function Editor({ q, topics, onEdit, onSuggest }: { q: DraftQuestion; topics: Topic[]; onEdit: DraftStore["edit"]; onSuggest: DraftStore["suggest"] }) {
   const id = useId();
   const essay = q.type === "ESSAY";
-  const text = JSON.stringify([q.content, q.options, q.correct, q.explanation, q.topicId, q.difficulty]);
+  const text = JSON.stringify([q.content, q.body, q.explanation, q.topicId, q.difficulty]);
   const [sent, setSent] = useState<string | null>(null); // the text that was sent; a changed one can be sent too
   const act = useAction();
   return (
@@ -111,21 +103,8 @@ function Editor({ q, topics, onEdit, onSuggest }: { q: DraftQuestion; topics: To
         <p id={`${id}-hint`} className="text-xs text-muted-foreground">{HINT}</p>
         <Preview text={q.content} />
       </div>
-      {essay ? <Points id={`${id}-points`} value={q.maxPoints} onChange={(maxPoints) => onEdit(q.id, { maxPoints }, "maxPoints")} /> : <fieldset className="grid gap-2">
-        <legend className="mb-1.5 font-medium">Phương án (chọn phương án đúng)</legend>
-        {q.options.map((o, i) => (
-          <div key={i} className="grid gap-1.5">
-            <div className="flex items-center gap-2">
-              <input type="radio" name={`${id}-correct`} className="size-4 shrink-0" aria-label={`${LETTERS[i]} là đáp án đúng`} checked={q.correct === LETTERS[i]}
-                onChange={() => onEdit(q.id, { correct: LETTERS[i] })} />
-              <span className="w-4 font-medium" aria-hidden>{LETTERS[i]}</span>
-              <Input maxLength={1000} aria-label={`Phương án ${LETTERS[i]}`} value={o}
-                onChange={(e) => onEdit(q.id, { options: q.options.map((old, j) => (j === i ? e.target.value : old)) }, `option${i}`)} />
-            </div>
-            <Preview text={o} className="ml-12 py-1" />
-          </div>
-        ))}
-      </fieldset>}
+      <Points id={`${id}-points`} essay={essay} value={q.maxPoints} onChange={(maxPoints) => onEdit(q.id, { maxPoints }, "maxPoints")} />
+      <AnswerEditor q={q} onChange={(body, typing) => onEdit(q.id, { body }, typing)} />
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="grid gap-1.5">
           <Label htmlFor={`${id}-topic`}>Chủ đề</Label>
@@ -169,33 +148,33 @@ function Editor({ q, topics, onEdit, onSuggest }: { q: DraftQuestion; topics: To
 }
 
 const POINTS = /^\d{1,2}(\.\d{1,2})?$/;
-/** The most an essay can get. What cannot be saved stays in the field and is not sent. */
-function Points({ id, value, onChange }: { id: string; value: number | null; onChange: (points: number | null) => void }) {
+/** What the question is worth, when it is not an equal share. What cannot be saved stays in the field and is not sent. */
+function Points({ id, essay, value, onChange }: { id: string; essay: boolean; value: number | null; onChange: (points: number | null) => void }) {
   const [text, setText] = useState(value?.toString() ?? "");
   const read = (t: string) => (POINTS.test(t) && Number(t) > 0 && Number(t) <= 100 ? Number(t) : null);
   const wrong = text !== "" && read(text) === null;
   const shown = wrong || read(text) === value ? text : value?.toString() ?? ""; // changed by undo or another tab
   return (
     <div className="grid gap-1.5">
-      <Label htmlFor={id}>Điểm tối đa</Label>
+      <Label htmlFor={id}>Điểm của câu{!essay && <span className="font-normal text-muted-foreground"> (tùy chọn)</span>}</Label>
       <Input id={id} type="number" className="w-32" min={0.25} max={100} step="0.25" aria-invalid={wrong} aria-describedby={`${id}-hint`} value={shown}
         onChange={(e) => {
           setText(e.target.value);
           if (e.target.value === "" || read(e.target.value) !== null) onChange(read(e.target.value));
         }} />
       <p id={`${id}-hint`} className={cn("text-xs", wrong ? "text-destructive" : "text-muted-foreground")}>
-        {wrong ? "Nhập số lớn hơn 0 và không quá 100, tối đa 2 chữ số thập phân." : "Bạn chấm bài này. Các câu chưa có điểm riêng chia đều phần điểm còn lại."}
+        {wrong ? "Nhập số lớn hơn 0 và không quá 100, tối đa 2 chữ số thập phân." : essay ? "Bạn chấm câu này. Các câu chưa có điểm riêng chia đều phần điểm còn lại." : "Để trống thì câu này chia đều phần điểm còn lại với các câu khác."}
       </p>
     </div>
   );
 }
 
-const FIELD_LABEL = { content: "Nội dung", maxPoints: "Điểm tối đa", options: "Phương án", correct: "Đáp án đúng", topicId: "Chủ đề", difficulty: "Độ khó", explanation: "Lời giải" } as const;
+const FIELD_LABEL = { content: "Nội dung", maxPoints: "Điểm của câu", type: "Dạng câu", body: "Phương án và đáp án", topicId: "Chủ đề", difficulty: "Độ khó", explanation: "Lời giải" } as const;
 
 function Conflict({ mine, theirs, topics, onChoose }: { mine: DraftQuestion; theirs: DraftQuestion; topics: Topic[]; onChoose: (mine: boolean) => void }) {
   const show = (q: DraftQuestion, field: keyof typeof FIELD_LABEL) => {
     switch (field) {
-      case "options": return q.options.map((o, i) => `${LETTERS[i]}. ${o}`).join("\n");
+      case "type": return QUESTION_TYPE[q.type];
       case "topicId": return topics.find((t) => t.id === q.topicId)?.name ?? q.topic ?? "Chưa chọn";
       case "difficulty": return DIFFICULTY_LABEL[q.difficulty];
       default: return String(q[field] ?? "");
@@ -212,7 +191,7 @@ function Conflict({ mine, theirs, topics, onChoose }: { mine: DraftQuestion; the
             {changed.map((f) => (
               <div key={f} className="grid gap-0.5">
                 <span className="text-xs text-muted-foreground">{FIELD_LABEL[f]}</span>
-                <MathText text={show(q, f) || "(trống)"} />
+                {f === "body" ? <QuestionView question={{ type: q.type, content: "Câu hỏi", options: q.options }} label="câu hỏi" solution={q.body} /> : <MathText text={show(q, f) || "(trống)"} />}
               </div>
             ))}
           </div>

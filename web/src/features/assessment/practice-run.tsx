@@ -14,9 +14,8 @@ import { AiClosed } from "@/features/ai/ai-closed";
 import { AiConsentDialog, useAiStatus } from "@/features/ai/ai-consent";
 import { blocked } from "@/features/ai/uses";
 import { inTime } from "@/features/assessment/attempt-sync";
-import { LETTERS } from "@/features/assessment/composer/question-text";
 import { AiSaid } from "@/features/assessment/explain";
-import { AnsweredOptions } from "@/features/assessment/result-view";
+import { AnsweredOptions } from "@/features/assessment/questions/question-view";
 import { Clock } from "@/features/assessment/take-exam";
 import { useCatalog } from "@/features/tutors/catalog";
 import { useLoad } from "@/hooks/use-load";
@@ -25,6 +24,7 @@ import { appNow } from "@/lib/app-time";
 import { cn } from "@/lib/utils";
 import type { Choice, PracticeQuestion, PracticeSession, PracticeTurn, PracticeView } from "@/types/api";
 
+const LETTERS: Choice[] = ["A", "B", "C", "D"];
 const POLL_MS = 2000;
 const SAVE_MS = 500;
 const RETRY_MS = 5000;
@@ -162,7 +162,7 @@ function Answered({ q, path }: { q: PracticeQuestion; path: string }) {
         <Head q={q} />
         {q.correct ? <Check className="size-5 shrink-0 text-success" aria-label="Đúng" /> : <X className="size-5 shrink-0 text-destructive" aria-label="Sai" />}
       </div>
-      <AnsweredOptions options={q.options} chosen={q.chosen} correctOption={q.correctOption} by="Bạn chọn" />
+      <AnsweredOptions options={q.options} chosen={q.chosen} correct={q.correctOption} by="Bạn chọn" />
       {!q.chosen && <p className="text-xs text-muted-foreground">Không trả lời.</p>}
       {q.explanation && <div className="rounded-md bg-muted px-2 py-1.5 text-muted-foreground">Vì sao: <MathText text={q.explanation} /></div>}
       <Ask q={q} path={path} />

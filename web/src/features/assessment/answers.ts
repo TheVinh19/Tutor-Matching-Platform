@@ -1,3 +1,4 @@
+import { isAnswer } from "./questions/answer-code.ts";
 import type { AttemptItem } from "@/types/api";
 
 /** version: how many times the server had changed this answer when it had this choice. For an essay the choice is its text. */
@@ -19,7 +20,6 @@ export type Sheet = {
   conflicts: Record<number, Answer>;
 };
 
-const CHOICES: unknown[] = ["A", "B", "C", "D", null];
 const without = <T,>(record: Record<number, T>, position: number): Record<number, T> =>
   Object.fromEntries(Object.entries(record).filter(([p]) => Number(p) !== position));
 
@@ -104,7 +104,7 @@ export function openSheet(items: Item[], kept: unknown): Sheet {
   if (kept === null || typeof kept !== "object") return sheet;
   for (const { position, version, answerId, ...item } of items) {
     const mine = (kept as Record<number, Partial<Unsent> | null | undefined>)[position];
-    if (!mine || typeof mine.version !== "number" || !(item.type === "ESSAY" ? typeof mine.choice === "string" : CHOICES.includes(mine.choice)) || ![mine.answerId, ...(Array.isArray(mine.sent) ? mine.sent : [null])].every((id) => typeof id === "string")) continue;
+    if (!mine || typeof mine.version !== "number" || !(mine.choice === null || isAnswer(item.type, mine.choice)) || ![mine.answerId, ...(Array.isArray(mine.sent) ? mine.sent : [null])].every((id) => typeof id === "string")) continue;
     sheet = meet({ ...sheet, unsent: { ...sheet.unsent, [position]: mine as Unsent } }, position, { choice: given(item), version, answerId });
   }
   return sheet;

@@ -314,31 +314,44 @@ export type AttemptSummary = {
   submitKind: "LEARNER" | "AUTO" | null; /** Out of 10; null until submitted and every essay is graded. */ score: number | null; scoreOpen: boolean;
 };
 export type ExamView = { exam: Exam; attempt: AttemptSummary | null; state: ExamState };
+/** What an exam is made of, by section. points: of all questions of the group together. */
+export type ExamPart = { title: string; instructions: string; points: number; groups: { type: QuestionType; rule: MarkRule | null; count: number; points: number }[] };
+export type ExamDetail = ExamView & { parts: ExamPart[] };
+/** id null: the only section of an exam nobody divided. points null: every question has points of its own. */
+export type ExamSection = { id: string | null; title: string; instructions: string; points: number | null; shuffle: boolean };
+/** A text several questions of a section share. */
+export type Stimulus = { id: string; sectionId: string | null; format: TextFormat; content: string };
+export type ExamLayout = { sections: ExamSection[]; stimuli: Stimulus[] };
+export type TextFormat = "PLAIN" | "RICH";
+/** STEPS: 10, 25, 50, 100 percent for 1 to 4 right statements. */
+export type MarkRule = "ALL_OR_NOTHING" | "PARTIAL" | "STEPS" | "EQUAL";
 export type QuestionType = "MULTIPLE_CHOICE" | "MULTI_SELECT" | "TRUE_FALSE" | "SHORT_ANSWER" | "ESSAY";
 /** One answer that counts as right. tolerance is for numbers, matchCase and spaces are for text. */
 export type AcceptedAnswer = { kind: "NUMBER" | "TEXT"; value: string; tolerance: string | null; matchCase: boolean; spaces: "COLLAPSE" | "IGNORE" | "KEEP" | null };
 /** What depends on the type. The id of an option is its letter and stays when options move. correct is written like an answer: "B", "AC", "A1B0C1D0". */
 export type QuestionBody = {
-  format: "PLAIN" | "RICH"; options: { id: string; text: string }[]; correct: string | null; rule: "ALL_OR_NOTHING" | "PARTIAL" | "STEPS" | "EQUAL" | null;
+  format: TextFormat; options: { id: string; text: string }[]; correct: string | null; rule: MarkRule | null;
   accepted: AcceptedAnswer[]; fixedOrder: boolean; rubric: { id: string; name: string; points: number }[]; paper: { fileId: string; page: number; no: number } | null;
 };
-/** An essay has maxPoints and text, a multiple-choice question options and chosen. */
+/** An essay has text and files, the other types chosen: "B", "AC", "A1B0" or what was typed. numeric: a number is asked for. */
 export type AttemptItem = {
-  position: number; topic: string; type: QuestionType; maxPoints: number | null; content: string; options: string[]; chosen: Choice | null; text: string | null;
-  version: number; answerId: string | null;
+  position: number; sectionId: string | null; stimulusId: string | null; topic: string; type: QuestionType; format: TextFormat; maxPoints: number; rule: MarkRule | null;
+  numeric: boolean; content: string; options: string[]; chosen: string | null; text: string | null; version: number; answerId: string | null;
+  files: UsedFile[]; filesVersion: number;
 };
 /** now: the server's business time, because the clock of this device may be wrong. */
-export type AttemptView = { attemptId: string; examId: string; deadlineAt: string; now: string; items: AttemptItem[] };
+export type AttemptView = { attemptId: string; examId: string; deadlineAt: string; now: string; items: AttemptItem[] } & ExamLayout;
 export type Choice = "A" | "B" | "C" | "D";
 /** correct, total: multiple-choice questions. points and percent count all questions of the topic; null while an essay is not graded. */
 export type TopicScore = { topic: string; correct: number; total: number; points: number | null; maxPoints: number; percent: number | null };
 export type ResultItem = {
-  position: number; topic: string; type: QuestionType; content: string; options: string[]; chosen: Choice | null; correctOption: Choice | null;
-  correct: boolean | null; explanation: string | null; maxPoints: number | null; text: string | null; points: number | null; comment: string | null;
-  outcome: "RIGHT" | "PARTIAL" | "WRONG" | "BLANK" | "WAITING";
+  position: number; topic: string; type: QuestionType; content: string; options: string[]; chosen: string | null; correctOption: string | null;
+  correct: boolean | null; explanation: string | null; maxPoints: number; text: string | null; points: number | null; comment: string | null;
+  outcome: Outcome; sectionId: string | null; stimulusId: string | null; format: TextFormat; files: UsedFile[]; accepted: AcceptedAnswer[];
 };
-/** byTopic and items are empty while answersVisible is false. percent is null while an essay is not graded. */
-export type ExamResult = { exam: Exam; attempt: AttemptSummary; percent: number | null; byTopic: TopicScore[]; answersVisible: boolean; explanationsVisible: boolean; items: ResultItem[] };
+export type Outcome = "RIGHT" | "PARTIAL" | "WRONG" | "BLANK" | "WAITING";
+/** byTopic, items, sections and stimuli are empty while answersVisible is false. percent is null while an essay is not graded. */
+export type ExamResult = { exam: Exam; attempt: AttemptSummary; percent: number | null; byTopic: TopicScore[]; answersVisible: boolean; explanationsVisible: boolean; items: ResultItem[] } & ExamLayout;
 export type Gradebook = {
   planChain: string[];
   exams: { exam: Exam; attempt: AttemptSummary | null; percent: number | null }[];
@@ -403,24 +416,25 @@ export type Question = {
   origin: string; status: QuestionStatus; ownerTutorId: string | null; createdBy: string;
   reviewedBy: string | null; reviewNote: string | null; createdAt: string; reviewedAt: string | null;
 };
-/** version: the draft revision of its last change. reviewed is false for text written by AI that the tutor has not read. */
+/** options and correct repeat body, for questions AI works with. version: the draft revision of its last change. reviewed is false for text written by AI that the tutor has not read. */
 export type DraftQuestion = {
   id: string; position: number; type: QuestionType; maxPoints: number | null; topicId: string | null; topic: string | null;
-  difficulty: number; content: string; body: QuestionBody; options: string[]; correct: Choice | null; explanation: string; version: number; locked: boolean;
+  difficulty: number; content: string; body: QuestionBody; options: string[]; correct: string | null; explanation: string; version: number; locked: boolean;
   reviewed: boolean; origin: "MANUAL" | "AI" | "BANK" | "REUSED"; lastChangedBy: "TUTOR" | "AI"; sourceQuestionId: string | null;
+  sectionId: string | null; stimulusId: string | null; /** Stays where it is when the questions are mixed. */ pinned: boolean;
 };
 export type DraftStatus = "ACTIVE" | "ARCHIVED";
 /** revision grows with every change of the draft. */
 export type Draft = {
   id: string; planId: string | null; title: string; kind: ExamKind; subjectCode: string; levelCode: string; grade: number | null;
-  instructions: string; durationMinutes: number; config: DraftConfig; revision: number; status: DraftStatus; createdAt: string; updatedAt: string;
+  instructions: string; durationMinutes: number; config: DraftConfig; layout: ExamLayout; revision: number; status: DraftStatus; createdAt: string; updatedAt: string;
 };
 /** What to ask AI for; null: not chosen. easy, medium and hard are percentages. */
 export type DraftConfig = {
   questionCount: number | null; easy: number | null; medium: number | null; hard: number | null; topics: { topicId: string; weight: number }[] | null; note: string | null;
 };
 export type DraftView = { draft: Draft; questions: DraftQuestion[] };
-export type DraftSummary = Omit<Draft, "instructions" | "config" | "createdAt"> & { questionCount: number };
+export type DraftSummary = Omit<Draft, "instructions" | "config" | "layout" | "createdAt"> & { questionCount: number };
 /** newItems: approved, with something sent since that still waits for a decision. */
 export type ProfileQueueRow = Pick<TutorProfile, "accountId" | "fullName" | "status" | "submittedAt" | "subjects"> & { newItems: boolean };
 export type Page<T> = { items: T[]; page: number; size: number; total: number };

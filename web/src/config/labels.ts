@@ -1,5 +1,5 @@
 import type { Charge, CheckReason, MinutePromise, NoticeState, ChargeKind, ChargeStatus, DeliveryStatus, EvidenceKind, FundKind, FundStatus, LedgerState, OrderStatus, PayoutLineResult, PayoutStatus, PracticeMode, PracticeSession, ReceiptStatus, ReconcileKind, ReconcileSource, ReconcileStatus, RecoveryView, Refund, RefundReason, WaitingReceipt,
-  AiCallStatus, AiFeature, AiMinorsRule, AiPrompt, AiProvider, AiTaskKind, AnswerPolicy, CaseInfo, CaseOutcome, Channel, DraftVersion, ExamKind, ExamState, ExpEntry, FraudFlag, FraudStatus, LearningReport, Language, Mode, PlanStatus, ProfileStatus, QuestionStatus, RankFlag, ReportSection, ReviewStatus, SessionStatus, Strike,
+  AiCallStatus, AiFeature, AiMinorsRule, AiPrompt, AiProvider, AiTaskKind, AnswerPolicy, CaseInfo, CaseOutcome, Channel, DraftVersion, ExamKind, ExamState, MarkRule, Outcome, QuestionType, ExpEntry, FraudFlag, FraudStatus, LearningReport, Language, Mode, PlanStatus, ProfileStatus, QuestionStatus, RankFlag, ReportSection, ReviewStatus, SessionStatus, Strike,
   StrikeProposal, FaqStatus, ItemKind, LookupSection, TicketCategory, TicketPriority, TicketStatus, Topic, Trend, TrialOffer, TrialStatus, AnswerMode, HomeworkGrading, HomeworkProgress, HomeworkStatus, SolutionPolicy, SubmissionState,
 } from "@/types/api";
 
@@ -195,7 +195,7 @@ export const EXAM_KIND: Record<ExamKind, string> = {
   PLACEMENT: "Đầu kỳ", PERIODIC: "Định kỳ", MIDTERM: "Giữa kỳ", FINAL: "Cuối kỳ", CUSTOM: "Tùy chọn",
 };
 export const EXAM_STATE: Record<ExamState, [string, Tone]> = {
-  SCHEDULED: ["Chưa mở", "secondary"], OPEN: ["Chưa làm", "secondary"], IN_PROGRESS: ["Đang làm", "info"], GRADING: ["Chờ chấm bài viết", "warning"], SUBMITTED: ["Đã nộp", "success"],
+  SCHEDULED: ["Chưa mở", "secondary"], OPEN: ["Chưa làm", "secondary"], IN_PROGRESS: ["Đang làm", "info"], GRADING: ["Chờ chấm tự luận", "warning"], SUBMITTED: ["Đã nộp", "success"],
   MISSED: ["Quá hạn, chưa làm", "destructive"], CANCELLED: ["Đã thu hồi", "outline"],
 };
 /** What the server's comparison rules say about a topic or a whole exam. */
@@ -210,6 +210,15 @@ export const REPORT_SECTION: Record<ReportSection, string> = {
 export const ANSWER_POLICY: Record<AnswerPolicy, string> = { AFTER_SUBMIT: "Ngay sau khi nộp", WHEN_RELEASED: "Khi tôi mở đáp án" };
 export const VERSION_REASON: Record<DraftVersion["reason"], string> = {
   MANUAL: "Bạn tự lưu", BEFORE_AI: "Trước khi dùng đề xuất của AI", BEFORE_RESTORE: "Trước khi quay lại bản cũ", ASSIGNED: "Bản đã giao",
+};
+export const QUESTION_TYPE: Record<QuestionType, string> = {
+  MULTIPLE_CHOICE: "Một đáp án", MULTI_SELECT: "Nhiều đáp án", TRUE_FALSE: "Đúng/Sai", SHORT_ANSWER: "Trả lời ngắn", ESSAY: "Tự luận",
+};
+export const MARK_RULE: Record<MarkRule, string> = {
+  ALL_OR_NOTHING: "đúng hết mới có điểm", PARTIAL: "chấm từng phần", STEPS: "đúng 1, 2, 3, 4 ý được 10%, 25%, 50%, 100% điểm", EQUAL: "mỗi ý đúng được phần điểm bằng nhau",
+};
+export const OUTCOME: Record<Outcome, [string, Tone]> = {
+  RIGHT: ["Đúng", "success"], PARTIAL: ["Đúng một phần", "warning"], WRONG: ["Sai", "destructive"], BLANK: ["Không trả lời", "outline"], WAITING: ["Chờ chấm", "warning"],
 };
 export const DIFFICULTY_LABEL = ["", "Dễ", "Trung bình", "Khó"];
 export const QUESTION_STATUS: Record<QuestionStatus, [string, Tone]> = {

@@ -32,6 +32,7 @@ import vn.giasu.assessment.questions.Marking;
 import vn.giasu.assessment.questions.QuestionBank;
 import vn.giasu.assessment.questions.QuestionBank.Candidate;
 import vn.giasu.assessment.questions.QuestionBody;
+import vn.giasu.assessment.questions.QuestionBody.Accepted;
 import vn.giasu.assessment.questions.QuestionBody.Format;
 import vn.giasu.assessment.questions.QuestionBody.Rule;
 import vn.giasu.assessment.questions.QuestionType;
@@ -55,8 +56,8 @@ class Attempts {
     /** Another device changed this answer: what the server has now. */
     record Conflict(int position, String choice, String text, int version, String answerId) {}
     record SaveResult(List<Saved> saved, List<Conflict> conflicts) {}
-    /** rule: how several right options or statements are marked. filesVersion: see {@link AnswerFiles}. */
-    record ItemView(int position, UUID sectionId, UUID stimulusId, String topic, QuestionType type, Format format, double maxPoints, Rule rule, String content, List<String> options,
+    /** numeric: a number is asked for. filesVersion: see {@link AnswerFiles}. */
+    record ItemView(int position, UUID sectionId, UUID stimulusId, String topic, QuestionType type, Format format, double maxPoints, Rule rule, boolean numeric, String content, List<String> options,
                     String chosen, String text, int version, String answerId, List<UsedFile> files, int filesVersion) {}
     /** now: business time of the server, because the clock of the learner's device may be wrong. */
     record AttemptView(UUID attemptId, UUID examId, OffsetDateTime deadlineAt, OffsetDateTime now, List<Section> sections, List<Stimulus> stimuli, List<ItemView> items) {}
@@ -256,6 +257,8 @@ class Attempts {
 
     private Open lock(UUID attempt) { return jdbc.sql(OPEN + " WHERE id = ? FOR UPDATE").param(attempt).query(Open.class).optional().orElseThrow(Exams::notFound); }
 
+    private static boolean numeric(QuestionBody body) { return !body.accepted().isEmpty() && body.accepted().stream().allMatch(a -> a.kind() == Accepted.Kind.NUMBER); }
+
     private UUID examOf(UUID attempt) { return jdbc.sql("SELECT exam_id FROM attempts WHERE id = ?").param(attempt).query(UUID.class).optional().orElseThrow(Exams::notFound); }
 
     private static void requireOpen(Open a) {
@@ -269,7 +272,7 @@ class Attempts {
         List<ItemView> items = exams.marked(a.id()).stream().map(m -> {
             Row r = m.row();
             return new ItemView(r.position(), layout.sections().get(layout.indexOf(r.sectionId())).id(), r.stimulusId(), r.topic(), r.type(), r.body().format(), Scoring.score(m.result().max()),
-                    r.body().rule(), r.content(), r.displayed(), r.shown(r.answer()), r.answerText(), r.answerVersion(), r.answerId(), exams.files(r), r.filesVersion());
+                    Marking.rule(r.type(), r.body()), numeric(r.body()), r.content(), r.displayed(), r.shown(r.answer()), r.answerText(), r.answerVersion(), r.answerId(), exams.files(r), r.filesVersion());
         }).toList();
         return new AttemptView(a.id(), e.id(), a.deadlineAt(), AppTime.now(), layout.sections(), layout.stimuli(), items);
     }

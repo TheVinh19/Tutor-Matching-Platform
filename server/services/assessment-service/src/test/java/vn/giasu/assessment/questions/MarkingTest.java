@@ -10,9 +10,12 @@ import static vn.giasu.assessment.questions.QuestionType.SHORT_ANSWER;
 import static vn.giasu.assessment.questions.QuestionType.TRUE_FALSE;
 
 import java.math.BigDecimal;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import vn.giasu.assessment.questions.QuestionBody.Accepted;
 import vn.giasu.assessment.questions.QuestionBody.Format;
 import vn.giasu.assessment.questions.QuestionBody.Option;
@@ -30,6 +33,19 @@ class MarkingTest {
     }
 
     private static QuestionBody number(String value, String tolerance) { return accepting(new Accepted(Accepted.Kind.NUMBER, value, tolerance, false, null)); }
+
+    /** The page tells the learner how a number was read, by the same examples. */
+    @Test
+    void numbersAreReadAsThePageSays() {
+        JsonNode all = JsonMapper.shared().readTree(Path.of("../../../web/src/features/assessment/questions/numbers.json").toFile());
+        assertTrue(all.size() > 10);
+        for (JsonNode example : all) {
+            String typed = example.get("typed").asString();
+            assertEquals(example.get("read").isNull() ? null : read(example.get("read").asString()), read(typed), typed);
+        }
+    }
+
+    private static BigDecimal read(String text) { return Marking.number(text).map(BigDecimal::stripTrailingZeros).orElse(null); }
 
     private static QuestionBody text(String value, Spaces spaces) { return accepting(new Accepted(Accepted.Kind.TEXT, value, null, false, spaces)); }
 

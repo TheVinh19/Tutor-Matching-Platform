@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { changeOf, completeOrder, EMPTY_HISTORY, moved, push, remap, takeRedo, takeUndo, type Step } from "./history.ts";
+import { plainBody } from "./body.ts";
 import type { DraftQuestion } from "@/types/api";
 
 const edit = (id: string, before: string, after: string, at = 0): Step =>
@@ -46,10 +47,10 @@ test("an old order still works after questions were added or removed", () => {
   assert.deepEqual(completeOrder(["c", "gone", "a"], ["a", "c"]), ["c", "a"]);
 });
 
-const text = { topicId: "t1", difficulty: 1, content: "Cũ", options: ["1", "2", "3", "4"], correct: "A" as const, explanation: "" };
+const text = { type: "MULTIPLE_CHOICE" as const, maxPoints: null, topicId: "t1", difficulty: 1, content: "Cũ", body: plainBody(["1", "2", "3", "4"], "A"), explanation: "" };
 const question = (id: string, more: Partial<DraftQuestion> = {}): DraftQuestion => ({
-  id, position: 1, type: "MULTIPLE_CHOICE", maxPoints: null, topic: "T", body: { format: "PLAIN", options: [], correct: null, rule: null, accepted: [], fixedOrder: false, rubric: [], paper: null }, ...text, version: 1, locked: false, reviewed: true, origin: "MANUAL", lastChangedBy: "TUTOR",
-  sourceQuestionId: null, ...more,
+  id, position: 1, topic: "T", options: text.body.options.map((o) => o.text), correct: "A", ...text, version: 1, locked: false, reviewed: true, origin: "MANUAL", lastChangedBy: "TUTOR",
+  sourceQuestionId: null, sectionId: null, stimulusId: null, pinned: false, ...more,
 });
 
 test("what AI rewrote is one step that gives back the old text, and whether it had been read", () => {

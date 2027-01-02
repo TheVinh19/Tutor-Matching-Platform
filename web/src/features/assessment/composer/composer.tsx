@@ -1,22 +1,24 @@
 "use client";
 import { useCallback, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Copy, Eye, History, Library, Lock, LockOpen, PenLine, Plus, Redo2, Repeat2, Send, Settings2, Sparkles, Trash2, Undo2 } from "lucide-react";
+import { Copy, Eye, History, Library, Lock, LockOpen, Plus, Redo2, Repeat2, Send, Settings2, Sparkles, Trash2, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Empty, ErrorBox, NativeSelect, Skeleton, useAction } from "@/components/common";
 import { Modal } from "@/components/modal";
-import { DIFFICULTY_LABEL, EXAM_KIND } from "@/config/labels";
+import { DIFFICULTY_LABEL, EXAM_KIND, QUESTION_TYPE } from "@/config/labels";
 import { useCatalog } from "@/features/tutors/catalog";
+import { pointsOf } from "@/features/assessment/questions/points";
 import { topicLabel, useTopics } from "@/features/assessment/topics";
 import { useLoad } from "@/hooks/use-load";
 import { fmtClock, fmtScore } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { AssistantPanel, NewQuestions, useAssistant } from "./assistant";
+import { isClassic } from "./body";
 import { AssignDialog, PreviewDialog, SettingsDialog, VersionsDialog } from "./dialogs";
 import { BankPicker, ReusePicker } from "./pickers";
 import { QuestionCard } from "./question-card";
 import { useDraft, type DraftStore } from "./use-draft";
-import type { Draft, DraftIssue, DraftQuestion } from "@/types/api";
+import type { Draft, DraftIssue, DraftQuestion, ExamPart, QuestionType } from "@/types/api";
 
 const NO_ISSUES: DraftIssue[] = [];
 
@@ -44,7 +46,8 @@ function Workbench({ store, draft, questions }: { store: DraftStore; draft: Draf
   const [open, setOpen] = useState<string | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [shuffle, setShuffle] = useState(true);
-  const { data: check } = useLoad<{ ready: boolean; issues: DraftIssue[] }>(`/v1/assessments/drafts/${draft.id}/validation?shuffle=${shuffle}&r=${draft.revision}`);
+  const [adding, setAdding] = useState<QuestionType>("MULTIPLE_CHOICE");
+  const { data: check } = useLoad<{ ready: boolean; issues: DraftIssue[]; parts: ExamPart[] }>(`/v1/assessments/drafts/${draft.id}/validation?shuffle=${shuffle}&r=${draft.revision}`);
   const issues = check?.issues ?? NO_ISSUES;
   const { run, error, pending } = useAction();
   const assistant = useAssistant(draft, store);
@@ -57,11 +60,11 @@ function Workbench({ store, draft, questions }: { store: DraftStore; draft: Draf
     for (const i of issues) if (i.questionId) (map[i.questionId] ??= []).push(i);
     return map;
   }, [issues]);
-  const essay = questions.reduce((sum, q) => sum + (q.maxPoints ?? 0), 0);
-  const choices = useMemo(() => questions.filter((q) => q.type === "MULTIPLE_CHOICE"), [questions]);
+  const points = useMemo(() => pointsOf(draft.layout, questions), [draft.layout, questions]);
+  const classic = useMemo(() => questions.filter(isClassic), [questions]);
   /** An essay without points yet, or essays that leave nothing for the rest, are among the problems of the draft. */
   const worth = (q: DraftQuestion) => (q.type === "ESSAY" && q.maxPoints === null ? "chưa đặt điểm"
-    : `${fmtScore(Math.round((q.maxPoints ?? Math.max(0, 10 - essay) / choices.length) * 100) / 100)}đ`);
+    : `${fmtScore(Math.round(points.get(q.id)! * 100) / 100)}đ`);
 
   const { move } = store;
   const select = useCallback((qid: string, on: boolean) => setSelected((now) => (on ? [...now, qid] : now.filter((x) => x !== qid))), []);
@@ -92,7 +95,7 @@ function Workbench({ store, draft, questions }: { store: DraftStore; draft: Draf
   const changes = useMemo(() => new Map(proposals.filter((p) => p.op === "UPDATE").map((p) => [p.questionId, p])), [proposals]);
   const assistantLabel = assistant.running ? "Trợ lý AI · đang làm" : proposals.length > 0 ? `Trợ lý AI · ${proposals.length} đề xuất` : "Trợ lý AI";
   const assistantPanel = (
-    <AssistantPanel ai={assistant} draft={draft} questions={choices} chosen={chosen} topics={topics} onSave={store.settings}
+    <AssistantPanel ai={assistant} draft={draft} questions={classic} chosen={chosen} topics={topics} onSave={store.settings}
       onShow={(qid) => goTo(`q-${qid}`)} onShowNew={() => goTo("new-questions")} />
   );
 
@@ -181,10 +184,10 @@ function Workbench({ store, draft, questions }: { store: DraftStore; draft: Draf
           )}
           {!readOnly && (
             <div className="flex flex-wrap gap-2">
-              <Button variant="outline" disabled={pending} onClick={() => void run(async () => setOpen((await store.addBlank("MULTIPLE_CHOICE"))[0]))}><Plus aria-hidden /> Thêm câu</Button>
-              {draft.subjectCode === "VAN" && (
-                <Button variant="outline" disabled={pending} onClick={() => void run(async () => setOpen((await store.addBlank("ESSAY"))[0]))}><PenLine aria-hidden /> Thêm bài viết</Button>
-              )}
+              <Button variant="outline" disabled={pending} onClick={() => void run(async () => setOpen((await store.addBlank(adding))[0]))}><Plus aria-hidden /> Thêm câu</Button>
+              <NativeSelect className="w-auto" aria-label="Dạng của câu thêm vào" value={adding} onChange={(e) => setAdding(e.target.value as QuestionType)}>
+                {(Object.keys(QUESTION_TYPE) as QuestionType[]).map((t) => <option key={t} value={t}>{QUESTION_TYPE[t]}</option>)}
+              </NativeSelect>
               <Button variant="outline" onClick={() => setPanel("bank")}><Library aria-hidden /> Lấy từ ngân hàng</Button>
               <Button variant="outline" onClick={() => setPanel("reuse")}><Repeat2 aria-hidden /> Dùng lại câu</Button>
             </div>
@@ -204,7 +207,7 @@ function Workbench({ store, draft, questions }: { store: DraftStore; draft: Draf
       <SettingsDialog open={panel === "settings"} onClose={close} draft={draft} onSave={store.settings} />
       <VersionsDialog open={panel === "versions"} onClose={close} draft={draft} onSave={store.saveVersion} onRestore={store.restore} />
       <PreviewDialog open={panel === "preview"} onClose={close} draft={draft} questions={questions} />
-      <AssignDialog open={panel === "assign"} onClose={close} draft={draft} issues={issues} shuffle={shuffle} onShuffle={setShuffle} onAssign={store.assign} onShow={show} focusAfter={shown} />
+      <AssignDialog open={panel === "assign"} onClose={close} draft={draft} issues={issues} parts={check?.parts ?? []} shuffle={shuffle} onShuffle={setShuffle} onAssign={store.assign} onShow={show} focusAfter={shown} />
       <BankPicker open={panel === "bank"} onClose={close} draft={draft} questions={questions} topics={topics} onAdd={store.copyFrom} onPick={store.pick} />
       <ReusePicker open={panel === "reuse"} onClose={close} draft={draft} onAdd={store.copyFrom} />
     </div>

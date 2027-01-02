@@ -30,9 +30,18 @@ public final class Marking {
         };
     }
 
+    /** How statements and several right options are marked; empty for the other kinds. */
+    public static Rule rule(QuestionType type, QuestionBody body) {
+        return switch (type) {
+            case MULTI_SELECT -> body.rule() == Rule.PARTIAL ? Rule.PARTIAL : Rule.ALL_OR_NOTHING;
+            case TRUE_FALSE -> body.options().size() == 4 && body.rule() != Rule.EQUAL ? Rule.STEPS : Rule.EQUAL;
+            default -> null;
+        };
+    }
+
     private static double several(QuestionBody body, String answer) {
         if (body.correct() == null) return 0;
-        if (body.rule() != Rule.PARTIAL) return answer.equals(body.correct()) ? 1 : 0;
+        if (rule(QuestionType.MULTI_SELECT, body) != Rule.PARTIAL) return answer.equals(body.correct()) ? 1 : 0;
         double right = body.correct().length(), wrong = body.options().size() - right;
         long hits = answer.chars().filter(c -> body.correct().indexOf(c) >= 0).count();
         return Math.max(0, hits / right - (wrong == 0 ? 0 : (answer.length() - hits) / wrong));
@@ -42,7 +51,7 @@ public final class Marking {
         if (body.correct() == null) return 0;
         int right = 0, all = body.options().size();
         for (int i = 0; i + 1 < answer.length(); i += 2) if (body.correct().contains(answer.substring(i, i + 2))) right++;
-        return all == 4 && body.rule() != Rule.EQUAL ? STEPS[right] : (double) right / all;
+        return rule(QuestionType.TRUE_FALSE, body) == Rule.STEPS ? STEPS[right] : (double) right / all;
     }
 
     private static boolean same(Accepted accepted, String answer) {

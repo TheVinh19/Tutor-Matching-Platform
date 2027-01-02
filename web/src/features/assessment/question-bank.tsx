@@ -9,7 +9,7 @@ import { useLoad } from "@/hooks/use-load";
 import { useUrlState } from "@/hooks/use-url-state";
 import { api, fmtDate } from "@/lib/api";
 import { useCatalog } from "@/features/tutors/catalog";
-import { questionText, QuestionText } from "@/features/assessment/composer/question-text";
+import { QuestionText } from "@/features/assessment/composer/question-text";
 import { QuestionForm } from "@/features/assessment/question-form";
 import { PracticeReports } from "@/features/assessment/practice-reports";
 import { TopicManager } from "@/features/assessment/topic-manager";
@@ -82,7 +82,7 @@ function Questions() {
               <span>{subject(q.subjectCode)} {level(q.levelCode)} · {q.topic} · {DIFFICULTY_LABEL[q.difficulty]} · {QUESTION_ORIGIN[q.origin] ?? q.origin} · {fmtDate(q.createdAt)}</span>
               <StatusBadge value={QUESTION_STATUS[q.status]} />
             </div>
-            <QuestionText q={questionText(q)} answers />
+            <QuestionText q={q} answers />
             {q.source && <p className="text-xs text-muted-foreground">Nguồn: {q.source}</p>}
             {q.reviewNote && <p className="text-xs text-muted-foreground">Ghi chú duyệt: {q.reviewNote}</p>}
             {q.status === "PENDING" && (

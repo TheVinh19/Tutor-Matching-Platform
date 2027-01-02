@@ -14,6 +14,7 @@ import { topicLabel } from "@/features/assessment/topics";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtDateTime, fmtScore } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { plainBody } from "./body";
 import { EditSection, Remarks, Waiting, type Ask } from "./edit-panel";
 import { QuestionText } from "./question-text";
 import { doing, inWords } from "./scope";
@@ -349,7 +350,7 @@ export function NewQuestions({ proposals, onDecide }: { proposals: AiProposal[];
         {proposals.map((p) => (
           <li key={p.id} className="grid gap-3 rounded-lg border bg-white p-4">
             <p><span className="font-semibold text-heading">Câu mới {p.no}</span> <span className="text-muted-foreground">{DIFFICULTY_LABEL[p.after.difficulty]} · {p.after.topic}</span></p>
-            <QuestionText q={p.after} answers />
+            <QuestionText q={{ ...p.after, type: "MULTIPLE_CHOICE", body: plainBody(p.after.options, p.after.correct) }} answers />
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" disabled={pending} onClick={() => void run(() => onDecide(task, [p.id], []))}><Plus aria-hidden /> Thêm vào đề</Button>
               <Button variant="ghost" disabled={pending} onClick={() => void run(() => onDecide(task, [], [p.id]))}>Bỏ</Button>

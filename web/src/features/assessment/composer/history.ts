@@ -33,8 +33,8 @@ export function takeRedo(h: History): [Step, History] | null {
 }
 
 /** Everything the tutor can change in a question, as it is now. */
-export const fieldsOf = ({ topicId, difficulty, content, options, correct, explanation, reviewed }: DraftQuestion): QuestionFields =>
-  ({ topicId, difficulty, content, options, correct, explanation, reviewed });
+export const fieldsOf = ({ type, maxPoints, topicId, difficulty, content, body, explanation, reviewed }: DraftQuestion): QuestionFields =>
+  ({ type, maxPoints, topicId, difficulty, content, body, explanation, reviewed });
 
 /** How to take back a change of the whole draft: the questions it added, or those AI rewrote. Null when it did neither. */
 export function changeOf(before: DraftQuestion[], after: DraftQuestion[]): Pick<Step, "undo" | "redo"> | null {

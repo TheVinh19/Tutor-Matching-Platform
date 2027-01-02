@@ -11,10 +11,11 @@ import { ANSWER_POLICY, EXAM_KIND, GRADES, PLAN_STATUS, STARTED_PLAN, VERSION_RE
 import { useLoad } from "@/hooks/use-load";
 import { fmtDate, fmtDateTime } from "@/lib/api";
 import { appNow, fromInputTime, toInputTime } from "@/lib/app-time";
+import { PartsTable, Sections } from "@/features/assessment/questions/sections";
 import { QuestionText } from "./question-text";
 import type { DraftStore } from "./use-draft";
 import { learnerTag } from "@/features/booking/courses";
-import type { AnswerPolicy, Draft, DraftIssue, DraftQuestion, DraftVersion, ExamKind, PlanCard } from "@/types/api";
+import type { AnswerPolicy, Draft, DraftIssue, DraftQuestion, DraftVersion, ExamKind, PlanCard, ExamPart } from "@/types/api";
 
 type DialogProps = { open: boolean; onClose: () => void; draft: Draft };
 
@@ -128,24 +129,22 @@ export function PreviewDialog({ open, onClose, draft, questions }: DialogProps &
       <div className="grid gap-4 text-sm">
         <p className="text-muted-foreground">Học sinh thấy đề như dưới đây, không có đáp án và lời giải. {questions.length} câu · {draft.durationMinutes} phút.</p>
         {draft.instructions && <p className="rounded-lg bg-muted px-3 py-2 whitespace-pre-line">{draft.instructions}</p>}
-        <ol className="grid gap-3">
-          {questions.map((q) => (
-            <li key={q.id} className="grid gap-2 rounded-lg border p-3"><span className="font-medium">Câu {q.position}</span><QuestionText q={q} /></li>
-          ))}
-        </ol>
+        <Sections layout={draft.layout} items={questions} render={(q) => (
+          <li key={q.id} className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-lg border p-3"><span className="font-medium">Câu {q.position}</span><QuestionText q={q} /></li>
+        )} />
       </div>
     </Modal>
   );
 }
 
 export function AssignDialog({ open, onClose, draft, focusAfter, ...rest }: DialogProps & {
-  issues: DraftIssue[]; shuffle: boolean; onShuffle: (on: boolean) => void; onAssign: DraftStore["assign"]; onShow: (questionId: string) => void;
+  issues: DraftIssue[]; parts: ExamPart[]; shuffle: boolean; onShuffle: (on: boolean) => void; onAssign: DraftStore["assign"]; onShow: (questionId: string) => void;
   focusAfter: () => HTMLElement | null;
 }) {
   return <Modal title="Giao bài" open={open} onClose={onClose} focusAfter={focusAfter}><AssignForm draft={draft} onClose={onClose} {...rest} /></Modal>;
 }
-function AssignForm({ draft, onClose, issues, shuffle, onShuffle, onAssign, onShow }: {
-  draft: Draft; onClose: () => void; issues: DraftIssue[]; shuffle: boolean; onShuffle: (on: boolean) => void; onAssign: DraftStore["assign"];
+function AssignForm({ draft, onClose, issues, parts, shuffle, onShuffle, onAssign, onShow }: {
+  draft: Draft; onClose: () => void; issues: DraftIssue[]; parts: ExamPart[]; shuffle: boolean; onShuffle: (on: boolean) => void; onAssign: DraftStore["assign"];
   onShow: (questionId: string) => void;
 }) {
   const { periods, error } = usePeriods(draft);
@@ -240,6 +239,7 @@ function AssignForm({ draft, onClose, issues, shuffle, onShuffle, onAssign, onSh
         <input type="checkbox" className="size-4" checked={shuffle} onChange={(e) => onShuffle(e.target.checked)} />
         Đảo thứ tự phương án của mỗi câu
       </label>
+      {parts.some((p) => p.groups.length > 0) && <PartsTable parts={parts} />}
       {errors.length > 0 && (
         <div className="grid gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
           <p className="font-medium text-destructive">Còn {errors.length} lỗi cần sửa trước khi giao</p>

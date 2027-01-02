@@ -19,10 +19,10 @@ export function EssayGrade({ examId, item, onGraded }: { examId: string; item: R
       e.preventDefault();
       setSaved(await run(async () => onGraded(await api<ExamResult>(`/v1/assessments/exams/${examId}/questions/${item.position}/grade`, { method: "PUT", body: { points: Number(points), comment } }))));
     }}>
-      <Field label={`Điểm bài viết câu ${item.position} (0 đến ${fmtScore(item.maxPoints)})`}>
-        <Input type="number" required min={0} max={item.maxPoints ?? 10} step="0.01" className="w-32" value={points} onChange={(e) => { setPoints(e.target.value); setSaved(false); }} />
+      <Field label={`Điểm câu ${item.position} (0 đến ${fmtScore(item.maxPoints)})`}>
+        <Input type="number" required min={0} max={item.maxPoints} step="0.01" className="w-32" value={points} onChange={(e) => { setPoints(e.target.value); setSaved(false); }} />
       </Field>
-      <Field label="Nhận xét bài viết" optional>
+      <Field label="Nhận xét" optional>
         <Textarea maxLength={2000} value={comment} onChange={(e) => { setComment(e.target.value); setSaved(false); }} />
       </Field>
       <ErrorBox error={error} />

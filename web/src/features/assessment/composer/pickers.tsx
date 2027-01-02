@@ -8,7 +8,7 @@ import { DIFFICULTY_LABEL } from "@/config/labels";
 import { topicLabel } from "@/features/assessment/topics";
 import { useLoad } from "@/hooks/use-load";
 import { cn } from "@/lib/utils";
-import { questionText, QuestionText } from "./question-text";
+import { QuestionText } from "./question-text";
 import type { DraftStore } from "./use-draft";
 import type { Draft, DraftQuestion, DraftSummary, DraftView, Page, Question, Topic } from "@/types/api";
 
@@ -88,7 +88,7 @@ function Bank({ onClose, draft, questions, topics, onAdd, onPick, classic }: { o
         {data?.items.map((q) => (
           <Choice key={q.id} id={q.id} checked={chosen.includes(q.id)} disabled={used.includes(q.id)} onChange={(_, on) => setPicked(on ? [...picked, q] : picked.filter((x) => x.id !== q.id))}
             note={`${q.topic} · ${DIFFICULTY_LABEL[q.difficulty]}${q.ownerTutorId ? " · Câu của tôi" : ""}${used.includes(q.id) ? " · Đã có trong đề" : ""}`}>
-            <QuestionText q={questionText(q)} answers />
+            <QuestionText q={q} answers />
           </Choice>
         ))}
       </ul>

@@ -21,6 +21,7 @@ import vn.giasu.assessment.exams.Comparison.Standing;
 import vn.giasu.assessment.exams.Comparison.Trend;
 import vn.giasu.assessment.exams.Comparison.Warning;
 import vn.giasu.assessment.exams.ItemResult.Outcome;
+import vn.giasu.assessment.exams.Parts.Part;
 import vn.giasu.assessment.exams.Releases.Seen;
 import vn.giasu.assessment.files.Blobs;
 import vn.giasu.assessment.files.Blobs.UsedFile;
@@ -54,6 +55,7 @@ public class Exams {
     /** GRADING: submitted, but an essay still waits for the tutor, so there is no score yet and the exam counts nowhere. */
     enum State { SCHEDULED, OPEN, IN_PROGRESS, GRADING, SUBMITTED, MISSED, CANCELLED }
     record ExamView(Exam exam, AttemptSummary attempt, State state) {}
+    record ExamDetail(Exam exam, AttemptSummary attempt, State state, List<Part> parts) {}
     /** correct, total: questions marked by themselves. points, percent: all questions of the topic, empty while one of its essays is not graded. */
     record TopicScore(String topic, int correct, int total, Double points, double maxPoints, Double percent) {}
     record Compared(List<Taken> exams, Change overall, List<Line> topics, List<Warning> warnings) {}
@@ -186,6 +188,12 @@ public class Exams {
     List<ExamView> toGrade(UUID tutor) {
         return jdbc.sql(EXAM + " WHERE tutor_id = ? AND id IN (SELECT exam_id FROM attempts WHERE submitted_at IS NOT NULL AND score IS NULL)")
                 .param(tutor).query(Exam.class).list().stream().map(e -> view(e, false)).sorted(Comparator.comparing(v -> v.attempt().submittedAt())).toList();
+    }
+
+    /** What the exam is made of, without a word of it. */
+    List<Part> parts(UUID examId) {
+        return Parts.of(layout(examId), jdbc.sql("SELECT id, section_id, max_points AS own, type, body FROM exam_questions WHERE exam_id = ? ORDER BY position").param(examId)
+                .query(QuestionBody.rows(Parts.Question.class)).list());
     }
 
     ExamView view(Exam e, boolean learner) {

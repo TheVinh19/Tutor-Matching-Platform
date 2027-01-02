@@ -3,26 +3,26 @@ import { memo, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Timer } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ErrorBox, Loading, StatusBadge, useAction } from "@/components/common";
-import { MathText } from "@/components/math-text";
-import { EXAM_KIND, EXAM_STATE } from "@/config/labels";
+import { EXAM_KIND, EXAM_STATE, MARK_RULE, QUESTION_TYPE } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtDateTime, fmtScore } from "@/lib/api";
 import { appNow } from "@/lib/app-time";
 import { cn } from "@/lib/utils";
 import { chosen, type Answer, type Sheet } from "@/features/assessment/answers";
+import { sayAnswer } from "@/features/assessment/questions/answer-code";
+import { divided, grouped, sectionName } from "@/features/assessment/questions/groups";
+import { QuestionView } from "@/features/assessment/questions/question-view";
+import { PartsTable, Sections } from "@/features/assessment/questions/sections";
+import { Working, type Work } from "@/features/assessment/questions/working";
 import { ResultView } from "@/features/assessment/result-view";
 import { isOver } from "@/features/assessment/attempt-sync";
 import { useAttempt } from "@/features/assessment/use-attempt";
 import type { Saving } from "@/features/assessment/composer/use-draft";
-import type { AttemptItem, AttemptView, Choice, Exam, ExamResult, ExamState, ExamView } from "@/types/api";
+import type { AttemptItem, AttemptView, Exam, ExamDetail, ExamResult, ExamState } from "@/types/api";
 
-const LETTERS: Choice[] = ["A", "B", "C", "D"];
 export const HANDED_IN: ExamState[] = ["GRADING", "SUBMITTED"];
-/** The server takes no longer essay. */
-const MAX_TEXT = 20_000;
 const answered = (sheet: Sheet, position: number) => !!chosen(sheet, position)?.trim();
 const saveTime = new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 const clock = (ms: number) => {
@@ -32,7 +32,7 @@ const clock = (ms: number) => {
 
 /** /learner/exams/[id]: intro, then the one timed attempt, then the result. An attempt under way opens again at once, on any device. */
 export function TakeExam({ id, accountId }: { id: string; accountId: string }) {
-  const { data: view, error, reload } = useLoad<ExamView>(`/v1/assessments/exams/${id}`);
+  const { data: view, error, reload } = useLoad<ExamDetail>(`/v1/assessments/exams/${id}`);
   const loaded = useLoad<ExamResult>(view && HANDED_IN.includes(view.state) ? `/v1/assessments/exams/${id}/result` : null);
   const [result, setResult] = useState<ExamResult | null>(null);
   const [attempt, setAttempt] = useState<AttemptView | null>(null);
@@ -43,7 +43,7 @@ export function TakeExam({ id, accountId }: { id: string; accountId: string }) {
       setAttempt(await api<AttemptView>(`/v1/assessments/exams/${id}/start`, { method: "POST" }));
     } catch (e) {
       if (!isOver(e)) throw e;
-      const { attempt } = await api<ExamView>(`/v1/assessments/exams/${id}`);
+      const { attempt } = await api<ExamDetail>(`/v1/assessments/exams/${id}`);
       if (!attempt) throw e;
       setResult(await api<ExamResult>(`/v1/assessments/exams/${id}/attempts/${attempt.id}/submit`, { method: "POST", body: { answers: [] } }));
     }
@@ -67,12 +67,13 @@ export function TakeExam({ id, accountId }: { id: string; accountId: string }) {
         <CardHeader><CardTitle className="wrap-anywhere">{EXAM_KIND[e.kind]} · {e.title}</CardTitle></CardHeader>
         <CardContent className="grid gap-3 text-sm">
           <p>{e.questionCount} câu, {e.durationMinutes} phút{e.topics && <> · chủ đề: {e.topics.split("\n").join(", ")}</>}.</p>
+          <PartsTable parts={view.parts} />
           {e.instructions && <p className="rounded-lg bg-muted px-3 py-2 whitespace-pre-line wrap-anywhere">{e.instructions}</p>}
           {view.state === "OPEN" ? (
             <>
               <ul className="list-disc pl-5 text-muted-foreground">
                 <li>Chỉ làm một lượt. Đồng hồ chạy từ lúc bấm bắt đầu, kể cả khi bạn đóng trang.</li>
-                <li>Câu trả lời và bài viết được tự lưu. Tải lại trang hoặc đổi máy thì làm tiếp được.</li>
+                <li>Câu trả lời, bài viết và ảnh bài giải được tự lưu. Tải lại trang hoặc đổi máy thì làm tiếp được.</li>
                 <li>Hết giờ, bài tự nộp với những gì đã lưu.</li>
                 {e.dueAt && <li className="font-medium text-foreground">Hạn nộp {fmtDateTime(e.dueAt)}. Bắt đầu muộn thì thời gian làm bài ngắn lại.</li>}
                 <li>Điểm chỉ để theo dõi tiến bộ, không ảnh hưởng nghiệm thu hay thanh toán.</li>
@@ -101,7 +102,11 @@ function AttemptForm({ accountId, exam, attempt, onDone }: { accountId: string; 
   const { sheet, saving, skew, over, overError, pick, submit, timeUp } = useAttempt(accountId, attempt, onDone);
   const [confirming, setConfirming] = useState(false);
   const { run, pending, error } = useAction();
-  const unanswered = attempt.items.filter((i) => !answered(sheet, i.position)).length;
+  const [works, setWorks] = useState<Record<number, Work>>(() => Object.fromEntries(attempt.items.map((i) => [i.position, { count: i.files.length, busy: false }])));
+  const onWork = useCallback((position: number, work: Work) => setWorks((now) => ({ ...now, [position]: work })), []);
+  const isDone = (position: number) => answered(sheet, position) || works[position].count > 0;
+  const unanswered = attempt.items.filter((i) => !isDone(i.position)).length;
+  const sendingPages = attempt.items.filter((i) => works[i.position].busy).map((i) => i.position);
   const frozen = over || pending;
 
   return (
@@ -120,9 +125,11 @@ function AttemptForm({ accountId, exam, attempt, onDone }: { accountId: string; 
           <SaveState saving={saving} conflicts={Object.keys(sheet.conflicts)} over={over} overError={overError} />
         </div>
         <nav aria-label="Chuyển tới câu" className="-mx-1 flex gap-1 overflow-x-auto p-1 lg:flex-wrap">
-          {attempt.items.map(({ position }) => {
+          {grouped(attempt, attempt.items).map(({ section, items }, i) => items.length > 0 && <span key={section.id ?? i} className="flex shrink-0 items-center gap-1 lg:shrink lg:flex-wrap">
+          {divided(attempt) && <span className="px-1 text-xs whitespace-nowrap text-muted-foreground" title={sectionName(section, i)}>Phần {i + 1}</span>}
+          {items.map(({ position }) => {
             const theirs = position in sheet.conflicts;
-            const done = answered(sheet, position);
+            const done = isDone(position);
             return (
               <a key={position} href={`#q${position}`} aria-label={`Câu ${position}${theirs ? ", chờ bạn chọn" : done ? ", đã làm" : ", chưa làm"}`}
                 className={cn("flex size-9 shrink-0 items-center justify-center rounded-md border text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
@@ -131,19 +138,21 @@ function AttemptForm({ accountId, exam, attempt, onDone }: { accountId: string; 
               </a>
             );
           })}
+          </span>)}
         </nav>
       </div>
-      <ol className="grid grid-cols-[minmax(0,1fr)] gap-3">
-        {attempt.items.map((item) => {
-          const Shown = item.type === "ESSAY" ? Essay : Question;
-          return <Shown key={item.position} item={item} mine={chosen(sheet, item.position)} theirs={sheet.conflicts[item.position]} frozen={frozen} onPick={pick} />;
-        })}
-      </ol>
+      <Sections layout={attempt} items={attempt.items} render={(item) => (
+        <Question key={item.position} item={item} mine={chosen(sheet, item.position)} theirs={sheet.conflicts[item.position]} frozen={frozen}
+          path={`/v1/assessments/exams/${attempt.examId}/attempts/${attempt.attemptId}`} onPick={pick} onWork={onWork} />
+      )} />
       <ErrorBox error={error} />
       {confirming && !over ? (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border p-3 text-sm">
           <span className="w-full">{unanswered > 0 ? `Còn ${unanswered} câu chưa làm. ` : ""}Nộp bài? Sau khi nộp không làm lại được.</span>
-          <Button autoFocus disabled={pending} onClick={() => void run(submit)}>{pending ? "Đang nộp…" : "Nộp bài"}</Button>
+          <Button autoFocus disabled={pending} onClick={() => void run(async () => {
+            if (sendingPages.length > 0) throw new Error(`Ảnh bài giải câu ${sendingPages.join(", ")} chưa gửi xong. Chờ gửi xong, hoặc bỏ ảnh đó rồi nộp lại`);
+            await submit();
+          })}>{pending ? "Đang nộp…" : "Nộp bài"}</Button>
           <Button variant="ghost" disabled={pending} onClick={() => setConfirming(false)}>Làm tiếp</Button>
         </div>
       ) : (
@@ -183,23 +192,21 @@ function SaveState({ saving, conflicts, over, overError }: { saving: Saving; con
   return <span role="status" className={cn(bad ? "font-medium text-destructive" : "text-muted-foreground")}>{text}</span>;
 }
 
-type QuestionProps = {
+/** One question: its text, where to answer and, for an essay, photos of the working. */
+const Question = memo(function Question({ item, mine, theirs, frozen, path, onPick, onWork }: {
   item: AttemptItem; mine: string | null;
   /** Answered on another device while I was answering here. */
   theirs: Answer | undefined;
-  frozen: boolean; onPick: (position: number, choice: string | null, writing?: boolean) => void;
-};
-
-const Essay = memo(function Essay({ item, mine, theirs, frozen, onPick }: QuestionProps) {
-  const { position } = item;
-  const words = mine?.trim() ? mine.trim().split(/\s+/).length : 0;
+  frozen: boolean; /** Of the attempt. */ path: string; onPick: (position: number, choice: string | null, writing?: boolean) => void; onWork: (position: number, work: Work) => void;
+}) {
+  const { position, type } = item;
+  const essay = type === "ESSAY";
   return (
-    <li id={`q${position}`} className={cn("grid scroll-mt-44 gap-2 rounded-lg border bg-white p-3 text-sm", theirs && "border-warning")}>
-      <div className="grid gap-1">
-        <span className="font-medium">Câu {position} · Bài viết <span className="font-normal text-muted-foreground">({fmtScore(item.maxPoints)} điểm, gia sư chấm)</span></span>
-        <MathText text={item.content} />
-      </div>
-      {theirs && !frozen && (
+    <li id={`q${position}`} className={cn("grid grid-cols-[minmax(0,1fr)] scroll-mt-44 gap-2 rounded-lg border bg-white p-3 text-sm", theirs && "border-warning")}>
+      <span className="font-medium">
+        Câu {position}{type !== "MULTIPLE_CHOICE" && ` · ${QUESTION_TYPE[type]}`} <span className="font-normal text-muted-foreground">({fmtScore(item.maxPoints)} điểm{essay ? ", gia sư chấm" : item.rule ? `, ${MARK_RULE[item.rule]}` : ""})</span>
+      </span>
+      {theirs && !frozen && (essay ? (
         <div role="alert" className="grid gap-2 rounded-lg border border-warning/40 bg-warning-soft p-3">
           <span>Bài viết này vừa được sửa trên thiết bị khác. Bạn giữ bản nào? Bản kia sẽ mất.</span>
           <p className="max-h-60 overflow-y-auto rounded-md bg-white px-3 py-2 whitespace-pre-line wrap-anywhere">
@@ -210,40 +217,17 @@ const Essay = memo(function Essay({ item, mine, theirs, frozen, onPick }: Questi
             <Button variant="outline" onClick={() => onPick(position, theirs.choice)}>Lấy bản trên thiết bị khác</Button>
           </div>
         </div>
-      )}
-      <Textarea aria-label={`Bài viết câu ${position}`} aria-describedby={`q${position}-count`} className="min-h-64" maxLength={MAX_TEXT} disabled={frozen}
-        readOnly={theirs !== undefined} value={mine ?? ""} onChange={(e) => onPick(position, e.target.value || null, true)} />
-      <p id={`q${position}-count`} className={cn("text-xs", (mine?.length ?? 0) >= MAX_TEXT ? "text-destructive" : "text-muted-foreground")}>
-        {(mine?.length ?? 0) >= MAX_TEXT ? "Đã tới độ dài tối đa của bài viết." : `${words} từ`}
-      </p>
-    </li>
-  );
-});
-
-const Question = memo(function Question({ item, mine, theirs, frozen, onPick }: QuestionProps) {
-  const { position } = item;
-  return (
-    <li id={`q${position}`} className={cn("grid scroll-mt-44 gap-2 rounded-lg border bg-white p-3 text-sm", theirs && "border-warning")}>
-      <div className="grid gap-1"><span className="font-medium">Câu {position}</span><MathText text={item.content} /></div>
-      {theirs && !frozen && (
+      ) : (
         <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-warning/40 bg-warning-soft p-3">
-          <span className="w-full">Trên thiết bị khác, câu này {theirs.choice ? `vừa được chọn ${theirs.choice}` : "vừa được bỏ trống"}. Ở đây bạn chọn {mine}. Bạn giữ câu trả lời nào?</span>
-          <Button onClick={() => onPick(position, mine)}>Giữ {mine}</Button>
-          <Button variant="outline" onClick={() => onPick(position, theirs.choice)}>{theirs.choice ? `Lấy ${theirs.choice}` : "Bỏ trống"}</Button>
+          <span className="w-full wrap-anywhere">
+            Câu này vừa được trả lời khác trên thiết bị khác: {theirs.choice ? sayAnswer(type, theirs.choice) : "bỏ trống"}. Ở đây: {mine ? sayAnswer(type, mine) : "bỏ trống"}. Bạn giữ câu trả lời nào?
+          </span>
+          <Button onClick={() => onPick(position, mine)}>Giữ câu trả lời ở đây</Button>
+          <Button variant="outline" onClick={() => onPick(position, theirs.choice)}>Lấy của thiết bị khác</Button>
         </div>
-      )}
-      <div role="radiogroup" aria-label={`Câu ${position}`} className="grid gap-1.5">
-        {item.options.map((option, i) => {
-          const letter = LETTERS[i];
-          const on = mine === letter;
-          return (
-            <button key={letter} type="button" role="radio" aria-checked={on} disabled={frozen} onClick={() => onPick(position, letter)}
-              className={cn("flex min-w-0 gap-1.5 rounded-md border px-3 py-2 text-left hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none", on && "border-primary bg-primary/10")}>
-              <span className="font-medium">{letter}.</span> <MathText text={option} className="min-w-0" />
-            </button>
-          );
-        })}
-      </div>
+      ))}
+      <QuestionView question={item} label={`câu ${position}`} answer={mine} disabled={frozen} readOnly={theirs !== undefined} onPick={(choice, writing) => onPick(position, choice, writing)} />
+      {essay && <Working path={path} item={item} frozen={frozen} onWork={onWork} />}
     </li>
   );
 });

@@ -35,14 +35,18 @@ import vn.giasu.assessment.exams.Attempts.SaveResult;
 import vn.giasu.assessment.exams.Exams.AttemptSummary;
 import vn.giasu.assessment.exams.Exams.Compared;
 import vn.giasu.assessment.exams.Exams.Exam;
+import vn.giasu.assessment.exams.Exams.ExamDetail;
 import vn.giasu.assessment.exams.Exams.ExamView;
 import vn.giasu.assessment.exams.Exams.Marked;
 import vn.giasu.assessment.exams.Exams.Row;
 import vn.giasu.assessment.exams.Exams.TopicScore;
 import vn.giasu.assessment.exams.ItemResult.Outcome;
+import vn.giasu.assessment.exams.Layout.Section;
+import vn.giasu.assessment.exams.Layout.Stimulus;
 import vn.giasu.assessment.exams.Releases.Seen;
 import vn.giasu.assessment.files.Blobs.FileRef;
 import vn.giasu.assessment.files.Blobs.UsedFile;
+import vn.giasu.assessment.questions.QuestionBody.Accepted;
 import vn.giasu.assessment.questions.QuestionBody.Format;
 import vn.giasu.assessment.questions.QuestionType;
 import vn.giasu.common.events.Outbox;
@@ -62,13 +66,14 @@ class ExamController {
     record GradeRequest(@NotNull @DecimalMin("0") @DecimalMax("100") @Digits(integer = 3, fraction = 2) BigDecimal points, @Size(max = 2000) String comment) {}
     /**
      * An essay has text and comment instead of options and letters. maxPoints: what the question is worth; points: what it brought. Of an essay the learner
-     * gets points, outcome and comment once all essays are graded.
+     * gets points, outcome and comment once all essays are graded. accepted: what counts as right for a short answer.
      */
     record ResultItem(int position, String topic, QuestionType type, String content, List<String> options, String chosen, String correctOption,
                       Boolean correct, String explanation, Double maxPoints, String text, Double points, String comment, Outcome outcome, UUID sectionId, UUID stimulusId, Format format,
-                      List<UsedFile> files) {}
-    /** byTopic and items are empty while the caller may not see the answers, percent while an essay waits for the tutor. */
-    record Result(Exam exam, AttemptSummary attempt, Double percent, List<TopicScore> byTopic, boolean answersVisible, boolean explanationsVisible, List<ResultItem> items) {}
+                      List<UsedFile> files, List<Accepted> accepted) {}
+    /** byTopic, items, sections and stimuli are empty while the caller may not see the answers, percent while an essay waits for the tutor. */
+    record Result(Exam exam, AttemptSummary attempt, Double percent, List<TopicScore> byTopic, boolean answersVisible, boolean explanationsVisible, List<ResultItem> items,
+                  List<Section> sections, List<Stimulus> stimuli) {}
     record GradebookEntry(Exam exam, AttemptSummary attempt, Double percent) {}
     record Gradebook(List<UUID> planChain, List<GradebookEntry> exams) {}
 
@@ -104,10 +109,11 @@ class ExamController {
     }
 
     @GetMapping("/api/v1/assessments/exams/{id}")
-    ExamView get(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+    ExamDetail get(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
         Exam e = exams.get(id);
         if (!mayRead(jwt, e)) throw Exams.notFound();
-        return exams.view(e, learner(jwt, e));
+        ExamView v = exams.view(e, learner(jwt, e));
+        return new ExamDetail(v.exam(), v.attempt(), v.state(), exams.parts(id));
     }
 
     @PatchMapping("/api/v1/assessments/exams/{id}")
@@ -243,9 +249,10 @@ class ExamController {
         List<Marked> questions = exams.marked(a.id());
         Seen seen = Releases.seen(e, a, learner);
         AttemptSummary shown = a.seen(seen);
-        if (!seen.answers()) return new Result(e, shown, shown.percent(), List.of(), false, false, List.of());
+        if (!seen.answers()) return new Result(e, shown, shown.percent(), List.of(), false, false, List.of(), List.of(), List.of());
         List<ResultItem> items = questions.stream().map(m -> item(m, seen, a.graded() && seen.score(), learner)).toList();
-        return new Result(e, shown, shown.percent(), Exams.byTopic(questions, a.graded()), true, seen.explanations(), items);
+        Layout layout = exams.layout(e.id());
+        return new Result(e, shown, shown.percent(), Exams.byTopic(questions, a.graded()), true, seen.explanations(), items, layout.sections(), layout.stimuli());
     }
 
     private ResultItem item(Marked m, Seen seen, boolean scored, boolean learner) {
@@ -253,7 +260,8 @@ class ExamController {
         ItemResult result = ItemResult.shown(m.result(), r.essay(), scored, learner);
         return new ResultItem(r.position(), r.topic(), r.type(), r.content(), r.displayed(), r.shown(r.answer()), r.shown(r.body().correct()),
                 r.essay() ? null : result.outcome() == Outcome.RIGHT, seen.explanations() ? r.explanation() : null, Scoring.score(result.max()), r.answerText(),
-                result.earned() == null ? null : Scoring.score(result.earned()), scored || !learner ? r.essayComment() : null, result.outcome(), r.sectionId(), r.stimulusId(), r.body().format(), exams.files(r));
+                result.earned() == null ? null : Scoring.score(result.earned()), scored || !learner ? r.essayComment() : null, result.outcome(), r.sectionId(), r.stimulusId(), r.body().format(), exams.files(r),
+                r.body().accepted());
     }
 
     /** The exam if it is the caller's, locked. Somebody else's looks the same as none. */

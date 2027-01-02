@@ -146,14 +146,18 @@ class AnswerFilesPostgresTest extends CourseworkPostgresTest {
                 "\"type\":\"TRUE_FALSE\",\"content\":\"Đúng sai\",\"explanation\":\"KIN-LOI-GIAI\",\"body\":{\"options\":[{\"id\":\"A\",\"text\":\"1\"},{\"id\":\"B\",\"text\":\"2\"},{\"id\":\"C\",\"text\":\"3\"},{\"id\":\"D\",\"text\":\"4\"}],\"correct\":\"A1B1C0D0\"}",
                 "\"type\":\"SHORT_ANSWER\",\"content\":\"Thủ đô\",\"body\":{\"accepted\":[{\"kind\":\"TEXT\",\"value\":\"KIN-DAP-AN\"}]}");
         String seen = body(begin().andExpect(jsonPath("$.items[1].rule").value("PARTIAL")).andExpect(jsonPath("$.items[1].maxPoints").value(2.0)).andExpect(jsonPath("$.items[3].options", hasSize(0)))
-                .andExpect(jsonPath("$.sections", hasSize(1))).andExpect(jsonPath("$.stimuli", hasSize(0))));
-        assertFalse(seen.contains("KIN-") || seen.contains("correct") || seen.contains("rubric") || seen.contains("accepted"), seen);
+                .andExpect(jsonPath("$.items[2].rule").value("STEPS")).andExpect(jsonPath("$.items[3].numeric").value(false)).andExpect(jsonPath("$.sections", hasSize(1))).andExpect(jsonPath("$.stimuli", hasSize(0))));
+        String made = body(call(get(API + "/exams/" + exam), course.learner(), "LEARNER", null).andExpect(jsonPath("$.parts[0].points").value(10.0))
+                .andExpect(jsonPath("$.parts[0].groups[*].type", contains("ESSAY", "MULTI_SELECT", "TRUE_FALSE", "SHORT_ANSWER")))
+                .andExpect(jsonPath("$.parts[0].groups[1].rule").value("PARTIAL")).andExpect(jsonPath("$.parts[0].groups[1].points").value(2.0)));
+        assertFalse(made.contains("KIN-") || seen.contains("KIN-") || seen.contains("correct") || seen.contains("rubric") || seen.contains("accepted"), seen);
         for (String wrong : List.of("{\"position\":2,\"choice\":\"D\",\"version\":0}", "{\"position\":3,\"choice\":\"A2\",\"version\":0}", "{\"position\":4,\"choice\":\"%s\",\"version\":0}".formatted("x".repeat(201)))) {
             call(put(path(exam, attempt) + "/answers"), course.learner(), "LEARNER", "{\"answers\":[" + wrong + "]}").andExpect(status().isBadRequest());
         }
         submit("{\"position\":2,\"choice\":\"CA\",\"version\":0},{\"position\":3,\"choice\":\"A1B1C0\",\"version\":0},{\"position\":4,\"choice\":\" kin-dap-an \",\"version\":0}").andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[*].outcome", contains("BLANK", "RIGHT", "PARTIAL", "RIGHT"))).andExpect(jsonPath("$.items[1].chosen").value("AC"))
-                .andExpect(jsonPath("$.items[2].points").value(1.0)).andExpect(jsonPath("$.attempt.score").value(5.0)).andExpect(jsonPath("$.attempt.correctCount").value(2));
+                .andExpect(jsonPath("$.items[2].points").value(1.0)).andExpect(jsonPath("$.attempt.score").value(5.0)).andExpect(jsonPath("$.attempt.correctCount").value(2))
+                .andExpect(jsonPath("$.items[3].accepted[0].value").value("KIN-DAP-AN")).andExpect(jsonPath("$.sections", hasSize(1)));
     }
 
     @Test

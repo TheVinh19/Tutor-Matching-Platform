@@ -50,6 +50,8 @@ import vn.giasu.assessment.exams.Layout;
 import vn.giasu.assessment.exams.Layout.Place;
 import vn.giasu.assessment.exams.Layout.Section;
 import vn.giasu.assessment.exams.Layout.Stimulus;
+import vn.giasu.assessment.exams.Parts;
+import vn.giasu.assessment.exams.Parts.Part;
 import vn.giasu.assessment.questions.QuestionBank;
 import vn.giasu.assessment.questions.QuestionBank.Candidate;
 import vn.giasu.assessment.questions.QuestionBody;
@@ -127,7 +129,7 @@ class DraftController {
     record DraftSummary(UUID id, UUID planId, String title, String kind, String subjectCode, String levelCode, Integer grade, int durationMinutes, String status,
                         int revision, int questionCount, OffsetDateTime updatedAt) {}
     record DraftPage(List<DraftSummary> items, int page, int size, long total) {}
-    record Validation(boolean ready, List<Issue> issues) {}
+    record Validation(boolean ready, List<Issue> issues, List<Part> parts) {}
 
     private static final Set<String> RUNNING = Set.of("CONFIRMED");
     private static final Set<String> RUNNING_OR_ENDED = Set.of("CONFIRMED", "HOAN_TAT_NGHIA_VU", "KET_THUC_CO_HOAN_MOT_PHAN", "HET_KY_CON_NGHIA_VU");
@@ -392,8 +394,9 @@ class DraftController {
     @GetMapping("/{id}/validation")
     Validation validation(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @RequestParam(defaultValue = "false") boolean shuffle) {
         Draft d = drafts.get(id, caller(jwt));
-        List<Issue> issues = DraftRules.check(drafts.questions(id), d.layout(), shuffle);
-        return new Validation(DraftRules.ready(issues), issues);
+        List<DraftQuestion> questions = drafts.questions(id);
+        List<Issue> issues = DraftRules.check(questions, d.layout(), shuffle);
+        return new Validation(DraftRules.ready(issues), issues, Parts.of(d.layout(), questions.stream().map(q -> new Parts.Question(q.id(), q.sectionId(), q.maxPoints(), q.type(), q.body())).toList()));
     }
 
     @GetMapping("/{id}/versions")
