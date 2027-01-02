@@ -1,6 +1,6 @@
 import type { Charge, CheckReason, MinutePromise, NoticeState, ChargeKind, ChargeStatus, DeliveryStatus, EvidenceKind, FundKind, FundStatus, LedgerState, OrderStatus, PayoutLineResult, PayoutStatus, PracticeMode, PracticeSession, ReceiptStatus, ReconcileKind, ReconcileSource, ReconcileStatus, RecoveryView, Refund, RefundReason, WaitingReceipt,
   AiCallStatus, AiFeature, AiMinorsRule, AiPrompt, AiProvider, AiTaskKind, AnswerPolicy, CaseInfo, CaseOutcome, Channel, DraftVersion, ExamKind, ExamState, ExpEntry, FraudFlag, FraudStatus, LearningReport, Language, Mode, PlanStatus, ProfileStatus, QuestionStatus, RankFlag, ReportSection, ReviewStatus, SessionStatus, Strike,
-  StrikeProposal, FaqStatus, LookupSection, TicketCategory, TicketPriority, TicketStatus, Topic, Trend, TrialOffer, TrialStatus,
+  StrikeProposal, FaqStatus, ItemKind, LookupSection, TicketCategory, TicketPriority, TicketStatus, Topic, Trend, TrialOffer, TrialStatus, AnswerMode, HomeworkGrading, HomeworkProgress, HomeworkStatus, SolutionPolicy, SubmissionState,
 } from "@/types/api";
 
 export type Tone = "default" | "secondary" | "outline" | "destructive" | "success" | "warning" | "info";
@@ -256,7 +256,7 @@ export const AI_PROVIDER: Record<AiProvider, string> = {
 };
 export const AI_FEATURE: Record<AiFeature, string> = {
   CHAT: "Hỏi đáp", GENERATE: "Tạo đề", EDIT: "Sửa đề", REVIEW: "Rà soát đề", REPORT: "Báo cáo", PRACTICE: "Tự luyện", EXPLAIN: "Hỏi thêm, giải thích",
-  TEST: "Thử prompt", SUPPORT_REPLY: "CSKH: soạn trả lời", SUPPORT_SUMMARY: "CSKH: tóm tắt", SUPPORT_TRIAGE: "CSKH: gợi ý phân loại", SUPPORT_FAQ: "CSKH: nháp FAQ",
+  MATERIAL: "Soạn học liệu", TEST: "Thử prompt", SUPPORT_REPLY: "CSKH: soạn trả lời", SUPPORT_SUMMARY: "CSKH: tóm tắt", SUPPORT_TRIAGE: "CSKH: gợi ý phân loại", SUPPORT_FAQ: "CSKH: nháp FAQ",
 };
 export const AI_MINORS_RULE: Record<AiMinorsRule, string> = {
   NOT_ALLOWED: "Không cho người dưới 18 tuổi dùng", GUARDIAN_CONSENT: "Cần cha mẹ hoặc người giám hộ đồng ý", SAFEGUARDS: "Cần biện pháp bảo vệ người dưới 18 tuổi",
@@ -269,3 +269,20 @@ export const AI_TASK_KIND: Record<AiTaskKind, string> = {
   GENERATE: "Tạo câu mới", ADD: "Thêm câu", REPLACE: "Thay câu", ADJUST: "Chỉnh câu", DISTRACTORS: "Đáp án nhiễu", EXPLANATION: "Lời giải", METADATA: "Chủ đề, độ khó", TOTAL: "Tất cả",
 };
 export const AI_STATUS: Record<AiCallStatus, string> = { OK: "Thành công", ERROR: "Lỗi", INVALID: "Sai định dạng", BLOCKED: "Bị chặn" };
+
+export const ITEM_KIND: Record<ItemKind, string> = { DOC: "Tài liệu", LINK: "Liên kết", LESSON: "Giáo án", HOMEWORK: "Bài tập mẫu" };
+
+export const ANSWER_MODE: Record<AnswerMode, string> = { BOTH: "Viết trực tiếp và gửi ảnh, tệp", TEXT: "Viết trực tiếp", FILE: "Gửi ảnh hoặc tệp", CONFIRM: "Chỉ xác nhận đã làm xong" };
+export const HOMEWORK_GRADING: Record<HomeworkGrading, string> = { OVERALL: "Một điểm cho cả bài", PER_QUESTION: "Điểm từng câu", COMMENT: "Chỉ nhận xét" };
+export const SOLUTION_POLICY: Record<SolutionPolicy, string> = { WITH_RESULT: "Khi trả bài và hết lượt nộp", AFTER_DUE: "Sau khi hết hạn nộp", MANUAL: "Khi tôi bấm mở" };
+export const HOMEWORK_STATUS: Record<HomeworkStatus, [string, Tone]> = {
+  DRAFT: ["Bản nháp", "outline"], SCHEDULED: ["Hẹn giờ giao", "warning"], OPEN: ["Đang nhận bài", "info"], CLOSED: ["Đã đóng", "secondary"], ARCHIVED: ["Lưu trữ", "outline"], CANCELLED: ["Đã hủy", "outline"],
+};
+/** How far the learner is, in the words both sides see. */
+export const HOMEWORK_PROGRESS: Record<HomeworkProgress, [string, Tone]> = {
+  NOT_STARTED: ["Chưa làm", "outline"], IN_PROGRESS: ["Đang làm", "info"], SUBMITTED: ["Đã nộp", "info"], GRADING: ["Đang chấm", "info"], REDO: ["Cần làm lại", "warning"], GRADED: ["Đã chấm", "success"], DONE: ["Hoàn thành", "success"],
+  CANCELLED: ["Đã hủy", "outline"],
+};
+export const SUBMISSION_STATE: Record<SubmissionState, [string, Tone]> = {
+  SUBMITTED: ["Chờ chấm", "warning"], REPLACED: ["Đã nộp lại", "outline"], GRADING: ["Đang chấm", "info"], REDO: ["Đã yêu cầu sửa", "warning"], RETURNED: ["Đã trả", "success"],
+};

@@ -232,6 +232,8 @@ services:
       DB_URL: jdbc:postgresql://postgres:5432/assessment_db
       DB_USERNAME: assessment_app
       DB_PASSWORD: ${ASSESSMENT_DB_PASSWORD:-local_assessment_change_me}
+      # true removes the files of classes that ended 12 months ago, for good. Look at the numbers in the log and make a backup first.
+      COURSEWORK_RETENTION_ENABLED: ${COURSEWORK_RETENTION_ENABLED:-false}
     depends_on:
       postgres:
         condition: service_healthy

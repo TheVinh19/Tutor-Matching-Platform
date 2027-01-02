@@ -1,10 +1,11 @@
 import { mayUrge, type LastPayment } from "../booking/last-payment.ts";
+import { deadlineOf, isOpen } from "../coursework/homework/homework-state.ts";
 import { UNSETTLED, actionsOf, todoOf, type Role } from "../booking/plan/session-state.ts";
-import type { ExamView, MyTicket, Notice, PlaceChange, Plan, Session, SessionStatus, SlotChange } from "@/types/api";
+import type { ExamView, GradingRow, LearnerHomeworkRow, MyTicket, Notice, PlaceChange, Plan, Session, SessionStatus, SlotChange } from "@/types/api";
 
 type PlanNow = Plan & { lastPayment?: LastPayment };
 /** How things stand now, whatever an old notice says. */
-export type Live = { plans: PlanNow[]; sessions: Session[]; changes: SlotChange[]; moves?: PlaceChange[]; tickets: MyTicket[]; /** Of a learner all of them, of a tutor those with essays to grade. */ exams?: ExamView[] };
+export type Live = { plans: PlanNow[]; sessions: Session[]; changes: SlotChange[]; moves?: PlaceChange[]; tickets: MyTicket[]; /** Of a learner all of them, of a tutor those with essays to grade. */ exams?: ExamView[]; homework?: LearnerHomeworkRow[]; /** Of a tutor: handed in, not returned. */ toGrade?: GradingRow[] };
 export type Link = { href: string; label: string };
 /** after: what happens when the deadline passes. */
 export type LiveTodo = Link & { key: string; text: string; deadline: string | null; after?: string };
@@ -62,6 +63,11 @@ export function liveTodos(live: Live, role: Role, now: number, name: (p: Plan) =
     else if (state === "IN_PROGRESS") todos.push({ ...todo, text: `Làm tiếp bài "${exam.title}"`, deadline: attempt?.deadlineAt ?? null, after: "Hết giờ bài tự nộp.", label: "Làm tiếp" });
     else if (state === "OPEN") todos.push({ ...todo, text: `Làm bài "${exam.title}"`, deadline: exam.dueAt, label: "Làm bài" });
   }
+  for (const h of (role === "LEARNER" && live.homework || []).filter(isOpen)) {
+    const redo = h.right === "REDO";
+    todos.push({ key: `HOMEWORK:${h.id}`, text: `${redo ? "Sửa bài tập" : "Làm bài tập"} "${h.title}"`, deadline: deadlineOf(h), after: h.acceptsLate ? "Nộp sau hạn được ghi là nộp muộn." : undefined, href: `${base}/homework/${h.id}`, label: redo ? "Sửa bài" : h.progress === "IN_PROGRESS" ? "Làm tiếp" : "Làm bài" });
+  }
+  for (const r of live.toGrade ?? []) todos.push({ key: `HOMEWORK:${r.homeworkId}:${r.no}`, text: `Chấm bài tập "${r.title}"`, deadline: null, href: `${base}/homework/${r.homeworkId}/submissions/${r.no}`, label: "Chấm bài" });
   const at = (t: LiveTodo) => (t.deadline ? Date.parse(t.deadline) : Infinity);
   return todos.sort((a, b) => (at(a) === at(b) ? 0 : at(a) - at(b)));
 }
@@ -102,6 +108,8 @@ export function linkOf(n: Notice, role: Role, now: number, live: Live | null): (
     case "TRIAL": return see(`${base}/trials/${id}`, "Xem buổi học thử");
     case "EXAM": return see(`${base}/exams/${id}`, "Xem bài kiểm tra");
     case "PROGRESS": return see(`${base}/plans/${id}/progress`, "Xem báo cáo");
+    case "MATERIAL": return see(`${base}/plans/${id}?tab=tai-lieu`, "Xem tài liệu");
+    case "HOMEWORK": return see(`${base}/homework/${id}`, "Xem bài tập");
     case "TICKET": return see(`${base}/support/${id}`, "Xem hội thoại");
     case "CASE": return see(`${base}/cases/${id}`, "Xem vụ việc");
     default: return null;

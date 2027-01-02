@@ -288,6 +288,7 @@ Tạo kế hoạch (cả gia hạn) trả `409 LEARNER_RESTRICTED` khi người 
 | POST | `/api/v1/bookings/internal/availability/match` | SERVICE | `{tutorIds[],fromDate,weeks,slots:[{dayOfWeek,startTime}]}` → `[{tutorId,mode,slots[]}]`: các buổi 120 phút gia sư dạy được ở mọi tuần, theo từng hình thức; đã trừ buổi giữ/chốt và khoảng cách 60 phút. Không rảnh buổi nào thì không có dòng. Dùng cho gợi ý |
 | POST | `/api/v1/bookings/internal/availability/days` | SERVICE | `{tutorIds[1–50],fromDate,weeks 1–26}` → `[{tutorId,mode,days[]}]`: các thứ (1–7) còn ít nhất một khung 120 phút dùng được ở mọi tuần, tính giống `match`. Không còn thứ nào thì không có dòng. Dùng cho thẻ gia sư |
 | GET | `/api/v1/bookings/internal/plans/{id}/review-eligibility` | SERVICE | dùng cho nhận xét. `reviewsOpen` sai khi kỳ có buổi hoàn toàn bộ (tính từ lúc đóng kỳ) hoặc là kỳ thử |
+| GET | `/api/v1/bookings/internal/plans/{id}/class` | SERVICE | kỳ học, khóa học chứa nó và mọi buổi, cho assessment giữ bản sao. Mỗi thay đổi của lớp ghi một sự kiện vào topic Kafka `booking.classes` |
 | GET | `/api/v1/bookings/internal/plans/{id}/summary` | SERVICE | `{id,learnerId,tutorId,subjectCode,levelCode,status,renewedFrom}` cho assessment và ai |
 | GET | `/api/v1/bookings/internal/plans/{id}/chain` | SERVICE | Mọi kỳ trong chuỗi gia hạn, kỳ đầu tiên trước, cùng dạng với `summary`. Dùng cho bảng điểm và `chain_id` của bài kiểm tra |
 | POST | `/api/v1/bookings/internal/cases/from-ticket` | SERVICE | `{ticketId,authorId,sessionId,reason}` → `{caseId,status}`; mở vụ DISPUTE hoặc gộp vào vụ đang mở; vụ đã kết luận → `409 CASE_DECIDED`. Mỗi yêu cầu một lần, gọi lại trả đúng vụ cũ; tác giả phải thuộc buổi học (403 `NOT_SESSION_PARTY`) |
@@ -434,6 +435,83 @@ AI sửa câu đang có. `questionIds` ≤50 (mỗi lần tối đa 20 câu sử
 
 Lỗi: `400 QUESTIONS_REQUIRED`, `400 QUESTION_INCOMPLETE` và `409 QUESTION_LOCKED` (kèm `details.questionIds`), `404 QUESTION_NOT_FOUND`, `409 NO_TOPICS`. Nhờ AI làm lại cùng một câu thì đề xuất cũ của câu đó thành `REJECTED`.
 
+## Coursework
+
+Kho học liệu, tài liệu của lớp và giáo án, do assessment-service giữ. Quyền xem một tệp đi theo nơi đang dùng nó (kho, lớp, giáo án), không theo người tải lên. Tài khoản khác nhận `404`. Service giữ bản sao của kỳ học và buổi học, cập nhật bằng topic Kafka `booking.classes` (`ClassChanged {planId}`) rồi đọc `GET /api/v1/bookings/internal/plans/{id}/class`.
+
+| Method | Path | Quyền | Ghi chú |
+|---|---|---|---|
+| POST | `/api/v1/coursework/files` | LEARNER, TUTOR | multipart `clientId,file` ≤10 MB: PDF, JPG, PNG, DOCX, PPTX → `{id,name,mime,size}`. Gửi lại cùng `clientId` nhận lại tệp cũ. `409 QUOTA_FULL` (hết chỗ của tài khoản), `507 STORAGE_FULL` (hết chỗ của hệ thống), `503 FILES_BUSY` (thử lại sau) |
+| GET | `/api/v1/coursework/files/{id}?share=` | bên được xem | nội dung tệp. PDF luôn trả kèm `Content-Disposition: attachment`; web vẽ bằng pdf.js |
+| GET | `/api/v1/coursework/files/{id}/download?share=` | bên được tải | tải về; học sinh cần `share` cho phép tải |
+| GET | `/api/v1/coursework/storage` | LEARNER, TUTOR | `{usedBytes,maxBytes}` |
+| GET, PUT | `/api/v1/coursework/admin/quotas/{accountId}` | ADMIN | PUT `{maxBytes}` |
+| GET | `/api/v1/coursework/library?folder&kind&q&subject&level&tag&starred&trash&sort&page` | TUTOR | `{items,total}`, 40 mục mỗi trang. `folder`: id hoặc `top`; `sort`: `updated\|name\|size` |
+| POST | `/api/v1/coursework/library/items` | TUTOR | `{id,kind: DOC\|LINK\|LESSON\|HOMEWORK,folderId?,title,description?,source?,subjectCode?,levelCode?,topicId?,tags?,inLibrary?,fileId?,url?,content?}`; `id` do web tạo, gửi lại không tạo bản thứ hai |
+| GET, PATCH, DELETE | `/api/v1/coursework/library/items/{id}` | TUTOR của mục | PATCH cần `revision` (`409 ITEM_CHANGED`); trường không gửi thì giữ nguyên. DELETE đưa vào thùng rác 30 ngày |
+| GET | `/api/v1/coursework/library/items/{id}/files` | TUTOR của mục | tên các tệp mà nội dung mẫu nhắc tới |
+| GET, POST | `/api/v1/coursework/library/items/{id}/ai` | TUTOR của mục | AI viết nháp cho giáo án, bài tập mẫu. POST `{clientRequestId,kind: THEORY\|LESSON\|EXERCISES\|SUMMARY\|REWRITE,subjectCode,levelCode,topic?,ability?,goals?,minutes?,place?,form?,easy?,medium?,hard?,extra? ≤500,sourceText? ≤20000}` → `202 {taskId}`; đang có việc chạy → `409 TASK_RUNNING`; mục không phải mẫu → `400 NOT_A_TEMPLATE`. GET → `{task\|null}`, việc gần nhất, kết quả ở `task.result.draft`. Mục kho không đổi: gia sư tự chèn rồi lưu. Kết quả xóa sau 90 ngày |
+| DELETE | `/api/v1/coursework/library/items/{id}/ai/{taskId}` | TUTOR tạo việc | dừng việc đang chạy, trả lại việc đó; lượt đã gửi cho AI vẫn tính |
+| POST | `/api/v1/coursework/library/items/{id}/move` | TUTOR của mục | `{folderId\|null}` |
+| POST | `/api/v1/coursework/library/items/{id}/versions` | TUTOR của mục | `{fileId}` hoặc `{url}`: bản mới; lớp đang dùng giữ bản cũ |
+| POST | `/api/v1/coursework/library/items/{id}/copy` | TUTOR của mục | `{id}` của bản sao |
+| POST | `/api/v1/coursework/library/items/{id}/restore` | TUTOR của mục | lấy khỏi thùng rác |
+| POST | `/api/v1/coursework/library/items/{id}/purge` | TUTOR của mục | xóa hẳn; lớp và giáo án đang dùng vẫn giữ tệp |
+| GET | `/api/v1/coursework/library/items/{id}/uses` | TUTOR của mục | `{classes,lessons,homework}` |
+| GET, POST | `/api/v1/coursework/library/folders` | TUTOR | GET `?trash=`; POST `{id,name,parentId?}` |
+| PATCH, DELETE | `/api/v1/coursework/library/folders/{id}` | TUTOR của thư mục | `{name?,starred?}`; DELETE đưa cả cây vào thùng rác |
+| POST | `/api/v1/coursework/library/folders/{id}/move` | TUTOR của thư mục | `{folderId\|null}`; không nhận chính nó hoặc thư mục con |
+| POST | `/api/v1/coursework/library/folders/{id}/restore` | TUTOR của thư mục | |
+| POST | `/api/v1/coursework/library/folders/{id}/purge` | TUTOR của thư mục | |
+| GET, POST | `/api/v1/coursework/shares` | TUTOR | GET `?itemId\|courseId\|sessionId`. POST `{batchId,itemIds ≤20,scope: COURSE\|PLAN\|SESSION,targets:[{planId,sessionId?}] ≤30,mode,releaseAt?,offsetMinutes?,canDownload?}` → từng lớp `{planId,sessionId,shareIds,code,message}`: một lớp lỗi không chặn lớp khác. `mode`: `PRIVATE\|NOW\|AT\|BEFORE_SESSION\|ON_START\|AFTER_SESSION` |
+| PATCH, DELETE | `/api/v1/coursework/shares/{id}` | TUTOR của lớp | đổi cách mở (`409 ALREADY_RELEASED` khi đã mở), quyền tải; DELETE là thu hồi |
+| POST | `/api/v1/coursework/shares/{id}/release` | TUTOR của lớp | mở ngay |
+| POST | `/api/v1/coursework/shares/{id}/version` | TUTOR của lớp | dùng bản mới nhất của mục |
+| POST | `/api/v1/coursework/shares/{id}/move` | TUTOR của lớp | `{sessionId}` |
+| POST | `/api/v1/coursework/shares/{id}/keep` | TUTOR của lớp | `{folderId?}`: đưa tệp chỉ dùng cho lớp vào kho |
+| GET | `/api/v1/coursework/materials?courseId\|sessionId` | LEARNER | chỉ tài liệu đã mở và chưa thu hồi |
+| POST | `/api/v1/coursework/materials/{id}/opened` | LEARNER của lớp | đếm một lần mở → `204` |
+| POST | `/api/v1/coursework/materials/{id}/read` | LEARNER của lớp | đánh dấu đã đọc → `204` |
+| PUT | `/api/v1/coursework/materials/{id}/star` | LEARNER của lớp | `{starred}` → `204` |
+| GET | `/api/v1/coursework/overview` | TUTOR, LEARNER | `{counts:{assigned,waiting,overdue,toGrade,redo,completion:{done,of},onTime:{done,of},average:{score,of}},todo,returned,materials}`. Ba danh sách cuối tối đa 5 mục và chỉ có ở người học. `of` = 0: chưa có gì để tính. `average.score` theo thang 10 |
+| GET, PUT | `/api/v1/coursework/sessions/{id}/lesson` | TUTOR của buổi | GET `?planId`; PUT `{revision,content}` (`409 LESSON_CHANGED`) |
+| POST | `/api/v1/coursework/sessions/{id}/lesson/apply` | TUTOR của buổi | `{itemId,overwrite?}`: chép giáo án mẫu. `409 LESSON_EXISTS` khi buổi đã có giáo án |
+| GET | `/api/v1/coursework/sessions/{id}/lesson/preview?goals&activityIds` | TUTOR của buổi | đúng bản học sinh sẽ thấy |
+| POST | `/api/v1/coursework/sessions/{id}/lesson/publish` | TUTOR của buổi | `{revision,goals?,activityIds,withMaterials?}`: chụp lại phần được chọn. Sửa giáo án sau đó không đổi bản đã chụp |
+| POST | `/api/v1/coursework/sessions/{id}/lesson/unpublish` | TUTOR của buổi | |
+| POST | `/api/v1/coursework/sessions/{id}/lesson/taught` | TUTOR của buổi | `{activityIds}`: toàn bộ hoạt động đã dạy |
+| POST | `/api/v1/coursework/sessions/{id}/lesson/carry` | TUTOR của buổi | `{toSessionId,activityIds}`: chép sang buổi khác cùng lớp, chép lại không trùng |
+| POST | `/api/v1/coursework/sessions/{id}/lesson/template` | TUTOR của buổi | `{id,title}`: lưu thành mẫu, bỏ ghi chú riêng |
+| GET | `/api/v1/coursework/sessions/{id}/lesson/shown` | LEARNER của buổi | `{publishedAt,lesson:{goals,activities:[{name,content}]}}`; `lesson` rỗng khi chưa công bố |
+
+**Bài tập về nhà.** Đường dẫn dưới đây bỏ tiền tố `/api/v1/coursework`. Mỗi lớp nhận một bài riêng, sửa mẫu gốc không đổi bài đã giao. Học sinh chỉ nhận `correct`, `explanation`, `solution`, `solutionFiles` sau khi đáp án đã mở.
+
+| Method | Path | Quyền | Ghi chú |
+|---|---|---|---|
+| POST | `/homework/batches` | TUTOR | `{batchId,sourceItemId?,start: NOW\|DRAFT\|AT,openAt?,targets:[{planId,sessionId?,title,content,settings}]}`, tối đa 30 lớp → mỗi lớp `{planId,homeworkId}` hoặc `{code,message}`. Gửi lại cùng `batchId` không giao lần hai |
+| GET | `/homework?courseId&sessionId` | LEARNER, TUTOR | bài của người gọi; học sinh không thấy bài nháp và bài hẹn giờ |
+| GET | `/homework/{id}` | hai bên của bài | đề, tiến độ, các lần nộp. Bài của người khác trả `404` |
+| PATCH | `/homework/{id}` | TUTOR của bài | `{version,title,content,settings}`; `409 HAS_SUBMISSIONS` khi đã có bài nộp |
+| POST | `/homework/{id}/open`, `/close`, `/reopen`, `/cancel`, `/archive` | TUTOR của bài | `open {at?}`, `reopen {due?}`. Hủy bài chưa giao thì xóa hẳn (`204`) |
+| POST | `/homework/{id}/extend` | TUTOR của bài | `{mode: NONE\|FIXED\|NEXT_SESSION,at?,sessionId?,late?: REFUSE\|ACCEPT,lateUntil?}` |
+| POST | `/homework/{id}/correct` | TUTOR của bài | `{note}`: đính chính kèm phiên bản mới |
+| POST | `/homework/{id}/replace` | TUTOR của bài | như `/batches` với đúng một lớp; hủy bài cũ và giao bài mới. Bài đã được thay bằng bài khác → `409 HOMEWORK_STATE` |
+| POST | `/homework/{id}/solution` | TUTOR của bài | mở đáp án; `409 STILL_OPEN` khi học sinh còn nộp được |
+| POST | `/homework/{id}/template` | TUTOR của bài | `{id,title}`: lưu vào kho |
+| GET, PUT | `/homework/{id}/draft` | LEARNER của bài | PUT `{revision,answers:{câu: trả lời},text,files:[{fileId,note}]}`; `409 DRAFT_CHANGED` kèm bản trên máy chủ trong `details` |
+| POST | `/homework/{id}/submissions` | LEARNER của bài | `{clientId,draftRevision,homeworkVersion}`, nộp đúng bản nháp trên máy chủ. `409`: `HOMEWORK_CHANGED`, `DRAFT_CHANGED`, `TOO_LATE`, `NO_TRIES_LEFT`, `HOMEWORK_CLOSED`, `BEING_GRADED`, `SOLUTION_OPEN`, `DRAFT_MISFIT` (gia sư đã đổi cách nộp, nháp còn phần bài không nhận nữa). Trắc nghiệm toàn bộ thì có điểm ngay |
+| GET | `/homework/{id}/submissions/{no}` | hai bên của bài | bài làm với đề của phiên bản lúc nộp, kết quả và lịch sử sửa điểm |
+| GET, POST | `/homework/{id}/comments` | hai bên của bài | POST `{clientId,submissionNo?,body}` |
+| POST | `/homework/{id}/comments/read` | hai bên của bài | đánh dấu đã đọc |
+| GET | `/grading?courseId&learnerId&subject&homeworkId&submittedFrom&submittedTo&attempt&state&page` | TUTOR | `{items,total}`, 40 mục mỗi trang. `state`: `NEW\|LATE\|RESUBMITTED\|GRADING\|RETURNED`; bỏ trống là mọi bài đang chờ |
+| POST, DELETE | `/homework/{id}/submissions/{no}/grading` | TUTOR của bài | bắt đầu chấm (khóa nộp lại) hoặc thôi chấm |
+| PUT | `/homework/{id}/submissions/{no}/grade` | TUTOR của bài | `{revision,marks:{total?,points?,notes?,comment?},files}`: lưu nháp phần chấm |
+| POST | `/homework/{id}/submissions/{no}/return` | TUTOR của bài | `{revision}`; `400 NOT_GRADED` khi còn câu chưa có điểm |
+| POST, PATCH, DELETE | `/homework/{id}/submissions/{no}/redo` | TUTOR của bài | yêu cầu sửa `{dueAt?,questionIds?,notes?,comment?}`, đổi hạn, rút lại. Lần nộp bài sửa không tính vào số lần nộp. Yêu cầu quá hạn mà đáp án mở thì tự kết thúc, bài trở về đang chấm hoặc đã trả |
+| POST | `/homework/{id}/submissions/{no}/regrade` | TUTOR của bài | `{resultNo,marks,files,reason}` (lý do 5–500 ký tự); `409 RESULT_CHANGED` |
+
+Thông báo: `MATERIAL_RELEASED`, `MATERIAL_UPDATED`, `MATERIAL_STOPPED` (`refType = MATERIAL`, `refId` là kỳ học), chỉ hiện trong web, không gửi email.
+
 ## Care
 
 Chăm sóc khách hàng (P18), nhân viên vai trò `SUPPORT`. CSKH tiếp nhận, trả lời và đề xuất; admin kết luận vụ việc và quyết định các việc được chuyển lên. Một yêu cầu hỗ trợ là một cuộc trao đổi có mã `HT-000123`.
@@ -508,10 +586,13 @@ Trợ lý mức 2 (P17), mô hình do admin chọn; tìm trong bộ quy định 
 | `REPORT` báo cáo | TUTOR | 10 | 6 bài |
 | `PRACTICE` tự luyện | LEARNER | 3 | 20 câu |
 | `EXPLAIN` hỏi thêm, giải thích | LEARNER, TUTOR | 20 | 500 ký tự |
+| `MATERIAL` soạn học liệu | TUTOR | 20 | 20 câu, nguồn 20.000 ký tự |
 | `SUPPORT_REPLY` soạn trả lời | SUPPORT | 100 | 2000 ký tự |
 | `SUPPORT_SUMMARY` tóm tắt | SUPPORT | 50 | 2000 ký tự |
 | `SUPPORT_TRIAGE` gợi ý phân loại | SUPPORT | 50 | |
 | `SUPPORT_FAQ` nháp FAQ | SUPPORT | 20 | 2000 ký tự |
+
+`MATERIAL` và `PRACTICE` không lưu câu hỏi, câu trả lời trong nhật ký AI; chỉ còn số liệu và trạng thái.
 
 Bốn chức năng `SUPPORT_*` luôn chạy provider Mock, dù admin chọn provider nào.
 
@@ -560,6 +641,7 @@ Bốn API `/ai/support/*` đọc hội thoại qua care trước khi tính lư�
 | POST | `/api/v1/ai/internal/questions/review` | như trên, `questions` thay cho `targets`, không có `allowedFields` → `{remarks:[{ref,text}],untouched:[ref],provider,model,simulated}` |
 | POST | `/api/v1/ai/internal/questions/explain` | `{operationId,userId,role: LEARNER\|TUTOR,learnerId?,subject,level,grade?,question,chosen? A–D,history? ≤6,message? ≤500}` → `{text,provider,model,simulated}`. Không có `message`: giải thích phương án đã chọn; có `message`: trả lời câu hỏi thêm về đúng câu đó, lạc đề → `422 OUT_OF_SCOPE` |
 | POST | `/api/v1/ai/internal/reports/write` | `{operationId,userId,role: TUTOR,learnerId,subject,level,exams 1–6,topics:[{code,name,results,change?,trend}],questions:[câu làm sai] ≤40,instruction? ≤500}` → `{strengths:[{topic,text,evidence}],weaknesses,advice,summary,provider,model,simulated}`. Nhận xét không có căn cứ trong dữ liệu gửi đi hoặc nói về chủ đề chưa đủ dữ liệu bị bỏ |
+| POST | `/api/v1/ai/internal/materials/write` | `{operationId,userId,role: TUTOR,kind,subject,level,topic?,ability?,goals?,minutes?,place?,form?,easy?,medium?,hard?,extra?,source?}` → `{text,goals,preparation,parts:[{name,minutes,content,method}],examples,practice,answers,questions:[{type,content,options,correct,explanation,difficulty}],provider,model,simulated}`. Thiếu phần, sai số câu, công thức hỏng hoặc tổng phút lệch quá 10% → hỏi lại một lần rồi `503 AI_BAD_FORMAT`, hoàn lượt; yêu cầu thiếu dữ liệu → `400 MATERIAL_INVALID` |
 
 Có `learnerId` (gia sư gửi bài làm của học sinh) và provider thật đang mở cho mọi người thì học sinh đó cũng phải đã đồng ý điều khoản AI, không thì `403 LEARNER_CONSENT_REQUIRED`.
 

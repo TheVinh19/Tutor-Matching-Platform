@@ -219,6 +219,8 @@ docker compose --env-file .env -f infra/compose.yaml exec -T postgres rm /tmp/gi
 
 File này chứa dữ liệu cá nhân và mật khẩu đã băm: không commit, không gửi cho người khác.
 
+Tệp học liệu và bài nộp nằm trong `assessment_db`, nên file sao lưu lớn dần theo chúng. Trước khi đặt `COURSEWORK_RETENTION_ENABLED=true`, đọc dòng log `Retention is off` của `assessment-service` để biết số lớp, số tệp sẽ xóa, và tạo một bản sao lưu. Nội dung tệp đã xóa chỉ lấy lại được từ bản sao lưu đó.
+
 Luôn thử phục hồi vào một PostgreSQL riêng trước, không phục hồi đè lên dữ liệu đang dùng:
 
 ```powershell

@@ -68,6 +68,13 @@ public class AiClient {
     /** learnerId: whose answer it is, when the tutor asks. message: a follow-up; empty when the answer itself is to be explained. */
     public record ExplainRequest(UUID operationId, UUID userId, String role, UUID learnerId, String subject, String level, Integer grade, Target question,
                                  String chosen, List<Turn> history, String message) {}
+    /** sourceText: what the tutor pasted or chose. Nothing of a class, a learner or the private notes of a template. */
+    public record MaterialRequest(UUID operationId, UUID userId, String role, String kind, String subject, String level, String topic, String ability, String goals, Integer minutes,
+                                  String place, String form, Integer easy, Integer medium, Integer hard, String extra, String source) {}
+    public record Part(String name, int minutes, String content, String method) {}
+    public record Exercise(String type, String content, List<String> options, String correct, String explanation, int difficulty) {}
+    public record Material(String text, List<String> goals, String preparation, List<Part> parts, String examples, String practice, String answers, List<Exercise> questions,
+                           String provider, String model) {}
     public record Explained(String text, String provider, String model, boolean simulated) {}
 
     private static final Logger log = LoggerFactory.getLogger(AiClient.class);
@@ -96,6 +103,8 @@ public class AiClient {
     public Report report(ReportRequest r) { return post("/api/v1/ai/internal/reports/write", r, Report.class); }
 
     public Explained explain(ExplainRequest r) { return post("/api/v1/ai/internal/questions/explain", r, Explained.class); }
+
+    public Material material(MaterialRequest r) { return post("/api/v1/ai/internal/materials/write", r, Material.class); }
 
     private <T> T post(String uri, Object body, Class<T> type) {
         try {

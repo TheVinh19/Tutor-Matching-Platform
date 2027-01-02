@@ -190,7 +190,7 @@ class AiLimitsPostgresTest extends AiPostgresTest {
         configure(12, true).andExpect(status().isOk());
         for (int i = 0; i < 8; i++) hold(AiFeature.GENERATE);
         call(get("/api/v1/ai/status"), tutor, "TUTOR", null).andExpect(jsonPath("$.usedToday").value(8)).andExpect(jsonPath("$.remainingToday").value(4))
-                .andExpect(jsonPath("$.resetAt").value(endsWith("+07:00"))).andExpect(jsonPath("$.features.length()").value(6))
+                .andExpect(jsonPath("$.resetAt").value(endsWith("+07:00"))).andExpect(jsonPath("$.features.length()").value(7))
                 .andExpect(jsonPath("$.features[?(@.feature == 'GENERATE')].remainingToday").value(2))
                 .andExpect(jsonPath("$.features[?(@.feature == 'GENERATE')].maxItems").value(40))
                 .andExpect(jsonPath("$.features[?(@.feature == 'EDIT')].remainingToday").value(4)); // the account's limit comes first
@@ -223,10 +223,10 @@ class AiLimitsPostgresTest extends AiPostgresTest {
 
     @Test
     void adminChangesLimitsAndSwitches() throws Exception {
-        admin(get("/api/v1/ai/admin/features"), null).andExpect(jsonPath("$.length()").value(13))
+        admin(get("/api/v1/ai/admin/features"), null).andExpect(jsonPath("$.length()").value(14))
                 .andExpect(jsonPath("$[?(@.feature == 'PRACTICE')].dailyLimit").value(3));
         String change = "[{\"feature\":\"PRACTICE\",\"role\":\"LEARNER\",\"enabled\":true,\"dailyLimit\":5,\"maxItems\":15,\"maxOutputTokens\":4000}]";
-        admin(put("/api/v1/ai/admin/features"), change).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(13))
+        admin(put("/api/v1/ai/admin/features"), change).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(14))
                 .andExpect(jsonPath("$[?(@.feature == 'PRACTICE')].maxItems").value(15)).andExpect(jsonPath("$[?(@.feature == 'GENERATE')].dailyLimit").value(10));
         for (String bad : List.of("[]", change.replace("5,", "0,"), change.replace("\"LEARNER\"", "\"ADMIN\""), change.replace("\"LEARNER\"", "\"TUTOR\""),
                 change.replace("4000", "10"), change.replace("PRACTICE", "TEST"))) {

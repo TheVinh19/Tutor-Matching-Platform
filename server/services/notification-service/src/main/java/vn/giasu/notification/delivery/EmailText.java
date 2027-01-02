@@ -37,6 +37,11 @@ final class EmailText {
             Map.entry("PLAN_REJECTED", "Bạn có thể gửi yêu cầu cho gia sư khác."),
             Map.entry("SLOT_CHANGE_DECLINED", "Lịch cũ giữ nguyên."),
             Map.entry("PLACE_CHANGE_DECLINED", "Các buổi vẫn học ở nơi cũ."),
+            Map.entry("HOMEWORK_ASSIGNED", "Gia sư vừa giao một bài tập. Xem đề và hạn nộp trong Lumi."),
+            Map.entry("HOMEWORK_DUE_SOON", "Một bài tập sắp đến hạn nộp."),
+            Map.entry("HOMEWORK_CANCELLED", "Một bài tập đã được hủy, bạn không cần nộp nữa."),
+            Map.entry("HOMEWORK_RETURNED", "Gia sư đã trả bài. Xem kết quả và nhận xét trong Lumi."),
+            Map.entry("HOMEWORK_REDO", "Gia sư muốn bạn sửa và nộp lại một bài tập."),
             Map.entry("LEARNER_STRIKE", "Xem lý do và số lần vi phạm trong tài khoản của bạn."),
             Map.entry("REFUND_ACCOUNT_CHANGED", "Nếu không phải bạn đổi, hãy đổi mật khẩu và liên hệ Hỗ trợ ngay."));
 
@@ -56,6 +61,8 @@ final class EmailText {
             case "SESSION" -> base + "/sessions/" + refId;
             case "TRIAL" -> base + "/trials/" + refId;
             case "PLAN" -> base + "/plans/" + refId;
+            case "MATERIAL" -> base + "/plans/" + refId + "?tab=tai-lieu";
+            case "HOMEWORK" -> base + "/homework/" + refId;
             case "CASE" -> base + "/cases/" + refId;
             case "INCOME" -> base + "/income";
             case "PROFILE" -> base + "/profile";

@@ -10,7 +10,7 @@ class SecurityConfig {
     SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         return ApiSecurity.stateless(http).authorizeHttpRequests(auth -> auth
                 .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
-                .requestMatchers("/api/v1/assessments/internal/**").hasRole("SERVICE")
+                .requestMatchers("/api/v1/assessments/internal/**", "/api/v1/coursework/internal/**").hasRole("SERVICE")
                 .requestMatchers("/api/**").authenticated()
                 .anyRequest().denyAll()).build();
     }

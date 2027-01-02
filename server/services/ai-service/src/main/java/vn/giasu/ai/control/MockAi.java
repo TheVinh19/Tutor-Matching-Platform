@@ -29,6 +29,7 @@ public class MockAi {
             case QUESTION_REVIEW -> MockEdit.remarks(p.data());
             case EXAM_ANALYSIS, REPORT -> MockReport.write(p.data());
             case EXPLAIN, PRACTICE_ASK -> MockReport.explain(p.data(), message(asked));
+            case MATERIAL_WRITE -> MockMaterial.write(p.data(), asked.contains("#mock-thieu-cau"));
             case CHAT -> MockChat.answer(p.data());
             case CHAT_CLASSIFY -> MockChat.classify(message(asked));
             case SUPPORT_REPLY -> MockSupport.reply(p.data());

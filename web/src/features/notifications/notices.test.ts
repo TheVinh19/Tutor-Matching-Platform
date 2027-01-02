@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ExamView, MyTicket, Notice, Plan, Session, SlotChange } from "@/types/api";
+import type { ExamView, GradingRow, LearnerHomeworkRow, MyTicket, Notice, Plan, Session, SlotChange } from "@/types/api";
 import { bucketOf, groupNotices, markRead, mergeNotices, readable, refreshNotices, withNames } from "./notices.ts";
 import { linkOf, liveTodos, reminderLinks, type Live } from "./todos.ts";
 
@@ -85,6 +85,16 @@ test("exams to do and essays to grade are on the to-do list", () => {
   assert.deepEqual(liveTodos({ ...none, exams: [exam("sent", "GRADING")] }, "TUTOR", NOW, () => "").map((t) => t.href), ["/tutor/exams/sent"]);
 });
 
+test("homework to do, to correct and to mark is on the to-do list", () => {
+  const none = { plans: [], sessions: [], changes: [], tickets: [] };
+  const work = (id: string, patch: object) => ({ id, title: id, right: "NORMAL", progress: "NOT_STARTED", dueAt: null, redoDueAt: null, dueWaiting: false, acceptsLate: false, ...patch }) as LearnerHomeworkRow;
+  const mine = [work("any", {}), work("sent", { progress: "SUBMITTED" }), work("over", { right: "NONE" }), work("redo", { right: "REDO", progress: "REDO", redoDueAt: "2026-12-31T00:00:00Z" })];
+  assert.deepEqual(liveTodos({ ...none, homework: mine }, "LEARNER", NOW, () => "").map((t) => `${t.label} ${t.href}`), ["Sửa bài /learner/homework/redo", "Làm bài /learner/homework/any"]);
+  const handed = [{ homeworkId: "h", no: 2, title: "Đạo hàm" } as GradingRow];
+  assert.deepEqual(liveTodos({ ...none, toGrade: handed }, "TUTOR", NOW, () => "").map((t) => t.href), ["/tutor/homework/h/submissions/2"]);
+  assert.equal(linkOf(notice("n", "HOMEWORK_RETURNED", "HOMEWORK", "h"), "LEARNER", NOW, null)?.href, "/learner/homework/h");
+});
+
 test("a notice asks to pay or answer only while that is still open", () => {
   const go = (type: string, refType: string | null, refId: string | null, role: "LEARNER" | "TUTOR" = "LEARNER", now: Live | null = live) => {
     const link = linkOf(notice("n", type, refType, refId), role, NOW, now);
@@ -145,4 +155,10 @@ test("asking the first page again keeps the loaded ones and what is known to be 
   assert.equal(show(refreshNotices(list, [at("d", 4, "y")], { unreadOnly: false, allRead: true, full: true, now })), "d+ c+ b+ a+");
   // A whole page of new ones: some between them and the list may be missing.
   assert.equal(refreshNotices(list, [at("g", 7), at("f", 6)], { unreadOnly: false, allRead: false, full: true, now }), null);
+});
+
+test("a notice about material opens the materials of that class on both sides", () => {
+  const about = { id: "1", type: "MATERIAL_RELEASED", title: "", body: "", refType: "MATERIAL", refId: "p1", createdAt: "2027-01-02T00:00:00Z", readAt: null };
+  assert.equal(linkOf(about, "LEARNER", 0, null)?.href, "/learner/plans/p1?tab=tai-lieu");
+  assert.equal(linkOf(about, "TUTOR", 0, null)?.href, "/tutor/plans/p1?tab=tai-lieu");
 });

@@ -78,7 +78,7 @@ export function WorkspaceShell({ accountId, email, role, children }: Pick<Sessio
   };
   const notifications = NOTIFICATIONS_HREF[role];
   const asks = role === "LEARNER" || role === "TUTOR";
-  const wide = usePathname() === "/support/tickets"; // three columns
+  const wide = /^\/support\/tickets$|^\/tutor\/homework\/[^/]+\/submissions\//.test(usePathname()); // three columns
   return (
     <DutyProvider on={role === "SUPPORT"}>
     <UnreadProvider key={accountId} on={asks}>

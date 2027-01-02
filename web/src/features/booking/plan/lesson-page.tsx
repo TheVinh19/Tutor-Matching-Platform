@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { CHANNEL_LABEL, MODE_LABEL, PARTY_LABEL, SESSION_STATUS, STARTED_PLAN } from "@/config/labels";
 import { Gradebook } from "@/features/assessment/gradebook";
 import { personOf } from "@/features/booking/courses";
+import { LessonCoursework } from "@/features/coursework/lesson-coursework";
 import { ContactNotes } from "@/features/disputes/case-box";
 import { useCatalog } from "@/features/tutors/catalog";
 import { useLoad } from "@/hooks/use-load";
@@ -115,6 +116,7 @@ function Lesson({ room: { session: s, marks, contacts }, plan, report, role, now
               </CardContent>
             </Card>
           )}
+          <LessonCoursework session={s} plan={plan} role={role} />
           {(active || marks.length > 0) && <Presence session={s} marks={marks} role={role} now={now} onChange={reload} />}
           {(report.data || report.error) && (
             <Card>
