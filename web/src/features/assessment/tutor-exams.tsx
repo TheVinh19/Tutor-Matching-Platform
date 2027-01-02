@@ -6,20 +6,19 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Empty, ErrorBox, Loading, NativeSelect, PageTitle, StatusBadge, TabBar } from "@/components/common";
-import { RichText } from "@/components/rich-text";
-import { DIFFICULTY_LABEL, EXAM_KIND, PLAN_STATUS, STARTED_PLAN, shortId } from "@/config/labels";
+import { EXAM_KIND, PLAN_STATUS, STARTED_PLAN, shortId } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { useUrlState } from "@/hooks/use-url-state";
 import { isUuid } from "@/lib/url-state";
 import { fmtDate, fmtDateTime } from "@/lib/api";
 import { useCatalog } from "@/features/tutors/catalog";
-import { DraftList } from "@/features/assessment/composer/draft-list";
 import { useCreateDraft } from "@/features/assessment/composer/use-create-draft";
 import { Gradebook } from "@/features/assessment/gradebook";
 import { examFacts, ExamStateBadge } from "@/features/assessment/learner-exams";
-import { QuestionForm } from "@/features/assessment/question-form";
+import { ExamLibrary } from "@/features/assessment/library/exam-library";
+import { QuestionLibrary } from "@/features/assessment/library/question-library";
 import { learnerTag } from "@/features/booking/courses";
-import type { ExamView, Page, Plan, PlanCard, Question } from "@/types/api";
+import type { ExamView, Plan, PlanCard } from "@/types/api";
 
 const TABS = [["exams", "Bài đã giao"], ["drafts", "Đề của tôi"], ["questions", "Câu hỏi của tôi"]] as const;
 type Tab = (typeof TABS)[number][0];
@@ -31,7 +30,7 @@ export function TutorExams() {
     <>
       <PageTitle title="Khảo thí" description="Soạn đề rồi giao cho kỳ học đã chốt. Điểm chỉ để theo dõi tiến bộ, không ảnh hưởng EXP hay Hạng." />
       <TabBar tabs={TABS} value={tab} onChange={setTab} />
-      {tab === "exams" ? <AssignedExams /> : tab === "drafts" ? <DraftList /> : <MyQuestions />}
+      {tab === "exams" ? <AssignedExams /> : tab === "drafts" ? <ExamLibrary /> : <QuestionLibrary />}
     </>
   );
 }
@@ -120,36 +119,6 @@ function PlanExams({ plan }: { plan: Plan }) {
       <Card className="self-start">
         <CardHeader><CardTitle>Bảng điểm</CardTitle></CardHeader>
         <CardContent><Gradebook key={gradebookKey} planId={plan.id} base="/tutor" /></CardContent>
-      </Card>
-    </div>
-  );
-}
-
-function MyQuestions() {
-  const { data, error, reload } = useLoad<Page<Question>>("/v1/assessments/questions/mine?size=50");
-  const { subject, level } = useCatalog();
-  return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
-      <Card className="self-start">
-        <CardHeader><CardTitle>Thêm câu hỏi riêng</CardTitle></CardHeader>
-        <CardContent>
-          <p className="mb-3 text-sm text-muted-foreground">Câu riêng dùng được ngay trong bài bạn giao, không vào ngân hàng chung.</p>
-          <QuestionForm endpoint="/v1/assessments/questions" onSaved={() => void reload()} />
-        </CardContent>
-      </Card>
-      <Card className="self-start">
-        <CardHeader><CardTitle>Câu hỏi của tôi{data && ` (${data.total})`}</CardTitle></CardHeader>
-        <CardContent className="grid gap-2">
-          <ErrorBox error={error} onRetry={reload} />
-          {!data && !error && <Loading />}
-          {data?.total === 0 && <p className="text-sm text-muted-foreground">Chưa có câu nào.</p>}
-          {data?.items.map((q) => (
-            <div key={q.id} className="grid gap-1 rounded-md border p-2 text-sm">
-              <span className="text-xs text-muted-foreground">{subject(q.subjectCode)} {level(q.levelCode)} · {q.topic} · {DIFFICULTY_LABEL[q.difficulty]} · đúng: {q.body.correct}</span>
-              <RichText text={q.content} format={q.body.format} className="line-clamp-2" />
-            </div>
-          ))}
-        </CardContent>
       </Card>
     </div>
   );

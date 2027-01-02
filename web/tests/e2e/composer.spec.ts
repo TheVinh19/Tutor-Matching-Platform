@@ -69,6 +69,7 @@ test("a tutor arranges, converts and previews an exam, and the learner gets what
   await page.getByRole("button", { name: "Thao tác với câu 3" }).click();
   await page.getByRole("menuitem", { name: /Gắn với ngữ liệu 1/ }).click();
   await expect(page.getByText("Ngữ liệu cho câu 3")).toBeVisible();
+  await card(page, 1).evaluate((el) => el.scrollIntoView()); // out from under the toolbar that stays at the top
   const [grip, onto] = [await page.locator("[id^=grip-]").nth(1).boundingBox(), await card(page, 1).boundingBox()];
   await page.mouse.move(grip!.x + 10, grip!.y + 10);
   await page.mouse.down();

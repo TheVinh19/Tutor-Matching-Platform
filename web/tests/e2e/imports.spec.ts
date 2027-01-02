@@ -14,8 +14,8 @@ async function read(page: Page, name: string, buffer: Buffer) {
   await page.getByRole("button", { name: "Nhập đề từ tệp" }).click();
   await page.getByRole("dialog").locator("input[type=file]").setInputFiles({ name, mimeType: DOCX, buffer });
   await expect(page.getByText("Đã gửi")).toBeVisible();
-  await page.getByLabel("Môn").selectOption("TOAN");
-  await page.getByLabel("Cấp").selectOption("THPT");
+  await page.getByRole("dialog").getByLabel("Môn").selectOption("TOAN");
+  await page.getByRole("dialog").getByLabel("Cấp").selectOption("THPT");
   await page.getByRole("button", { name: "Đọc đề" }).click();
   await page.waitForURL(/\/tutor\/exams\/imports\//);
 }

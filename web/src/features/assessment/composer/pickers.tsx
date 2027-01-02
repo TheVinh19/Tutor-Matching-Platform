@@ -6,11 +6,14 @@ import { ErrorBox, Field, Loading, NativeSelect, useAction } from "@/components/
 import { Modal } from "@/components/modal";
 import { DIFFICULTY_LABEL } from "@/config/labels";
 import { topicLabel } from "@/features/assessment/topics";
+import { FolderSelect } from "@/features/coursework/library/item-dialogs";
 import { useLoad } from "@/hooks/use-load";
+import { ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { useFolders } from "../library/shelf";
 import { QuestionText } from "./question-text";
 import type { DraftStore } from "./use-draft";
-import type { Draft, DraftQuestion, DraftSummary, DraftView, Page, Question, Topic } from "@/types/api";
+import type { Draft, DraftQuestion, DraftSummary, DraftView, FillCell, MissingCell, Page, Question, Topic } from "@/types/api";
 
 const toggle = (ids: string[], id: string, on: boolean) => (on ? [...ids, id] : ids.filter((x) => x !== id));
 
@@ -143,5 +146,72 @@ function Reuse({ draft, onClose, onAdd }: { draft: Draft; onClose: () => void; o
         </Button>
       </div>
     </div>
+  );
+}
+
+/** So many questions of each topic and difficulty, at random out of everything the tutor may use, a folder or a tag. */
+export function FillPicker({ open, onClose, ...rest }: { open: boolean; onClose: () => void; topics: Topic[]; onFill: DraftStore["fill"] }) {
+  return <Modal title="Lấy theo bộ câu" open={open} onClose={onClose}><Fill onClose={onClose} {...rest} /></Modal>;
+}
+type Line = { key: number; topicId: string; difficulty: string; count: string };
+function Fill({ topics, onFill, onClose }: { topics: Topic[]; onFill: DraftStore["fill"]; onClose: () => void }) {
+  const folders = useFolders();
+  const [from, setFrom] = useState<"ALL" | "FOLDER" | "TAG">("ALL");
+  const [folder, setFolder] = useState("");
+  const [tag, setTag] = useState("");
+  const [lines, setLines] = useState<Line[]>([{ key: 0, topicId: "", difficulty: "1", count: "5" }]);
+  const [missing, setMissing] = useState<MissingCell[] | null>(null);
+  const act = useAction();
+  const change = (key: number, patch: Partial<Line>) => { setMissing(null); setLines(lines.map((l) => (l.key === key ? { ...l, ...patch } : l))); };
+  const cells: FillCell[] = lines.map((l) => ({ topicId: l.topicId, difficulty: Number(l.difficulty), count: Number(l.count) }));
+  const total = cells.reduce((sum, c) => sum + c.count, 0);
+  const add = async (wanted: FillCell[]) => {
+    const added = await act.run(async () => {
+      try {
+        await onFill({ cells: wanted, ...(from === "FOLDER" && { folderId: folder }), ...(from === "TAG" && { tag: tag.trim() }) });
+      } catch (e) {
+        if (e instanceof ApiError && e.code === "NOT_ENOUGH_QUESTIONS") setMissing(e.details as MissingCell[]);
+        throw e;
+      }
+    });
+    if (added) onClose();
+  };
+  /** What there is: a cell that has too few is asked for with what it has. */
+  const found = missing && cells.map((c) => ({ ...c, count: Math.min(c.count, missing.find((m) => m.topicId === c.topicId && m.difficulty === c.difficulty && m.wanted === c.count)?.available ?? c.count) })).filter((c) => c.count > 0);
+  return (
+    <form className="grid gap-4 text-sm" onSubmit={(e) => { e.preventDefault(); void add(cells); }}>
+      <Field label="Lấy từ">
+        <NativeSelect value={from} onChange={(e) => { setMissing(null); setFrom(e.target.value as typeof from); }}>
+          <option value="ALL">Ngân hàng chung và mọi câu riêng của tôi</option>
+          <option value="FOLDER">Một thư mục trong kho của tôi</option>
+          <option value="TAG">Câu riêng có nhãn</option>
+        </NativeSelect>
+      </Field>
+      {from === "FOLDER" && (folders.data?.length === 0 ? <p className="text-muted-foreground">Kho chưa có thư mục nào.</p> : (
+        <Field label="Thư mục" hint="Lấy cả câu trong thư mục con."><FolderSelect folders={folders.data ?? []} value={folder} onChange={(id) => { setMissing(null); setFolder(id); }} /></Field>
+      ))}
+      {from === "TAG" && <Field label="Nhãn"><Input required maxLength={30} value={tag} onChange={(e) => { setMissing(null); setTag(e.target.value); }} /></Field>}
+      <fieldset className="grid gap-2">
+        <legend className="mb-1 font-medium">Số câu mỗi loại</legend>
+        {lines.map((l, i) => (
+          <div key={l.key} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 rounded-lg border p-2 sm:grid-cols-[minmax(0,1fr)_auto_auto_auto] sm:border-0 sm:p-0">
+            <NativeSelect required className="max-sm:col-span-2" aria-label={`Chủ đề, dòng ${i + 1}`} value={l.topicId} onChange={(e) => change(l.key, { topicId: e.target.value })}><option value="">Chọn chủ đề</option>{topics.map((t) => <option key={t.id} value={t.id}>{topicLabel(t)}</option>)}</NativeSelect>
+            <NativeSelect className="w-auto" aria-label={`Độ khó, dòng ${i + 1}`} value={l.difficulty} onChange={(e) => change(l.key, { difficulty: e.target.value })}>{[1, 2, 3].map((d) => <option key={d} value={d}>{DIFFICULTY_LABEL[d]}</option>)}</NativeSelect>
+            <Input type="number" required min={1} max={50} className="w-20" aria-label={`Số câu, dòng ${i + 1}`} value={l.count} onChange={(e) => change(l.key, { count: e.target.value })} />
+            {lines.length > 1 && <Button type="button" variant="ghost" className="max-sm:col-span-2" aria-label={`Bỏ dòng ${i + 1}`} onClick={() => { setMissing(null); setLines(lines.filter((x) => x.key !== l.key)); }}>Bỏ</Button>}
+          </div>
+        ))}
+        <Button type="button" variant="outline" className="w-fit" onClick={() => { setMissing(null); setLines([...lines, { key: Math.max(...lines.map((l) => l.key)) + 1, topicId: lines.at(-1)!.topicId, difficulty: String(Number(lines.at(-1)!.difficulty) % 3 + 1), count: "5" }]); }}>Thêm dòng</Button>
+      </fieldset>
+      {missing && found ? (
+        <div role="alert" className="grid gap-2 rounded-lg border border-warning/40 bg-warning-soft p-3">
+          <p className="font-medium">Chưa đủ câu nên chưa thêm câu nào.</p>
+          <ul>{missing.map((m, i) => <li key={i}>{topics.find((t) => t.id === m.topicId)?.name} · {DIFFICULTY_LABEL[m.difficulty]}: cần {m.wanted}, có {m.available}</li>)}</ul>
+          {found.length > 0 && <Button type="button" className="w-fit" disabled={act.pending} onClick={() => void add(found)}>Thêm số đang có</Button>}
+        </div>
+      ) : <ErrorBox error={act.error ?? folders.error} />}
+      <p className="text-xs text-muted-foreground">Không lấy câu đã có trong đề. Câu có chung nội dung chỉ lấy một lần.</p>
+      <Button type="submit" className="w-fit" disabled={act.pending || (from === "FOLDER" && !folder)}>{act.pending ? "Đang lấy…" : `Thêm ${total || ""} câu`}</Button>
+    </form>
   );
 }

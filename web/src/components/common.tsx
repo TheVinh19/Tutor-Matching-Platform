@@ -102,6 +102,18 @@ export function Loading({ className }: { className?: string }) {
   return <div role="status"><span className="sr-only">Đang tải…</span><Skeleton className={cn("h-32 w-full rounded-xl", className)} /></div>;
 }
 
+/** Under a list in pages; nothing for a single page. */
+export function Pager({ page, size, total, onPage }: { page: number; size: number; total: number; onPage: (page: number) => void }) {
+  if (total <= size && page === 0) return null;
+  return (
+    <div className="flex flex-wrap items-center justify-center gap-3 text-sm">
+      <Button size="sm" variant="outline" disabled={page === 0} onClick={() => onPage(page - 1)}>Trang trước</Button>
+      <span className="text-muted-foreground tabular-nums">{page + 1}/{Math.max(1, Math.ceil(total / size))}</span>
+      <Button size="sm" variant="outline" disabled={(page + 1) * size >= total} onClick={() => onPage(page + 1)}>Trang sau</Button>
+    </div>
+  );
+}
+
 export function Empty({ children }: { children: React.ReactNode }) {
   return <p className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">{children}</p>;
 }

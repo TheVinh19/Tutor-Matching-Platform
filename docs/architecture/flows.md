@@ -356,7 +356,9 @@ flowchart TD
     J -->|gợi ý đề tiếp theo| A
 ```
 
-- Đề đã giao là bản chụp: sửa đề nháp sau đó không đổi bài của học sinh.
+- Đề đã giao là bản chụp: sửa đề nháp sau đó không đổi bài của học sinh. Xóa hẳn đề hoặc câu trong kho cũng vậy; đề đã giao chỉ bị ẩn khỏi kho vì bài còn trỏ tới phiên bản của nó.
+- Giao nhiều lớp là nhiều lệnh giao, mỗi lớp một `clientRequestId` và cùng `revision`. Lớp lỗi thử lại riêng; đề đã sửa giữa chừng thì máy chủ trả `409 DRAFT_CHANGED` và gia sư chọn giao bản mới hoặc khôi phục bản đã giao.
+- Lưu câu từ đề vào kho: câu trùng chắc chắn (cùng `text_key`) phải được chọn cách xử lý từng câu, cả loạt được lưu hoặc không câu nào được lưu.
 - AI không tự sửa đề, không chấm bài viết và không công bố báo cáo. Câu đang khóa thì AI không đổi được.
 - Lỗi của AI nằm ở tác vụ, đề giữ nguyên. Lượt AI được trả lại khi không có kết quả dùng được.
 - Học sinh thấy đáp án sau khi nộp, hoặc khi gia sư mở (`WHEN_RELEASED`). Trước đó đáp án không có trong phản hồi của API.

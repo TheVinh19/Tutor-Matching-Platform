@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useDeferredValue, useState } from "react";
 import { BookOpenText, CopyPlus, FilePlus2, FileText, Folder, FolderInput, FolderPlus, Image as Picture, Link2, NotebookPen, Pencil, RotateCcw, Send, Share2, Star, Trash2, Upload, type LucideIcon } from "lucide-react";
-import { Empty, ErrorBox, Loading, NativeSelect, PageTitle, TabBar, useAction } from "@/components/common";
+import { Empty, ErrorBox, Loading, NativeSelect, PageTitle, Pager, TabBar, useAction } from "@/components/common";
 import { RowMenu } from "@/components/row-menu";
 import { useToast } from "@/components/toast";
 import { Button } from "@/components/ui/button";
@@ -19,7 +19,8 @@ import type { ItemKind, LessonPlan, LibraryFolder, LibraryItem, LibraryPage, Sto
 import { fmtSize, hostOf } from "../files/files";
 import { Viewer } from "../files/viewer";
 import { ShareDialog } from "../materials/share-dialog";
-import { pathOf } from "./folders";
+import { insideOf } from "./folders";
+import { FolderList, FolderPath } from "./folder-list";
 import { FolderDialog, ItemDialog, MoveDialog, PurgeDialog, TrashDialog, UploadDialog } from "./item-dialogs";
 
 const PAGE = 40;
@@ -58,7 +59,7 @@ function StorageBar() {
   );
 }
 
-type Dialog = { what: "upload" | "link" | "folder" } | { what: "edit" | "version" | "move" | "trash" | "share"; item: LibraryItem } | { what: "rename" | "moveFolder" | "trashFolder"; folder: LibraryFolder };
+type Dialog = { what: "upload" | "link" | "folder" } | { what: "edit" | "version" | "move" | "trash" | "share"; item: LibraryItem };
 
 function Shelf({ onSaved }: { onSaved: () => void }) {
   const router = useRouter();
@@ -95,7 +96,6 @@ function Shelf({ onSaved }: { onSaved: () => void }) {
   });
   const below = (folders.data ?? []).filter((f) => f.parentId === (inFolder || null));
   const at = dialog && "item" in dialog ? dialog.item : null;
-  const on = dialog && "folder" in dialog ? dialog.folder : null;
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
@@ -118,29 +118,10 @@ function Shelf({ onSaved }: { onSaved: () => void }) {
       {searching ? (
         <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground" aria-live="polite">{items.data ? `${items.data.total} kết quả trong cả kho` : "Đang tìm…"}<Button size="sm" variant="ghost" onClick={clear}>Xóa bộ lọc</Button></p>
       ) : (
-        <nav aria-label="Thư mục" className="flex flex-wrap items-center gap-x-1 text-sm">
-          <button type="button" className="max-md:tap rounded px-1 hover:underline" onClick={() => filter(() => setFolder(""))}>Kho</button>
-          {pathOf(folders.data ?? [], inFolder || null).map((f) => <span key={f.id} className="wrap-anywhere">/ <button type="button" aria-current={f.id === inFolder || undefined} className="max-md:tap rounded px-1 font-medium hover:underline" onClick={() => filter(() => setFolder(f.id))}>{f.name}</button></span>)}
-        </nav>
+        <FolderPath top="Kho" folders={folders.data ?? []} at={inFolder || null} onOpen={(id) => filter(() => setFolder(id))} />
       )}
       <ErrorBox error={folders.error} onRetry={folders.reload} />
-      {!searching && below.length > 0 && (
-        <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {below.map((f) => (
-            <li key={f.id} className="flex items-center gap-1 rounded-xl border bg-white pl-3">
-              <button type="button" onClick={() => filter(() => setFolder(f.id))} className="flex min-h-12 min-w-0 flex-1 items-center gap-2 text-left text-sm font-medium hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
-                <Folder className="size-5 shrink-0 text-primary" aria-hidden /><span className="min-w-0 wrap-anywhere">{f.name}</span>{f.starred && <Star className="size-4 shrink-0 fill-highlight text-highlight" aria-label="Có dấu sao" />}<span className="text-xs font-normal text-muted-foreground">{f.items}</span>
-              </button>
-              <RowMenu label={`thư mục ${f.name}`} actions={[
-                { label: "Đổi tên", icon: Pencil, run: () => setDialog({ what: "rename", folder: f }) },
-                { label: f.starred ? "Bỏ dấu sao" : "Gắn dấu sao", icon: Star, run: () => void act.run(async () => { await api(`/v1/coursework/library/folders/${f.id}`, { method: "PATCH", body: { starred: !f.starred } }); await folders.reload(); }) },
-                { label: "Chuyển chỗ", icon: FolderInput, run: () => setDialog({ what: "moveFolder", folder: f }) },
-                { label: "Bỏ vào thùng rác", icon: Trash2, danger: true, run: () => void act.run(async () => { await api(`/v1/coursework/library/folders/${f.id}`, { method: "DELETE" }); await done("Đã bỏ thư mục vào thùng rác")(); }) },
-              ]} />
-            </li>
-          ))}
-        </ul>
-      )}
+      {!searching && <FolderList folders={folders.data ?? []} parent={inFolder || null} onOpen={(id) => filter(() => setFolder(id))} onChanged={async (words) => done(words)()} />}
       {items.error ? <ErrorBox error={items.error} onRetry={items.reload} /> : !items.data ? <Loading className="h-48" /> : !items.data.items.length ? (
         (searching || !below.length) && <Empty>{searching ? "Không có mục nào khớp." : folder ? "Thư mục này còn trống." : "Kho còn trống. Tải tệp đầu tiên lên để dùng lại cho nhiều lớp."}</Empty>
       ) : (
@@ -175,26 +156,14 @@ function Shelf({ onSaved }: { onSaved: () => void }) {
           })}
         </ul>
       )}
-      <Pager page={page} total={items.data?.total ?? 0} onPage={setPage} />
+      <Pager page={page} size={PAGE} total={items.data?.total ?? 0} onPage={setPage} />
       <Viewer files={files} index={viewing === -1 ? null : viewing} onIndex={setViewing} />
       <UploadDialog open={dialog?.what === "upload" || dialog?.what === "version"} version={dialog?.what === "version" ? dialog.item : undefined} folder={inFolder || null} onClose={close} onDone={done("Đã lưu vào kho")} />
       <ItemDialog key={at?.id ?? "new"} open={dialog?.what === "link" || dialog?.what === "edit"} item={dialog?.what === "edit" ? dialog.item : null} folder={inFolder || null} onClose={close} onDone={done("Đã lưu")} />
-      <FolderDialog key={on?.id ?? "new-folder"} open={dialog?.what === "folder" || dialog?.what === "rename"} folder={dialog?.what === "rename" ? dialog.folder : null} parent={inFolder || null} onClose={close} onDone={reload} />
-      <MoveDialog key={`move${at?.id ?? on?.id ?? ""}`} path={dialog?.what === "move" ? `items/${at!.id}` : dialog?.what === "moveFolder" ? `folders/${on!.id}` : null} title={at?.title ?? on?.name ?? ""} from={at ? at.folderId : on?.parentId ?? null}
-        folders={folders.data ?? []} without={on?.id} onClose={close} onDone={done("Đã chuyển")} />
+      <FolderDialog open={dialog?.what === "folder"} folder={null} parent={inFolder || null} onClose={close} onDone={reload} />
+      <MoveDialog key={`move${at?.id ?? ""}`} path={dialog?.what === "move" ? `items/${at!.id}` : null} title={at?.title ?? ""} from={at?.folderId ?? null} folders={folders.data ?? []} onClose={close} onDone={done("Đã chuyển")} />
       <TrashDialog item={dialog?.what === "trash" ? dialog.item : null} onClose={close} onDone={done("Đã bỏ vào thùng rác")} />
       <ShareDialog items={dialog?.what === "share" ? [dialog.item] : null} onClose={close} onDone={async (n) => say(`Đã chia sẻ vào ${n} lớp`)} />
-    </div>
-  );
-}
-
-function Pager({ page, total, onPage }: { page: number; total: number; onPage: (page: number) => void }) {
-  if (total <= PAGE && page === 0) return null;
-  return (
-    <div className="flex flex-wrap items-center justify-center gap-3 text-sm">
-      <Button size="sm" variant="outline" disabled={page === 0} onClick={() => onPage(page - 1)}>Trang trước</Button>
-      <span className="text-muted-foreground tabular-nums">{page + 1}/{Math.max(1, Math.ceil(total / PAGE))}</span>
-      <Button size="sm" variant="outline" disabled={(page + 1) * PAGE >= total} onClick={() => onPage(page + 1)}>Trang sau</Button>
     </div>
   );
 }
@@ -211,7 +180,7 @@ function Bin({ onSaved }: { onSaved: () => void }) {
   const reload = async () => { await Promise.all([folders.reload(), items.reload()]); };
   if (folders.error ?? items.error) return <ErrorBox error={folders.error ?? items.error} onRetry={() => void reload()} />;
   if (!folders.data || !items.data) return <Loading className="h-48" />;
-  const rows = [...folders.data.map((f) => ({ path: `folders/${f.id}`, title: f.name, about: `Thư mục, ${f.items} mục`, at: f.deletedAt!, icon: Folder })),
+  const rows = [...folders.data.map((f) => ({ path: `folders/${f.id}`, title: f.name, about: `Thư mục, ${insideOf(f) || "trống"}`, at: f.deletedAt!, icon: Folder })),
     ...items.data.items.map((i) => ({ path: `items/${i.id}`, title: i.title, about: [ITEM_KIND[i.kind], i.size ? fmtSize(i.size) : null].filter(Boolean).join(" · "), at: i.deletedAt!, icon: iconOf(i) }))];
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
@@ -229,7 +198,7 @@ function Bin({ onSaved }: { onSaved: () => void }) {
           ))}
         </ul>
       )}
-      <Pager page={page} total={items.data.total} onPage={setPage} />
+      <Pager page={page} size={PAGE} total={items.data.total} onPage={setPage} />
       <PurgeDialog path={purging?.path ?? null} title={purging?.title ?? ""} onClose={() => setPurging(null)} onDone={async () => { await reload(); onSaved(); }} />
     </div>
   );

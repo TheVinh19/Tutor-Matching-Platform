@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Check, CircleAlert, Copy, Eye, FileText, History, Library, Lock, LockOpen, Plus, Redo2, Repeat2, Send, Settings2, Sparkles, Trash2, Undo2 } from "lucide-react";
+import { Check, CircleAlert, Copy, Eye, FileText, FolderPlus, History, Library, ListChecks, Lock, LockOpen, Plus, Redo2, Repeat2, Send, Settings2, Sparkles, Trash2, Undo2 } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Empty, ErrorBox, NativeSelect, Skeleton, useAction } from "@/components/common";
@@ -20,8 +20,10 @@ import { controlIn, Problems } from "./problems";
 import type { Where } from "./where";
 import { Outline } from "./sections";
 import { useDrag } from "./use-drag";
-import { AssignDialog, SettingsDialog, VersionsDialog } from "./dialogs";
-import { BankPicker, ReusePicker } from "./pickers";
+import { AssignDialog } from "./assign-dialog";
+import { SettingsDialog, VersionsDialog } from "./dialogs";
+import { BankPicker, FillPicker, ReusePicker } from "./pickers";
+import { KeepDialog } from "../library/duplicates";
 import { PaperCheck, PaperSetup, PaperStart } from "../importing/paper-setup";
 import { QuestionCard } from "./question-card";
 import { useDraft, type DraftStore } from "./use-draft";
@@ -44,7 +46,7 @@ export function Composer({ id, accountId }: { id: string; accountId: string }) {
   );
 }
 
-type Panel = "settings" | "versions" | "preview" | "assign" | "bank" | "reuse" | "assistant";
+type Panel = "settings" | "versions" | "preview" | "assign" | "bank" | "reuse" | "fill" | "keep" | "assistant";
 
 function Workbench({ store, draft, questions }: { store: DraftStore; draft: Draft; questions: DraftQuestion[] }) {
   const { subject, level } = useCatalog();
@@ -63,7 +65,7 @@ function Workbench({ store, draft, questions }: { store: DraftStore; draft: Draf
   const [beside, setBeside] = useState(true); // the assistant on a wide screen; on a narrow one it is a dialog
 
   const source = useLoad<{ id: string }[]>(questions.some((q) => q.origin === "IMPORT") ? `/v1/assessments/imports?draftId=${draft.id}` : null).data?.[0]?.id;
-  const readOnly = draft.status === "ARCHIVED";
+  const binned = draft.deletedAt !== null, readOnly = binned || draft.status === "ARCHIVED";
   const chosen = questions.filter((q) => selected.includes(q.id)).map((q) => q.id); // a deleted question leaves the selection by itself
   const byQuestion = useMemo(() => {
     const map: Record<string, DraftIssue[]> = {};
@@ -153,7 +155,7 @@ function Workbench({ store, draft, questions }: { store: DraftStore; draft: Draf
         </div>
         <div className="flex flex-wrap gap-2">
           {readOnly ? (
-            <Button disabled={pending} onClick={() => void run(() => store.settings({ status: "ACTIVE" }))}>Khôi phục đề</Button>
+            <Button disabled={pending} onClick={() => void run(() => binned ? store.takeBack() : store.settings({ status: "ACTIVE" }))}>{binned ? "Lấy lại đề" : "Khôi phục đề"}</Button>
           ) : (
             <>
               <Button variant="outline" onClick={() => setPanel("settings")}><Settings2 aria-hidden /> Cấu hình</Button>
@@ -169,7 +171,7 @@ function Workbench({ store, draft, questions }: { store: DraftStore; draft: Draf
       <div className={cn("grid gap-4", !readOnly && !draft.paper && beside && "lg:grid-cols-[minmax(0,1fr)_18rem] xl:grid-cols-[minmax(0,1fr)_20rem]")}>
         <div className="grid min-w-0 content-start gap-4">
           {readOnly ? (
-            <p className="rounded-lg border bg-white px-3 py-2 text-sm">Đề đang được lưu trữ nên chỉ xem được. Khôi phục đề để sửa hoặc giao bài.</p>
+            <p className="rounded-lg border bg-white px-3 py-2 text-sm">{binned ? "Đề đang ở trong thùng rác nên chỉ xem được. Lấy lại đề để sửa hoặc giao bài." : "Đề đang được lưu trữ nên chỉ xem được. Khôi phục đề để sửa hoặc giao bài."}</p>
           ) : (
             <div ref={toolbar} className="sticky top-14 z-10 grid gap-2 rounded-lg border bg-white px-3 py-2">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -197,6 +199,7 @@ function Workbench({ store, draft, questions }: { store: DraftStore; draft: Draf
                   <Button variant="outline" disabled={pending} onClick={() => void run(() => store.lock(chosen, true))}><Lock aria-hidden /> Khóa</Button>
                   <Button variant="outline" disabled={pending} onClick={() => void run(() => store.lock(chosen, false))}><LockOpen aria-hidden /> Mở khóa</Button>
                   {!draft.paper && <Button variant="outline" disabled={pending} onClick={() => void run(() => store.duplicate(chosen))}><Copy aria-hidden /> Nhân đôi</Button>}
+                  <Button variant="outline" disabled={pending} onClick={() => setPanel("keep")}><FolderPlus aria-hidden /> Lưu vào kho</Button>
                   <Button variant="destructive" disabled={pending} onClick={() => void run(() => store.remove(chosen))}><Trash2 aria-hidden /> Xóa</Button>
                   <NativeSelect className="w-auto max-w-44" aria-label="Đặt chủ đề cho các câu đã chọn" disabled={pending} value=""
                     onChange={(e) => { const topic = e.target.value; void run(() => store.setAll(chosen, "topicId", topic)); }}>
@@ -252,6 +255,7 @@ function Workbench({ store, draft, questions }: { store: DraftStore; draft: Draf
               </NativeSelect>
               <Button variant="outline" onClick={() => setPanel("bank")}><Library aria-hidden /> Lấy từ ngân hàng</Button>
               <Button variant="outline" onClick={() => setPanel("reuse")}><Repeat2 aria-hidden /> Dùng lại câu</Button>
+              <Button variant="outline" onClick={() => setPanel("fill")}><ListChecks aria-hidden /> Lấy theo bộ câu</Button>
             </div>
           )}
           </>}
@@ -271,9 +275,11 @@ function Workbench({ store, draft, questions }: { store: DraftStore; draft: Draf
       <VersionsDialog open={panel === "versions"} onClose={close} draft={draft} onSave={store.saveVersion} onRestore={store.restore} />
       {draft.paper ? <PaperCheck open={panel === "preview"} onClose={close} draft={draft} onConfirm={store.paper.check} />
         : <PreviewDialog open={panel === "preview"} onClose={close} draft={draft} questions={questions} />}
-      <AssignDialog open={panel === "assign"} onClose={close} draft={draft} issues={issues} questions={questions} parts={check?.parts ?? []} checking={checking} unchecked={unchecked} onCheck={checkAgain} shuffle={shuffle} onShuffle={setShuffle} onAssign={store.assign} onShow={show} focusAfter={shown} />
+      <AssignDialog open={panel === "assign"} onClose={close} draft={draft} issues={issues} questions={questions} parts={check?.parts ?? []} checking={checking} unchecked={unchecked} onCheck={checkAgain} shuffle={shuffle} onShuffle={setShuffle} onAssign={store.assign} onRestore={store.restore} onShow={show} focusAfter={shown} />
       <BankPicker open={panel === "bank"} onClose={close} draft={draft} questions={questions} topics={topics} onAdd={store.copyFrom} onPick={store.pick} />
       <ReusePicker open={panel === "reuse"} onClose={close} draft={draft} onAdd={store.copyFrom} />
+      <FillPicker open={panel === "fill"} onClose={close} topics={topics} onFill={store.fill} />
+      <KeepDialog open={panel === "keep"} onClose={close} store={store} chosen={questions.filter((q) => chosen.includes(q.id))} />
     </div>
   );
 }

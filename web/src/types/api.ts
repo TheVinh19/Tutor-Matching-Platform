@@ -436,7 +436,7 @@ export type DraftStatus = "ACTIVE" | "ARCHIVED";
 /** revision grows with every change of the draft. */
 export type Draft = {
   id: string; planId: string | null; title: string; kind: ExamKind; subjectCode: string; levelCode: string; grade: number | null;
-  instructions: string; durationMinutes: number; config: DraftConfig; layout: ExamLayout; revision: number; status: DraftStatus; createdAt: string; updatedAt: string;
+  instructions: string; durationMinutes: number; config: DraftConfig; layout: ExamLayout; revision: number; status: DraftStatus; createdAt: string; updatedAt: string; deletedAt: string | null;
   /** The exam is taken on these pictures of pages. checkedAt: when the tutor saw them as the learner will. */ paper: { pages: { fileId: string }[]; checkedAt: string | null } | null;
 };
 /** What to ask AI for; null: not chosen. easy, medium and hard are percentages. */
@@ -444,7 +444,21 @@ export type DraftConfig = {
   questionCount: number | null; easy: number | null; medium: number | null; hard: number | null; topics: { topicId: string; weight: number }[] | null; note: string | null;
 };
 export type DraftView = { draft: Draft; questions: DraftQuestion[] };
-export type DraftSummary = Omit<Draft, "instructions" | "config" | "layout" | "createdAt" | "paper"> & { questionCount: number };
+/** What an exam or question of the tutor's own library has besides its text. In the bin once deletedAt is set. */
+export type Kept = { id: string; folderId: string | null; tags: string[]; starred: boolean; deletedAt: string | null };
+/** exams: how many were given from it. */
+export type DraftSummary = Omit<Draft, "instructions" | "config" | "layout" | "createdAt" | "paper"> & Kept & { questionCount: number; exams: number };
+/** versionNo: the version of the draft the class got. */
+export type DraftUse = { examId: string; title: string; planId: string; learnerId: string; versionNo: number; assignedAt: string };
+/** version counts its changes. attempts and right: of the learners whose exam has its score. */
+export type OwnQuestion = Question & Kept & { passage: string; passageFormat: TextFormat; version: number; exams: number; attempts: number; right: number };
+export type QuestionVersion = { no: number; createdAt: string; question: Pick<OwnQuestion, "type" | "topicId" | "difficulty" | "content" | "body" | "explanation" | "source" | "passage" | "passageFormat"> };
+/** A question of a draft that the library has in the same words; sameAs: another question of the same request has them. */
+export type Duplicate = { questionId: string; position: number; existing: OwnQuestion | null; sameAs: string | null };
+export type DuplicateDecision = "KEEP_OLD" | "KEEP_BOTH" | "REPLACE";
+export type KeptQuestions = { saved: { questionId: string; id: string; outcome: "ADDED" | "REPLACED" | "KEPT" }[]; similar: { questionId: string; id: string; content: string }[] };
+export type FillCell = { topicId: string; difficulty: number; count: number };
+export type MissingCell = { topicId: string; difficulty: number; wanted: number; available: number };
 /** newItems: approved, with something sent since that still waits for a decision. */
 export type ProfileQueueRow = Pick<TutorProfile, "accountId" | "fullName" | "status" | "submittedAt" | "subjects"> & { newItems: boolean };
 export type Page<T> = { items: T[]; page: number; size: number; total: number };
@@ -824,7 +838,7 @@ export type LibraryItem = {
   version: { id: string; no: number; url: string | null; file: StoredFile | null } | null;
 };
 export type LibraryPage = { items: LibraryItem[]; total: number };
-export type LibraryFolder = { id: string; parentId: string | null; name: string; starred: boolean; items: number; deletedAt: string | null };
+export type LibraryFolder = { id: string; parentId: string | null; name: string; starred: boolean; items: number; exams: number; questions: number; deletedAt: string | null };
 export type ShareScope = "COURSE" | "PLAN" | "SESSION";
 export type ReleaseMode = "PRIVATE" | "NOW" | "AT" | "BEFORE_SESSION" | "ON_START" | "AFTER_SESSION";
 /** An item in a class. A learner only ever gets those that are released. version < latestVersion: the library has a newer one. */

@@ -118,7 +118,8 @@ function ToSettle({ q, onSettle }: { q: DraftQuestion; onSettle: DraftStore["set
 }
 
 const HINT = "Đặt công thức giữa hai dấu $, ví dụ $x^2 + 1$. Viết \\$ để có dấu đô la.";
-function Editor({ q, topics, onEdit, onSuggest }: { q: DraftQuestion; topics: Topic[]; onEdit: DraftStore["edit"]; onSuggest: DraftStore["suggest"] }) {
+/** onSuggest left out: a question by itself in the library, which is worth nothing until it is in an exam. */
+export function Editor({ q, topics, onEdit, onSuggest }: { q: DraftQuestion; topics: Topic[]; onEdit: DraftStore["edit"]; onSuggest?: DraftStore["suggest"] }) {
   const id = useId();
   const essay = q.type === "ESSAY";
   const [losing, setLosing] = useState<{ to: QuestionType; lost: string[] } | null>(null);
@@ -154,8 +155,8 @@ function Editor({ q, topics, onEdit, onSuggest }: { q: DraftQuestion; topics: To
         <p id={`${id}-hint`} className="text-xs text-muted-foreground">{HINT}</p>
         <Preview text={q.content} format={q.body.format} />
       </div>
-      <Details q={q} topics={topics} onEdit={onEdit} />
-      {!essay && <div className="grid gap-2 border-t pt-3">
+      <Details q={q} topics={topics} onEdit={onEdit} alone={!onSuggest} />
+      {!essay && onSuggest && <div className="grid gap-2 border-t pt-3">
         {sent === text ? <p role="status" className="font-medium text-success">Đã gửi câu này. Quản trị viên duyệt xong thì mọi gia sư dùng được.</p> : (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <Button variant="outline" disabled={act.pending} onClick={() => void act.run(async () => { await onSuggest(q.id); setSent(text); })}>
@@ -171,11 +172,11 @@ function Editor({ q, topics, onEdit, onSuggest }: { q: DraftQuestion; topics: To
 }
 
 /** All there is to a question besides its text: what it is worth, its answer, where it belongs and the explanation. */
-export function Details({ q, topics, onEdit }: { q: DraftQuestion; topics: Topic[]; onEdit: DraftStore["edit"] }) {
+export function Details({ q, topics, onEdit, alone }: { q: DraftQuestion; topics: Topic[]; onEdit: DraftStore["edit"]; /** In no exam: without points. */ alone?: boolean }) {
   const id = useId();
   return (
     <>
-      <div data-field="points"><Points id={`${id}-points`} essay={q.type === "ESSAY"} value={q.maxPoints} onChange={(maxPoints) => onEdit(q.id, { maxPoints }, "maxPoints")} /></div>
+      {!alone && <div data-field="points"><Points id={`${id}-points`} essay={q.type === "ESSAY"} value={q.maxPoints} onChange={(maxPoints) => onEdit(q.id, { maxPoints }, "maxPoints")} /></div>}
       <div data-field="answer"><AnswerEditor q={q} onChange={(body, typing) => onEdit(q.id, { ...(body.format === "RICH" && enriched(q)), body }, typing)} /></div>
       <div className="grid gap-3 sm:grid-cols-2">
         <div data-field="topic" className="grid gap-1.5">

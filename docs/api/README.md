@@ -502,8 +502,8 @@ Kho học liệu, tài liệu của lớp và giáo án, do assessment-service g
 | POST | `/api/v1/coursework/library/items/{id}/restore` | TUTOR của mục | lấy khỏi thùng rác |
 | POST | `/api/v1/coursework/library/items/{id}/purge` | TUTOR của mục | xóa hẳn; lớp và giáo án đang dùng vẫn giữ tệp |
 | GET | `/api/v1/coursework/library/items/{id}/uses` | TUTOR của mục | `{classes,lessons,homework}` |
-| GET, POST | `/api/v1/coursework/library/folders` | TUTOR | GET `?trash=`; POST `{id,name,parentId?}` |
-| PATCH, DELETE | `/api/v1/coursework/library/folders/{id}` | TUTOR của thư mục | `{name?,starred?}`; DELETE đưa cả cây vào thùng rác |
+| GET, POST | `/api/v1/coursework/library/folders` | TUTOR | Dùng chung cho học liệu, đề và câu hỏi riêng: mỗi thư mục có số `items`, `exams`, `questions`. GET `?trash=`; POST `{id,name,parentId?}` |
+| PATCH, DELETE | `/api/v1/coursework/library/folders/{id}` | TUTOR của thư mục | `{name?,starred?}`; DELETE đưa cả cây vào thùng rác, gồm học liệu, đề và câu hỏi bên trong |
 | POST | `/api/v1/coursework/library/folders/{id}/move` | TUTOR của thư mục | `{folderId\|null}`; không nhận chính nó hoặc thư mục con |
 | POST | `/api/v1/coursework/library/folders/{id}/restore` | TUTOR của thư mục | |
 | POST | `/api/v1/coursework/library/folders/{id}/purge` | TUTOR của thư mục | |

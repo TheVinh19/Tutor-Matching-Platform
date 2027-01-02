@@ -1,29 +1,23 @@
 "use client";
 import { useState } from "react";
-import Link from "next/link";
-import { TriangleAlert } from "lucide-react";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ErrorBox, Field, NativeSelect, useAction } from "@/components/common";
 import { Modal } from "@/components/modal";
-import { ANSWER_POLICY, EXAM_KIND, GRADES, PLAN_STATUS, STARTED_PLAN, VERSION_REASON } from "@/config/labels";
+import { EXAM_KIND, GRADES, PLAN_STATUS, STARTED_PLAN, VERSION_REASON } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { fmtDate, fmtDateTime } from "@/lib/api";
-import { appNow, fromInputTime, toInputTime } from "@/lib/app-time";
-import { PartsTable } from "@/features/assessment/questions/sections";
-import { numberOf } from "@/features/assessment/questions/groups";
-import { whereOf, type Where } from "./where";
 import type { DraftStore } from "./use-draft";
 import { learnerTag } from "@/features/booking/courses";
-import type { AnswerPolicy, Draft, DraftIssue, DraftQuestion, DraftVersion, ExamKind, PlanCard, ExamPart } from "@/types/api";
+import type { Draft, DraftVersion, ExamKind, PlanCard } from "@/types/api";
 
-type DialogProps = { open: boolean; onClose: () => void; draft: Draft };
+export type DialogProps = { open: boolean; onClose: () => void; draft: Draft };
 
-const periodLabel = (p: PlanCard) => `${learnerTag(p)} · ${fmtDate(p.startDate)} → ${fmtDate(p.endDate)} · ${PLAN_STATUS[p.status][0]}`;
+export const periodLabel = (p: PlanCard) => `${learnerTag(p)} · ${fmtDate(p.startDate)} → ${fmtDate(p.endDate)} · ${PLAN_STATUS[p.status][0]}`;
 
 /** My started periods of the draft's subject and level. */
-function usePeriods(draft: Draft) {
+export function usePeriods(draft: Draft) {
   const { data, error } = useLoad<PlanCard[]>("/v1/bookings/plans/me");
   return { error, periods: data?.filter((p) => STARTED_PLAN.includes(p.status) && p.subjectCode === draft.subjectCode && p.levelCode === draft.levelCode) };
 }
@@ -121,139 +115,5 @@ function Versions({ draft, onClose, onSave, onRestore }: { draft: Draft; onClose
         ))}
       </ul>
     </div>
-  );
-}
-
-export function AssignDialog({ open, onClose, draft, focusAfter, ...rest }: DialogProps & {
-  issues: DraftIssue[]; questions: DraftQuestion[]; parts: ExamPart[]; /** issues and parts are of the draft before the last change. */ checking: boolean; unchecked: Error | null; onCheck: () => Promise<void>; shuffle: boolean; onShuffle: (on: boolean) => void; onAssign: DraftStore["assign"]; onShow: (where: Where) => void;
-  focusAfter: () => HTMLElement | null;
-}) {
-  return <Modal title="Giao bài" open={open} onClose={onClose} focusAfter={focusAfter}><AssignForm draft={draft} onClose={onClose} {...rest} /></Modal>;
-}
-function AssignForm({ draft, onClose, issues, questions, parts, checking, unchecked, onCheck, shuffle, onShuffle, onAssign, onShow }: {
-  draft: Draft; onClose: () => void; issues: DraftIssue[]; questions: DraftQuestion[]; parts: ExamPart[]; /** issues and parts are of the draft before the last change. */ checking: boolean; unchecked: Error | null; onCheck: () => Promise<void>; shuffle: boolean; onShuffle: (on: boolean) => void; onAssign: DraftStore["assign"];
-  onShow: (where: Where) => void;
-}) {
-  const known = !checking && !unchecked;
-  const { periods, error } = usePeriods(draft);
-  const open = periods?.filter((p) => p.status === "CONFIRMED" || draft.kind === "FINAL");
-  const [chosen, setChosen] = useState(draft.planId ?? "");
-  const plan = open?.find((p) => p.id === chosen); // never another one than the tutor chose: it decides who gets the exam
-  const lost = draft.planId !== null && !open?.some((p) => p.id === draft.planId);
-  const [openAt, setOpenAt] = useState("");
-  const [dueAt, setDueAt] = useState("");
-  const [policy, setPolicy] = useState<AnswerPolicy>("AFTER_SUBMIT");
-  const [acceptMock, setAcceptMock] = useState(false);
-  const [done, setDone] = useState<{ openAt?: string } | null>(null);
-  const [waiting, setWaiting] = useState(onAssign.waiting);
-  const assign = useAction();
-  const give = (send: () => Promise<void>, openAt?: string) => void assign.run(async () => {
-    try {
-      await send();
-      setDone({ openAt });
-    } finally {
-      setWaiting(onAssign.waiting());
-    }
-  });
-  const now = toInputTime(new Date(appNow()).toISOString());
-  const errors = issues.filter((i) => i.level === "ERROR");
-  const samples = issues.filter((i) => i.code === "MOCK").length;
-
-  if (done) {
-    return (
-      <div className="grid gap-4 text-sm">
-        <p role="status">
-          Đã giao bài. Học sinh nhận được thông báo và làm được bài {done.openAt && Date.parse(done.openAt) > appNow() ? `từ ${fmtDateTime(done.openAt)}` : "ngay"}. Sửa đề từ giờ không ảnh hưởng tới bài đã giao.
-        </p>
-        <div className="flex flex-wrap gap-2">
-          <Link href="/tutor/exams" className={buttonVariants()}>Xem bài đã giao</Link>
-          <Button variant="outline" onClick={onClose}>Ở lại trang soạn đề</Button>
-        </div>
-      </div>
-    );
-  }
-  if (waiting) {
-    const to = periods?.find((p) => p.id === waiting.planId);
-    return (
-      <div className="grid gap-4 text-sm">
-        <div className="grid gap-1 rounded-lg border border-warning/40 bg-warning-soft p-3">
-          <p className="font-medium text-heading">Lần giao trước chưa có phản hồi</p>
-          <p>Chưa rõ học sinh đã nhận bài chưa. Gửi lại đúng lần giao đó thì học sinh vẫn chỉ có một bài.</p>
-          {to && <p>{periodLabel(to)}{waiting.dueAt && ` · Hạn nộp ${fmtDateTime(waiting.dueAt)}`}</p>}
-        </div>
-        <ErrorBox error={assign.error} />
-        <div className="flex flex-wrap gap-2">
-          <Button autoFocus disabled={assign.pending} onClick={() => give(() => onAssign.again(waiting.clientRequestId), waiting.openAt)}>{assign.pending ? "Đang gửi…" : "Gửi lại"}</Button>
-          <Button variant="outline" disabled={assign.pending} onClick={() => { onAssign.drop(waiting.clientRequestId); setWaiting(onAssign.waiting()); }}>Bỏ lần giao này</Button>
-        </div>
-        <p className="text-muted-foreground">Trước khi bỏ, xem <Link href="/tutor/exams" className="text-primary hover:underline">Bài đã giao</Link> để biết học sinh có bài chưa.</p>
-      </div>
-    );
-  }
-  if (!open) return error ? <ErrorBox error={error} /> : <p role="status" className="text-sm text-muted-foreground">Đang tải kỳ học…</p>;
-  if (open.length === 0) {
-    return (
-      <p className="text-sm">
-        Chưa có kỳ học nào để giao đề này. Kỳ học phải cùng môn, cùng cấp với đề và đang diễn ra; kỳ đã kết thúc chỉ nhận bài cuối kỳ.
-      </p>
-    );
-  }
-  return (
-    <form className="grid gap-4 text-sm" onSubmit={(e) => {
-      e.preventDefault();
-      const opens = fromInputTime(openAt);
-      if (plan) give(() => onAssign.start({ planId: plan.id, shuffleOptions: shuffle, openAt: opens, dueAt: fromInputTime(dueAt), answerPolicy: policy, acceptMock }), opens);
-    }}>
-      <Field label="Kỳ học" hint={lost ? "Kỳ học của đề không còn nhận bài này. Chọn kỳ khác nếu vẫn muốn giao." : undefined}>
-        <NativeSelect required value={plan?.id ?? ""} onChange={(e) => setChosen(e.target.value)}>
-          <option value="" disabled>Chọn kỳ học</option>
-          {open.map((p) => <option key={p.id} value={p.id}>{periodLabel(p)}</option>)}
-        </NativeSelect>
-      </Field>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Mở lúc" optional hint="Để trống thì học sinh làm được ngay.">
-          <Input type="datetime-local" min={now} value={openAt} onChange={(e) => setOpenAt(e.target.value)} />
-        </Field>
-        <Field label="Hạn nộp" optional hint="Quá hạn thì bài tự nộp hoặc đóng lại.">
-          <Input type="datetime-local" min={openAt || now} value={dueAt} onChange={(e) => setDueAt(e.target.value)} />
-        </Field>
-      </div>
-      <Field label="Học sinh xem đáp án và lời giải">
-        <NativeSelect value={policy} onChange={(e) => setPolicy(e.target.value as AnswerPolicy)}>
-          {(Object.keys(ANSWER_POLICY) as AnswerPolicy[]).map((p) => <option key={p} value={p}>{ANSWER_POLICY[p]}</option>)}
-        </NativeSelect>
-      </Field>
-      <label className="flex min-h-9 items-center gap-2">
-        <input type="checkbox" className="size-4" checked={shuffle} disabled={!!draft.paper} onChange={(e) => onShuffle(e.target.checked)} />
-        Đảo thứ tự phương án của mỗi câu
-      </label>
-      {draft.paper && <p className="text-muted-foreground">Không đảo được, vì thứ tự câu và phương án đã in trên trang đề.</p>}
-      {known && issues.filter((i) => i.code === "REGION_MISSING").map((i) => <p key={i.code} className="rounded-lg bg-warning-soft px-3 py-2">{i.message}.</p>)}
-      {unchecked ? <ErrorBox error={unchecked} onRetry={() => void onCheck()} /> : checking && <p role="status" className="text-muted-foreground">Đang kiểm tra lại đề…</p>}
-      {known && parts.some((p) => p.groups.length > 0) && <PartsTable parts={parts} />}
-      {known && errors.length > 0 && (
-        <div className="grid gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
-          <p className="font-medium text-destructive">Còn {errors.length} lỗi cần sửa trước khi giao</p>
-          <ul className="grid max-h-60 gap-1 overflow-y-auto">
-            {errors.map((i, n) => { const where = whereOf(i, questions); return (
-              <li key={n} className="flex items-start gap-1.5">
-                <TriangleAlert className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden />
-                {where
-                  ? <button type="button" className="text-left text-primary underline-offset-4 hover:underline" onClick={() => onShow(where)}>{i.position && `Câu ${numberOf(i.position, questions.find((q) => q.id === i.questionId)?.body.paper)}: `}{i.message}</button>
-                  : <span>{i.message}</span>}
-              </li>
-            ); })}
-          </ul>
-        </div>
-      )}
-      {samples > 0 && (
-        <label className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning-soft p-3">
-          <input type="checkbox" required className="mt-0.5 size-4 shrink-0" checked={acceptMock} onChange={(e) => setAcceptMock(e.target.checked)} />
-          Đề có {samples} câu mô phỏng, nội dung chỉ để thử. Tôi vẫn muốn giao cho học sinh.
-        </label>
-      )}
-      <ErrorBox error={assign.error} />
-      <Button type="submit" className="w-fit" disabled={assign.pending || !known || errors.length > 0}>{assign.pending ? "Đang giao…" : "Giao bài"}</Button>
-    </form>
   );
 }

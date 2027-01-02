@@ -7,6 +7,10 @@ export function pathOf(folders: readonly LibraryFolder[], id: string | null): Li
   return path;
 }
 
+/** What lies in the folder itself, in words. */
+export const insideOf = (f: Pick<LibraryFolder, "items" | "exams" | "questions">) =>
+  [[f.items, "tài liệu"], [f.exams, "đề"], [f.questions, "câu hỏi"]].filter(([n]) => Number(n) > 0).map(([n, what]) => `${n} ${what}`).join(", ");
+
 /** Every folder with its depth, children under their parent. without: a folder that is left out with all that is in it. */
 export function folderTree(folders: readonly LibraryFolder[], without?: string): { folder: LibraryFolder; depth: number }[] {
   const under = (parent: string | null, depth: number): { folder: LibraryFolder; depth: number }[] =>

@@ -8,7 +8,7 @@ import { change, paired, patchOf, rebase, reopen, saved, sending, withEdit, with
 import { changeOf, completeOrder, EMPTY_HISTORY, fieldsOf, named, push, remap, takeRedo, takeUndo, type History, type Op, type Step } from "./history";
 import { placeOf, tidy, type Place } from "../questions/groups";
 import type { Box } from "../importing/pages";
-import type { AiDecision, Draft, DraftQuestion, DraftView, ExamLayout, ImportProblem, QuestionType } from "@/types/api";
+import type { AiDecision, Draft, DraftQuestion, DraftView, ExamLayout, FillCell, ImportProblem, QuestionType } from "@/types/api";
 
 type State = {
   view: DraftView | null;
@@ -360,12 +360,24 @@ export function useDraft(id: string, accountId: string) {
     await act((draft) => api(`${base}/versions/${no}/restore`, { method: "POST", body: { revision: draft.revision } }), true);
     update({ history: EMPTY_HISTORY });
   }, [act, base, update]);
-  /** waiting: the last request while nobody knows whether the learner got the exam; it is sent again or dropped before another one can start. */
+  /**
+   * waiting: requests while nobody knows whether the class got the exam; each is sent again or dropped before another one for that class can start.
+   * start: to one class after another, all of them the draft of the same revision, by default the present one. A class that fails stops no other.
+   */
   const assign = useMemo(() => ({
     waiting: exams.waiting, drop: exams.drop,
-    start: (options: AssignOptions) => request((draft) => exams.start(options, draft.revision), true),
+    start: (classes: AssignOptions[], revision?: number) => request(async (draft) => {
+      const from = revision ?? draft.revision;
+      const failed: Record<string, Error> = {};
+      for (const c of classes) await exams.start(c, from).catch((e: Error) => { failed[c.planId] = e; });
+      if (Object.values(failed).some((e) => e instanceof ApiError && e.code === "DRAFT_CHANGED")) await load();
+      return { revision: from, failed };
+    }, true),
     again: (requestId: string) => request(() => exams.again(requestId)),
-  }), [exams, request]);
+  }), [exams, load, request]);
+  const fill = useCallback((from: { folderId?: string; tag?: string; cells: FillCell[] }) =>
+    adding((draft) => api(`${base}/fill`, { method: "POST", body: { revision: draft.revision, ...from } })), [adding, base]);
+  const takeBack = useCallback(() => act(() => api(`${base}/restore`, { method: "POST" })), [act, base]);
 
   const { view, edits, conflicts, history } = state;
   return useMemo(() => ({
@@ -374,8 +386,8 @@ export function useDraft(id: string, accountId: string) {
     edits, conflicts, saving, loadError, busy,
     unsaved: Object.keys(edits).length > 0,
     canUndo: history.past.length > 0 && !busy, canRedo: history.future.length > 0 && !busy,
-    reload, request, edit, addBlank, suggest, copyFrom, pick, decide, duplicate, remove, move, layout, lock, setAll, undo, redo, resolve, settle, paper, settings, saveVersion, restore, assign,
-  }), [view, edits, conflicts, saving, loadError, busy, history, reload, request, edit, addBlank, suggest, copyFrom, pick, decide, duplicate, remove, move, layout, lock, setAll,
-    undo, redo, resolve, settle, paper, settings, saveVersion, restore, assign]);
+    reload, request, edit, addBlank, suggest, copyFrom, pick, fill, decide, duplicate, remove, move, layout, lock, setAll, undo, redo, resolve, settle, paper, settings, saveVersion, restore, takeBack, assign,
+  }), [view, edits, conflicts, saving, loadError, busy, history, reload, request, edit, addBlank, suggest, copyFrom, pick, fill, decide, duplicate, remove, move, layout, lock, setAll,
+    undo, redo, resolve, settle, paper, settings, saveVersion, restore, takeBack, assign]);
 }
 export type DraftStore = ReturnType<typeof useDraft>;
