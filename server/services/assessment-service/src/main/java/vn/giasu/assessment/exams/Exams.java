@@ -22,6 +22,9 @@ import vn.giasu.assessment.exams.Comparison.Trend;
 import vn.giasu.assessment.exams.Comparison.Warning;
 import vn.giasu.assessment.exams.ItemResult.Outcome;
 import vn.giasu.assessment.exams.Releases.Seen;
+import vn.giasu.assessment.files.Blobs;
+import vn.giasu.assessment.files.Blobs.UsedFile;
+import vn.giasu.assessment.files.Blobs.Use;
 import vn.giasu.assessment.questions.AnswerCode;
 import vn.giasu.assessment.questions.QuestionBody;
 import vn.giasu.assessment.questions.QuestionType;
@@ -65,13 +68,13 @@ public class Exams {
     record Marked(Row row, ItemResult result) {}
     /**
      * One question of an attempt. answer and body.correct are in original letters; the learner sees them through optionOrder. An essay has a
-     * text instead of an answer. maxPoints: what the tutor set for it alone; what it is worth is in {@link Marked}.
+     * text, photos of the working or both instead of an answer. maxPoints: what the tutor set for it alone; what it is worth is in {@link Marked}.
      */
     record Row(int position, UUID questionId, UUID sectionId, UUID stimulusId, String optionOrder, String answer, int answerVersion, String answerId, Double credit,
                String topic, int difficulty, String content, QuestionBody body, String explanation, QuestionType type, Double maxPoints, String answerText,
-               Double essayPoints, Double overridePoints, String essayComment) {
+               Double essayPoints, Double overridePoints, String essayComment, UUID itemId, int filesVersion, boolean hasFiles) {
         boolean essay() { return type.essay(); }
-        boolean answered() { return essay() ? answerText != null : answer != null; }
+        boolean answered() { return essay() ? answerText != null || hasFiles : answer != null; }
         List<String> displayed() { return type.lettered() ? optionOrder.chars().mapToObj(c -> body.text((char) c)).toList() : List.of(); }
         String shown(String original) { return AnswerCode.shown(type, original, optionOrder); }
         String original(String shown) { return AnswerCode.original(type, shown, optionOrder); }
@@ -89,7 +92,8 @@ public class Exams {
             SELECT id, started_at, deadline_at, submitted_at, late, correct_count, total, submit_kind, score, coalesce(score_visible_at <= app_now(), false) AS score_open FROM attempts""";
     private static final String ROWS = """
             SELECT i.position, q.id AS question_id, q.section_id, q.stimulus_id, i.option_order, i.answer, i.answer_version, i.answer_id, i.credit, q.topic, q.difficulty,
-                   q.content, q.body, q.explanation, q.type, q.max_points, i.answer_text, i.essay_points, i.override_points, i.essay_comment
+                   q.content, q.body, q.explanation, q.type, q.max_points, i.answer_text, i.essay_points, i.override_points, i.essay_comment, i.id AS item_id, i.files_version,
+                   EXISTS (SELECT 1 FROM file_uses u WHERE u.kind = 'EXAM_ANSWER' AND u.ref_id = i.id) AS has_files
             FROM attempt_items i JOIN exam_questions q ON q.id = i.exam_question_id WHERE i.attempt_id = ? ORDER BY i.position""";
 
     private static final RowMapper<Row> ROW = QuestionBody.rows(Row.class);
@@ -102,8 +106,12 @@ public class Exams {
     static final int MAX_COMPARED = 6;
 
     private final JdbcClient jdbc;
+    private final Blobs blobs;
 
-    Exams(JdbcClient jdbc) { this.jdbc = jdbc; }
+    Exams(JdbcClient jdbc, Blobs blobs) {
+        this.jdbc = jdbc;
+        this.blobs = blobs;
+    }
 
     /** While an exam runs, its learner gets no help from self practice. */
     public boolean taking(UUID learner) {
@@ -131,6 +139,9 @@ public class Exams {
     Optional<AttemptSummary> attempt(UUID examId) { return jdbc.sql(ATTEMPT + " WHERE exam_id = ?").param(examId).query(AttemptSummary.class).optional(); }
 
     List<Row> rows(UUID attemptId) { return jdbc.sql(ROWS).param(attemptId).query(ROW).list(); }
+
+    /** Photos of the working. */
+    List<UsedFile> files(Row r) { return r.hasFiles() ? blobs.list(Use.EXAM_ANSWER, r.itemId()) : List.of(); }
 
     Layout layout(UUID examId) {
         return Layout.of(jdbc.sql("SELECT layout::text FROM exams WHERE id = ?").param(examId).query((rs, n) -> Optional.ofNullable(rs.getString(1))).single().orElse(null));

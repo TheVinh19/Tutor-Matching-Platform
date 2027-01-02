@@ -43,7 +43,9 @@ export function TakeExam({ id, accountId }: { id: string; accountId: string }) {
       setAttempt(await api<AttemptView>(`/v1/assessments/exams/${id}/start`, { method: "POST" }));
     } catch (e) {
       if (!isOver(e)) throw e;
-      setResult(await api<ExamResult>(`/v1/assessments/exams/${id}/submit`, { method: "POST", body: { answers: [] } }));
+      const { attempt } = await api<ExamView>(`/v1/assessments/exams/${id}`);
+      if (!attempt) throw e;
+      setResult(await api<ExamResult>(`/v1/assessments/exams/${id}/attempts/${attempt.id}/submit`, { method: "POST", body: { answers: [] } }));
     }
   }), [id, run]);
   const resuming = view?.state === "IN_PROGRESS";

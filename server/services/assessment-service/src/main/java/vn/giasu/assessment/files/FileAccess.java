@@ -27,17 +27,22 @@ class FileAccess {
             OR EXISTS (SELECT 1 FROM file_uses u JOIN grade_versions g ON g.id = u.ref_id JOIN submissions s ON s.id = g.submission_id JOIN homework h ON h.id = s.homework_id
                        WHERE u.file_id = :file AND u.kind = 'GRADE' AND h.learner_id = :caller)""";
 
+    /** Photos of the working, for the tutor of the exam once it is handed in. */
+    private static final String EXAM = """
+            EXISTS (SELECT 1 FROM file_uses u JOIN attempt_items i ON i.id = u.ref_id JOIN attempts a ON a.id = i.attempt_id JOIN exams e ON e.id = a.exam_id
+                    WHERE u.file_id = :file AND u.kind = 'EXAM_ANSWER' AND e.tutor_id = :caller AND a.submitted_at IS NOT NULL)""";
+
     private final JdbcClient jdbc;
 
     FileAccess(JdbcClient jdbc) { this.jdbc = jdbc; }
 
     void requireRead(UUID file, UUID caller, UUID share) {
-        if (!allowed("f.owner_id = :caller OR " + HOMEWORK + " OR " + SHARED + ")", file, caller, share)) throw PrivateFile.notFound();
+        if (!allowed("f.owner_id = :caller OR " + HOMEWORK + " OR " + EXAM + " OR " + SHARED + ")", file, caller, share)) throw PrivateFile.notFound();
     }
 
     /** Materials are downloaded through one share, which must allow it. */
     void requireDownload(UUID file, UUID caller, UUID share) {
-        if (!allowed("f.owner_id = :caller OR " + HOMEWORK + " OR CAST(:share AS uuid) IS NOT NULL AND " + SHARED + " AND s.can_download)", file, caller, share)) throw PrivateFile.notFound();
+        if (!allowed("f.owner_id = :caller OR " + HOMEWORK + " OR " + EXAM + " OR CAST(:share AS uuid) IS NOT NULL AND " + SHARED + " AND s.can_download)", file, caller, share)) throw PrivateFile.notFound();
     }
 
     private boolean allowed(String rule, UUID file, UUID caller, UUID share) {

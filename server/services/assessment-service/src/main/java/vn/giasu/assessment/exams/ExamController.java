@@ -4,6 +4,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
@@ -27,6 +28,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import vn.giasu.assessment.BookingClient;
 import vn.giasu.assessment.BookingClient.PlanSummary;
+import vn.giasu.assessment.exams.AnswerFiles.Files;
 import vn.giasu.assessment.exams.Attempts.Answer;
 import vn.giasu.assessment.exams.Attempts.AttemptView;
 import vn.giasu.assessment.exams.Attempts.SaveResult;
@@ -39,6 +41,9 @@ import vn.giasu.assessment.exams.Exams.Row;
 import vn.giasu.assessment.exams.Exams.TopicScore;
 import vn.giasu.assessment.exams.ItemResult.Outcome;
 import vn.giasu.assessment.exams.Releases.Seen;
+import vn.giasu.assessment.files.Blobs.FileRef;
+import vn.giasu.assessment.files.Blobs.UsedFile;
+import vn.giasu.assessment.questions.QuestionBody.Format;
 import vn.giasu.assessment.questions.QuestionType;
 import vn.giasu.common.events.Outbox;
 import vn.giasu.common.web.ApiException;
@@ -51,6 +56,7 @@ import vn.giasu.common.web.ApiException;
 class ExamController {
     record SaveRequest(@NotNull @Size(min = 1, max = 50) List<@Valid @NotNull Answer> answers) {}
     record SubmitRequest(@NotNull @Size(max = 50) List<@Valid @NotNull Answer> answers) {}
+    record FilesRequest(@NotNull @Size(max = AnswerFiles.MAX) List<@Valid @NotNull FileRef> files, @NotNull @Min(0) Integer version) {}
     /** A field left out keeps its value. */
     record UpdateRequest(OffsetDateTime dueAt, Boolean answersReleased, @Size(max = 2000) String tutorComment) {}
     record GradeRequest(@NotNull @DecimalMin("0") @DecimalMax("100") @Digits(integer = 3, fraction = 2) BigDecimal points, @Size(max = 2000) String comment) {}
@@ -59,7 +65,8 @@ class ExamController {
      * gets points, outcome and comment once all essays are graded.
      */
     record ResultItem(int position, String topic, QuestionType type, String content, List<String> options, String chosen, String correctOption,
-                      Boolean correct, String explanation, Double maxPoints, String text, Double points, String comment, Outcome outcome) {}
+                      Boolean correct, String explanation, Double maxPoints, String text, Double points, String comment, Outcome outcome, UUID sectionId, UUID stimulusId, Format format,
+                      List<UsedFile> files) {}
     /** byTopic and items are empty while the caller may not see the answers, percent while an essay waits for the tutor. */
     record Result(Exam exam, AttemptSummary attempt, Double percent, List<TopicScore> byTopic, boolean answersVisible, boolean explanationsVisible, List<ResultItem> items) {}
     record GradebookEntry(Exam exam, AttemptSummary attempt, Double percent) {}
@@ -69,14 +76,16 @@ class ExamController {
     private final Exams exams;
     private final Attempts attempts;
     private final Releases releases;
+    private final AnswerFiles answerFiles;
     private final BookingClient booking;
     private final Outbox outbox;
 
-    ExamController(JdbcClient jdbc, Exams exams, Attempts attempts, Releases releases, BookingClient booking, Outbox outbox) {
+    ExamController(JdbcClient jdbc, Exams exams, Attempts attempts, Releases releases, AnswerFiles answerFiles, BookingClient booking, Outbox outbox) {
         this.jdbc = jdbc;
         this.exams = exams;
         this.attempts = attempts;
         this.releases = releases;
+        this.answerFiles = answerFiles;
         this.booking = booking;
         this.outbox = outbox;
     }
@@ -157,19 +166,43 @@ class ExamController {
         return attempts.start(id);
     }
 
-    /** Only the answers changed since the last call. An exam of somebody else looks the same as none. */
+    /** Only the answers changed since the last call. An attempt of somebody else, or at another exam, looks the same as none. */
+    @PutMapping("/api/v1/assessments/exams/{id}/attempts/{attemptId}/answers")
+    @PreAuthorize("hasRole('LEARNER')")
+    SaveResult saveAttempt(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @PathVariable UUID attemptId, @Valid @RequestBody SaveRequest r) {
+        attempts.require(id, attemptId, caller(jwt));
+        return attempts.save(attemptId, r.answers());
+    }
+
+    @PostMapping("/api/v1/assessments/exams/{id}/attempts/{attemptId}/submit")
+    @PreAuthorize("hasRole('LEARNER')")
+    Result submitAttempt(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @PathVariable UUID attemptId, @Valid @RequestBody SubmitRequest r) {
+        attempts.require(id, attemptId, caller(jwt));
+        attempts.submit(attemptId, r.answers());
+        return result(exams.get(id), true);
+    }
+
+    /** Photos of the working for one essay question: the whole list each time. */
+    @PutMapping("/api/v1/assessments/exams/{id}/attempts/{attemptId}/questions/{position}/files")
+    @PreAuthorize("hasRole('LEARNER')")
+    Files attach(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @PathVariable UUID attemptId, @PathVariable int position, @Valid @RequestBody FilesRequest r) {
+        attempts.require(id, attemptId, caller(jwt));
+        return answerFiles.attach(attemptId, caller(jwt), position, r.files(), r.version());
+    }
+
+    /** For a tab opened before requests named the attempt, like the submission below. */
     @PutMapping("/api/v1/assessments/exams/{id}/answers")
     @PreAuthorize("hasRole('LEARNER')")
     SaveResult save(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody SaveRequest r) {
         if (!caller(jwt).equals(exams.get(id).learnerId())) throw Exams.notFound();
-        return attempts.save(id, r.answers());
+        return attempts.save(attempts.only(id), r.answers());
     }
 
     @PostMapping("/api/v1/assessments/exams/{id}/submit")
     @PreAuthorize("hasRole('LEARNER')")
     Result submit(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody SubmitRequest r) {
         requireLearner(jwt, id);
-        attempts.submit(id, r.answers());
+        attempts.submit(attempts.only(id), r.answers());
         return result(exams.get(id), true);
     }
 
@@ -215,12 +248,12 @@ class ExamController {
         return new Result(e, shown, shown.percent(), Exams.byTopic(questions, a.graded()), true, seen.explanations(), items);
     }
 
-    private static ResultItem item(Marked m, Seen seen, boolean scored, boolean learner) {
+    private ResultItem item(Marked m, Seen seen, boolean scored, boolean learner) {
         Row r = m.row();
         ItemResult result = ItemResult.shown(m.result(), r.essay(), scored, learner);
         return new ResultItem(r.position(), r.topic(), r.type(), r.content(), r.displayed(), r.shown(r.answer()), r.shown(r.body().correct()),
                 r.essay() ? null : result.outcome() == Outcome.RIGHT, seen.explanations() ? r.explanation() : null, Scoring.score(result.max()), r.answerText(),
-                result.earned() == null ? null : Scoring.score(result.earned()), scored || !learner ? r.essayComment() : null, result.outcome());
+                result.earned() == null ? null : Scoring.score(result.earned()), scored || !learner ? r.essayComment() : null, result.outcome(), r.sectionId(), r.stimulusId(), r.body().format(), exams.files(r));
     }
 
     /** The exam if it is the caller's, locked. Somebody else's looks the same as none. */

@@ -19,10 +19,11 @@ export function useAttempt(accountId: string, attempt: AttemptView, onDone: (res
     sheet: openSheet(attempt.items, kept(`exam:${accountId}:${attempt.attemptId}`)), saving: { kind: "saved", at: null }, over: false, overError: null,
   }));
   const [travel] = useState(() => wire(attempt.items));
+  const path = `/v1/assessments/exams/${attempt.examId}/attempts/${attempt.attemptId}`;
   const [sync] = useState(() => attemptSync<ExamResult>({
     sheet: state.sheet,
-    save: async (answers, signal) => travel.in(await api(`/v1/assessments/exams/${attempt.examId}/answers`, { method: "PUT", body: { answers: travel.out(answers) }, signal })),
-    submit: (answers, signal) => api(`/v1/assessments/exams/${attempt.examId}/submit`, { method: "POST", body: { answers: travel.out(answers) }, signal }),
+    save: async (answers, signal) => travel.in(await api(`${path}/answers`, { method: "PUT", body: { answers: travel.out(answers) }, signal })),
+    submit: (answers, signal) => api(`${path}/submit`, { method: "POST", body: { answers: travel.out(answers) }, signal }),
     now: () => appNow() + skew,
     deadline: Date.parse(attempt.deadlineAt),
     keep: (unsent) => keep(`exam:${accountId}:${attempt.attemptId}`, unsent),

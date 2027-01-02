@@ -24,11 +24,16 @@ import vn.giasu.assessment.exams.Exams.Exam;
 import vn.giasu.assessment.exams.Exams.Marked;
 import vn.giasu.assessment.exams.Exams.Row;
 import vn.giasu.assessment.exams.ItemResult.Outcome;
+import vn.giasu.assessment.exams.Layout.Section;
+import vn.giasu.assessment.exams.Layout.Stimulus;
+import vn.giasu.assessment.files.Blobs.UsedFile;
 import vn.giasu.assessment.questions.AnswerCode;
 import vn.giasu.assessment.questions.Marking;
 import vn.giasu.assessment.questions.QuestionBank;
 import vn.giasu.assessment.questions.QuestionBank.Candidate;
 import vn.giasu.assessment.questions.QuestionBody;
+import vn.giasu.assessment.questions.QuestionBody.Format;
+import vn.giasu.assessment.questions.QuestionBody.Rule;
 import vn.giasu.assessment.questions.QuestionType;
 import vn.giasu.common.events.Outbox;
 import vn.giasu.common.time.AppTime;
@@ -50,14 +55,15 @@ class Attempts {
     /** Another device changed this answer: what the server has now. */
     record Conflict(int position, String choice, String text, int version, String answerId) {}
     record SaveResult(List<Saved> saved, List<Conflict> conflicts) {}
-    record ItemView(int position, String topic, QuestionType type, Double maxPoints, String content, List<String> options, String chosen, String text, int version,
-                    String answerId) {}
+    /** rule: how several right options or statements are marked. filesVersion: see {@link AnswerFiles}. */
+    record ItemView(int position, UUID sectionId, UUID stimulusId, String topic, QuestionType type, Format format, double maxPoints, Rule rule, String content, List<String> options,
+                    String chosen, String text, int version, String answerId, List<UsedFile> files, int filesVersion) {}
     /** now: business time of the server, because the clock of the learner's device may be wrong. */
-    record AttemptView(UUID attemptId, UUID examId, OffsetDateTime deadlineAt, OffsetDateTime now, List<ItemView> items) {}
+    record AttemptView(UUID attemptId, UUID examId, OffsetDateTime deadlineAt, OffsetDateTime now, List<Section> sections, List<Stimulus> stimuli, List<ItemView> items) {}
     private record Asked(UUID id, QuestionType type, QuestionBody body) {
         String order(Random rnd) { return AnswerCode.order(type, body, rnd); }
     }
-    private record Open(UUID id, UUID examId, OffsetDateTime submittedAt, boolean over) {}
+    record Open(UUID id, UUID examId, OffsetDateTime submittedAt, boolean over) {}
 
     /** Of one essay, in characters. */
     static final int MAX_TEXT = 20_000;
@@ -109,24 +115,38 @@ class Attempts {
 
     /** Two devices that answer different questions are both kept. On the same question the one with the older version gets a conflict. */
     @Transactional
-    SaveResult save(UUID examId, List<Answer> answers) {
-        Open a = lock(examId);
+    SaveResult save(UUID attempt, List<Answer> answers) { return apply(lockOpen(attempt), answers, false); }
+
+    /** Locked, and answers are still taken. */
+    Open lockOpen(UUID attempt) {
+        Open a = lock(attempt);
         requireOpen(a);
-        return apply(a, answers, false);
+        return a;
+    }
+
+    /** The attempt of the exam, for a page from before requests named it. */
+    UUID only(UUID examId) {
+        return exams.attempt(examId).map(AttemptSummary::id).orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "NOT_STARTED", "Chưa bắt đầu làm bài"));
+    }
+
+    /** The attempt must belong to this exam and this learner; anything else looks the same as none. */
+    void require(UUID examId, UUID attempt, UUID learner) {
+        if (jdbc.sql("SELECT count(*) FROM attempts a JOIN exams e ON e.id = a.exam_id WHERE a.id = ? AND e.id = ? AND e.learner_id = ?").params(attempt, examId, learner)
+                .query(Integer.class).single() == 0) throw Exams.notFound();
     }
 
     /** Submitting again changes nothing. After the cut-off the answers sent along are ignored. */
     @Transactional
-    void submit(UUID examId, List<Answer> answers) {
-        exams.lock(examId);
-        Open a = lock(examId);
+    void submit(UUID attempt, List<Answer> answers) {
+        exams.lock(examOf(attempt));
+        Open a = lock(attempt);
         if (a.submittedAt() == null && !a.over()) apply(a, answers, true);
         close(a);
     }
 
     /** Attempts past the cut-off, the oldest first. */
     List<UUID> overdue() {
-        return jdbc.sql("SELECT exam_id FROM attempts WHERE submitted_at IS NULL AND " + CUT_OFF + " <= app_now() ORDER BY deadline_at").query(UUID.class).list();
+        return jdbc.sql("SELECT id FROM attempts WHERE submitted_at IS NULL AND " + CUT_OFF + " <= app_now() ORDER BY deadline_at").query(UUID.class).list();
     }
 
     Optional<OffsetDateTime> nextOverdue() {
@@ -135,9 +155,9 @@ class Attempts {
     }
 
     @Transactional
-    void closeOverdue(UUID examId) {
-        exams.lock(examId);
-        Open a = lock(examId);
+    void closeOverdue(UUID attempt) {
+        exams.lock(examOf(attempt));
+        Open a = lock(attempt);
         if (a.over()) close(a);
     }
 
@@ -190,7 +210,7 @@ class Attempts {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ESSAY_NOT_FOUND", "Không tìm thấy bài viết này"));
         double max = marked.row().answered() ? ItemResult.limit(marked.result().max()) : 0;
         if (points > max) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_POINTS", max == 0 ? "Bài viết để trống được 0 điểm" : "Điểm bài viết từ 0 đến " + Scoring.text(max));
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_POINTS", max == 0 ? "Bài để trống được 0 điểm" : "Điểm câu này từ 0 đến " + Scoring.text(max));
         }
         jdbc.sql("UPDATE attempt_items SET essay_points = ?, essay_comment = ?, graded_at = app_now() WHERE attempt_id = ? AND position = ?")
                 .params(points, comment == null || comment.isBlank() ? null : comment.strip(), a.id(), position).update();
@@ -234,10 +254,9 @@ class Attempts {
     /** A blank essay is no essay. PostgreSQL cannot store the character 0. */
     private static String text(String written) { return written == null || written.isBlank() ? null : written.replace("\0", ""); }
 
-    private Open lock(UUID examId) {
-        return jdbc.sql(OPEN + " WHERE exam_id = ? FOR UPDATE").param(examId).query(Open.class).optional()
-                .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "NOT_STARTED", "Chưa bắt đầu làm bài"));
-    }
+    private Open lock(UUID attempt) { return jdbc.sql(OPEN + " WHERE id = ? FOR UPDATE").param(attempt).query(Open.class).optional().orElseThrow(Exams::notFound); }
+
+    private UUID examOf(UUID attempt) { return jdbc.sql("SELECT exam_id FROM attempts WHERE id = ?").param(attempt).query(UUID.class).optional().orElseThrow(Exams::notFound); }
 
     private static void requireOpen(Open a) {
         if (a.submittedAt() != null) throw new ApiException(HttpStatus.CONFLICT, "ALREADY_SUBMITTED", "Bài đã nộp");
@@ -246,10 +265,13 @@ class Attempts {
 
     private AttemptView view(Exam e) {
         AttemptSummary a = exams.attempt(e.id()).orElseThrow();
-        List<ItemView> items = exams.rows(a.id()).stream()
-                .map(r -> new ItemView(r.position(), r.topic(), r.type(), r.maxPoints(), r.content(), r.displayed(), r.shown(r.answer()), r.answerText(),
-                        r.answerVersion(), r.answerId())).toList();
-        return new AttemptView(a.id(), e.id(), a.deadlineAt(), AppTime.now(), items);
+        Layout layout = exams.layout(e.id());
+        List<ItemView> items = exams.marked(a.id()).stream().map(m -> {
+            Row r = m.row();
+            return new ItemView(r.position(), layout.sections().get(layout.indexOf(r.sectionId())).id(), r.stimulusId(), r.topic(), r.type(), r.body().format(), Scoring.score(m.result().max()),
+                    r.body().rule(), r.content(), r.displayed(), r.shown(r.answer()), r.answerText(), r.answerVersion(), r.answerId(), exams.files(r), r.filesVersion());
+        }).toList();
+        return new AttemptView(a.id(), e.id(), a.deadlineAt(), AppTime.now(), layout.sections(), layout.stimuli(), items);
     }
 
     /** An exam assigned before exams had questions of their own: pick them from the bank once and keep the copy. */

@@ -22,11 +22,11 @@ class AttemptJob implements DemoJob {
     @Override
     @Scheduled(fixedDelayString = "${assessment.jobs.delay:60000}", initialDelayString = "${assessment.jobs.delay:60000}")
     public void runDue() {
-        for (UUID exam : attempts.overdue()) {
+        for (UUID attempt : attempts.overdue()) {
             try {
-                attempts.closeOverdue(exam);
+                attempts.closeOverdue(attempt);
             } catch (RuntimeException e) { // the others must not wait for this one
-                log.error("Attempt at exam {} not closed", exam, e);
+                log.error("Attempt {} not closed", attempt, e);
             }
         }
     }
