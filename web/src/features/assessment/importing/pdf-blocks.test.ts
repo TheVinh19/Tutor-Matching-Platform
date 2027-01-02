@@ -122,3 +122,15 @@ test("a table of answers read without its spaces comes apart again", () => {
   assert.equal(keysApart("BẰNG ĐÁP ÁN"), "BẢNG ĐÁP ÁN");
   assert.equal(keysApart("Mã A1B2 là gì?"), "Mã A1B2 là gì?");
 });
+
+test("options that touch each other come apart, other words do not", () => {
+  assert.equal(keysApart("A. ĐềuB. Vuông C. 3D. Tù"), "A. Đều B. Vuông C. 3 D. Tù");
+  assert.equal(keysApart("Hộp sữaB. là gì?"), "Hộp sữaB. là gì?");
+  assert.equal(keysApart("A. Vitamin B. B. Canxi"), "A. Vitamin B. B. Canxi");
+});
+
+test("the number a question or an answer begins with reads as the server expects it, like in a Word file", () => {
+  const line = (text: string, y: number): Line => ({ text, box: [40, y, 200, 10], doubtful: [], figure: false });
+  const blocks = blocksOf([{ page: { fileId: "a", index: 0, turns: 0, crop: null, removed: false, ocr: false }, width: W, height: H, lines: [line("1. a)Đ b)S", 100), line("2. 3,5", 200), line("- x_1", 300)] }]);
+  assert.deepEqual(blocks.map((b) => b.text), ["1. a)Đ b)S", "2. 3,5", "\\- x\\_1"]);
+});

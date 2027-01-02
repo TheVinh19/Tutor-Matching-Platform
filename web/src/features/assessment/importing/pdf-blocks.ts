@@ -42,8 +42,8 @@ export function lineOf(words: Word[]): Line {
 
 /** Two answers of a table: 1.A 2.C */
 const KEYS = /\d+\s*[.:)-]?\s*[A-D]\b.*\d+\s*[.:)-]?\s*[A-D]\b/;
-/** A table of answers loses its spaces when its picture is read, and its name an accent. */
-export const keysApart = (text: string) => (/^(?:\s*\d+\s*[.:)-]?\s*[A-D]){2,}\s*$/.test(text) ? text.replace(/([A-D])(?=\d)/g, "$1 ") : text.replace(/^b[\p{L}]ng (?=đáp án)/iu, "BẢNG "));
+/** A table of answers loses its spaces when its picture is read, and its name an accent. Options set out with tabs may touch: "A. ĐềuB. Vuông". */
+export const keysApart = (text: string) => (/^(?:\s*\d+\s*[.:)-]?\s*[A-D]){2,}\s*$/.test(text) ? text.replace(/([A-D])(?=\d)/g, "$1 ") : /^A[.)]/.test(text) ? text.replace(/(?<=[\p{Ll}\d])(?=[B-J][.)]\s)/gu, " ") : text.replace(/^b[\p{L}]ng (?=đáp án)/iu, "BẢNG "));
 /** What a line may hide: a piece of a fraction that stands alone, or a picture that was read as if it was text. */
 export function unsure(l: Line): Line {
   if (l.noise && !STARTS.test(l.text) && !KEYS.test(l.text)) return { ...l, text: "", doubtful: [], figure: true };
@@ -170,6 +170,9 @@ export function picturesIn(ops: { fnArray: number[]; argsArray: unknown[] }, OPS
 /** width, height: of the page, in the units of the lines. */
 export type PageRead = { page: Page; lines: Line[]; width: number; height: number };
 
+/** "1. 3,5" is a question or an answer with its number here, so that is no list to guard against. */
+const words = (line: string) => plainToRich(line).replace(/^(\d{1,3})\\\./, "$1.");
+
 /** Every page that was read, in the order of the exam, as the blocks the server takes questions from. */
 export function blocksOf(reads: PageRead[]): SourceBlock[] {
   const clean = withoutFurniture(reads.map((r) => r.lines.map((l) => (l.noise ? unsure(l) : l)).map((l) => ({ ...l, text: keysApart(l.text) }))), reads.map((r) => r.height));
@@ -180,7 +183,7 @@ export function blocksOf(reads: PageRead[]): SourceBlock[] {
     if (lines.length === 0) lines.push({ text: "[trang không đọc được]", box: [0, 0, width, height], doubtful: [], figure: true });
     lines.forEach((l, n) => blocks.push({
       id: `${pageKey(page)}:${n}`, no: blocks.length + 1, page: { fileId: page.fileId, index: page.index }, box: toOriginal(page, [l.box[0] / width, l.box[1] / height, l.box[2] / width, l.box[3] / height]),
-      kind: l.figure ? "UNREADABLE" : "TEXT", text: l.figure ? l.text || FIGURE : plainToRich(l.text.replaceAll("\0", "")), marks: [], note: l.doubtful.length > 0 ? `Khó đọc: ${l.doubtful.join(", ")}`.slice(0, 200) : null,
+      kind: l.figure ? "UNREADABLE" : "TEXT", text: l.figure ? l.text || FIGURE : words(l.text.replaceAll("\0", "")), marks: [], note: l.doubtful.length > 0 ? `Khó đọc: ${l.doubtful.join(", ")}`.slice(0, 200) : null,
     }));
   });
   return blocks;
