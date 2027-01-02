@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -25,9 +26,12 @@ import tools.jackson.databind.node.ObjectNode;
 import vn.giasu.assessment.exams.Layout;
 import vn.giasu.assessment.exams.Layout.Place;
 import vn.giasu.assessment.exams.Layout.Stimulus;
+import vn.giasu.assessment.files.Blobs.Use;
+import vn.giasu.assessment.files.ContentFiles;
 import vn.giasu.assessment.questions.QuestionBody;
 import vn.giasu.assessment.questions.QuestionBody.Format;
 import vn.giasu.assessment.questions.QuestionType;
+import vn.giasu.assessment.questions.RichText;
 import vn.giasu.common.web.ApiException;
 
 /**
@@ -72,8 +76,10 @@ public class Drafts {
 
     private final JdbcClient jdbc;
     private final JsonMapper json;
+    private final ContentFiles files;
 
-    Drafts(JdbcClient jdbc, JsonMapper json) {
+    Drafts(JdbcClient jdbc, JsonMapper json, ContentFiles files) {
+        this.files = files;
         this.jdbc = jdbc;
         this.json = json;
     }
@@ -118,6 +124,25 @@ public class Drafts {
         return jdbc.sql("UPDATE exam_drafts SET revision = revision + 1, updated_at = app_now() WHERE id = ? RETURNING revision").param(draft)
                 .query(Integer.class).single();
     }
+
+    /** To be called last by every change that may bring a picture. Those of saved versions stay too, so going back finds them. */
+    void syncFiles(Draft d) {
+        files.sync(Use.EXAM_DRAFT, d.id(), d.tutorId(), jdbc.sql("""
+                SELECT content || body || explanation FROM draft_questions WHERE draft_id = :draft
+                UNION ALL SELECT layout::text FROM exam_drafts WHERE id = :draft AND layout IS NOT NULL
+                UNION ALL SELECT snapshot::text FROM draft_versions WHERE draft_id = :draft AND strpos(snapshot::text, '(file:') > 0""").param("draft", d.id()).query(String.class).list());
+    }
+
+    /** The pictures are copied with the exam: those of the explanations apart, because they open later. */
+    void examFiles(UUID exam, UUID tutor) {
+        List<String> shown = jdbc.sql("SELECT content || body || passage FROM exam_questions WHERE exam_id = ?").param(exam).query(String.class).list();
+        files.sync(Use.EXAM, exam, tutor, shown);
+        Set<UUID> there = shown.stream().flatMap(t -> RichText.files(t).stream()).collect(Collectors.toSet());
+        files.sync(Use.EXAM_SOLUTION, exam, tutor, jdbc.sql("SELECT explanation FROM exam_questions WHERE exam_id = ?").param(exam).query(String.class).list().stream()
+                .flatMap(t -> RichText.files(t).stream()).filter(f -> !there.contains(f)).map(f -> "(file:" + f + ")").toList());
+    }
+
+    List<DraftRules.Issue> check(Draft d, List<DraftQuestion> questions, boolean shuffle) { return DraftRules.check(questions, d.layout(), shuffle, files.broken(Use.EXAM_DRAFT, d.id())); }
 
     /** Adds the question at the end, in the last section unless it names one, or replaces the one with the same id. */
     public void save(UUID draft, DraftQuestion q, int version) {

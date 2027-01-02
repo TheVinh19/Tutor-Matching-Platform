@@ -3,6 +3,7 @@ package vn.giasu.assessment.files;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
+import vn.giasu.assessment.exams.Exams;
 import vn.giasu.assessment.practice.Practice;
 import vn.giasu.common.web.PrivateFile;
 
@@ -28,10 +29,18 @@ class FileAccess {
             OR EXISTS (SELECT 1 FROM file_uses u JOIN grade_versions g ON g.id = u.ref_id JOIN submissions s ON s.id = g.submission_id JOIN homework h ON h.id = s.homework_id
                        WHERE u.file_id = :file AND u.kind = 'GRADE' AND h.learner_id = :caller)""";
 
-    /** Photos of the working, for the tutor of the exam once it is handed in. */
+    /** Pictures in the exam, for its tutor and for the learner who has begun it; those of the explanations once these are open. Photos of the working, for the tutor once it is handed in. */
     private static final String EXAM = """
             EXISTS (SELECT 1 FROM file_uses u JOIN attempt_items i ON i.id = u.ref_id JOIN attempts a ON a.id = i.attempt_id JOIN exams e ON e.id = a.exam_id
-                    WHERE u.file_id = :file AND u.kind = 'EXAM_ANSWER' AND e.tutor_id = :caller AND a.submitted_at IS NOT NULL)""";
+                    WHERE u.file_id = :file AND u.kind = 'EXAM_ANSWER' AND e.tutor_id = :caller AND a.submitted_at IS NOT NULL)
+            OR EXISTS (SELECT 1 FROM file_uses u JOIN exams e ON e.id = u.ref_id WHERE u.file_id = :file AND u.kind IN ('EXAM', 'EXAM_SOLUTION') AND (e.tutor_id = :caller
+                OR e.learner_id = :caller AND EXISTS (SELECT 1 FROM attempts a WHERE a.exam_id = e.id) AND (u.kind = 'EXAM' OR %s)))""".formatted(Exams.EXPLANATIONS_OPEN);
+
+    /** Pictures in a question of the bank: the shared one is for every tutor, and for admins also before it is approved. In a draft: for its tutor. */
+    private static final String QUESTION = """
+            EXISTS (SELECT 1 FROM file_uses u JOIN questions b ON b.id = u.ref_id WHERE u.file_id = :file AND u.kind = 'QUESTION' AND (b.owner_tutor_id = :caller
+                OR b.owner_tutor_id IS NULL AND (:role = 'ADMIN' OR :role = 'TUTOR' AND b.status = 'APPROVED')))
+            OR EXISTS (SELECT 1 FROM file_uses u JOIN exam_drafts d ON d.id = u.ref_id WHERE u.file_id = :file AND u.kind = 'EXAM_DRAFT' AND d.tutor_id = :caller)""";
 
     /** Of a question being practised, as long as what it was copied from is open; its explanation once the learner may read that. */
     private static final String PRACTICE = """
@@ -44,17 +53,17 @@ class FileAccess {
 
     FileAccess(JdbcClient jdbc) { this.jdbc = jdbc; }
 
-    void requireRead(UUID file, UUID caller, UUID share) {
-        if (!allowed("f.owner_id = :caller OR " + HOMEWORK + " OR " + EXAM + " OR " + PRACTICE + " OR " + SHARED + ")", file, caller, share)) throw PrivateFile.notFound();
+    void requireRead(UUID file, UUID caller, String role, UUID share) {
+        if (!allowed("f.owner_id = :caller OR " + HOMEWORK + " OR " + EXAM + " OR " + QUESTION + " OR " + PRACTICE + " OR " + SHARED + ")", file, caller, role, share)) throw PrivateFile.notFound();
     }
 
     /** Materials are downloaded through one share, which must allow it. */
-    void requireDownload(UUID file, UUID caller, UUID share) {
-        if (!allowed("f.owner_id = :caller OR " + HOMEWORK + " OR " + EXAM + " OR " + PRACTICE + " OR CAST(:share AS uuid) IS NOT NULL AND " + SHARED + " AND s.can_download)", file, caller, share)) throw PrivateFile.notFound();
+    void requireDownload(UUID file, UUID caller, String role, UUID share) {
+        if (!allowed("f.owner_id = :caller OR " + HOMEWORK + " OR " + EXAM + " OR " + QUESTION + " OR " + PRACTICE + " OR CAST(:share AS uuid) IS NOT NULL AND " + SHARED + " AND s.can_download)", file, caller, role, share)) throw PrivateFile.notFound();
     }
 
-    private boolean allowed(String rule, UUID file, UUID caller, UUID share) {
-        return jdbc.sql("SELECT count(*) FROM files f WHERE f.id = :file AND (" + rule + ")").param("file", file).param("caller", caller).param("share", share)
+    private boolean allowed(String rule, UUID file, UUID caller, String role, UUID share) {
+        return jdbc.sql("SELECT count(*) FROM files f WHERE f.id = :file AND (" + rule + ")").param("file", file).param("caller", caller).param("role", role).param("share", share)
                 .query(Long.class).single() > 0;
     }
 }

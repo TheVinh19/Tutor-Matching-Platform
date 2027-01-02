@@ -38,6 +38,7 @@ import vn.giasu.assessment.drafts.Targets.Target;
 import vn.giasu.assessment.exams.Comparison;
 import vn.giasu.assessment.exams.Exams;
 import vn.giasu.assessment.exams.Scoring;
+import vn.giasu.assessment.files.ContentFiles;
 import vn.giasu.assessment.questions.AnswerCode;
 import vn.giasu.assessment.questions.Marking;
 import vn.giasu.assessment.questions.QuestionBody;
@@ -150,14 +151,16 @@ public class Practice {
     private final Exams exams;
     private final AiTasks tasks;
     private final AiClient ai;
+    private final ContentFiles files;
 
-    Practice(JdbcClient jdbc, JsonMapper json, Topics topics, Exams exams, AiTasks tasks, AiClient ai) {
+    Practice(JdbcClient jdbc, JsonMapper json, Topics topics, Exams exams, AiTasks tasks, AiClient ai, ContentFiles files) {
         this.jdbc = jdbc;
         this.json = json;
         this.topics = topics;
         this.exams = exams;
         this.tasks = tasks;
         this.ai = ai;
+        this.files = files;
     }
 
     // ---- making a session ----
@@ -310,6 +313,7 @@ public class Practice {
                     .params(i + 1, AnswerCode.order(r.type(), r.body(), DraftRules.tiedToOrder(r.explanation(), r.body().texts()) ? null : ThreadLocalRandom.current()),
                             r.id()).update();
         }
+        files.practice(id);
         jdbc.sql("""
                 UPDATE practice_sessions SET status = 'IN_PROGRESS', note = left(?, 500),
                     deadline_at = CASE WHEN mode = 'MOCK_EXAM' THEN app_now() + make_interval(mins => (config ->> 'minutes')::int) END WHERE id = ?""").params(note, id).update();

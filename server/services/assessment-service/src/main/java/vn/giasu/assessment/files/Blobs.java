@@ -93,7 +93,7 @@ public class Blobs {
     }
 
     /** A file an exam was read from may hold the answers, so neither it nor another upload of the same file may become part of an exam. */
-    private void refuseSources(Set<UUID> ids) {
+    void refuseSources(Set<UUID> ids) {
         List<String> names = same(ids);
         if (!names.isEmpty()) throw new ApiException(HttpStatus.CONFLICT, "SOURCE_FILE", "Tệp \"" + names.getFirst() + "\" là đề gốc đã nhập, có thể chứa đáp án nên không đưa vào đề được");
     }

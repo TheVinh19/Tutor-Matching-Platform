@@ -184,6 +184,7 @@ class DraftController {
         }
         Draft d = drafts.get(id, tutor);
         drafts.copy(d, source, d.revision(), true);
+        drafts.syncFiles(d);
         return view(id, tutor);
     }
 
@@ -246,6 +247,7 @@ class DraftController {
         order.addAll(r.position() == null ? before.size() : Math.min(r.position() - 1, before.size()),
                 drafts.questions(id).stream().map(DraftQuestion::id).filter(q -> !before.contains(q)).toList());
         drafts.arrange(id, order);
+        drafts.syncFiles(d);
         return view(id, d.tutorId());
     }
 
@@ -263,6 +265,7 @@ class DraftController {
         }
         int version = drafts.bump(id);
         drafts.save(id, sameText ? wanted : wanted.byTutor(), version);
+        drafts.syncFiles(d);
         return new QuestionView(drafts.question(id, questionId), version);
     }
 
@@ -371,6 +374,7 @@ class DraftController {
         if (next.sections().stream().map(Section::id).distinct().count() < next.sections().size() || next.stimuli().stream().map(Stimulus::id).distinct().count() < next.stimuli().size()
                 || next.stimuli().stream().anyMatch(s -> !next.has(s.sectionId()))) throw noSection();
         drafts.arrange(d, next);
+        drafts.syncFiles(d);
         drafts.bump(id);
         return view(id, d.tutorId());
     }
@@ -387,6 +391,7 @@ class DraftController {
                     "Ngân hàng chỉ còn " + candidates.size() + " câu phù hợp, cần " + r.count(), Map.of("available", candidates.size()));
         }
         drafts.copy(d, QuestionBank.pick(candidates, r.count(), ThreadLocalRandom.current()), drafts.bump(id), false);
+        drafts.syncFiles(d);
         return view(id, d.tutorId());
     }
 
@@ -395,7 +400,7 @@ class DraftController {
     Validation validation(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @RequestParam(defaultValue = "false") boolean shuffle) {
         Draft d = drafts.get(id, caller(jwt));
         List<DraftQuestion> questions = drafts.questions(id);
-        List<Issue> issues = DraftRules.check(questions, d.layout(), shuffle);
+        List<Issue> issues = drafts.check(d, questions, shuffle);
         return new Validation(DraftRules.ready(issues), issues, Parts.of(d.layout(), questions.stream().map(q -> new Parts.Question(q.id(), q.sectionId(), q.maxPoints(), q.type(), q.body())).toList()));
     }
 
@@ -415,6 +420,7 @@ class DraftController {
     DraftView restore(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @PathVariable int no, @Valid @RequestBody RestoreRequest r) {
         Draft d = drafts.lock(id, caller(jwt), r.revision());
         drafts.restore(d, no);
+        drafts.syncFiles(d);
         return view(id, d.tutorId());
     }
 
@@ -440,7 +446,7 @@ class DraftController {
             throw new ApiException(HttpStatus.CONFLICT, "PLAN_NOT_ACTIVE", "Chỉ giao bài cho kỳ học đã chốt; kỳ đã kết thúc chỉ nhận bài cuối kỳ");
         }
         List<DraftQuestion> questions = drafts.questions(id);
-        List<Issue> errors = DraftRules.check(questions, d.layout(), r.shuffleOptions()).stream().filter(i -> i.level() == DraftRules.Level.ERROR).toList();
+        List<Issue> errors = drafts.check(d, questions, r.shuffleOptions()).stream().filter(i -> i.level() == DraftRules.Level.ERROR).toList();
         if (!errors.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "DRAFT_INVALID", "Đề còn " + errors.size() + " lỗi, chưa giao được", errors);
         if (!Boolean.TRUE.equals(r.acceptMock()) && questions.stream().anyMatch(DraftRules::sample)) {
             throw new ApiException(HttpStatus.CONFLICT, "MOCK_QUESTIONS", "Đề có câu mô phỏng. Xác nhận vẫn giao, hoặc viết lại các câu đó");
@@ -468,6 +474,7 @@ class DraftController {
                 """ + Drafts.STIMULUS + """
 
                 WHERE q.draft_id = :draft""").param("exam", exam).param("draft", id).update();
+        drafts.examFiles(exam, tutor);
         Map<String, Object> event = new HashMap<>(Map.of("examId", exam, "planId", plan.id(), "learnerId", plan.learnerId(), "tutorId", tutor,
                 "kind", d.kind(), "title", d.title()));
         if (r.openAt() != null) event.put("openAt", r.openAt().toInstant());

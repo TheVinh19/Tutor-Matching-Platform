@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { ErrorBox, Loading, ReasonAction, useAction } from "@/components/common";
-import { MathText } from "@/components/math-text";
+import { RichText } from "@/components/rich-text";
 import { DIFFICULTY_LABEL, MARK_RULE, OUTCOME, PRACTICE_MODE, QUESTION_TYPE } from "@/config/labels";
 import { AiClosed } from "@/features/ai/ai-closed";
 import { AiConsentDialog, useAiStatus } from "@/features/ai/ai-consent";
@@ -134,7 +134,7 @@ function Head({ q }: { q: OpenQuestion }) {
         <span>{q.topic} · {DIFFICULTY_LABEL[q.difficulty]}{q.rule && ` · ${MARK_RULE[q.rule]}`}</span>
         {q.source === "AI" && <Badge variant="info">Câu do AI soạn, có thể sai</Badge>}
       </div>
-      {q.passage && <MathText text={q.passage} className="rounded-md border px-3 py-2 leading-relaxed" />}
+      {q.passage && <RichText text={q.passage} format={q.passageFormat} className="rounded-md border px-3 py-2 leading-relaxed" />}
     </div>
   );
 }
@@ -151,7 +151,7 @@ function Answered({ q, path }: { q: OpenQuestion; path: string }) {
       </div>
       <QuestionView question={q} label={`câu ${q.position}`} answer={q.chosen} solution={{ correct: q.correctOption, accepted: q.accepted }} by="Bạn trả lời" />
       {!q.chosen && <p className="text-xs text-muted-foreground">Không trả lời.</p>}
-      {q.explanation && <div className="rounded-md bg-muted px-2 py-1.5 text-muted-foreground">Vì sao: <MathText text={q.explanation} /></div>}
+      {q.explanation && <div className="rounded-md bg-muted px-2 py-1.5 text-muted-foreground">Vì sao: <RichText text={q.explanation} format={q.format} /></div>}
       {q.explanationClosed && <p className="text-muted-foreground">Lời giải: chưa mở.</p>}
       {q.askable ? <Ask q={q} path={path} /> : <p className="text-xs text-muted-foreground">AI hiện chỉ giải thích câu một đáp án với bốn phương án bằng chữ.</p>}
       <ErrorBox error={act.error} />

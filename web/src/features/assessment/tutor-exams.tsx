@@ -6,7 +6,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Empty, ErrorBox, Loading, NativeSelect, PageTitle, StatusBadge, TabBar } from "@/components/common";
-import { MathText } from "@/components/math-text";
+import { RichText } from "@/components/rich-text";
 import { DIFFICULTY_LABEL, EXAM_KIND, PLAN_STATUS, STARTED_PLAN, shortId } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { useUrlState } from "@/hooks/use-url-state";
@@ -145,7 +145,7 @@ function MyQuestions() {
           {data?.map((q) => (
             <div key={q.id} className="grid gap-1 rounded-md border p-2 text-sm">
               <span className="text-xs text-muted-foreground">{subject(q.subjectCode)} {level(q.levelCode)} · {q.topic} · {DIFFICULTY_LABEL[q.difficulty]} · đúng: {q.body.correct}</span>
-              <MathText text={q.content} className="line-clamp-2" />
+              <RichText text={q.content} format={q.body.format} className="line-clamp-2" />
             </div>
           ))}
         </CardContent>

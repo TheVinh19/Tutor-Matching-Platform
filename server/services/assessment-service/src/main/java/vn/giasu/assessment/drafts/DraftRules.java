@@ -7,16 +7,21 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import vn.giasu.assessment.exams.Layout;
+import vn.giasu.assessment.exams.Layout.Stimulus;
 import vn.giasu.assessment.exams.Points;
 import vn.giasu.assessment.exams.Scoring;
 import vn.giasu.assessment.questions.Marking;
 import vn.giasu.assessment.questions.QuestionBody;
 import vn.giasu.assessment.questions.QuestionBody.Accepted;
+import vn.giasu.assessment.questions.QuestionBody.Format;
 import vn.giasu.assessment.questions.QuestionBody.Rule;
 import vn.giasu.assessment.questions.QuestionType;
+import vn.giasu.assessment.questions.RichText;
 import vn.giasu.common.text.Formulas;
 
 /** What is wrong with a draft. It checks form only; whether the content is right is for the tutor to judge. */
@@ -41,7 +46,10 @@ public final class DraftRules {
     private DraftRules() {}
 
     /** shuffle: the options will be shown in another order, so text that points at a letter becomes an error. */
-    static List<Issue> check(List<DraftQuestion> questions, Layout layout, boolean shuffle) {
+    static List<Issue> check(List<DraftQuestion> questions, Layout layout, boolean shuffle) { return check(questions, layout, shuffle, Set.of()); }
+
+    /** broken: files whose content is gone. */
+    static List<Issue> check(List<DraftQuestion> questions, Layout layout, boolean shuffle, Set<UUID> broken) {
         List<Issue> issues = new ArrayList<>();
         if (questions.isEmpty()) issues.add(new Issue(null, null, Level.ERROR, "EMPTY_DRAFT", "Đề chưa có câu nào"));
         if (questions.size() > MAX_QUESTIONS) {
@@ -49,9 +57,11 @@ public final class DraftRules {
         }
         for (int i = 0; i < questions.size(); i++) {
             issues.addAll(check(questions.get(i), shuffle));
+            pictures(issues, questions.get(i), broken);
             repeated(issues, questions.get(i), questions.subList(0, i));
         }
         sections(issues, questions, layout);
+        texts(issues, questions, layout, broken);
         return issues;
     }
 
@@ -173,8 +183,30 @@ public final class DraftRules {
     }
 
     private static void formula(List<Issue> issues, DraftQuestion q, String where, String text) {
-        String problem = Formulas.problem(text);
-        if (problem != null) add(issues, q, Level.ERROR, "FORMULA", "Công thức ở " + where + ": " + problem);
+        boolean rich = q.body().format() == Format.RICH;
+        String problem = rich ? RichText.problem(text) : Formulas.problem(text);
+        if (problem != null) add(issues, q, Level.ERROR, "FORMULA", (rich ? "Lỗi ở " : "Công thức ở ") + where + ": " + problem);
+    }
+
+    private static void pictures(List<Issue> issues, DraftQuestion q, Set<UUID> broken) {
+        if (q.body().format() != Format.RICH) return;
+        List<String> texts = Stream.concat(Stream.of(q.content(), q.explanation()), q.options().stream()).toList();
+        if (texts.stream().anyMatch(t -> RichText.files(t).stream().anyMatch(broken::contains))) add(issues, q, Level.ERROR, "IMAGE_BROKEN", "Có ảnh đã mất nội dung, hãy chèn lại ảnh");
+        if (texts.stream().anyMatch(RichText::pictureWithoutText)) add(issues, q, Level.WARNING, "ALT_MISSING", "Có ảnh chưa mô tả, học sinh dùng trình đọc màn hình sẽ không biết trong ảnh có gì");
+    }
+
+    /** The texts questions share. One nobody uses is not given to the learner. */
+    private static void texts(List<Issue> issues, List<DraftQuestion> questions, Layout layout, Set<UUID> broken) {
+        for (Stimulus s : layout.stimuli()) {
+            Integer first = questions.stream().filter(q -> s.id().equals(q.stimulusId())).map(DraftQuestion::position).findFirst().orElse(null);
+            if (first == null) continue;
+            String where = "Ngữ liệu của câu " + first, problem = s.format() == Format.RICH ? RichText.problem(s.content()) : Formulas.problem(s.content());
+            if (s.content().isBlank()) issues.add(new Issue(null, null, Level.ERROR, "STIMULUS_EMPTY", where + " đang trống"));
+            if (problem != null) issues.add(new Issue(null, null, Level.ERROR, "FORMULA", where + ": " + problem));
+            if (s.format() != Format.RICH) continue;
+            if (RichText.files(s.content()).stream().anyMatch(broken::contains)) issues.add(new Issue(null, null, Level.ERROR, "IMAGE_BROKEN", where + " có ảnh đã mất nội dung, hãy chèn lại ảnh"));
+            if (RichText.pictureWithoutText(s.content())) issues.add(new Issue(null, null, Level.WARNING, "ALT_MISSING", where + " có ảnh chưa mô tả"));
+        }
     }
 
     private static void repeated(List<Issue> issues, DraftQuestion q, List<DraftQuestion> earlier) {

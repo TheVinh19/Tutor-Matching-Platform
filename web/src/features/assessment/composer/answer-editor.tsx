@@ -1,6 +1,7 @@
 "use client";
 import { useId, useState } from "react";
 import { Plus, X } from "lucide-react";
+import { RichEditor } from "@/components/rich-editor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -9,7 +10,7 @@ import { MARK_RULE } from "@/config/labels";
 import { fmtScore } from "@/lib/api";
 import { LETTERS, readNumber, said, stated, toggled } from "@/features/assessment/questions/answer-code";
 import { cn } from "@/lib/utils";
-import { MAX_OPTIONS, withOptions } from "./body";
+import { MAX_OPTIONS, richBody, withOptions } from "./body";
 import { Preview } from "./text-preview";
 import type { AcceptedAnswer, DraftQuestion, MarkRule, QuestionBody } from "@/types/api";
 
@@ -40,8 +41,8 @@ function Options({ type, body, onChange }: { type: DraftQuestion["type"]; body: 
             {!statements && <input type={several ? "checkbox" : "radio"} name={`${id}-correct`} className="size-4 shrink-0" aria-label={`${LETTERS[i]} là đáp án đúng`} checked={!!correct?.includes(o.id)}
               onChange={() => onChange({ ...body, correct: several ? toggled(correct, o.id) : o.id })} />}
             <span className="w-4 font-medium" aria-hidden>{LETTERS[i]}</span>
-            <Input className="min-w-40 flex-1" maxLength={4000} aria-label={`${statements ? "Ý" : "Phương án"} ${LETTERS[i]}`} value={o.text}
-              onChange={(e) => onChange({ ...body, options: options.map((old, j) => (j === i ? { ...old, text: e.target.value } : old)) }, `option${i}`)} />
+            <RichEditor line className="min-w-60 flex-1" maxLength={4000} label={`${statements ? "Ý" : "Phương án"} ${LETTERS[i]}`} value={o.text} format={body.format}
+              onChange={(text, rich) => { const now = rich ? richBody(body) : body; onChange({ ...now, options: now.options.map((old, j) => (j === i ? { ...old, text } : old)) }, `option${i}`); }} />
             {statements && (
               <span role="radiogroup" aria-label={`Ý ${LETTERS[i]}`} className="flex gap-3">
                 {[true, false].map((yes) => (
@@ -54,7 +55,7 @@ function Options({ type, body, onChange }: { type: DraftQuestion["type"]; body: 
             <Button size="icon-lg" variant="ghost" disabled={options.length <= least} aria-label={`Bỏ ${statements ? "ý" : "phương án"} ${LETTERS[i]}`}
               onClick={() => onChange(withOptions(body, type, options.filter((_, j) => j !== i)))}><X aria-hidden /></Button>
           </div>
-          <Preview text={o.text} className="ml-12 py-1" />
+          <Preview text={o.text} format={body.format} className="ml-12 py-1" />
         </div>
       ))}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">

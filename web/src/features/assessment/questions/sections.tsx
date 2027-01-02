@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { MathText } from "@/components/math-text";
+import { RichText } from "@/components/rich-text";
 import { MARK_RULE, QUESTION_TYPE } from "@/config/labels";
 import { fmtScore } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -46,7 +46,7 @@ function SharedText({ stimulus, from, to }: { stimulus: Stimulus; from: number; 
         <span className="font-medium">Ngữ liệu cho câu {from === to ? from : `${from}–${to}`}</span>
         <Button size="sm" variant="outline" className="lg:hidden" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Thu gọn" : "Đọc ngữ liệu"}</Button>
       </div>
-      <MathText text={stimulus.content} className={cn("mt-2 leading-relaxed", !open && "max-lg:hidden")} />
+      <RichText text={stimulus.content} format={stimulus.format} className={cn("mt-2 leading-relaxed", !open && "max-lg:hidden")} />
     </div>
   );
 }

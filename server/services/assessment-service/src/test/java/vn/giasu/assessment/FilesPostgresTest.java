@@ -78,7 +78,8 @@ class FilesPostgresTest extends CourseworkPostgresTest {
         call(get(CW + "/files/" + file), UUID.randomUUID(), "TUTOR", null).andExpect(status().isNotFound());
         call(get(CW + "/files/" + file + "/download"), UUID.randomUUID(), "LEARNER", null).andExpect(status().isNotFound());
         call(get(CW + "/files/" + file), UUID.randomUUID(), "SUPPORT", null).andExpect(status().isForbidden());
-        call(get(CW + "/files/" + file), admin, "ADMIN", null).andExpect(status().isForbidden());
+        call(get(CW + "/files/" + file), admin, "ADMIN", null).andExpect(status().isNotFound());
+        call(get(CW + "/files/" + file + "/download"), admin, "ADMIN", null).andExpect(status().isForbidden());
         call(get(CW + "/files/" + UUID.randomUUID()), tutor, "TUTOR", null).andExpect(status().isNotFound());
         call(get(CW + "/files/" + file), null, null, null).andExpect(status().isUnauthorized());
     }

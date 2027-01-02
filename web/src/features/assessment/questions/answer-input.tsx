@@ -2,21 +2,21 @@
 import { useId } from "react";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { MathText } from "@/components/math-text";
+import { RichText } from "@/components/rich-text";
 import { cn } from "@/lib/utils";
 import { LETTERS, readNumber, said, stated, toggled } from "./answer-code";
-import type { QuestionType } from "@/types/api";
+import type { QuestionType, TextFormat } from "@/types/api";
 
 /** The server takes no longer essay, and no longer short answer. */
 const MAX_ESSAY = 20_000, MAX_SHORT = 200;
 
-export type Answerable = { type: QuestionType; options: string[]; /** A number is asked for. */ numeric?: boolean };
+export type Answerable = { type: QuestionType; options: string[]; format?: TextFormat; /** A number is asked for. */ numeric?: boolean };
 
 /**
  * Where the learner answers a question, whatever its type; value is written as in answer-code.ts, of an essay it is the text.
  * onPick: writing is true for a piece of a text, more will follow.
  */
-export function AnswerInput({ question: { type, options, numeric }, label, value, disabled, readOnly, onPick }: {
+export function AnswerInput({ question: { type, options, format, numeric }, label, value, disabled, readOnly, onPick }: {
   question: Answerable; label: string; value: string | null; disabled?: boolean; readOnly?: boolean; onPick: (value: string | null, writing?: boolean) => void;
 }) {
   const id = useId();
@@ -52,7 +52,7 @@ export function AnswerInput({ question: { type, options, numeric }, label, value
           const letter = LETTERS[i], now = said(value, letter);
           return (
             <li key={letter} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border px-3 py-2">
-              <span className="flex min-w-0 flex-1 basis-52 gap-1.5"><span className="font-medium">{letter}.</span> <MathText text={option} className="min-w-0" /></span>
+              <span className="flex min-w-0 flex-1 basis-52 gap-1.5"><span className="font-medium">{letter}.</span> <RichText text={option} format={format} className="min-w-0" /></span>
               <span role="radiogroup" aria-label={`${label}, ý ${letter}`} className="flex gap-1">
                 {[true, false].map((yes) => (
                   <button key={String(yes)} type="button" role="radio" aria-checked={now === yes} disabled={frozen} onClick={() => onPick(stated(value, letter, yes))}
@@ -77,7 +77,7 @@ export function AnswerInput({ question: { type, options, numeric }, label, value
           <button key={letter} type="button" role={several ? "checkbox" : "radio"} aria-checked={on} disabled={frozen} onClick={() => onPick(several ? toggled(value, letter) : letter)}
             className={cn("flex min-w-0 gap-1.5 rounded-md border px-3 py-2 text-left hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none", on && "border-primary bg-primary/10")}>
             {several && <span aria-hidden className={cn("mt-0.5 flex size-4 shrink-0 items-center justify-center rounded border text-xs leading-none", on && "border-primary bg-primary text-primary-foreground")}>{on && "✓"}</span>}
-            <span className="font-medium">{letter}.</span> <MathText text={option} className="min-w-0" />
+            <span className="font-medium">{letter}.</span> <RichText text={option} format={format} className="min-w-0" />
           </button>
         );
       })}

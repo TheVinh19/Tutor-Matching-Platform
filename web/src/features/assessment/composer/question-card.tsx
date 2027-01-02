@@ -5,15 +5,16 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { ErrorBox, NativeSelect, useAction } from "@/components/common";
-import { MathText } from "@/components/math-text";
+import { RichEditor } from "@/components/rich-editor";
+import { RichText } from "@/components/rich-text";
 import { DIFFICULTY_LABEL, QUESTION_TYPE } from "@/config/labels";
 import { QuestionView } from "@/features/assessment/questions/question-view";
 import { topicLabel } from "@/features/assessment/topics";
 import { cn } from "@/lib/utils";
 import { Compare } from "./compare";
 import { AnswerEditor } from "./answer-editor";
+import { enriched } from "./body";
 import { QuestionText } from "./question-text";
 import { Preview } from "./text-preview";
 import type { Assistant } from "./assistant";
@@ -98,13 +99,13 @@ function Editor({ q, topics, onEdit, onSuggest }: { q: DraftQuestion; topics: To
     <div className="grid gap-4 text-sm">
       <div className="grid gap-1.5">
         <Label htmlFor={`${id}-content`}>{essay ? "Đề bài" : "Nội dung câu hỏi"}</Label>
-        <Textarea id={`${id}-content`} autoFocus maxLength={4000} aria-describedby={`${id}-hint`} value={q.content}
-          onChange={(e) => onEdit(q.id, { content: e.target.value }, "content")} />
+        <RichEditor id={`${id}-content`} autoFocus maxLength={4000} aria-describedby={`${id}-hint`} value={q.content} format={q.body.format}
+          onChange={(content, rich) => onEdit(q.id, { ...(rich && enriched(q)), content }, "content")} />
         <p id={`${id}-hint`} className="text-xs text-muted-foreground">{HINT}</p>
-        <Preview text={q.content} />
+        <Preview text={q.content} format={q.body.format} />
       </div>
       <Points id={`${id}-points`} essay={essay} value={q.maxPoints} onChange={(maxPoints) => onEdit(q.id, { maxPoints }, "maxPoints")} />
-      <AnswerEditor q={q} onChange={(body, typing) => onEdit(q.id, { body }, typing)} />
+      <AnswerEditor q={q} onChange={(body, typing) => onEdit(q.id, { ...(body.format === "RICH" && enriched(q)), body }, typing)} />
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="grid gap-1.5">
           <Label htmlFor={`${id}-topic`}>Chủ đề</Label>
@@ -123,8 +124,9 @@ function Editor({ q, topics, onEdit, onSuggest }: { q: DraftQuestion; topics: To
       </div>
       <div className="grid gap-1.5">
         <Label htmlFor={`${id}-explanation`}>{essay ? "Gợi ý làm bài" : "Lời giải"} (học sinh xem sau khi nộp)</Label>
-        <Textarea id={`${id}-explanation`} maxLength={4000} value={q.explanation} onChange={(e) => onEdit(q.id, { explanation: e.target.value }, "explanation")} />
-        <Preview text={q.explanation} />
+        <RichEditor id={`${id}-explanation`} maxLength={4000} value={q.explanation} format={q.body.format}
+          onChange={(explanation, rich) => onEdit(q.id, { ...(rich && enriched(q)), explanation }, "explanation")} />
+        <Preview text={q.explanation} format={q.body.format} />
       </div>
       {!q.reviewed && (
         <label className="flex min-h-9 items-center gap-2">
@@ -191,7 +193,7 @@ function Conflict({ mine, theirs, topics, onChoose }: { mine: DraftQuestion; the
             {changed.map((f) => (
               <div key={f} className="grid gap-0.5">
                 <span className="text-xs text-muted-foreground">{FIELD_LABEL[f]}</span>
-                {f === "body" ? <QuestionView question={{ type: q.type, content: "Câu hỏi", options: q.options }} label="câu hỏi" solution={q.body} /> : <MathText text={show(q, f) || "(trống)"} />}
+                {f === "body" ? <QuestionView question={{ type: q.type, format: q.body.format, content: "Câu hỏi", options: q.options }} label="câu hỏi" solution={q.body} /> : <RichText text={show(q, f) || "(trống)"} format={f === "content" || f === "explanation" ? q.body.format : "PLAIN"} />}
               </div>
             ))}
           </div>

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { blankBody, isClassic, withOptions } from "./body.ts";
+import { blankBody, enriched, isClassic, plainBody, withOptions } from "./body.ts";
 
 const four = (correct: string) => ({ ...blankBody("MULTI_SELECT"), options: ["một", "hai", "ba", "bốn"].map((text, i) => ({ id: "ABCD"[i], text })), correct });
 
@@ -24,4 +24,11 @@ test("AI works with four plain options only", () => {
   assert.equal(isClassic({ type: "MULTIPLE_CHOICE", body: blankBody("MULTIPLE_CHOICE") }), true);
   assert.equal(isClassic({ type: "MULTI_SELECT", body: blankBody("MULTI_SELECT") }), false);
   assert.equal(isClassic({ type: "MULTIPLE_CHOICE", body: { ...blankBody("MULTIPLE_CHOICE"), format: "RICH" } }), false);
+});
+
+test("the first formatting makes every text of the question rich and changes none of its words", () => {
+  const q = { content: "2 * 3 = $x_1$", explanation: "- a", body: plainBody(["a*b*", "____", "1", "2"], "B") };
+  const rich = { ...q, ...enriched(q) };
+  assert.deepEqual([rich.content, rich.explanation, rich.body.format, rich.body.correct, rich.body.options[0].text], ["2 \\* 3 = $x_1$", "\\- a", "RICH", "B", "a\\*b\\*"]);
+  assert.deepEqual(enriched(rich), {});
 });

@@ -1,4 +1,5 @@
 import { LETTERS, said } from "../questions/answer-code.ts";
+import { plainToRich } from "../../../lib/rich.ts";
 import type { DraftQuestion, QuestionBody, QuestionType } from "@/types/api";
 
 export const MAX_OPTIONS = LETTERS.length;
@@ -26,6 +27,13 @@ export function withOptions(body: QuestionBody, type: QuestionType, options: Que
 
 export const plainBody = (options: string[], correct: string | null): QuestionBody =>
   ({ ...blankBody("MULTIPLE_CHOICE"), options: options.map((text, i) => ({ id: LETTERS[i], text })), correct });
+
+export const richBody = (body: QuestionBody): QuestionBody =>
+  body.format === "RICH" ? body : { ...body, format: "RICH", options: body.options.map((o) => ({ ...o, text: plainToRich(o.text) })) };
+
+/** What to change to have all texts of the question in the format RICH, saying what they say now. */
+export const enriched = ({ content, explanation, body }: Pick<DraftQuestion, "content" | "explanation" | "body">): Partial<Pick<DraftQuestion, "content" | "explanation" | "body">> =>
+  body.format === "RICH" ? {} : { content: plainToRich(content), explanation: plainToRich(explanation), body: richBody(body) };
 
 /** One right option among four in plain text: all that homework and AI work with (QuestionBody.classic). */
 export const isClassic = ({ type, body }: Pick<DraftQuestion, "type" | "body">) =>

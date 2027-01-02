@@ -1,7 +1,7 @@
 "use client";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { MathText } from "@/components/math-text";
+import { RichText } from "@/components/rich-text";
 import { Explain } from "@/features/assessment/explain";
 import { EXAM_KIND, OUTCOME, QUESTION_TYPE } from "@/config/labels";
 import { FileList } from "@/features/coursework/files/files-field";
@@ -93,7 +93,7 @@ function Item({ item, tutor, examId, onGraded }: { item: ResultItem; tutor?: boo
         </div>
       )}
       {item.files.length > 0 && <div className="grid gap-1"><span className="text-xs text-muted-foreground">Ảnh bài giải</span><FileList files={item.files} /></div>}
-      {item.explanation && <div className="rounded-md bg-muted px-2 py-1.5 text-muted-foreground">{essay ? "Gợi ý làm bài" : "Giải thích"}: <MathText text={item.explanation} /></div>}
+      {item.explanation && <div className="rounded-md bg-muted px-2 py-1.5 text-muted-foreground">{essay ? "Gợi ý làm bài" : "Giải thích"}: <RichText text={item.explanation} format={item.format} /></div>}
       {essay && (onGraded && item.outcome !== "BLANK" ? <EssayGrade examId={examId} item={item} onGraded={onGraded} />
         : item.comment && <div className="grid gap-1 rounded-md bg-accent px-3 py-2"><span className="text-xs">Nhận xét của gia sư</span><p className="whitespace-pre-line wrap-anywhere">{item.comment}</p></div>)}
       {classic && item.outcome !== "RIGHT" && <Explain examId={examId} position={item.position} role={tutor ? "TUTOR" : "LEARNER"} />}
