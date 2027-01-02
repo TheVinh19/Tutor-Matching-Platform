@@ -1003,7 +1003,7 @@ class BookingApiPostgresTest {
         travels(tutor, false, 9);
         String seen = call(get(url), tutor, "TUTOR", null).andExpect(jsonPath("$.places[0].ward").value("Phường Láng")).andExpect(jsonPath("$.places[0].km").value(9))
                 .andExpect(jsonPath("$.places[0].within").value(false)).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
-        assertFalse(seen.contains("Láng Hạ") || seen.contains("cổng xanh") || seen.contains("21.01"), seen);
+        assertFalse(seen.contains("Láng Hạ") || seen.contains("cổng xanh") || seen.contains("\":21.01"), seen);
         // tutor-service not answering: what was true when it was sent.
         when(tutors.travelNow(eq(tutor), any())).thenReturn(null);
         call(get(url), tutor, "TUTOR", null).andExpect(jsonPath("$.places[0].km").value(4));

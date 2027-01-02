@@ -588,7 +588,9 @@ class HomeworkPostgresTest extends CourseworkPostgresTest {
         marks(id, 1, 1, essay("7.5")).andExpect(status().isBadRequest());
         ResultActions during = by(c, get(HW + "/" + id + "/submissions/1"), null).andExpect(jsonPath("$.state").value("GRADING")).andExpect(jsonPath("$.results.length()").value(0));
         assertFalse(body(during).contains("NHAP"));
-        assertFalse(body(during).contains("6.5"));
+        String points = "\":6.5"; // as a number in JSON: a bare 6.5 is also in the time 04:11:06.5
+        assertTrue(body(as(get(HW + "/" + id + "/submissions/1"), null)).contains(points));
+        assertFalse(body(during).contains(points));
         grade(id, 1, "redo", "{\"dueAt\":\"%s\",\"questionIds\":[\"%s\"],\"notes\":{\"%s\":\"Viết rõ hơn\"}}".formatted(at(48), q1, q1)).andExpect(status().isOk());
         seen(c, id).andExpect(jsonPath("$.homework.progress").value("REDO")).andExpect(jsonPath("$.redo.notes['" + q1 + "']").value("Viết rõ hơn")).andExpect(jsonPath("$.homework.right").value("REDO"));
         handIn(c, id, "Lần hai", "B").andExpect(status().isCreated()).andExpect(jsonPath("$.no").value(2));
