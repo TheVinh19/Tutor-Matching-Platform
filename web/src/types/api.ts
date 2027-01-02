@@ -333,6 +333,7 @@ export type TopicScore = { topic: string; correct: number; total: number; points
 export type ResultItem = {
   position: number; topic: string; type: QuestionType; content: string; options: string[]; chosen: Choice | null; correctOption: Choice | null;
   correct: boolean | null; explanation: string | null; maxPoints: number | null; text: string | null; points: number | null; comment: string | null;
+  outcome: "RIGHT" | "PARTIAL" | "WRONG" | "BLANK" | "WAITING";
 };
 /** items is empty while answersVisible is false. percent is null while an essay is not graded. */
 export type ExamResult = { exam: Exam; attempt: AttemptSummary; percent: number | null; byTopic: TopicScore[]; answersVisible: boolean; items: ResultItem[] };

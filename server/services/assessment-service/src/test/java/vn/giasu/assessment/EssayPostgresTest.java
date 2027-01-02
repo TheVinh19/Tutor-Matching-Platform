@@ -251,17 +251,17 @@ class EssayPostgresTest extends ApiPostgresTest {
     }
 
     @Test
-    void onlyLiteratureHasEssaysAndAiLeavesThemAlone() throws Exception {
+    void everySubjectHasEssaysAndAiLeavesThemAlone() throws Exception {
         plan(plan, learner, tutor, "ESS1", "CONFIRMED", null);
         topic = topic("ESS1", "Đại số");
         draft = read(call(post(API + "/drafts"), tutor, "TUTOR", "{\"planId\":\"" + plan + "\"}"), "$.draft.id");
-        add("\"type\":\"ESSAY\",\"maxPoints\":5,\"content\":\"Viết\"").andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("ESSAY_NOT_ALLOWED"));
+        add("\"type\":\"ESSAY\",\"maxPoints\":5,\"content\":\"Viết\"").andExpect(status().isCreated());
 
         plan(plan, learner, tutor, "VAN", "CONFIRMED", null);
         draft();
         essay(6);
         String id = read(call(get(API + "/drafts/" + draft), tutor, "TUTOR", null), "$.questions[0].id");
-        assign().andExpect(status().isBadRequest()).andExpect(jsonPath("$.details[0].code").value("ESSAY_POINTS"));
+        assign().andExpect(status().isBadRequest()).andExpect(jsonPath("$.details[0].code").value("SECTION_POINTS"));
         call(post(API + "/drafts/" + draft + "/questions/" + id + "/suggest-to-bank"), tutor, "TUTOR", null).andExpect(status().isUnprocessableContent());
         call(post(API + "/drafts/" + draft + "/ai-tasks"), tutor, "TUTOR", "{\"clientRequestId\":\"%s\",\"action\":\"EXPLANATION\",\"questionIds\":[\"%s\"]}"
                 .formatted(UUID.randomUUID(), id)).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("ESSAY_NOT_FOR_AI"));

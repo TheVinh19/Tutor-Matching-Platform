@@ -22,6 +22,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -44,9 +46,14 @@ import vn.giasu.assessment.drafts.DraftRules.Issue;
 import vn.giasu.assessment.drafts.Drafts.Draft;
 import vn.giasu.assessment.drafts.Drafts.Version;
 import vn.giasu.assessment.exams.Exams;
+import vn.giasu.assessment.exams.Layout;
+import vn.giasu.assessment.exams.Layout.Place;
+import vn.giasu.assessment.exams.Layout.Section;
+import vn.giasu.assessment.exams.Layout.Stimulus;
 import vn.giasu.assessment.questions.QuestionBank;
 import vn.giasu.assessment.questions.QuestionBank.Candidate;
 import vn.giasu.assessment.questions.QuestionBody;
+import vn.giasu.assessment.questions.QuestionBody.Format;
 import vn.giasu.assessment.questions.QuestionType;
 import vn.giasu.assessment.topics.Topics;
 import vn.giasu.assessment.topics.Topics.Topic;
@@ -74,19 +81,27 @@ class DraftController {
                          @Size(max = 2000) String instructions, @Min(5) @Max(180) Integer durationMinutes, @Valid DraftConfig config, Status status) {}
     /**
      * A field left out keeps its value; clear names those to empty. version: the one the tutor started from, for a change. reviewed = false when
-     * adding: text written by AI that is still to be read. type: only looked at when adding, multiple choice when left out. maxPoints: of an essay.
+     * adding: text written by AI that is still to be read. type: multiple choice when left out; an existing question changes its type only together
+     * with body. options, correct: the short form of body for a question with four plain options; the other types do without it.
      */
     record QuestionRequest(Integer version, UUID topicId, @Min(1) @Max(3) Integer difficulty, @Size(max = 4000) String content,
                            @Size(min = 4, max = 4) List<@NotNull @Size(max = 1000) String> options, @Pattern(regexp = "[ABCD]") String correct,
                            @Size(max = 4000) String explanation, Boolean reviewed, Set<Clear> clear, QuestionType type,
-                           @DecimalMin("0.01") @DecimalMax("10") @Digits(integer = 2, fraction = 2) BigDecimal maxPoints) {
-        static QuestionRequest of(UUID topicId, Integer difficulty) { return new QuestionRequest(null, topicId, difficulty, null, null, null, null, null, null, null, null); }
+                           @DecimalMin("0.01") @DecimalMax("100") @Digits(integer = 3, fraction = 2) BigDecimal maxPoints, QuestionBody body, Boolean pinned) {
+        static QuestionRequest of(UUID topicId, Integer difficulty) { return new QuestionRequest(null, topicId, difficulty, null, null, null, null, null, null, null, null, null, null); }
     }
-    /** sourceQuestionId: the bank question this text was copied from, for undoing a delete. */
+    /** sourceQuestionId: the bank question this text was copied from, for undoing a delete. sectionId, stimulusId: where it goes; the last section when left out. */
     record AddRequest(@Valid QuestionRequest question, @Min(1) @Max(50) Integer position, @Size(min = 1, max = 50) List<@NotNull UUID> fromQuestionIds,
-                      UUID sourceQuestionId) {}
+                      UUID sourceQuestionId, UUID sectionId, UUID stimulusId) {}
     record BulkRequest(@NotNull Integer revision, @NotNull Action action, @NotNull @Size(min = 1, max = 50) List<@NotNull UUID> ids, @Size(max = 64) String value) {}
-    record OrderRequest(@NotNull Integer revision, @NotNull List<@NotNull UUID> questionIds) {}
+    record PlaceRequest(@NotNull UUID id, UUID sectionId, UUID stimulusId) {}
+    /** items, or questionIds alone: every question stays in its section and with its text. */
+    record OrderRequest(@NotNull Integer revision, @Size(max = 50) List<@NotNull UUID> questionIds, @Size(max = 50) List<@Valid @NotNull PlaceRequest> items) {}
+    record SectionRequest(@NotNull UUID id, @Size(max = 200) String title, @Size(max = 2000) String instructions,
+                          @DecimalMin("0.01") @DecimalMax("100") @Digits(integer = 3, fraction = 2) BigDecimal points, Boolean shuffle) {}
+    record StimulusRequest(@NotNull UUID id, @NotNull UUID sectionId, Format format, @NotNull @Size(max = 20_000) String content) {}
+    record LayoutRequest(@NotNull Integer revision, @NotNull @Size(min = 1, max = 20) List<@Valid @NotNull SectionRequest> sections,
+                         @NotNull @Size(max = 50) List<@Valid @NotNull StimulusRequest> stimuli) {}
     record PickRequest(@NotNull @Min(1) @Max(50) Integer count, @Size(max = 20) List<@NotNull UUID> topicIds) {}
     record VersionRequest(@Size(max = 200) String note) {}
     enum AnswerPolicy { AFTER_SUBMIT, WHEN_RELEASED }
@@ -117,11 +132,7 @@ class DraftController {
     private static final Set<String> RUNNING = Set.of("CONFIRMED");
     private static final Set<String> RUNNING_OR_ENDED = Set.of("CONFIRMED", "HOAN_TAT_NGHIA_VU", "KET_THUC_CO_HOAN_MOT_PHAN", "HET_KY_CON_NGHIA_VU");
     private static final DraftQuestion BLANK = new DraftQuestion(null, 0, QuestionType.MULTIPLE_CHOICE, null, null, null, 2, "", QuestionBody.plain(List.of("", "", "", ""), null), "",
-            0, false, true, "MANUAL", "TUTOR", null, null, false);
-    private static final DraftQuestion BLANK_ESSAY = new DraftQuestion(null, 0, QuestionType.ESSAY, null, null, null, 2, "", QuestionBody.EMPTY, "",
-            0, false, true, "MANUAL", "TUTOR", null, null, false);
-    /** Literature: the only subject with essays. */
-    private static final String ESSAY_SUBJECT = "VAN";
+            0, false, true, "MANUAL", "TUTOR", null, null, false, null, null, false);
 
     private final JdbcClient jdbc;
     private final Drafts drafts;
@@ -150,13 +161,13 @@ class DraftController {
         if (r.fromDraftId() != null) {
             source = drafts.questions(drafts.get(r.fromDraftId(), tutor).id()).stream().map(DraftQuestion::id).toList();
             jdbc.sql("""
-                    INSERT INTO exam_drafts (id, tutor_id, plan_id, title, kind, subject_code, level_code, grade, instructions, duration_minutes, config)
-                    SELECT ?, tutor_id, plan_id, left(title, 190) || ' (bản sao)', kind, subject_code, level_code, grade, instructions, duration_minutes, config
+                    INSERT INTO exam_drafts (id, tutor_id, plan_id, title, kind, subject_code, level_code, grade, instructions, duration_minutes, config, layout)
+                    SELECT ?, tutor_id, plan_id, left(title, 190) || ' (bản sao)', kind, subject_code, level_code, grade, instructions, duration_minutes, config, layout
                     FROM exam_drafts WHERE id = ?""").params(id, r.fromDraftId()).update();
         } else if (r.fromExamId() != null) {
             int copied = jdbc.sql("""
-                    INSERT INTO exam_drafts (id, tutor_id, title, kind, subject_code, level_code, instructions, duration_minutes)
-                    SELECT ?, tutor_id, left(title, 190) || ' (bản sao)', kind, subject_code, level_code, instructions, duration_minutes
+                    INSERT INTO exam_drafts (id, tutor_id, title, kind, subject_code, level_code, instructions, duration_minutes, layout)
+                    SELECT ?, tutor_id, left(title, 190) || ' (bản sao)', kind, subject_code, level_code, instructions, duration_minutes, layout
                     FROM exams WHERE id = ? AND tutor_id = ?""").params(id, r.fromExamId(), tutor).update();
             if (copied == 0) throw new ApiException(HttpStatus.NOT_FOUND, "EXAM_NOT_FOUND", "Không tìm thấy bài kiểm tra");
             source = jdbc.sql("SELECT id FROM exam_questions WHERE exam_id = ? ORDER BY position").param(r.fromExamId()).query(UUID.class).list();
@@ -170,7 +181,7 @@ class DraftController {
                             (r.kind() == null ? Kind.PERIODIC : r.kind()).name(), subject, level, r.grade()).update();
         }
         Draft d = drafts.get(id, tutor);
-        drafts.copy(d, source, d.revision());
+        drafts.copy(d, source, d.revision(), true);
         return view(id, tutor);
     }
 
@@ -216,25 +227,23 @@ class DraftController {
         int version = drafts.bump(id);
         List<UUID> before = drafts.questions(id).stream().map(DraftQuestion::id).toList();
         if (r.fromQuestionIds() != null) {
-            drafts.copy(d, r.fromQuestionIds(), version);
+            drafts.copy(d, r.fromQuestionIds(), version, false);
         } else {
             drafts.requireRoom(id, 1);
             QuestionRequest q = r.question() == null ? QuestionRequest.of(null, null) : r.question();
-            if (q.type() == QuestionType.ESSAY && !d.subjectCode().equals(ESSAY_SUBJECT)) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "ESSAY_NOT_ALLOWED", "Chỉ môn Văn có bài viết");
-            }
+            Stimulus text = d.layout().stimulus(r.stimulusId());
+            if (r.stimulusId() != null && text == null || r.sectionId() != null && !d.layout().has(r.sectionId())) throw noSection();
             boolean unread = Boolean.FALSE.equals(q.reviewed());
             UUID source = r.sourceQuestionId() != null && bank.usable(r.sourceQuestionId(), d.subjectCode(), d.levelCode(), d.tutorId()) ? r.sourceQuestionId() : null;
-            DraftQuestion filled = edited(d, q.type() == QuestionType.ESSAY ? BLANK_ESSAY : BLANK, q);
+            DraftQuestion filled = edited(d, blank(q.type()), q);
             drafts.save(id, new DraftQuestion(UUID.randomUUID(), 0, filled.type(), filled.maxPoints(), filled.topicId(), filled.topic(), filled.difficulty(),
                     filled.content(), filled.body(), filled.explanation(), version, false, !unread, unread ? "AI" : source == null ? "MANUAL" : "BANK",
-                    unread ? "AI" : "TUTOR", source, null, false), version);
+                    unread ? "AI" : "TUTOR", source, null, false, text == null ? r.sectionId() : text.sectionId(), r.stimulusId(), filled.pinned()), version);
         }
-        if (r.position() != null && r.position() <= before.size()) {
-            List<UUID> order = new ArrayList<>(before);
-            order.addAll(r.position() - 1, drafts.questions(id).stream().map(DraftQuestion::id).filter(q -> !before.contains(q)).toList());
-            drafts.arrange(id, order);
-        }
+        List<UUID> order = new ArrayList<>(before);
+        order.addAll(r.position() == null ? before.size() : Math.min(r.position() - 1, before.size()),
+                drafts.questions(id).stream().map(DraftQuestion::id).filter(q -> !before.contains(q)).toList());
+        drafts.arrange(id, order);
         return view(id, d.tutorId());
     }
 
@@ -263,7 +272,7 @@ class DraftController {
         Draft d = drafts.lock(id, caller(jwt)); // pressed twice: the second one finds the first
         DraftQuestion q = drafts.question(id, questionId);
         if (q.essay()) throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "QUESTION_NOT_READY", "Ngân hàng chỉ nhận câu trắc nghiệm");
-        List<Issue> issues = DraftRules.check(List.of(q), true); // the bank's options are shown in any order
+        List<Issue> issues = DraftRules.check(q, true); // the bank's options are shown in any order
         if (!DraftRules.ready(issues) || DraftRules.sample(q) || q.content().strip().length() < 5) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "QUESTION_NOT_READY", "Câu này chưa đề xuất được: "
                     + issues.stream().filter(i -> i.level() == DraftRules.Level.ERROR || i.code().equals("MOCK")).map(Issue::message).findFirst().orElse("nội dung quá ngắn"));
@@ -322,11 +331,44 @@ class DraftController {
     @Transactional
     DraftView order(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody OrderRequest r) {
         Draft d = drafts.lock(id, caller(jwt), r.revision());
-        List<UUID> now = drafts.questions(id).stream().map(DraftQuestion::id).toList();
-        if (now.size() != r.questionIds().size() || !new HashSet<>(now).equals(new HashSet<>(r.questionIds()))) {
+        Map<UUID, DraftQuestion> now = drafts.questions(id).stream().collect(Collectors.toMap(DraftQuestion::id, Function.identity()));
+        List<Place> wanted = r.items() != null ? r.items().stream().map(p -> new Place(p.id(), p.sectionId(), p.stimulusId())).toList()
+                : r.questionIds() == null ? List.of() : r.questionIds().stream().map(q -> now.get(q) == null ? new Place(q, null, null) : now.get(q).place()).toList();
+        if (wanted.size() != now.size() || !now.keySet().equals(wanted.stream().map(Place::id).collect(Collectors.toSet()))) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_ORDER", "Thứ tự mới phải có đủ các câu của đề");
         }
-        drafts.arrange(id, r.questionIds());
+        Layout layout = d.layout();
+        if (wanted.stream().anyMatch(p -> p.sectionId() != null && !layout.has(p.sectionId()) || p.stimulusId() != null && layout.stimulus(p.stimulusId()) == null)) throw noSection();
+        List<Place> places = wanted.stream().map(p -> new Place(p.id(), layout.sections().get(layout.indexOf(p.sectionId())).id(), p.stimulusId())).toList();
+        // Every text with the section and the places of its questions.
+        Map<UUID, UUID> sections = new HashMap<>();
+        for (int i = 0; i < places.size(); i++) {
+            Place p = places.get(i);
+            if (p.stimulusId() == null) continue;
+            boolean first = !sections.containsKey(p.stimulusId());
+            if (!first && !(p.stimulusId().equals(places.get(i - 1).stimulusId()) && Objects.equals(sections.get(p.stimulusId()), p.sectionId()))) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "STIMULUS_SPLIT", "Các câu dùng chung ngữ liệu phải đứng liền nhau trong cùng một phần");
+            }
+            sections.put(p.stimulusId(), p.sectionId());
+        }
+        drafts.place(id, places);
+        drafts.saveLayout(id, layout.with(layout.stimuli().stream().map(s -> new Stimulus(s.id(), sections.getOrDefault(s.id(), s.sectionId()), s.format(), s.content())).toList()));
+        drafts.arrange(id, places.stream().map(Place::id).toList());
+        drafts.bump(id);
+        return view(id, d.tutorId());
+    }
+
+    /** All sections and shared texts. Questions of a section that is gone go to the first one; those of a text that is gone stay. */
+    @PutMapping("/{id}/layout")
+    @Transactional
+    DraftView layout(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody LayoutRequest r) {
+        Draft d = drafts.lock(id, caller(jwt), r.revision());
+        Layout next = new Layout(r.sections().stream().map(s -> new Section(s.id(), s.title() == null ? "" : s.title().strip(), s.instructions() == null ? "" : s.instructions().strip(),
+                s.points() == null ? null : s.points().doubleValue(), !Boolean.FALSE.equals(s.shuffle()))).toList(),
+                r.stimuli().stream().map(s -> new Stimulus(s.id(), s.sectionId(), s.format(), s.content())).toList());
+        if (next.sections().stream().map(Section::id).distinct().count() < next.sections().size() || next.stimuli().stream().map(Stimulus::id).distinct().count() < next.stimuli().size()
+                || next.stimuli().stream().anyMatch(s -> !next.has(s.sectionId()))) throw noSection();
+        drafts.arrange(d, next);
         drafts.bump(id);
         return view(id, d.tutorId());
     }
@@ -342,14 +384,15 @@ class DraftController {
             throw new ApiException(HttpStatus.CONFLICT, "NOT_ENOUGH_QUESTIONS",
                     "Ngân hàng chỉ còn " + candidates.size() + " câu phù hợp, cần " + r.count(), Map.of("available", candidates.size()));
         }
-        drafts.copy(d, QuestionBank.pick(candidates, r.count(), ThreadLocalRandom.current()), drafts.bump(id));
+        drafts.copy(d, QuestionBank.pick(candidates, r.count(), ThreadLocalRandom.current()), drafts.bump(id), false);
         return view(id, d.tutorId());
     }
 
     /** shuffle: check for an exam whose options are shown in another order. */
     @GetMapping("/{id}/validation")
     Validation validation(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @RequestParam(defaultValue = "false") boolean shuffle) {
-        List<Issue> issues = DraftRules.check(drafts.questions(drafts.get(id, caller(jwt)).id()), shuffle);
+        Draft d = drafts.get(id, caller(jwt));
+        List<Issue> issues = DraftRules.check(drafts.questions(id), d.layout(), shuffle);
         return new Validation(DraftRules.ready(issues), issues);
     }
 
@@ -394,7 +437,7 @@ class DraftController {
             throw new ApiException(HttpStatus.CONFLICT, "PLAN_NOT_ACTIVE", "Chỉ giao bài cho kỳ học đã chốt; kỳ đã kết thúc chỉ nhận bài cuối kỳ");
         }
         List<DraftQuestion> questions = drafts.questions(id);
-        List<Issue> errors = DraftRules.check(questions, r.shuffleOptions()).stream().filter(i -> i.level() == DraftRules.Level.ERROR).toList();
+        List<Issue> errors = DraftRules.check(questions, d.layout(), r.shuffleOptions()).stream().filter(i -> i.level() == DraftRules.Level.ERROR).toList();
         if (!errors.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "DRAFT_INVALID", "Đề còn " + errors.size() + " lỗi, chưa giao được", errors);
         if (!Boolean.TRUE.equals(r.acceptMock()) && questions.stream().anyMatch(DraftRules::sample)) {
             throw new ApiException(HttpStatus.CONFLICT, "MOCK_QUESTIONS", "Đề có câu mô phỏng. Xác nhận vẫn giao, hoặc viết lại các câu đó");
@@ -404,19 +447,24 @@ class DraftController {
         UUID exam = UUID.randomUUID();
         int added = jdbc.sql("""
                 INSERT INTO exams (id, plan_id, tutor_id, learner_id, kind, subject_code, level_code, title, question_count, duration_minutes, instructions,
-                    shuffle_options, open_at, due_at, answer_policy, snapshot_at, chain_id, draft_version_id, client_request_id, client_request)
+                    shuffle_options, open_at, due_at, answer_policy, snapshot_at, chain_id, draft_version_id, client_request_id, client_request, layout)
                 SELECT :exam, :plan, tutor_id, :learner, kind, subject_code, level_code, title, (SELECT count(*) FROM draft_questions WHERE draft_id = :draft),
                     duration_minutes, instructions, :shuffle, cast(:open AS timestamptz), cast(:due AS timestamptz), :policy, app_now(), :chain, :version, :request,
-                    :content
+                    :content, layout
                 FROM exam_drafts WHERE id = :draft ON CONFLICT (tutor_id, client_request_id) DO NOTHING""")
                 .param("exam", exam).param("plan", plan.id()).param("learner", plan.learnerId()).param("draft", id).param("shuffle", r.shuffleOptions())
                 .param("open", r.openAt()).param("due", r.dueAt()).param("policy", r.policy().name())
                 .param("chain", chain).param("version", version).param("request", r.clientRequestId()).param("content", r.content(id)).update();
         if (added == 0) throw idReused(); // the same id came for another draft at the same moment
         jdbc.sql("""
-                INSERT INTO exam_questions (id, exam_id, position, source_question_id, topic_id, topic, difficulty, type, max_points, content, body, explanation)
-                SELECT gen_random_uuid(), :exam, q.position, q.source_question_id, t.id, t.name, q.difficulty, q.type, q.max_points, q.content, q.body, q.explanation
-                FROM draft_questions q JOIN topics t ON t.id = q.topic_id WHERE q.draft_id = :draft""").param("exam", exam).param("draft", id).update();
+                INSERT INTO exam_questions (id, exam_id, position, source_question_id, topic_id, topic, difficulty, type, max_points, content, body, explanation,
+                    section_id, stimulus_id, pinned, passage, passage_format)
+                SELECT gen_random_uuid(), :exam, q.position, coalesce(q.source_question_id, q.id), t.id, t.name, q.difficulty, q.type, q.max_points, q.content, q.body, q.explanation,
+                    q.section_id, q.stimulus_id, q.pinned, coalesce(p.content, ''), coalesce(p.format, 'PLAIN')
+                FROM draft_questions q JOIN exam_drafts d ON d.id = q.draft_id JOIN topics t ON t.id = q.topic_id
+                """ + Drafts.STIMULUS + """
+
+                WHERE q.draft_id = :draft""").param("exam", exam).param("draft", id).update();
         Map<String, Object> event = new HashMap<>(Map.of("examId", exam, "planId", plan.id(), "learnerId", plan.learnerId(), "tutorId", tutor,
                 "kind", d.kind(), "title", d.title()));
         if (r.openAt() != null) event.put("openAt", r.openAt().toInstant());
@@ -445,13 +493,30 @@ class DraftController {
         Set<Clear> clear = r.clear() == null ? Set.of() : r.clear();
         boolean noTopic = clear.contains(Clear.TOPIC);
         Double points = r.maxPoints() != null ? Double.valueOf(r.maxPoints().doubleValue()) : clear.contains(Clear.POINTS) ? null : q.maxPoints();
-        return new DraftQuestion(q.id(), q.position(), q.type(), q.essay() ? points : null, newTopic ? topic.id() : noTopic ? null : q.topicId(),
+        QuestionType type = r.type() == null || r.body() == null ? q.type() : r.type();
+        return new DraftQuestion(q.id(), q.position(), type, points, newTopic ? topic.id() : noTopic ? null : q.topicId(),
                 newTopic ? topic.name() : noTopic ? null : q.topic(),
                 r.difficulty() == null ? q.difficulty() : r.difficulty(), r.content() == null ? q.content() : r.content(),
-                q.essay() ? q.body() : q.body().with(r.options() == null ? q.options() : r.options(), r.correct() != null ? r.correct() : clear.contains(Clear.CORRECT) ? null : q.correct()),
+                body(q, r, type, clear),
                 r.explanation() == null ? q.explanation() : r.explanation(), q.version(), q.locked(), r.reviewed() == null ? q.reviewed() : r.reviewed(),
-                q.origin(), q.lastChangedBy(), q.sourceQuestionId(), q.aiTaskId(), q.editedByTutor());
+                q.origin(), q.lastChangedBy(), q.sourceQuestionId(), q.aiTaskId(), q.editedByTutor(), q.sectionId(), q.stimulusId(),
+                r.pinned() == null ? q.pinned() : r.pinned());
     }
+
+    private static QuestionBody body(DraftQuestion q, QuestionRequest r, QuestionType type, Set<Clear> clear) {
+        if (r.body() != null) return r.body().checked(type);
+        boolean shortForm = r.options() != null || r.correct() != null || clear.contains(Clear.CORRECT);
+        if (!shortForm || q.essay()) return q.body();
+        if (!q.classic()) throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_BODY", "Câu này không còn là câu bốn phương án. Tải lại trang rồi sửa");
+        return q.body().with(r.options() == null ? q.options() : r.options(), r.correct() != null ? r.correct() : clear.contains(Clear.CORRECT) ? null : q.correct());
+    }
+
+    private static DraftQuestion blank(QuestionType type) {
+        return type == null || type == QuestionType.MULTIPLE_CHOICE ? BLANK : new DraftQuestion(null, 0, type, null, null, null, 2, "", QuestionBody.EMPTY, "",
+                0, false, true, "MANUAL", "TUTOR", null, null, false, null, null, false);
+    }
+
+    private static ApiException noSection() { return new ApiException(HttpStatus.BAD_REQUEST, "INVALID_LAYOUT", "Phần hoặc ngữ liệu này không có trong đề"); }
 
     private PlanSummary myPlan(UUID tutor, UUID planId) {
         PlanSummary plan = booking.plan(planId);

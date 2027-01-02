@@ -30,13 +30,14 @@ public record Comparison(List<Double> averageDifficulty, Change overall, List<Li
     public enum Trend { IMPROVED, DECLINED, UNCLEAR, NOT_ENOUGH_DATA, NOT_COMPARABLE }
     /** change: percentage points, empty when the exams cannot be compared. */
     record Change(Double change, Trend trend) {}
-    /** correct: empty when an essay is among the questions, because an essay is not right or wrong. percent: of the points. */
+    /** correct: empty unless every question is right or wrong and worth the same. percent: of the points. */
     record Cell(Integer correct, int total, double percent) {}
     /** Points earned and available, exact. */
     private record Sum(Integer correct, int total, double points, double max) {
         static Sum of(List<Graded> questions) {
             if (questions.isEmpty()) return null;
-            Integer correct = questions.stream().anyMatch(q -> q.correct() == null) ? null : (int) questions.stream().filter(Graded::correct).count();
+            boolean alike = questions.stream().allMatch(q -> q.correct() != null && q.maxPoints() == questions.getFirst().maxPoints());
+            Integer correct = !alike ? null : (int) questions.stream().filter(Graded::correct).count();
             return new Sum(correct, questions.size(), questions.stream().mapToDouble(Graded::points).sum(), questions.stream().mapToDouble(Graded::maxPoints).sum());
         }
         double share() { return correct == null ? 100 * points / max : 100.0 * correct / total; } // counts are exact, points may not be

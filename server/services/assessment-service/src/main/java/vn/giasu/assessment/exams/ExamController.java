@@ -34,8 +34,10 @@ import vn.giasu.assessment.exams.Exams.AttemptSummary;
 import vn.giasu.assessment.exams.Exams.Compared;
 import vn.giasu.assessment.exams.Exams.Exam;
 import vn.giasu.assessment.exams.Exams.ExamView;
+import vn.giasu.assessment.exams.Exams.Marked;
 import vn.giasu.assessment.exams.Exams.Row;
 import vn.giasu.assessment.exams.Exams.TopicScore;
+import vn.giasu.assessment.exams.ItemResult.Outcome;
 import vn.giasu.assessment.questions.QuestionType;
 import vn.giasu.common.events.Outbox;
 import vn.giasu.common.web.ApiException;
@@ -50,10 +52,13 @@ class ExamController {
     record SubmitRequest(@NotNull @Size(max = 50) List<@Valid @NotNull Answer> answers) {}
     /** A field left out keeps its value. */
     record UpdateRequest(OffsetDateTime dueAt, Boolean answersReleased, @Size(max = 2000) String tutorComment) {}
-    record GradeRequest(@NotNull @DecimalMin("0") @DecimalMax("10") @Digits(integer = 2, fraction = 2) BigDecimal points, @Size(max = 2000) String comment) {}
-    /** An essay has maxPoints, text, points and comment instead of options and letters; the learner gets the last two once all essays are graded. */
+    record GradeRequest(@NotNull @DecimalMin("0") @DecimalMax("100") @Digits(integer = 3, fraction = 2) BigDecimal points, @Size(max = 2000) String comment) {}
+    /**
+     * An essay has text and comment instead of options and letters. maxPoints: what the question is worth; points: what it brought. Of an essay the learner
+     * gets points, outcome and comment once all essays are graded.
+     */
     record ResultItem(int position, String topic, QuestionType type, String content, List<String> options, String chosen, String correctOption,
-                      Boolean correct, String explanation, Double maxPoints, String text, Double points, String comment) {}
+                      Boolean correct, String explanation, Double maxPoints, String text, Double points, String comment, Outcome outcome) {}
     /** items is empty while the caller may not see the answers, percent while an essay waits for the tutor. */
     record Result(Exam exam, AttemptSummary attempt, Double percent, List<TopicScore> byTopic, boolean answersVisible, List<ResultItem> items) {}
     record GradebookEntry(Exam exam, AttemptSummary attempt, Double percent) {}
@@ -195,13 +200,18 @@ class ExamController {
     private Result result(Exam e, boolean learner) {
         AttemptSummary a = exams.attempt(e.id()).filter(AttemptSummary::submitted)
                 .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "NOT_SUBMITTED", "Học sinh chưa nộp bài"));
-        List<Row> rows = exams.rows(a.id());
+        List<Marked> questions = exams.marked(a.id());
         boolean visible = Exams.answersVisible(e, a, learner);
-        boolean graded = !learner || a.graded();
-        List<ResultItem> items = visible ? rows.stream().map(r -> new ResultItem(r.position(), r.topic(), r.type(), r.content(), r.displayed(), r.shown(r.answer()),
-                r.shown(r.body().correct()), r.correct(), r.explanation(), r.maxPoints(), r.answerText(), graded ? r.essayPoints() : null,
-                graded ? r.essayComment() : null)).toList() : List.of();
-        return new Result(e, a, a.percent(), Exams.byTopic(rows, a.graded()), visible, items);
+        List<ResultItem> items = visible ? questions.stream().map(m -> item(m, a.graded(), learner)).toList() : List.of();
+        return new Result(e, a, a.percent(), Exams.byTopic(questions, a.graded()), visible, items);
+    }
+
+    private static ResultItem item(Marked m, boolean scored, boolean learner) {
+        Row r = m.row();
+        ItemResult result = ItemResult.shown(m.result(), r.essay(), scored, learner);
+        return new ResultItem(r.position(), r.topic(), r.type(), r.content(), r.displayed(), r.shown(r.answer()), r.shown(r.body().correct()),
+                r.essay() ? null : result.outcome() == Outcome.RIGHT, r.explanation(), Scoring.score(result.max()), r.answerText(),
+                result.earned() == null ? null : Scoring.score(result.earned()), scored || !learner ? r.essayComment() : null, result.outcome());
     }
 
     /** The exam if it is the caller's, locked. Somebody else's looks the same as none. */

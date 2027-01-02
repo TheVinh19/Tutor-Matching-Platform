@@ -160,7 +160,7 @@ class ReportPostgresTest extends TakenExamsPostgresTest {
 
     /** The answer at this place counts as right from now on. */
     void correct(String exam, int position) {
-        assertEquals(1, jdbc.sql("UPDATE attempt_items SET correct = true WHERE position = ? AND attempt_id = (SELECT id FROM attempts WHERE exam_id = ?::uuid)")
+        assertEquals(1, jdbc.sql("UPDATE attempt_items SET credit = 1 WHERE position = ? AND attempt_id = (SELECT id FROM attempts WHERE exam_id = ?::uuid)")
                 .params(position, exam).update());
     }
 

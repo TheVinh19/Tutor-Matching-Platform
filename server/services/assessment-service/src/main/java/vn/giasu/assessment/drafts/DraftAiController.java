@@ -224,7 +224,7 @@ class DraftAiController {
         List<DraftQuestion> questions = w.items().stream().map(q -> {
             Topic t = chosen.get(index(q.topic()));
             return new DraftQuestion(UUID.randomUUID(), 0, QuestionType.MULTIPLE_CHOICE, null, t.id(), t.name(), q.difficulty(), q.content(), QuestionBody.plain(q.options(), q.correct()),
-                    q.explanation(), 0, false, false, "AI", "AI", null, task, false);
+                    q.explanation(), 0, false, false, "AI", "AI", null, task, false, null, null, false);
         }).toList();
         if (d.status().equals("ACTIVE") && drafts.questions(d.id()).isEmpty()) {
             int version = drafts.bump(d.id());

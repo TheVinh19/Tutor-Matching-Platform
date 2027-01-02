@@ -21,8 +21,9 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 import vn.giasu.assessment.exams.Exams.AttemptSummary;
 import vn.giasu.assessment.exams.Exams.Exam;
-import vn.giasu.assessment.exams.Exams.Graded;
+import vn.giasu.assessment.exams.Exams.Marked;
 import vn.giasu.assessment.exams.Exams.Row;
+import vn.giasu.assessment.exams.ItemResult.Outcome;
 import vn.giasu.assessment.questions.AnswerCode;
 import vn.giasu.assessment.questions.Marking;
 import vn.giasu.assessment.questions.QuestionBank;
@@ -144,31 +145,35 @@ class Attempts {
     private void close(Open a) {
         if (a.submittedAt() != null) return;
         for (Row r : exams.rows(a.id())) {
-            if (r.essay()) {
-                if (r.answerText() == null) jdbc.sql("UPDATE attempt_items SET essay_points = 0 WHERE attempt_id = ? AND position = ?").params(a.id(), r.position()).update();
-                continue;
+            if (!r.essay()) {
+                jdbc.sql("UPDATE attempt_items SET credit = ? WHERE attempt_id = ? AND position = ?").params(Marking.credit(r.type(), r.body(), r.answer()), a.id(), r.position()).update();
+            } else if (!r.answered()) {
+                jdbc.sql("UPDATE attempt_items SET essay_points = 0 WHERE attempt_id = ? AND position = ?").params(a.id(), r.position()).update();
             }
-            double credit = Marking.credit(r.type(), r.body(), r.answer());
-            jdbc.sql("UPDATE attempt_items SET credit = ?, correct = ? WHERE attempt_id = ? AND position = ?").params(credit, credit == 1, a.id(), r.position()).update();
         }
-        int correct = jdbc.sql("SELECT count(*) FROM attempt_items WHERE attempt_id = ? AND correct").param(a.id()).query(Integer.class).single();
         int total = jdbc.sql("SELECT total FROM attempts WHERE id = ?").param(a.id()).query(Integer.class).single();
         String kind = a.over() ? "AUTO" : "LEARNER";
-        jdbc.sql("UPDATE attempts SET submitted_at = " + (a.over() ? "deadline_at" : "app_now()") + ", submit_kind = ?, correct_count = ? WHERE id = ?")
-                .params(kind, correct, a.id()).update();
+        jdbc.sql("UPDATE attempts SET submitted_at = " + (a.over() ? "deadline_at" : "app_now()") + ", submit_kind = ? WHERE id = ?").params(kind, a.id()).update();
         boolean graded = settle(a.id());
+        int correct = jdbc.sql("SELECT correct_count FROM attempts WHERE id = ?").param(a.id()).query(Integer.class).single();
         Exam e = exams.get(a.examId());
         outbox.add("assessment.events", e.id().toString(), "EXAM_SUBMITTED", Map.of("examId", e.id(), "planId", e.planId(), "learnerId", e.learnerId(),
                 "tutorId", e.tutorId(), "kind", e.kind(), "title", e.title(), "correctCount", correct, "total", total, "submitKind", kind,
                 "needsGrading", !graded));
     }
 
-    /** Gives the attempt its score once no essay waits any more. */
+    /** Brings what follows from the marks up to date: the outcome of every question, how many are right, and the score once no essay waits any more. */
     private boolean settle(UUID attempt) {
-        if (exams.rows(attempt).stream().anyMatch(Row::ungraded)) return false;
-        jdbc.sql("UPDATE attempts SET score = ? WHERE id = ?")
-                .params(Scoring.score(exams.graded(attempt).stream().mapToDouble(Graded::points).sum()), attempt).update();
-        return true;
+        List<Marked> marked = exams.marked(attempt);
+        for (Marked m : marked) {
+            Outcome outcome = m.result().outcome();
+            jdbc.sql("UPDATE attempt_items SET outcome = ?, correct = ? WHERE attempt_id = ? AND position = ?")
+                    .params(outcome.name(), m.row().essay() ? null : outcome == Outcome.RIGHT, attempt, m.row().position()).update();
+        }
+        Double score = exams.score(attempt);
+        jdbc.sql("UPDATE attempts SET correct_count = ?, score = ? WHERE id = ?")
+                .params(marked.stream().filter(m -> !m.row().essay() && m.result().outcome() == Outcome.RIGHT).count(), score, attempt).update();
+        return score != null;
     }
 
     /**
@@ -178,9 +183,9 @@ class Attempts {
     void grade(Exam e, int position, double points, String comment) {
         AttemptSummary a = exams.attempt(e.id()).filter(AttemptSummary::submitted)
                 .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "NOT_SUBMITTED", "Học sinh chưa nộp bài"));
-        Row row = exams.rows(a.id()).stream().filter(r -> r.position() == position && r.essay()).findFirst()
+        Marked marked = exams.marked(a.id()).stream().filter(m -> m.row().position() == position && m.row().essay()).findFirst()
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ESSAY_NOT_FOUND", "Không tìm thấy bài viết này"));
-        double max = row.answerText() == null ? 0 : row.maxPoints();
+        double max = marked.row().answered() ? ItemResult.limit(marked.result().max()) : 0;
         if (points > max) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_POINTS", max == 0 ? "Bài viết để trống được 0 điểm" : "Điểm bài viết từ 0 đến " + Scoring.text(max));
         }

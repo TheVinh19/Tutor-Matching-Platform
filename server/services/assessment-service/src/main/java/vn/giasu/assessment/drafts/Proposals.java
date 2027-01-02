@@ -143,7 +143,8 @@ class Proposals {
         QuestionBody body = q == null || !q.classic() ? QuestionBody.plain(t.options(), t.correct()) : q.body().with(t.options(), t.correct());
         return new DraftQuestion(q == null ? UUID.randomUUID() : q.id(), 0, QuestionType.MULTIPLE_CHOICE, q == null ? null : q.maxPoints(), t.topicId(),
                 t.topic(), t.difficulty(), t.content(), body, t.explanation(), 0, false, read, written ? "AI" : q.origin(), "AI",
-                written ? null : q.sourceQuestionId(), p.taskId(), false);
+                written ? null : q.sourceQuestionId(), p.taskId(), false,
+                q == null ? null : q.sectionId(), q == null ? null : q.stimulusId(), q != null && q.pinned());
     }
 
     private Map<UUID, DraftQuestion> now(UUID draft) {

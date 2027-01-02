@@ -28,6 +28,14 @@ public final class AnswerCode {
         return String.join("", ids);
     }
 
+    /** The right answer a tutor chose, in the letters of the question: in order and only letters there are. Null for none. */
+    static String checked(QuestionType type, String code, String ids) {
+        return code == null || code.isBlank() || !type.lettered() ? null : letters(type, code.strip(), c -> {
+            if (ids.indexOf(c) < 0) throw invalid();
+            return c;
+        });
+    }
+
     /** Null for no answer. */
     public static String original(QuestionType type, String shown, String order) {
         if (shown == null || shown.isBlank()) return null;

@@ -172,19 +172,19 @@ const POINTS = /^\d{1,2}(\.\d{1,2})?$/;
 /** The most an essay can get. What cannot be saved stays in the field and is not sent. */
 function Points({ id, value, onChange }: { id: string; value: number | null; onChange: (points: number | null) => void }) {
   const [text, setText] = useState(value?.toString() ?? "");
-  const read = (t: string) => (POINTS.test(t) && Number(t) > 0 && Number(t) <= 10 ? Number(t) : null);
+  const read = (t: string) => (POINTS.test(t) && Number(t) > 0 && Number(t) <= 100 ? Number(t) : null);
   const wrong = text !== "" && read(text) === null;
   const shown = wrong || read(text) === value ? text : value?.toString() ?? ""; // changed by undo or another tab
   return (
     <div className="grid gap-1.5">
       <Label htmlFor={id}>Điểm tối đa</Label>
-      <Input id={id} type="number" className="w-32" min={0.25} max={10} step="0.25" aria-invalid={wrong} aria-describedby={`${id}-hint`} value={shown}
+      <Input id={id} type="number" className="w-32" min={0.25} max={100} step="0.25" aria-invalid={wrong} aria-describedby={`${id}-hint`} value={shown}
         onChange={(e) => {
           setText(e.target.value);
           if (e.target.value === "" || read(e.target.value) !== null) onChange(read(e.target.value));
         }} />
       <p id={`${id}-hint`} className={cn("text-xs", wrong ? "text-destructive" : "text-muted-foreground")}>
-        {wrong ? "Nhập số lớn hơn 0 và không quá 10, tối đa 2 chữ số thập phân." : "Bạn chấm bài này. Phần còn lại của 10 điểm chia đều cho các câu trắc nghiệm."}
+        {wrong ? "Nhập số lớn hơn 0 và không quá 100, tối đa 2 chữ số thập phân." : "Bạn chấm bài này. Các câu chưa có điểm riêng chia đều phần điểm còn lại."}
       </p>
     </div>
   );
