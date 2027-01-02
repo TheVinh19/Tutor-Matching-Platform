@@ -14,6 +14,8 @@ DELETE FROM exams;
 DELETE FROM ai_proposals;
 DELETE FROM ai_tasks;
 DELETE FROM learning_reports;
+DELETE FROM mistake_notes;
+DELETE FROM review_settings;
 DELETE FROM practice_questions;
 DELETE FROM practice_sessions;
 DELETE FROM exam_imports; -- its readings and questions go with it

@@ -433,6 +433,25 @@ export type PracticeView = { session: PracticeSession; now: string; questions: P
 export type PracticeProgress = {
   topics: { topicId: string; topic: string; correct: number; total: number; percent: number; weak: boolean }[]; sessions: PracticeSession[];
 };
+export type MistakeStatus = "UNFIXED" | "PRACTISING" | "MASTERED" | "WAITING";
+export type MistakeSource = "EXAM" | "PRACTICE" | "MOCK_EXAM" | "HOMEWORK";
+/** One question of the notebook. topic: null for one typed into homework. wrong: how often it went wrong. practicable: false for an essay and for a question that is only on a page. nextReview: null once it is mastered. */
+export type Mistake = {
+  key: string; subjectCode: string; topicId: string | null; topic: string | null; difficulty: number; type: QuestionType; format: TextFormat; content: string; paper: PaperPlace | null;
+  status: MistakeStatus; streak: number; nextReview: string | null; selfCheckedAt: string | null; wrong: number; lastAt: string; sources: MistakeSource[]; practicable: boolean;
+};
+/** waiting: questions that wait for the tutor, not in total. */
+export type MistakeList = { items: Mistake[]; total: number; waiting: number };
+export type MistakeTopic = { subjectCode: string; topicId: string | null; topic: string | null; total: number; mastered: number; due: number };
+/** chosen, correctOption: in the letters shown there. link: the page of this very answer. pages: of an exam on pages. */
+export type MistakeAnswer = {
+  source: MistakeSource; title: string | null; at: string; outcome: Outcome; link: string; type: QuestionType; format: TextFormat; numeric: boolean; passage: string; passageFormat: TextFormat;
+  content: string; options: string[]; chosen: string | null; text: string | null; correctOption: string | null; accepted: AcceptedAnswer[]; explanation: string | null; explanationClosed: boolean;
+  comment: string | null; paper: PaperPlace | null; pages: string[];
+};
+export type MistakeView = Pick<Mistake, "key" | "subjectCode" | "topic" | "difficulty" | "type" | "status" | "streak" | "nextReview" | "selfCheckedAt" | "practicable"> & { note: string; answers: MistakeAnswer[] };
+/** created: false when an unfinished session of the subject was there already, which this is. */
+export type MistakePractice = { sessionId: string; created: boolean; skipped: { key: string; reason: "ESSAY" | "PAPER" | "CLOSED" }[] };
 /** A question some learner says is wrong; bankQuestionId is empty for one written by AI. */
 export type PracticeReport = {
   id: string; source: PracticeSource; bankQuestionId: string | null; subjectCode: string; levelCode: string; grade: number | null; topic: string;

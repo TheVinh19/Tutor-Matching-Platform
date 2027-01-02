@@ -106,12 +106,19 @@ public class Practice {
         String original(String shown) { return AnswerCode.original(type, shown, optionOrder); }
         List<String> displayed() { return optionOrder.chars().mapToObj(c -> body.text((char) c)).toList(); }
     }
+    /** A question out of the notebook of mistakes. source, sourceRef, sourceItem: what it is a copy of; sourceQuestionId: what it counts as in progress and reports. */
+    public record Pick(String key, String source, UUID sourceRef, UUID sourceItem, UUID sourceQuestionId, UUID topicId, String topic, int difficulty, QuestionType type,
+                       String content, QuestionBody body, String passage, String passageFormat, String explanation) {}
+    /** created: false when the learner still has an unfinished session of the subject, which this is. closed: keys left out because an exam keeps their answers closed. */
+    public record Made(UUID sessionId, boolean created, List<String> closed) {}
     /** What AI is asked for; kept with the task. */
     private record Order(UUID operationId, List<Target> targets) {}
     /** Exactly one of them is set. */
     private record Got(Written written, ApiException error) {}
 
-    static final int MAX_QUESTIONS = 20;
+    public static final int MAX_QUESTIONS = 20;
+    /** Of a question somebody typed into homework. */
+    private static final String UNKNOWN_TOPIC = "Chưa rõ chủ đề";
     /** What ai-service takes: topics in one request, earlier follow-ups, questions to avoid. */
     private static final int MAX_TOPICS = 20;
     private static final int MAX_TURNS = 6;
@@ -216,6 +223,29 @@ public class Practice {
                 FROM practice_questions q WHERE q.id IN (:wanted)""").param("copy", copy).param("wanted", wanted).update();
         ready(copy, null);
         return copy;
+    }
+
+    /** A session of these questions. The caller has checked that the learner may see them. */
+    @Transactional
+    public Made ofMistakes(UUID learner, String subject, String level, Integer grade, List<Pick> picks) {
+        Optional<UUID> open = open(learner, subject);
+        if (open.isPresent()) return new Made(open.get(), false, List.of());
+        List<Candidate> closed = inClosedExams(learner);
+        List<Pick> may = picks.stream().filter(p -> closed.stream().noneMatch(new Candidate(null, p.sourceQuestionId(), p.key(), p.content())::like)).toList();
+        if (may.isEmpty()) throw new ApiException(HttpStatus.CONFLICT, "NOTHING_TO_PRACTICE", "Không có câu nào luyện được lúc này");
+        UUID id = insert(learner, Mode.PRACTICE, subject, level, grade, new Config(may.size(), List.of(), null, null), null, Origin.MISTAKES);
+        if (id == null) return new Made(open(learner, subject).orElseThrow(), false, List.of());
+        for (Pick p : may) {
+            jdbc.sql("""
+                    INSERT INTO practice_questions (id, session_id, source, source_ref, source_item, source_question_id, topic_id, topic, difficulty, type, content, body,
+                        passage, passage_format, explanation)
+                    VALUES (gen_random_uuid(), :session, :source, :ref, :item, :question, :topicId, :topic, :difficulty, :type, :content, :body::jsonb, :passage, :format, :explanation)""")
+                    .param("session", id).param("source", p.source()).param("ref", p.sourceRef()).param("item", p.sourceItem()).param("question", p.sourceQuestionId())
+                    .param("topicId", p.topicId()).param("topic", p.topic() == null ? UNKNOWN_TOPIC : p.topic()).param("difficulty", p.difficulty()).param("type", p.type().name())
+                    .param("content", p.content()).param("body", p.body().json()).param("passage", p.passage()).param("format", p.passageFormat()).param("explanation", p.explanation()).update();
+        }
+        ready(id, null);
+        return new Made(id, true, picks.stream().filter(p -> !may.contains(p)).map(Pick::key).toList());
     }
 
     /** The questions in exams of the learner whose answers are not open to them: the same rule as Releases. */
@@ -501,7 +531,7 @@ public class Practice {
         if (!s.status().equals("IN_PROGRESS")) throw new ApiException(HttpStatus.CONFLICT, "PRACTICE_CLOSED", "Phiên luyện tập này không mở để trả lời");
     }
 
-    private void requireNoExam(UUID learner) {
+    public void requireNoExam(UUID learner) {
         if (exams.taking(learner)) {
             throw new ApiException(HttpStatus.CONFLICT, "EXAM_IN_PROGRESS", "Bạn đang làm bài kiểm tra. Nộp bài xong rồi luyện tập tiếp nhé");
         }

@@ -9,6 +9,7 @@
 - `watch.ts`, `use-watch.ts`: đo thời gian mỗi câu và, khi gia sư bật, ghi lúc rời trang, thoát toàn màn hình, mất mạng. Chỉ kể lại, không kết luận.
 - `result-view.tsx`, `explain.tsx`: kết quả, đáp án và AI giải thích câu sai. `gradebook.tsx`, `progress.tsx`, `progress-charts.tsx`, `comparing.ts`: bảng điểm và so sánh; mọi kết luận do máy chủ tính. `reports.tsx`, `reporting.ts`: báo cáo của gia sư.
 - `practice.tsx`, `practice-run.tsx`: tự luyện của học sinh.
+- `mistakes/`: sổ tay lỗi sai. Mỗi lần xem một môn, vì một phiên luyện chỉ có một môn. Link "Mở bài gốc" trỏ tới `#q<số câu>`, trang kết quả cuộn tới đó bằng `hooks/use-hash-target.ts`.
 - `question-bank.tsx`, `topic-manager.tsx`, `practice-reports.tsx`: trang `/admin/questions`.
 
 Nội dung câu hỏi hiển thị qua `components/rich-text.tsx` (công thức qua `math-text.tsx`) và soạn bằng `components/rich-editor.tsx`; không chèn HTML từ nội dung câu hỏi.

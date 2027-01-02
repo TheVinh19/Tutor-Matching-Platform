@@ -7,6 +7,7 @@ import { RichText } from "@/components/rich-text";
 import { Explain } from "@/features/assessment/explain";
 import { EXAM_KIND, OUTCOME, QUESTION_TYPE } from "@/config/labels";
 import { FileList } from "@/features/coursework/files/files-field";
+import { useHashTarget } from "@/hooks/use-hash-target";
 import { fmtDateTime, fmtScore } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { GradeForm, HandBack } from "./grade-exam";
@@ -29,6 +30,7 @@ export function ResultView({ result: r, tutor, onChanged, children }: { result: 
   const [unsaved, setUnsaved] = useState<number[]>([]);
   const onDirty = useCallback((no: number, dirty: boolean) => setUnsaved((now) => (now.includes(no) === dirty ? now : dirty ? [...now, no].sort((a, b) => a - b) : now.filter((n) => n !== no))), []);
   const paper = usePaper(), { open } = paper;
+  useHashTarget(true);
   const questions = <Sections layout={r} items={r.items} render={(item) => <Item key={item.position} item={item} tutor={tutor} attempt={a} path={path} onChanged={onChanged} onDirty={onDirty} onPage={open} />} />;
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
@@ -88,7 +90,7 @@ function Item({ item, tutor, attempt, path, onChanged, onDirty, onPage }: {
   const [outcome, tone] = OUTCOME[item.outcome];
   const classic = item.type === "MULTIPLE_CHOICE" && item.format === "PLAIN" && item.options.length === 4 && !item.stimulusId; // all AI explains
   return (
-    <li className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-lg border bg-white p-3 text-sm">
+    <li id={`q${item.position}`} className="grid scroll-mt-20 grid-cols-[minmax(0,1fr)] gap-2 rounded-lg border bg-white p-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-medium">Câu {no}{item.type !== "MULTIPLE_CHOICE" && ` · ${QUESTION_TYPE[item.type]}`}</span>
         <span className="flex flex-wrap items-center gap-2">

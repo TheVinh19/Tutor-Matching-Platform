@@ -1,4 +1,4 @@
-import type { WatchKind, Charge, CheckReason, MinutePromise, NoticeState, ChargeKind, ChargeStatus, DeliveryStatus, EvidenceKind, FundKind, FundStatus, LedgerState, OrderStatus, PayoutLineResult, PayoutStatus, PracticeMode, PracticeSession, ReceiptStatus, ReconcileKind, ReconcileSource, ReconcileStatus, RecoveryView, Refund, RefundReason, WaitingReceipt,
+import type { MistakeSource, MistakeStatus, WatchKind, Charge, CheckReason, MinutePromise, NoticeState, ChargeKind, ChargeStatus, DeliveryStatus, EvidenceKind, FundKind, FundStatus, LedgerState, OrderStatus, PayoutLineResult, PayoutStatus, PracticeMode, PracticeSession, ReceiptStatus, ReconcileKind, ReconcileSource, ReconcileStatus, RecoveryView, Refund, RefundReason, WaitingReceipt,
   AiCallStatus, AiFeature, AiMinorsRule, AiPrompt, AiProvider, AiTaskKind, AnswerPolicy, CaseInfo, CaseOutcome, Channel, DraftVersion, ExamKind, ExamState, ImportProblem, MarkRule, Outcome, QuestionType, ExpEntry, FraudFlag, FraudStatus, LearningReport, Language, Mode, OfficialRule, PlanStatus, ProfileStatus, QuestionStatus, RankFlag, ReportSection, ReviewStatus, SessionStatus, Strike,
   StrikeProposal, FaqStatus, ItemKind, LookupSection, TicketCategory, TicketPriority, TicketStatus, Topic, Trend, TrialOffer, TrialStatus, AnswerMode, HomeworkGrading, HomeworkProgress, HomeworkStatus, SolutionPolicy, SubmissionState,
 } from "@/types/api";
@@ -230,6 +230,10 @@ export const MARK_RULE: Record<MarkRule, string> = {
 export const OUTCOME: Record<Outcome, [string, Tone]> = {
   RIGHT: ["Đúng", "success"], PARTIAL: ["Đúng một phần", "warning"], WRONG: ["Sai", "destructive"], BLANK: ["Không trả lời", "outline"], WAITING: ["Chờ chấm", "warning"],
 };
+export const MISTAKE_STATUS: Record<MistakeStatus, [string, Tone]> = {
+  UNFIXED: ["Chưa khắc phục", "destructive"], PRACTISING: ["Đang luyện", "info"], MASTERED: ["Đã nắm vững", "success"], WAITING: ["Chờ chấm", "warning"],
+};
+export const MISTAKE_SOURCE: Record<MistakeSource, string> = { EXAM: "Bài kiểm tra", PRACTICE: "Tự luyện", MOCK_EXAM: "Thi thử", HOMEWORK: "Bài tập" };
 export const DIFFICULTY_LABEL = ["", "Dễ", "Trung bình", "Khó"];
 export const QUESTION_STATUS: Record<QuestionStatus, [string, Tone]> = {
   PENDING: ["Chờ duyệt", "warning"], APPROVED: ["Đã duyệt", "success"], REJECTED: ["Bị từ chối", "destructive"],

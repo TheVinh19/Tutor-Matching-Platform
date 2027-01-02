@@ -77,7 +77,7 @@ public class Exams {
     record Graded(UUID topicId, String topic, Integer grade, int difficulty, Boolean correct, double points, double maxPoints) {}
     private record Mark(UUID topicId, String topic, Integer grade) {}
     /** page counts from 1, no is the number printed there, box the place as in QuestionBody.Paper. */
-    record Spot(int page, int no, List<Double> box) {}
+    public record Spot(int page, int no, List<Double> box) {}
     /** A question with what it is worth and what it brought. */
     record Marked(Row row, ItemResult result) {}
     /**
@@ -189,7 +189,7 @@ public class Exams {
     }
 
     /** The pictures of the pages it is taken on; none for an exam of typed questions. */
-    List<UUID> pages(UUID examId) {
+    public List<UUID> pages(UUID examId) {
         return jdbc.sql("SELECT (p ->> 'fileId')::uuid FROM exams, jsonb_array_elements(paper -> 'pages') WITH ORDINALITY x(p, n) WHERE id = ? ORDER BY n").param(examId).query(UUID.class).list();
     }
 

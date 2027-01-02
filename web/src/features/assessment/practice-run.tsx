@@ -18,6 +18,7 @@ import { AiSaid } from "@/features/assessment/explain";
 import { QuestionView } from "@/features/assessment/questions/question-view";
 import { Clock } from "@/features/assessment/take-exam";
 import { useCatalog } from "@/features/tutors/catalog";
+import { useHashTarget } from "@/hooks/use-hash-target";
 import { useLoad } from "@/hooks/use-load";
 import { api, ApiError, fmtScore } from "@/lib/api";
 import { appNow } from "@/lib/app-time";
@@ -294,6 +295,7 @@ function Done({ view: { session: s, questions }, path, onRefresh }: { view: Prac
     router.push(`/learner/practice/${session.id}`);
   });
   const shown = questions.filter((q): q is OpenQuestion => !q.closed && q.outcome !== null);
+  useHashTarget(true);
   const wrong = shown.some((q) => !q.correct);
   return (
     <>
@@ -311,7 +313,7 @@ function Done({ view: { session: s, questions }, path, onRefresh }: { view: Prac
           {s.total > 0 && <Button variant="outline" disabled={act.pending} onClick={() => void again("SAME")}>Làm lại đề này</Button>}
         </div>
       </CardContent></Card>
-      {shown.map((q) => <Answered key={q.id} q={q} path={path} onRefresh={onRefresh} />)}
+      {shown.map((q) => <div key={q.id} id={`q${q.position}`} className="scroll-mt-20"><Answered q={q} path={path} onRefresh={onRefresh} /></div>)}
     </>
   );
 }
