@@ -1,0 +1,10 @@
+{
+  "about": "ba-phan.docx, ba-phan.pdf",
+  "questions": [
+    {"no": 1, "content": "Cả ngày bán bao nhiêu quyển?", "options": ["30", "20", "6", "12"], "correct": "A"},
+    {"no": 2, "content": "Buổi chiều bán nhiều hơn bao nhiêu quyển?", "options": ["30", "20", "6", "12"], "correct": "C"},
+    {"no": 1, "content": "Cho số 6.", "options": ["6 là số chẵn.", "6 là số nguyên tố.", "6 chia hết cho 3.", "6 lớn hơn 10."], "correct": "A1B0C1D0"},
+    {"no": 1, "content": "Tính 7 : 2.", "options": [], "correct": "3,5"},
+    {"no": 2, "content": "Tính 3 x 4.", "options": [], "correct": "12"}
+  ]
+}

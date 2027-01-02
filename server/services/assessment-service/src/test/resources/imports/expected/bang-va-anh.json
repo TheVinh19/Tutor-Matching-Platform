@@ -1,0 +1,7 @@
+{
+  "about": "bang-va-anh.docx, bang-va-anh.pdf",
+  "questions": [
+    {"no": 1, "content": "Bảng sau ghi số sách đã đọc. Ai đọc nhiều nhất?", "options": ["An", "Bình", "Chi", "Dũng"], "correct": "B", "tables": ["| Bạn | Số sách |\n| An | 3 |\n| Bình | 5 |\n| Chi | 4 |\n| Dũng | 1 |"]},
+    {"no": 2, "content": "Tam giác trong hình là tam giác gì?", "options": ["Đều", "Vuông", "Cân", "Tù"], "correct": "B", "pictures": 1}
+  ]
+}

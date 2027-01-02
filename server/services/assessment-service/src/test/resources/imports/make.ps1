@@ -116,7 +116,7 @@ try {
   P @("A. Đều`tB. Vuông`tC. Cân`tD. Tù")
   P @("Đáp án: B")
   P @("Lời giải: Hình có một góc vuông. Xem lại Câu 1 của phần trước nếu cần.")
-  Save-Exam "$Out\bang-va-anh.docx"
+  Save-Exam "$Out\bang-va-anh.docx" "$Out\bang-va-anh.pdf"
 
   # 3. Right options in bold and a table of keys at the end that says the same.
   New-Exam
@@ -146,7 +146,7 @@ try {
   P @(B "PHẦN III. Trả lời ngắn (3,0 điểm)")
   P @("Câu 1. Tính 7 : 2."); P @("Câu 2. Tính 3 x 4.")
   P @(B "ĐÁP ÁN"); P @("PHẦN I"); P @("1.A  2.C"); P @("PHẦN II"); P @("1. a)Đ b)S c)Đ d)S"); P @("PHẦN III"); P @("1. 3,5"); P @("2. 12")
-  Save-Exam "$Out\ba-phan.docx"
+  Save-Exam "$Out\ba-phan.docx" "$Out\ba-phan.pdf"
 
   # 6. A key that is off by one: it starts at 2 and ends at 6, the exam has questions 1 to 5.
   New-Exam

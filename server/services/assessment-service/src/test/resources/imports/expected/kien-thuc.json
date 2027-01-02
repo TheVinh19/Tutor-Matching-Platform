@@ -1,0 +1,11 @@
+{
+  "about": "Drawn by web/tests/e2e/exam-import.spec.ts as two scans and three photos.",
+  "questions": [
+    {"no": 1, "content": "Thủ đô của nước Việt Nam là thành phố nào?", "options": ["Hà Nội", "Huế", "Đà Nẵng", "Cần Thơ"], "correct": "A"},
+    {"no": 2, "content": "Trong các số sau, số nào là số nguyên tố?", "options": ["Số 4", "Số 6", "Số 7", "Số 9"], "correct": "C"},
+    {"no": 3, "content": "Nước sôi ở nhiệt độ nào trong điều kiện thường?", "options": ["50 độ", "80 độ", "90 độ", "100 độ"], "correct": "D"},
+    {"no": 4, "content": "Tác giả của Truyện Kiều là ai?", "options": ["Nguyễn Du", "Nguyễn Trãi", "Hồ Xuân Hương", "Tố Hữu"], "correct": "A"},
+    {"no": 5, "content": "Một năm nhuận có bao nhiêu ngày?", "options": ["364 ngày", "365 ngày", "366 ngày", "367 ngày"], "correct": "C"},
+    {"no": 6, "content": "Hành tinh nào gần Mặt Trời nhất?", "options": ["Sao Thủy", "Sao Kim", "Trái Đất", "Sao Hỏa"], "correct": "A"}
+  ]
+}
