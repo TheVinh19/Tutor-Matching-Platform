@@ -2,8 +2,11 @@
 -- 10000000-0000-0000-0000-000000000001, the sample questions 20000000-0000-0000-0000-*. The topic catalogue is kept.
 -- Run by POST .../internal/demo/reset and by infra/postgres/clean-non-demo.ps1.
 DELETE FROM answer_explanations;
+DELETE FROM score_changes;
+DELETE FROM score_reviews;
 DELETE FROM attempt_items;
 DELETE FROM attempts;
+DELETE FROM exam_variants;
 DELETE FROM exam_questions;
 DELETE FROM exams;
 DELETE FROM ai_proposals;

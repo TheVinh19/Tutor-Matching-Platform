@@ -21,7 +21,7 @@ export function Gradebook({ planId, base }: { planId: string; base: "/learner" |
   if (error) return <ErrorBox error={error} onRetry={reload} />;
   if (!data) return <Loading className="h-32" />;
   const done = submittedExams(data);
-  if (done.length === 0) return <p className="text-sm text-muted-foreground">Chưa có bài nào được nộp.</p>;
+  if (done.length === 0) return <p className="text-sm text-muted-foreground">Chưa có bài nào có điểm.</p>;
   const chained = data.planChain.length > 1;
   return (
     <div className="grid gap-3 text-sm">
@@ -33,6 +33,7 @@ export function Gradebook({ planId, base }: { planId: string; base: "/learner" |
               {chained && `Kỳ ${data.planChain.indexOf(e.exam.planId) + 1} · `}{EXAM_KIND[e.exam.kind]} · {e.exam.title}
             </Link>
             <span className="flex items-center gap-2 tabular-nums">
+              {e.grading && <Badge variant="warning">Còn lượt chờ chấm</Badge>}
               {e.attempt?.late && <Badge variant="destructive">Muộn</Badge>}
               <span className="text-muted-foreground">{fmtDate(e.attempt?.submittedAt)}</span>
               <span className="font-medium">{fmtScore(e.attempt?.score)} điểm</span>

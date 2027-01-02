@@ -18,7 +18,7 @@ import { examFacts, ExamStateBadge } from "@/features/assessment/learner-exams";
 import { ExamLibrary } from "@/features/assessment/library/exam-library";
 import { QuestionLibrary } from "@/features/assessment/library/question-library";
 import { learnerTag } from "@/features/booking/courses";
-import type { ExamView, Plan, PlanCard } from "@/types/api";
+import type { AskedReview, ExamView, Plan, PlanCard } from "@/types/api";
 
 const TABS = [["exams", "Bài đã giao"], ["drafts", "Đề của tôi"], ["questions", "Câu hỏi của tôi"]] as const;
 type Tab = (typeof TABS)[number][0];
@@ -42,9 +42,10 @@ function AssignedExams() {
   const [chosen, setChosen] = useUrlState<string>("ky", "", isUuid);
   const plan = started.find((p) => p.id === chosen) ?? started[0];
   const toGrade = useLoad<ExamView[]>("/v1/assessments/exams/to-grade");
+  const asked = useLoad<AskedReview[]>("/v1/assessments/score-reviews?status=OPEN");
   if (error && !plans) return <ErrorBox error={error} onRetry={reload} />;
   if (!plans) return <Loading className="h-64" />;
-  const learnerOf = (e: ExamView["exam"]) => { const own = plans.find((p) => p.id === e.planId); return own ? learnerTag(own) : `Học sinh #${shortId(e.learnerId)}`; };
+  const learnerOf = (e: { planId: string; learnerId: string }) => { const own = plans.find((p) => p.id === e.planId); return own ? learnerTag(own) : `Học sinh #${shortId(e.learnerId)}`; };
   if (!plan) return <Empty>Chưa có kỳ học nào đã chốt để giao bài.</Empty>;
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
@@ -55,12 +56,31 @@ function AssignedExams() {
           <CardContent>
             <ul className="grid gap-2">
               {toGrade.data.map(({ exam: e, attempt }) => (
-                <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm">
+                <li key={attempt!.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm">
                   <span className="grid min-w-0 gap-0.5">
                     <span className="font-medium wrap-anywhere">{EXAM_KIND[e.kind]} · {e.title}</span>
-                    <span className="text-muted-foreground">{learnerOf(e)} · nộp {fmtDateTime(attempt?.submittedAt)}</span>
+                    <span className="text-muted-foreground">{learnerOf(e)}{e.maxAttempts > 1 && ` · lượt ${attempt!.no}`} · nộp {fmtDateTime(attempt?.submittedAt)}</span>
                   </span>
-                  <Link href={`/tutor/exams/${e.id}`} aria-label={`Chấm bài ${e.title}`} className={buttonVariants()}>Chấm bài</Link>
+                  <Link href={`/tutor/exams/${e.id}?luot=${attempt!.no}`} aria-label={`Chấm bài ${e.title}`} className={buttonVariants()}>Chấm bài</Link>
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      )}
+      <ErrorBox error={asked.error} onRetry={asked.reload} />
+      {!!asked.data?.length && (
+        <Card>
+          <CardHeader><CardTitle>Học sinh xin xem lại điểm ({asked.data.length})</CardTitle></CardHeader>
+          <CardContent>
+            <ul className="grid gap-2">
+              {asked.data.map((r) => (
+                <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm">
+                  <span className="grid min-w-0 gap-0.5">
+                    <span className="font-medium wrap-anywhere">{EXAM_KIND[r.kind]} · {r.title}</span>
+                    <span className="text-muted-foreground wrap-anywhere">{learnerOf(r)} · câu {r.position}: {r.reason}</span>
+                  </span>
+                  <Link href={`/tutor/exams/${r.examId}?luot=${r.attemptNo}#q${r.position}`} aria-label={`Xem yêu cầu ở bài ${r.title}, câu ${r.position}`} className={buttonVariants({ variant: "outline" })}>Xem yêu cầu</Link>
                 </li>
               ))}
             </ul>

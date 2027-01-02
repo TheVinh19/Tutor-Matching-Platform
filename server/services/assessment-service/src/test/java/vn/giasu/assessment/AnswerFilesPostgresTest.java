@@ -78,7 +78,8 @@ class AnswerFilesPostgresTest extends CourseworkPostgresTest {
         open(first, UUID.randomUUID(), "TUTOR").andExpect(status().isNotFound());
         open(first, UUID.randomUUID(), "LEARNER").andExpect(status().isNotFound());
         attach(1, first).andExpect(status().isConflict());
-        call(put(API + "/exams/" + exam + "/questions/1/grade"), tutor, "TUTOR", "{\"points\":10}").andExpect(status().isOk()).andExpect(jsonPath("$.attempt.score").value(10.0));
+        mark(exam, 1, "\"points\":10").andExpect(status().isOk());
+        handBack(exam).andExpect(jsonPath("$.attempt.score").value(10.0));
     }
 
     @Test
@@ -190,7 +191,8 @@ class AnswerFilesPostgresTest extends CourseworkPostgresTest {
         try {
             retention.runDue();
             open(work, tutor, "TUTOR").andExpect(status().isOk());
-            call(put(API + "/exams/" + exam + "/questions/1/grade"), tutor, "TUTOR", "{\"points\":2}").andExpect(status().isOk());
+            mark(exam, 1, "\"points\":2").andExpect(status().isOk());
+            handBack(exam).andExpect(status().isOk());
             retention.runDue();
         } finally {
             ReflectionTestUtils.setField(retention, "enabled", false);

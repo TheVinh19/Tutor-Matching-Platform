@@ -304,16 +304,26 @@ export type Exam = {
   /** answersOpen, explanationsOpen: the learner may read them now. */
   answersVisibleAt: string | null; answersOpen: boolean; explanationsOpen: boolean; cancelledAt: string | null;
   tutorComment: string | null; createdAt: string;
+  /** How often it may be taken, and which attempt counts. retakeBelow: only while the official score is less. */
+  maxAttempts: number; retakeBelow: number | null; retakeWaitMinutes: number; officialRule: OfficialRule; endedAt: string | null;
+  /** answersOpened: they were open once, so nobody takes it again. answerPolicy is for the answers alone. */
+  answersOpened: boolean; scorePolicy: AnswerPolicy; explanationPolicy: AnswerPolicy;
 };
-/** When the learner may see the right answers and explanations: right after submitting, or once the tutor opens them. */
-export type AnswerPolicy = "AFTER_SUBMIT" | "WHEN_RELEASED";
+/** When something shows. AFTER_SUBMIT: the score with the attempt; answers and explanations once there is no attempt left. */
+export type AnswerPolicy = "AFTER_SUBMIT" | "AFTER_DUE" | "WHEN_RELEASED";
+export type OfficialRule = "BEST" | "LATEST" | "FIRST";
 export type ExamState = "SCHEDULED" | "OPEN" | "IN_PROGRESS" | "GRADING" | "SUBMITTED" | "MISSED" | "CANCELLED";
 /** correctCount, total: without essays. correctCount is null for a learner while the answers are closed, score while scoreOpen is false. */
 export type AttemptSummary = {
-  id: string; startedAt: string; deadlineAt: string; submittedAt: string | null; late: boolean; correctCount: number | null; total: number;
-  submitKind: "LEARNER" | "AUTO" | null; /** Out of 10; null until submitted and every essay is graded. */ score: number | null; scoreOpen: boolean;
+  id: string; /** Counts from 1. */ no: number; variantCode: string | null; startedAt: string; deadlineAt: string; submittedAt: string | null; late: boolean; correctCount: number | null; total: number;
+  submitKind: "LEARNER" | "AUTO" | null; /** Out of 10; null until submitted and every essay is graded. */ score: number | null; /** For the tutor to grade and hand back; else a score of null is one that is not open. */ waiting: boolean; scoreOpen: boolean;
+  returnedAt: string | null; /** Until when the learner may ask for another look at a question. */ reviewUntil: string | null;
 };
-export type ExamView = { exam: Exam; attempt: AttemptSummary | null; state: ExamState };
+/** Whether the learner may (still) take it. at: when the exam opens or the wait ends. left: attempts not started. */
+export type RetakeRight = { kind: "NOT_OPEN" | "FIRST" | "CONTINUE" | "AGAIN" | "WAIT" | "WAIT_GRADING" | "NONE"; at: string | null; left: number };
+/** attempt: the running one, else the latest; state is about it. official: the one that counts, null while there is none or its score is closed. grading: some attempt waits for the tutor. */
+export type ExamView = { exam: Exam; attempt: AttemptSummary | null; state: ExamState; official: AttemptSummary | null; used: number; grading: boolean; right: RetakeRight };
+export type AttemptList = { attempts: AttemptSummary[]; officialId: string | null; right: RetakeRight };
 /** What an exam is made of, by section. points: of all questions of the group together. */
 export type ExamPart = { title: string; instructions: string; points: number; groups: { type: QuestionType; rule: MarkRule | null; count: number; points: number }[] };
 export type ExamDetail = ExamView & { parts: ExamPart[] };
@@ -342,7 +352,7 @@ export type AttemptItem = {
   files: UsedFile[]; filesVersion: number; paper: PaperPlace | null;
 };
 /** now: the server's business time, because the clock of this device may be wrong. pages: the files of an exam taken on its pages, else none. */
-export type AttemptView = { attemptId: string; examId: string; deadlineAt: string; now: string; pages: string[]; items: AttemptItem[] } & ExamLayout;
+export type AttemptView = { attemptId: string; no: number; variantCode: string | null; examId: string; deadlineAt: string; now: string; pages: string[]; items: AttemptItem[] } & ExamLayout;
 export type Choice = "A" | "B" | "C" | "D";
 /** correct, total: multiple-choice questions. points and percent count all questions of the topic; null while an essay is not graded. */
 export type TopicScore = { topic: string; correct: number; total: number; points: number | null; maxPoints: number; percent: number | null };
@@ -350,13 +360,20 @@ export type ResultItem = {
   position: number; topic: string; type: QuestionType; content: string; options: string[]; chosen: string | null; correctOption: string | null;
   correct: boolean | null; explanation: string | null; maxPoints: number; text: string | null; points: number | null; comment: string | null;
   outcome: Outcome; sectionId: string | null; stimulusId: string | null; format: TextFormat; files: UsedFile[]; accepted: AcceptedAnswer[]; paper: PaperPlace | null;
+  /** What an essay is marked by, with the points for each criterion. marked: files of the tutor with the corrections. gradeVersion: to be sent back when marking. */
+  rubric: { id: string; name: string; points: number }[]; criteria: Record<string, number> | null; marked: UsedFile[]; gradeVersion: number;
+  review: ScoreReview | null; /** After the attempt was handed back, the first one first. */ changes: { before: number; after: number; reason: string; createdAt: string }[];
 };
+/** The learner asked for another look at the points of a question. answer: what the tutor said to it. */
+export type ScoreReview = { id: string; position: number; reason: string; status: "OPEN" | "KEPT" | "CHANGED"; answer: string | null; createdAt: string; decidedAt: string | null };
+export type AskedReview = ScoreReview & { examId: string; title: string; kind: Exam["kind"]; planId: string; learnerId: string; attemptId: string; attemptNo: number };
 export type Outcome = "RIGHT" | "PARTIAL" | "WRONG" | "BLANK" | "WAITING";
 /** byTopic, items, pages, sections and stimuli are empty while answersVisible is false. percent is null while an essay is not graded. */
 export type ExamResult = { exam: Exam; attempt: AttemptSummary; percent: number | null; byTopic: TopicScore[]; answersVisible: boolean; explanationsVisible: boolean; pages: string[]; items: ResultItem[] } & ExamLayout;
 export type Gradebook = {
   planChain: string[];
-  exams: { exam: Exam; attempt: AttemptSummary | null; percent: number | null }[];
+  /** attempt: the official one. grading: another one waits for the tutor. */
+  exams: { exam: Exam; attempt: AttemptSummary | null; percent: number | null; used: number; grading: boolean }[];
 };
 export type Trend = "IMPROVED" | "DECLINED" | "UNCLEAR" | "NOT_ENOUGH_DATA" | "NOT_COMPARABLE";
 /** cells: one per exam, null where it has no question of the topic. change: percentage points from the first exam to the last. */
@@ -380,6 +397,7 @@ export type LearningReport = {
   publishedAt: string | null; sections: ReportSection[] | null; aiContent: ReportDraft | null; tutorContent: Partial<Record<ReportSection, string>> | null;
   enoughData: boolean | null; task: Omit<AiTask, "kind"> | null; updatedAt: string | null;
   /** Exams whose topics the learner does not see now. */ closedExamIds: string[] | null;
+  /** For the tutor: a score is another one now than in the report. */ scoresChanged: boolean | null;
 };
 export type AnswerExplanation = { text: string; simulated: boolean };
 export type PracticeMode = "PRACTICE" | "MOCK_EXAM";

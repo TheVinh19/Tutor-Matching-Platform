@@ -70,7 +70,7 @@ class AssessmentEventsPostgresTest {
         assertEquals(List.of("EXAM_SUBMITTED|Học sinh đã nộp bài|Bài Văn. Có bài viết chờ bạn chấm|EXAM|" + exam,
                 "EXAM_SUBMITTED|Học sinh đã nộp bài|Viết. Có bài viết chờ bạn chấm|EXAM|" + exam), notices(tutor));
         events.on(event(UUID.randomUUID(), "EXAM_GRADED", ",\"title\":\"Bài Văn\",\"score\":7.50"));
-        assertEquals(List.of("EXAM_GRADED|Gia sư đã chấm bài viết|Bài Văn|EXAM|" + exam), notices(learner));
+        assertEquals(List.of("EXAM_GRADED|Gia sư đã trả bài kiểm tra|Bài Văn|EXAM|" + exam), notices(learner));
     }
 
     @Test

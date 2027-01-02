@@ -100,9 +100,9 @@ class LayoutPostgresTest extends ApiPostgresTest {
                 {"answers":[{"position":1,"choice":"E","version":0},{"position":2,"choice":"A","version":0},{"position":3,"choice":"A1B0C0D0","version":0},
                 {"position":4,"text":"Bài viết","version":0}]}""").andExpect(status().isOk()).andExpect(jsonPath("$.attempt.score").value(nullValue()))
                 .andExpect(jsonPath("$.attempt.correctCount").value(1)).andExpect(jsonPath("$.attempt.total").value(3)).andExpect(jsonPath("$.items[3].outcome").value("WAITING"));
-        String grade = API + "/exams/" + exam + "/questions/4/grade";
-        call(put(grade), tutor, "TUTOR", "{\"points\":12.01}").andExpect(status().isBadRequest());
-        call(put(grade), tutor, "TUTOR", "{\"points\":12}").andExpect(status().isOk()).andExpect(jsonPath("$.attempt.score").value(8.0))
+        mark(exam, 4, "\"points\":12.01").andExpect(status().isBadRequest());
+        mark(exam, 4, "\"points\":12").andExpect(status().isOk());
+        handBack(exam).andExpect(jsonPath("$.attempt.score").value(8.0))
                 .andExpect(jsonPath("$.items[*].outcome", contains("RIGHT", "WRONG", "PARTIAL", "RIGHT"))).andExpect(jsonPath("$.items[2].points").value(1.5))
                 .andExpect(jsonPath("$.items[2].maxPoints").value(3.0)).andExpect(jsonPath("$.items[2].correct").value(false));
 

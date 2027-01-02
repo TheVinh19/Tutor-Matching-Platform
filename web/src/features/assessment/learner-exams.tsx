@@ -10,15 +10,16 @@ import { Gradebook } from "@/features/assessment/gradebook";
 import type { Exam, ExamView, Plan } from "@/types/api";
 
 /** State of one exam for lists; with the score once it is submitted, with the deadline while it is being done. */
-export function ExamStateBadge({ view: { attempt: a, state } }: { view: ExamView }) {
+export function ExamStateBadge({ view: { exam, attempt: a, state, official, used } }: { view: ExamView }) {
   const [label, tone] = EXAM_STATE[state];
-  const more = state === "SUBMITTED" ? ` · ${fmtScore(a?.score)} điểm` : state === "IN_PROGRESS" ? ` · hạn ${fmtDateTime(a?.deadlineAt)}` : "";
+  const score = official?.score ?? a?.score ?? null;
+  const more = (used > 1 ? ` · lượt ${used}/${exam.maxAttempts}` : "") + (state === "SUBMITTED" ? (score === null ? " · chưa mở điểm" : ` · ${fmtScore(score)} điểm`) : state === "IN_PROGRESS" ? ` · hạn ${fmtDateTime(a?.deadlineAt)}` : "");
   return <StatusBadge value={[label + more, tone]} />;
 }
 
 /** "30 câu · 45 phút · giao … · mở … · hạn …" */
 export const examFacts = (e: Exam) => [
-  `${e.questionCount} câu`, `${e.durationMinutes} phút`, `giao ${fmtDateTime(e.createdAt)}`, e.openAt && `mở ${fmtDateTime(e.openAt)}`, e.dueAt && `hạn ${fmtDateTime(e.dueAt)}`,
+  `${e.questionCount} câu`, `${e.durationMinutes} phút`, e.maxAttempts > 1 && `tối đa ${e.maxAttempts} lượt`, `giao ${fmtDateTime(e.createdAt)}`, e.openAt && `mở ${fmtDateTime(e.openAt)}`, e.dueAt && `hạn ${fmtDateTime(e.dueAt)}`,
 ].filter(Boolean).join(" · ");
 
 type PlanExams = { plan: Plan; exams: ExamView[] };
@@ -42,7 +43,7 @@ export function LearnerExams() {
   const todo = groups?.flatMap((g) => g.exams).filter((v) => ["OPEN", "IN_PROGRESS"].includes(v.state)).length ?? 0;
   return (
     <>
-      <PageTitle title="Bài kiểm tra" description={groups ? `${todo} bài cần làm. Mỗi bài làm một lượt, có giới hạn thời gian; hết giờ bài tự nộp.` : undefined} />
+      <PageTitle title="Bài kiểm tra" description={groups ? `${todo} bài cần làm. Bài có giới hạn thời gian; hết giờ bài tự nộp.` : undefined} />
       <ErrorBox error={error} onRetry={load} />
       {!groups && !error && <Loading className="h-64" />}
       {groups?.length === 0 && <Empty>Chưa có kỳ học nào đã chốt. Gia sư giao bài kiểm tra sau khi kỳ học bắt đầu.</Empty>}

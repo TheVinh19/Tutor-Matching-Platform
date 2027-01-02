@@ -90,6 +90,11 @@ class ReportController {
     @PreAuthorize("hasRole('TUTOR')")
     View unpublish(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) { return reports.unpublish(id, caller(jwt)); }
 
+    /** After a score has changed. */
+    @PostMapping("/reports/{id}/refresh")
+    @PreAuthorize("hasRole('TUTOR')")
+    View refresh(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) { return reports.refresh(id, caller(jwt), chain(reports.get(id, caller(jwt), false).planId())); }
+
     private List<UUID> chain(UUID planId) { return booking.chain(planId).stream().map(PlanSummary::id).toList(); }
 
     private static UUID caller(Jwt jwt) { return UUID.fromString(jwt.getSubject()); }

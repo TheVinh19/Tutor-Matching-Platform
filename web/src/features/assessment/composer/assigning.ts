@@ -1,8 +1,13 @@
 import { keep, kept } from "../../../lib/keep.ts";
-import type { AnswerPolicy } from "@/types/api";
+import type { AnswerPolicy, OfficialRule } from "@/types/api";
 
-/** Without openAt the exam is open at once, without dueAt it has no due time. */
-export type AssignOptions = { planId: string; shuffleOptions: boolean; openAt?: string; dueAt?: string; answerPolicy: AnswerPolicy; acceptMock: boolean };
+/** The same for every class. variants: how many codes, 0 for the order of the draft. What is about another attempt only matters with more than one. */
+export type ExamTerms = {
+  maxAttempts: number; retakeBelow: number | null; retakeWaitMinutes: number; officialRule: OfficialRule; variants: number;
+  scorePolicy: AnswerPolicy; answerPolicy: AnswerPolicy; explanationPolicy: AnswerPolicy;
+};
+/** Without openAt the exam is open at once, without dueAt it has no due time. A request stored before an exam could be taken several times has the answerPolicy alone. */
+export type AssignOptions = { planId: string; shuffleOptions: boolean; openAt?: string; dueAt?: string; acceptMock: boolean } & Partial<ExamTerms>;
 export type AssignRequest = AssignOptions & { clientRequestId: string; revision: number };
 
 /** The server has looked for an exam of this request, found none and refused to make one. Anything else leaves the outcome open. */

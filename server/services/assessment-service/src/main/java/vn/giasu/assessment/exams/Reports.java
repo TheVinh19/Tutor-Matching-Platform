@@ -50,10 +50,11 @@ class Reports {
     record AiContent(List<Finding> strengths, List<Finding> weaknesses, List<String> advice, String summary, boolean simulated) {}
     /**
      * content: what is published. Only the tutor gets the fields after it: sections, the text of AI and the tutor's own, whether there is enough
-     * to conclude anything, the last AI task, and the exams whose topics the learner does not see because their answers are closed.
+     * to conclude anything, the last AI task, the exams whose topics the learner does not see because their answers are closed, and whether a score is
+     * another one now than in the report.
      */
     record View(UUID id, UUID planId, List<UUID> examIds, String status, JsonNode metrics, Map<Section, String> content, OffsetDateTime publishedAt,
-                Set<Section> sections, AiContent aiContent, Map<Section, String> tutorContent, Boolean enoughData, Task task, OffsetDateTime updatedAt, List<UUID> closedExamIds) {}
+                Set<Section> sections, AiContent aiContent, Map<Section, String> tutorContent, Boolean enoughData, Task task, OffsetDateTime updatedAt, List<UUID> closedExamIds, Boolean scoresChanged) {}
     private record Stored(UUID id, UUID planId, UUID tutorId, UUID learnerId, List<UUID> examIds, String status, JsonNode metrics, Map<Section, String> content,
                           OffsetDateTime publishedAt, Set<Section> sections, AiContent ai, Map<Section, String> tutorContent, OffsetDateTime updatedAt) {}
     /** What is kept with the task. */
@@ -151,6 +152,16 @@ class Reports {
         return forTutor(find(id, ""));
     }
 
+    /** The numbers as they are now, also in a published report. What AI wrote about other numbers goes; the tutor's own words stay. */
+    @Transactional
+    View refresh(UUID id, UUID tutor, List<UUID> chain) {
+        Stored r = lock(id, tutor);
+        jdbc.sql("""
+                UPDATE learning_reports SET metrics = :numbers::jsonb, updated_at = app_now(), ai_content = CASE WHEN metrics -> 'topics' <> :numbers::jsonb -> 'topics' THEN NULL ELSE ai_content END
+                WHERE id = :id""").param("numbers", json.writeValueAsString(exams.compare(chain, r.examIds(), 1))).param("id", id).update();
+        return forTutor(find(id, ""));
+    }
+
     /** Back to a draft: from now on nobody else sees it. */
     @Transactional
     View unpublish(UUID id, UUID tutor) {
@@ -230,12 +241,18 @@ class Reports {
     private View forTutor(Stored r) {
         return new View(r.id(), r.planId(), r.examIds(), r.status(), r.metrics(), r.content(), r.publishedAt(), r.sections(), r.ai(), r.tutorContent(),
                 enough(json.treeToValue(r.metrics(), Compared.class)), tasks.latest(On.REPORT, r.id()).orElse(null), r.updatedAt(),
-                exams.closed(r.examIds()));
+                exams.closed(r.examIds()), scoresChanged(r));
+    }
+
+    /** Another attempt counts now, or its score was corrected. */
+    private boolean scoresChanged(Stored r) {
+        return json.treeToValue(r.metrics(), Compared.class).exams().stream().anyMatch(t -> jdbc.sql("SELECT count(*) FROM exams e JOIN attempts a ON a.id = e.official_attempt_id WHERE e.id = ? AND a.id = ? AND a.score = ?")
+                .params(t.exam().id(), t.attempt().id(), t.attempt().score()).query(Integer.class).single() == 0);
     }
 
     private View forReader(Stored r, boolean learner) {
         JsonNode metrics = learner ? json.valueToTree(exams.forLearner(json.treeToValue(r.metrics(), Compared.class))) : r.metrics();
-        return new View(r.id(), r.planId(), r.examIds(), r.status(), metrics, r.content(), r.publishedAt(), null, null, null, null, null, null, null);
+        return new View(r.id(), r.planId(), r.examIds(), r.status(), metrics, r.content(), r.publishedAt(), null, null, null, null, null, null, null, null);
     }
 
     private Stored stored(ResultSet rs) throws SQLException {

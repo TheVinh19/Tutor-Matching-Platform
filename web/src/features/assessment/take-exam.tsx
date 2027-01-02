@@ -21,7 +21,8 @@ import { ResultView } from "@/features/assessment/result-view";
 import { isOver } from "@/features/assessment/attempt-sync";
 import { useAttempt } from "@/features/assessment/use-attempt";
 import type { Saving } from "@/features/assessment/composer/use-draft";
-import type { AttemptItem, AttemptView, Exam, ExamDetail, ExamResult, ExamState } from "@/types/api";
+import { AttemptHistory, attemptTerms, Retakes, useAttemptChoice } from "./attempt-history";
+import type { AttemptItem, AttemptList, AttemptView, Exam, ExamDetail, ExamResult, ExamState } from "@/types/api";
 
 export const HANDED_IN: ExamState[] = ["GRADING", "SUBMITTED"];
 const answered = (sheet: Sheet, position: number) => !!chosen(sheet, position)?.trim();
@@ -31,17 +32,21 @@ const clock = (ms: number) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
 
-/** /learner/exams/[id]: intro, then the one timed attempt, then the result. An attempt under way opens again at once, on any device. */
+/** /learner/exams/[id]: intro, then a timed attempt, then the results, maybe with another attempt. One under way opens again at once, on any device. */
 export function TakeExam({ id, accountId }: { id: string; accountId: string }) {
   const { data: view, error, reload } = useLoad<ExamDetail>(`/v1/assessments/exams/${id}`);
-  const loaded = useLoad<ExamResult>(view && HANDED_IN.includes(view.state) ? `/v1/assessments/exams/${id}/result` : null);
+  const list = useLoad<AttemptList>(view && view.exam.maxAttempts > 1 && HANDED_IN.includes(view.state) ? `/v1/assessments/exams/${id}/attempts` : null);
+  const at = useAttemptChoice(view, list.data);
+  const loaded = useLoad<ExamResult>(view && at.id && HANDED_IN.includes(view.state) ? `/v1/assessments/exams/${id}/attempts/${at.id}/result` : null);
   const [result, setResult] = useState<ExamResult | null>(null);
   const [attempt, setAttempt] = useState<AttemptView | null>(null);
   const { run, pending, error: startError } = useAction();
 
-  const begin = useCallback(() => run(async () => {
+  /** no: the attempt to start; none to go on with the one that runs. */
+  const begin = useCallback((no?: number) => run(async () => {
     try {
-      setAttempt(await api<AttemptView>(`/v1/assessments/exams/${id}/start`, { method: "POST" }));
+      setAttempt(await api<AttemptView>(`/v1/assessments/exams/${id}/start`, { method: "POST", body: no && { no } }));
+      setResult(null);
     } catch (e) {
       if (!isOver(e)) throw e;
       const { attempt } = await api<ExamDetail>(`/v1/assessments/exams/${id}`);
@@ -53,11 +58,25 @@ export function TakeExam({ id, accountId }: { id: string; accountId: string }) {
   useEffect(() => { if (resuming) void begin(); }, [resuming, begin]);
 
   const back = <Link href="/learner/exams" className="max-md:tap mb-4 inline-block text-sm text-primary hover:underline">← Bài kiểm tra</Link>;
-  const shown = result ?? loaded.data;
-  if (shown) return <>{back}<ResultView result={shown} /></>;
-  if (view && attempt) return <>{back}<AttemptForm accountId={accountId} exam={view.exam} attempt={attempt} onDone={setResult} /></>;
-  const failed = error ?? loaded.error ?? (resuming ? startError : null);
-  if (failed) return <>{back}<ErrorBox error={failed} onRetry={() => void (error ? reload() : loaded.error ? loaded.reload() : begin())} /></>;
+  if (view && attempt) {
+    return <>{back}<AttemptForm key={attempt.attemptId} accountId={accountId} exam={view.exam} attempt={attempt} onDone={(r) => { setResult(r); setAttempt(null); at.choose(null); if (view.exam.maxAttempts > 1) { void reload(); void list.reload(); } }} /></>;
+  }
+  const shown = result && (!at.chosen || at.chosen === result.attempt.no) ? result : loaded.data;
+  if (shown) {
+    return (
+      <>{back}
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
+          {view && view.exam.maxAttempts > 1 && view.used > 0 && (
+            <Retakes view={view} pending={pending} error={startError} onStart={() => void begin(view.used + 1)} onEnded={async () => { setResult(null); await Promise.all([reload(), list.reload(), loaded.reload()]); }}
+              onReload={() => void reload()}>{list.data && <AttemptHistory list={list.data} shown={shown.attempt.no} onShow={at.choose} />}</Retakes>
+          )}
+          <ResultView key={shown.attempt.id} result={shown} onChanged={async () => { await Promise.all([reload(), loaded.reload()]); setResult(null); }} />
+        </div>
+      </>
+    );
+  }
+  const failed = error ?? list.error ?? loaded.error ?? (resuming ? startError : null);
+  if (failed) return <>{back}<ErrorBox error={failed} onRetry={() => void (error ? reload() : list.error ? list.reload() : loaded.error ? loaded.reload() : begin())} /></>;
   if (!view || HANDED_IN.includes(view.state) || resuming) return <>{back}<Loading className="h-64" /></>;
 
   const e = view.exam;
@@ -73,14 +92,15 @@ export function TakeExam({ id, accountId }: { id: string; accountId: string }) {
           {view.state === "OPEN" ? (
             <>
               <ul className="list-disc pl-5 text-muted-foreground">
-                <li>Chỉ làm một lượt. Đồng hồ chạy từ lúc bấm bắt đầu, kể cả khi bạn đóng trang.</li>
+                {attemptTerms(e).map((t) => <li key={t}>{t}</li>)}
+                <li>Đồng hồ chạy từ lúc bấm bắt đầu, kể cả khi bạn đóng trang.</li>
                 <li>Câu trả lời, bài viết và ảnh bài giải được tự lưu. Tải lại trang hoặc đổi máy thì làm tiếp được.</li>
                 <li>Hết giờ, bài tự nộp với những gì đã lưu.</li>
                 {e.dueAt && <li className="font-medium text-foreground">Hạn nộp {fmtDateTime(e.dueAt)}. Bắt đầu muộn thì thời gian làm bài ngắn lại.</li>}
                 <li>Điểm chỉ để theo dõi tiến bộ, không ảnh hưởng nghiệm thu hay thanh toán.</li>
               </ul>
               <ErrorBox error={startError} />
-              <Button className="w-fit" disabled={pending} onClick={() => void begin()}>Bắt đầu làm bài</Button>
+              <Button className="w-fit" disabled={pending} onClick={() => void begin(1)}>Bắt đầu làm bài</Button>
             </>
           ) : (
             <>
@@ -120,7 +140,7 @@ function AttemptForm({ accountId, exam, attempt, onDone }: { accountId: string; 
       <ErrorBox error={error} />
       {confirming && !over ? (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border p-3 text-sm">
-          <span className="w-full">{unanswered > 0 ? `Còn ${unanswered} câu chưa làm. ` : ""}Nộp bài? Sau khi nộp không làm lại được.</span>
+          <span className="w-full">{unanswered > 0 ? `Còn ${unanswered} câu chưa làm. ` : ""}Nộp bài? Sau khi nộp không sửa được lượt này.</span>
           <Button autoFocus disabled={pending} onClick={() => void run(async () => {
             if (sendingPages.length > 0) throw new Error(`Ảnh bài giải câu ${sendingPages.join(", ")} chưa gửi xong. Chờ gửi xong, hoặc bỏ ảnh đó rồi nộp lại`);
             await submit();
@@ -142,6 +162,7 @@ function AttemptForm({ accountId, exam, attempt, onDone }: { accountId: string; 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
       <h1 className="text-2xl font-bold tracking-tight wrap-anywhere text-heading">{exam.title}</h1>
+      {(exam.maxAttempts > 1 || attempt.variantCode) && <p className="text-sm text-muted-foreground">{[exam.maxAttempts > 1 && `Lượt ${attempt.no}/${exam.maxAttempts}`, attempt.variantCode && `Mã đề ${attempt.variantCode}`].filter(Boolean).join(" · ")}</p>}
       {exam.instructions && (
         <details className="text-sm">
           <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">Hướng dẫn làm bài</summary>

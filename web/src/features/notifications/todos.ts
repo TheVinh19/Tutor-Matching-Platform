@@ -59,7 +59,7 @@ export function liveTodos(live: Live, role: Role, now: number, name: (p: Plan) =
   }
   for (const { exam, attempt, state } of live.exams ?? []) {
     const todo = { key: `EXAM:${exam.id}`, href: `${base}/exams/${exam.id}` };
-    if (role === "TUTOR") { if (state === "GRADING") todos.push({ ...todo, text: `Chấm bài "${exam.title}"`, deadline: null, label: "Chấm bài" }); }
+    if (role === "TUTOR") { if (state === "GRADING") todos.push({ key: `EXAM:${attempt?.id}`, href: `${todo.href}?luot=${attempt?.no}`, text: `Chấm bài "${exam.title}"`, deadline: null, label: "Chấm bài" }); }
     else if (state === "IN_PROGRESS") todos.push({ ...todo, text: `Làm tiếp bài "${exam.title}"`, deadline: attempt?.deadlineAt ?? null, after: "Hết giờ bài tự nộp.", label: "Làm tiếp" });
     else if (state === "OPEN") todos.push({ ...todo, text: `Làm bài "${exam.title}"`, deadline: exam.dueAt, label: "Làm bài" });
   }

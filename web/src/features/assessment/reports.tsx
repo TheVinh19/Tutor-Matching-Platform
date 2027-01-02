@@ -142,6 +142,12 @@ function Editor({ report: first }: { report: LearningReport }) {
       </CardHeader>
       <CardContent className="grid grid-cols-[minmax(0,1fr)] gap-4 text-sm">
         <Numbers report={report} />
+        {report.scoresChanged && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-warning-soft px-3 py-2">
+            <span>{report.status === "PUBLISHED" ? "Điểm đã thay đổi sau khi công bố. Học sinh vẫn thấy số liệu cũ." : "Điểm đã thay đổi sau khi soạn báo cáo."}</span>
+            <Button size="sm" variant="outline" disabled={pending} onClick={() => void run(async () => setReport(await api<LearningReport>(`${path}/refresh`, { method: "POST" })))}>Cập nhật số liệu</Button>
+          </div>
+        )}
         {report.status === "PUBLISHED" ? (
           <>
             <Texts texts={report.content ?? {}} />

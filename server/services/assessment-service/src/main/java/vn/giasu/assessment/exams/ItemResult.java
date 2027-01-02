@@ -21,9 +21,4 @@ public record ItemResult(Double earned, double max, Outcome outcome) {
 
     /** The most a tutor can type for a question worth max. */
     static double limit(double max) { return Scoring.score(max); }
-
-    /** A learner learns nothing about an essay before the whole attempt has its score, not even that it was marked. */
-    static ItemResult shown(ItemResult r, boolean essay, boolean scored, boolean learner) {
-        return learner && essay && !scored ? new ItemResult(null, r.max(), Outcome.WAITING) : r;
-    }
 }

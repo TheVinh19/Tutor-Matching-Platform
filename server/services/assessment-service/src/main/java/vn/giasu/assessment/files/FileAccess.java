@@ -29,12 +29,14 @@ class FileAccess {
             OR EXISTS (SELECT 1 FROM file_uses u JOIN grade_versions g ON g.id = u.ref_id JOIN submissions s ON s.id = g.submission_id JOIN homework h ON h.id = s.homework_id
                        WHERE u.file_id = :file AND u.kind = 'GRADE' AND h.learner_id = :caller)""";
 
-    /** Pictures in the exam, for its tutor and for the learner who has begun it; those of the explanations once these are open. Photos of the working, for the tutor once it is handed in. */
+    /** Pictures in the exam, for its tutor and for the learner who has begun it; those of the explanations once these are open. Photos of the working, for the tutor once it is handed in; the marked ones, for the learner with the rest of what the tutor wrote. */
     private static final String EXAM = """
             EXISTS (SELECT 1 FROM file_uses u JOIN attempt_items i ON i.id = u.ref_id JOIN attempts a ON a.id = i.attempt_id JOIN exams e ON e.id = a.exam_id
                     WHERE u.file_id = :file AND u.kind = 'EXAM_ANSWER' AND e.tutor_id = :caller AND a.submitted_at IS NOT NULL)
+            OR EXISTS (SELECT 1 FROM file_uses u JOIN attempt_items i ON i.id = u.ref_id JOIN attempts a ON a.id = i.attempt_id JOIN exams e ON e.id = a.exam_id
+                    WHERE u.file_id = :file AND u.kind = 'EXAM_MARKED' AND e.learner_id = :caller AND a.returned_at IS NOT NULL AND a.score_visible_at <= app_now() AND %s)
             OR EXISTS (SELECT 1 FROM file_uses u JOIN exams e ON e.id = u.ref_id WHERE u.file_id = :file AND u.kind IN ('EXAM', 'EXAM_SOLUTION') AND (e.tutor_id = :caller
-                OR e.learner_id = :caller AND EXISTS (SELECT 1 FROM attempts a WHERE a.exam_id = e.id) AND (u.kind = 'EXAM' OR %s)))""".formatted(Exams.EXPLANATIONS_OPEN);
+                OR e.learner_id = :caller AND EXISTS (SELECT 1 FROM attempts a WHERE a.exam_id = e.id) AND (u.kind = 'EXAM' OR %s)))""".formatted(Exams.ANSWERS_OPEN, Exams.EXPLANATIONS_OPEN);
 
     /** Pictures in a question of the bank: the shared one is for every tutor, and for admins also before it is approved. In a draft: for its tutor. */
     private static final String QUESTION = """

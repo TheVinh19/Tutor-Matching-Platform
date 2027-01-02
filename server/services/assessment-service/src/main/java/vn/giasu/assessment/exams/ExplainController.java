@@ -5,6 +5,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -48,14 +49,25 @@ class ExplainController {
     }
 
     /** No transaction: AI may take a minute. The sample text of the mock provider is not kept, so a real explanation can replace it. */
+    @PostMapping("/api/v1/assessments/exams/{id}/attempts/{attemptId}/questions/{position}/explain")
+    @PreAuthorize("hasAnyRole('LEARNER', 'TUTOR')")
+    Explanation explain(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @PathVariable UUID attemptId, @PathVariable int position) {
+        return explain(jwt, id, e -> exams.attempt(e.id(), attemptId), position);
+    }
+
+    /** For a tab opened before requests named the attempt. */
     @PostMapping("/api/v1/assessments/exams/{id}/questions/{position}/explain")
     @PreAuthorize("hasAnyRole('LEARNER', 'TUTOR')")
     Explanation explain(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @PathVariable int position) {
+        return explain(jwt, id, e -> exams.only(e).orElse(null), position);
+    }
+
+    private Explanation explain(Jwt jwt, UUID id, Function<Exam, AttemptSummary> which, int position) {
         UUID caller = UUID.fromString(jwt.getSubject());
         Exam e = exams.get(id);
         boolean learner = caller.equals(e.learnerId());
         if (!learner && !caller.equals(e.tutorId())) throw Exams.notFound();
-        AttemptSummary a = exams.attempt(id).orElse(null);
+        AttemptSummary a = which.apply(e);
         Seen seen = Releases.seen(e, a, learner);
         if (!seen.answers()) throw new ApiException(HttpStatus.CONFLICT, "ANSWERS_CLOSED", "Đáp án của bài này chưa được mở");
         Question q = jdbc.sql("""
@@ -68,7 +80,7 @@ class ExplainController {
         String chosen = q.answer() == null ? "-" : q.answer();
         boolean solution = seen.explanations(); // closed: AI must not know it, and a text AI wrote from it stays hidden
         Explanation told = told(caller, learner, e, position, q, chosen, solution);
-        Seen now = Releases.seen(exams.get(id), exams.attempt(id).orElse(null), learner); // the tutor may have closed them while AI was writing
+        Seen now = Releases.seen(exams.get(id), a, learner); // the tutor may have closed them while AI was writing
         if (!now.answers()) throw new ApiException(HttpStatus.CONFLICT, "ANSWERS_CLOSED", "Đáp án của bài này vừa được đóng");
         if (solution && !now.explanations()) throw new ApiException(HttpStatus.CONFLICT, "EXPLANATIONS_CLOSED", "Lời giải của bài này vừa được đóng. Bấm lại để AI giải thích không dựa vào lời giải");
         return told;

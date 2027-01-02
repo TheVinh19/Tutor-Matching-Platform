@@ -6,48 +6,86 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ErrorBox, Field, Loading, useAction } from "@/components/common";
-import { ANSWER_POLICY, EXAM_KIND } from "@/config/labels";
+import { ConfirmModal } from "@/components/confirm-modal";
+import { EXAM_KIND } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtDateTime } from "@/lib/api";
 import { appNow, fromInputTime, toInputTime } from "@/lib/app-time";
 import { examFacts, ExamStateBadge } from "@/features/assessment/learner-exams";
 import { ResultView } from "@/features/assessment/result-view";
 import { HANDED_IN } from "@/features/assessment/take-exam";
-import type { Exam, ExamResult, ExamView } from "@/types/api";
+import { AttemptHistory, attemptTerms, useAttemptChoice } from "./attempt-history";
+import type { AttemptList, Exam, ExamResult, ExamView } from "@/types/api";
 
-/** /tutor/exams/[id]: an exam I gave. Before the learner starts I can still move its due time or take it back; afterwards I grade its essays and comment on it. */
+/** /tutor/exams/[id]: an exam I gave. Before the learner starts I can still move its due time or take it back; afterwards I see every attempt, mark it, hand it back, comment and open the answers. */
 export function TutorExam({ id }: { id: string }) {
-  const { data: view, error, reload } = useLoad<ExamView>(`/v1/assessments/exams/${id}`);
-  const result = useLoad<ExamResult>(view && HANDED_IN.includes(view.state) ? `/v1/assessments/exams/${id}/result` : null);
-  const [graded, setGraded] = useState<ExamResult | null>(null); // the answer to the last points given
-  const shown = graded ?? result.data;
-  const failed = error ?? result.error;
+  const base = `/v1/assessments/exams/${id}`;
+  const { data: view, error, reload } = useLoad<ExamView>(base);
+  const several = !!view && view.exam.maxAttempts > 1 && view.used > 0;
+  const list = useLoad<AttemptList>(several ? `${base}/attempts` : null);
+  const at = useAttemptChoice(view, list.data);
+  // While an attempt runs, the one before it is shown.
+  const shownId = view?.state !== "IN_PROGRESS" || at.chosen !== null && at.id !== view.attempt?.id ? at.id : list.data?.attempts.findLast((a) => a.submittedAt)?.id ?? null;
+  const result = useLoad<ExamResult>(view && shownId && (HANDED_IN.includes(view.state) || several) ? `${base}/attempts/${shownId}/result` : null);
+  const shown = result.data;
+  const failed = error ?? list.error ?? result.error;
+  const changed = async () => { await Promise.all([reload(), list.reload(), result.reload()]); };
   return (
     <>
       <Link href="/tutor/exams" className="max-md:tap mb-4 inline-block text-sm text-primary hover:underline">← Khảo thí</Link>
-      {failed ? <ErrorBox error={failed} onRetry={() => void (error ? reload() : result.reload())} />
-        : !view || (HANDED_IN.includes(view.state) && !shown) ? <Loading className="h-64" />
-          : shown ? <ResultView result={shown} tutor onGraded={setGraded}><Feedback exam={shown.exam} onChanged={async () => { setGraded(null); await result.reload(); }} /></ResultView>
-            : <Unfinished view={view} onChanged={reload} />}
+      {failed ? <ErrorBox error={failed} onRetry={() => void (error ? reload() : list.error ? list.reload() : result.reload())} />
+        : !view || (HANDED_IN.includes(view.state) && !shown) || (several && !list.data) ? <Loading className="h-64" />
+          : (
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
+              {several && list.data ? <Attempts view={view} onChanged={changed}><AttemptHistory list={list.data} shown={shown?.attempt.no ?? null} onShow={at.choose} /></Attempts>
+                : !shown && <Unfinished view={view} onChanged={reload} />}
+              {shown && <ResultView key={shown.attempt.id} result={shown} tutor onChanged={changed}><Feedback view={view} onChanged={changed} /></ResultView>}
+            </div>
+          )}
     </>
   );
 }
 
-/** What the learner gets besides the score: my comment and, when I kept them closed, the answers. */
-function Feedback({ exam, onChanged }: { exam: Exam; onChanged: () => Promise<void> }) {
+/** An exam that may be taken several times, once it was started. */
+function Attempts({ view, onChanged, children }: { view: ExamView; onChanged: () => Promise<void>; children: React.ReactNode }) {
+  const { exam: e, right, used } = view;
+  const [asking, setAsking] = useState(false);
+  const { run, pending, error } = useAction();
+  const left = right.kind === "AGAIN" || right.kind === "WAIT" || right.kind === "WAIT_GRADING";
+  return (
+    <Card>
+      <CardHeader><CardTitle className="flex flex-wrap items-center justify-between gap-2"><span className="wrap-anywhere">{EXAM_KIND[e.kind]} · {e.title}</span><ExamStateBadge view={view} /></CardTitle></CardHeader>
+      <CardContent className="grid gap-4 text-sm">
+        <ul className="list-disc pl-5 text-muted-foreground">{attemptTerms(e).map((t) => <li key={t}>{t}</li>)}</ul>
+        {children}
+        <p>{right.kind === "CONTINUE" ? `Học sinh đang làm lượt ${used}.` : left ? `Học sinh còn ${right.left} lượt.` : "Không còn lượt thi nào."}</p>
+        {left && e.dueAt && <DueForm exam={e} hint="Đã có lượt thi nên chỉ dời hạn muộn hơn được." onChanged={onChanged} />}
+        {left && <Button variant="outline" className="w-fit" onClick={() => setAsking(true)}>Kết thúc lượt thi</Button>}
+        <ConfirmModal title="Kết thúc lượt thi?" action="Kết thúc lượt thi" open={asking} pending={pending} error={error} onClose={() => setAsking(false)}
+          onConfirm={async () => { if (await run(async () => { await api(`/v1/assessments/exams/${e.id}/end`, { method: "POST" }); await onChanged(); })) setAsking(false); }}>
+          <p>Học sinh không thi lại được nữa, dù còn {right.left} lượt. Việc này không đảo lại được.{e.answerPolicy === "AFTER_SUBMIT" && " Đáp án mở cho học sinh ngay."}</p>
+        </ConfirmModal>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** What the learner gets besides the score: my comment and, when I kept them closed, the score, the answers and the explanations. */
+function Feedback({ view, onChanged }: { view: ExamView; onChanged: () => Promise<void> }) {
+  const { exam, right } = view;
   const [comment, setComment] = useState(exam.tutorComment ?? "");
   const [saved, setSaved] = useState(false);
+  const [asking, setAsking] = useState(false);
   const { run, pending, error } = useAction();
-  const change = (body: object) => run(async () => {
-    await api(`/v1/assessments/exams/${exam.id}`, { method: "PATCH", body });
-    await onChanged();
-  });
-  const open = exam.answersOpen;
+  const release = (body: object) => run(async () => { await api(`/v1/assessments/exams/${exam.id}/release`, { method: "POST", body }); await onChanged(); });
+  const scored = (view.official ?? view.attempt)?.scoreOpen, open = exam.answersOpen, explained = open && exam.explanationsOpen;
+  const ends = ["AGAIN", "WAIT", "WAIT_GRADING"].includes(right.kind);
+  const later = (policy: Exam["answerPolicy"]) => (policy === "AFTER_DUE" ? `Tự mở sau hạn nộp ${fmtDateTime(exam.dueAt)}.` : policy === "AFTER_SUBMIT" ? "Tự mở khi học sinh hết lượt thi." : "Đang đóng, chờ bạn mở.");
   return (
     <Card>
       <CardHeader><CardTitle>Nhận xét và đáp án</CardTitle></CardHeader>
       <CardContent className="grid gap-4 text-sm">
-        <form className="grid gap-2" onSubmit={async (e) => { e.preventDefault(); setSaved(await change({ tutorComment: comment })); }}>
+        <form className="grid gap-2" onSubmit={async (e) => { e.preventDefault(); setSaved(await run(async () => { await api(`/v1/assessments/exams/${exam.id}`, { method: "PATCH", body: { tutorComment: comment } }); await onChanged(); })); }}>
           <Field label="Nhận xét cho học sinh" optional>
             <Textarea maxLength={2000} value={comment} onChange={(e) => { setComment(e.target.value); setSaved(false); }} />
           </Field>
@@ -56,21 +94,56 @@ function Feedback({ exam, onChanged }: { exam: Exam; onChanged: () => Promise<vo
             <span role="status" className="text-muted-foreground">{saved ? "Đã lưu. Học sinh thấy nhận xét trong kết quả bài này." : ""}</span>
           </div>
         </form>
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-4">
-          <span>{open ? `Học sinh xem được đáp án và lời giải từ ${fmtDateTime(exam.answersVisibleAt)}.` : "Học sinh chỉ thấy điểm, chưa biết câu nào đúng, câu nào sai."}</span>
-          <Button variant={open ? "outline" : "default"} disabled={pending} onClick={() => void change({ answersReleased: !open })}>
-            {open ? "Đóng đáp án" : "Mở đáp án cho học sinh"}
-          </Button>
-        </div>
-        <ErrorBox error={error} />
+        <ul className="grid gap-3 border-t pt-4">
+          <li className="flex flex-wrap items-center justify-between gap-2">
+            <span><span className="font-medium">Điểm.</span> {scored ? "Học sinh xem được." : view.grading && exam.scorePolicy === "AFTER_SUBMIT" ? "Mở khi bạn trả bài." : later(exam.scorePolicy)}</span>
+            {!scored && exam.scorePolicy !== "AFTER_SUBMIT" && <Button variant="outline" disabled={pending} onClick={() => void release({ score: "OPEN" })}>Mở điểm</Button>}
+          </li>
+          <li className="flex flex-wrap items-center justify-between gap-2">
+            <span><span className="font-medium">Đáp án.</span> {open ? `Học sinh xem được từ ${fmtDateTime(exam.answersVisibleAt)}.` : later(exam.answerPolicy)}</span>
+            {open ? <Button variant="outline" disabled={pending} onClick={() => void release({ answers: "CLOSED" })}>Đóng đáp án</Button>
+              : right.kind !== "CONTINUE" && <Button disabled={pending} onClick={() => (ends ? setAsking(true) : void release({ answers: "OPEN" }))}>Mở đáp án cho học sinh</Button>}
+          </li>
+          <li className="flex flex-wrap items-center justify-between gap-2">
+            <span><span className="font-medium">Lời giải.</span> {explained ? "Học sinh xem được." : exam.explanationPolicy === "AFTER_SUBMIT" ? "Mở cùng đáp án." : later(exam.explanationPolicy)}</span>
+            {exam.explanationPolicy === "AFTER_SUBMIT" || explained ? <Button variant="outline" disabled={pending} onClick={() => void release({ explanations: "CLOSED" })}>Đóng lời giải</Button>
+              : <Button variant="outline" disabled={pending} onClick={() => void release({ explanations: "OPEN" })}>{open ? "Mở lời giải" : "Mở cùng đáp án"}</Button>}
+          </li>
+        </ul>
+        {!asking && <ErrorBox error={error} />}
+        <ConfirmModal title="Mở đáp án ngay?" action="Mở đáp án" open={asking} pending={pending} error={error} onClose={() => setAsking(false)} onConfirm={async () => { if (await release({ answers: "OPEN" })) setAsking(false); }}>
+          <p>Học sinh còn {right.left} lượt. Xem đáp án rồi thì không thi lại được, nên mở đáp án sẽ kết thúc các lượt thi. Đóng lại đáp án cũng không lấy lại lượt.</p>
+        </ConfirmModal>
       </CardContent>
     </Card>
   );
 }
 
+function DueForm({ exam: e, hint, onChanged }: { exam: Exam; hint: string; onChanged: () => Promise<void> }) {
+  const [due, setDue] = useState(e.dueAt ? toInputTime(e.dueAt) : "");
+  const { run, pending, error } = useAction();
+  return (
+    <form className="grid gap-1.5" onSubmit={(event) => { event.preventDefault(); void run(async () => {
+      try {
+        await api(`/v1/assessments/exams/${e.id}`, { method: "PATCH", body: { dueAt: fromInputTime(due) } });
+      } finally {
+        await onChanged(); // also after a refusal: the learner may have just started
+      }
+    }); }}>
+      <div className="flex flex-wrap items-end gap-2">
+        <Field label="Hạn nộp">
+          <Input type="datetime-local" required className="w-auto" min={toInputTime(new Date(appNow()).toISOString())} value={due} onChange={(event) => setDue(event.target.value)} />
+        </Field>
+        <Button type="submit" variant="outline" disabled={pending || !due || (!!e.dueAt && due === toInputTime(e.dueAt))}>Đổi hạn nộp</Button>
+      </div>
+      <p className="text-xs text-muted-foreground">{hint}</p>
+      <ErrorBox error={error} />
+    </form>
+  );
+}
+
 function Unfinished({ view, onChanged }: { view: ExamView; onChanged: () => Promise<void> }) {
   const { exam: e, state } = view;
-  const [due, setDue] = useState(e.dueAt ? toInputTime(e.dueAt) : "");
   const [asking, setAsking] = useState(false);
   const { run, pending, error } = useAction();
   const change = (path: string, method: string, body?: object) => run(async () => {
@@ -91,21 +164,13 @@ function Unfinished({ view, onChanged }: { view: ExamView; onChanged: () => Prom
       <CardContent className="grid gap-4 text-sm">
         <div className="grid gap-1 text-muted-foreground">
           <p>{examFacts(e)}</p>
-          <p>Học sinh xem đáp án: {ANSWER_POLICY[e.answerPolicy].toLowerCase()}.</p>
+          {attemptTerms(e).map((t) => <p key={t}>{t}</p>)}
         </div>
         {state === "IN_PROGRESS" && <p>Học sinh đang làm bài. Hết giờ, hệ thống tự nộp và chấm những câu đã lưu.</p>}
         {state === "CANCELLED" && <p>Bạn đã thu hồi bài lúc {fmtDateTime(e.cancelledAt)}. Học sinh không làm được bài này.</p>}
         {mayChange && (
           <>
-            <form className="grid gap-1.5" onSubmit={(event) => { event.preventDefault(); void change("", "PATCH", { dueAt: fromInputTime(due) }); }}>
-              <div className="flex flex-wrap items-end gap-2">
-                <Field label="Hạn nộp">
-                  <Input type="datetime-local" required className="w-auto" min={toInputTime(new Date(appNow()).toISOString())} value={due} onChange={(event) => setDue(event.target.value)} />
-                </Field>
-                <Button type="submit" variant="outline" disabled={pending || !due || (!!e.dueAt && due === toInputTime(e.dueAt))}>Đổi hạn nộp</Button>
-              </div>
-              <p className="text-xs text-muted-foreground">{state === "MISSED" ? "Dời hạn nộp để mở lại bài cho học sinh." : "Đổi được tới khi học sinh bắt đầu làm."}</p>
-            </form>
+            <DueForm exam={e} hint={state === "MISSED" ? "Dời hạn nộp để mở lại bài cho học sinh." : "Đổi được tới khi học sinh bắt đầu làm."} onChanged={onChanged} />
             <div className="border-t pt-4">
               {asking ? (
                 <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted p-3">

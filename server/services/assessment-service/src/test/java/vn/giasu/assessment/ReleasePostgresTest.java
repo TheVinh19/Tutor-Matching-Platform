@@ -139,11 +139,12 @@ class ReleasePostgresTest extends TakenExamsPostgresTest {
                 .formatted(UUID.randomUUID(), plan, revision)).andExpect(status().isCreated()), "$.examId");
         call(post(PATH + exam + "/start"), learner, "LEARNER", null).andExpect(status().isOk());
         call(post(PATH + exam + "/submit"), learner, "LEARNER", "{\"answers\":[{\"position\":1,\"text\":\"một\",\"version\":0},{\"position\":2,\"text\":\"hai\",\"version\":0}]}").andExpect(status().isOk());
-        call(put(PATH + exam + "/questions/1/grade"), tutor, "TUTOR", "{\"points\":4,\"comment\":\"Nhận xét kín\"}").andExpect(status().isOk());
+        mark(exam, 1, "\"points\":4,\"comment\":\"Nhận xét kín\"").andExpect(status().isOk());
         String seen = body(result(exam).andExpect(jsonPath("$.answersVisible").value(true)).andExpect(jsonPath("$.attempt.score").value(nullValue()))
                 .andExpect(jsonPath("$.items[*].outcome", contains("WAITING", "WAITING"))).andExpect(jsonPath("$.items[0].points").value(nullValue())));
         assertFalse(seen.contains("Nhận xét kín"), seen);
-        call(put(PATH + exam + "/questions/2/grade"), tutor, "TUTOR", "{\"points\":3}").andExpect(status().isOk());
+        mark(exam, 2, "\"points\":3").andExpect(status().isOk());
+        handBack(exam).andExpect(status().isOk());
         result(exam).andExpect(jsonPath("$.attempt.score").value(7.0)).andExpect(jsonPath("$.items[0].comment").value("Nhận xét kín"));
         String event = jdbc.sql("SELECT body FROM outbox WHERE event_key = ? AND body LIKE '%EXAM_GRADED%'").param(exam).query(String.class).single();
         assertTrue(event.contains("Hai bài viết") && !event.contains("score"), event);

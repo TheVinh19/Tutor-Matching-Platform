@@ -6,7 +6,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ErrorBox, Field, NativeSelect, useAction } from "@/components/common";
 import { Modal } from "@/components/modal";
-import { ANSWER_POLICY } from "@/config/labels";
+import { ANSWER_POLICY, OFFICIAL_RULE } from "@/config/labels";
 import { learnerTag } from "@/features/booking/courses";
 import { PartsTable } from "@/features/assessment/questions/sections";
 import { numberOf } from "@/features/assessment/questions/groups";
@@ -15,23 +15,24 @@ import { api, ApiError, fmtDateTime } from "@/lib/api";
 import { appNow, fromInputTime, toInputTime } from "@/lib/app-time";
 import { periodLabel, usePeriods, type DialogProps } from "./dialogs";
 import { whereOf, type Where } from "./where";
-import type { AssignRequest } from "./assigning";
+import type { AssignRequest, ExamTerms } from "./assigning";
 import type { DraftStore } from "./use-draft";
-import type { AnswerPolicy, DraftIssue, DraftQuestion, DraftUse, ExamPart } from "@/types/api";
+import type { AnswerPolicy, DraftIssue, DraftQuestion, DraftUse, ExamPart, OfficialRule } from "@/types/api";
 
 /** One round of giving the draft: every class of it gets the draft of the same revision. Kept while the dialog is closed, so the classes that failed can be tried again. */
 type Round = {
   /** Of the draft the first class got; null before that. */ revision: number | null;
-  rows: Record<string, { openAt: string; dueAt: string }>; done: Record<string, { openAt?: string }>; failed: Record<string, Error>;
+  terms: ExamTerms; acceptMock: boolean; rows: Record<string, { openAt: string; dueAt: string }>; done: Record<string, { openAt?: string }>; failed: Record<string, Error>;
 };
 type Props = DialogProps & {
   issues: DraftIssue[]; questions: DraftQuestion[]; parts: ExamPart[]; /** issues and parts are of the draft before the last change. */ checking: boolean; unchecked: Error | null; onCheck: () => Promise<void>; shuffle: boolean; onShuffle: (on: boolean) => void;
   onAssign: DraftStore["assign"]; onRestore: DraftStore["restore"]; onShow: (where: Where) => void;
 };
+const TERMS: ExamTerms = { maxAttempts: 1, retakeBelow: null, retakeWaitMinutes: 0, officialRule: "BEST", variants: 0, scorePolicy: "AFTER_SUBMIT", answerPolicy: "AFTER_SUBMIT", explanationPolicy: "AFTER_SUBMIT" };
 const without = <T,>(record: Record<string, T>, ...ids: string[]) => Object.fromEntries(Object.entries(record).filter(([id]) => !ids.includes(id)));
 
 export function AssignDialog({ open, onClose, draft, focusAfter, ...rest }: Props & { focusAfter: () => HTMLElement | null }) {
-  const fresh = (): Round => ({ revision: null, rows: draft.planId ? { [draft.planId]: { openAt: "", dueAt: "" } } : {}, done: {}, failed: {} });
+  const fresh = (): Round => ({ revision: null, terms: TERMS, acceptMock: false, rows: draft.planId ? { [draft.planId]: { openAt: "", dueAt: "" } } : {}, done: {}, failed: {} });
   const [round, setRound] = useState(fresh);
   return (
     <Modal title="Giao bài" open={open} onClose={() => { onClose(); if (Object.keys(round.rows).length === 0) setRound(fresh()); }} focusAfter={focusAfter}>
@@ -49,8 +50,8 @@ function AssignForm({ draft, onClose, round, setRound, onFresh, issues, question
   const open = periods?.filter((p) => p.status === "CONFIRMED" || draft.kind === "FINAL");
   const uses = useLoad<DraftUse[]>(`/v1/assessments/drafts/${draft.id}/uses`);
   const [waiting, setWaiting] = useState(onAssign.waiting);
-  const [policy, setPolicy] = useState<AnswerPolicy>("AFTER_SUBMIT");
-  const [acceptMock, setAcceptMock] = useState(false);
+  const { terms, acceptMock } = round;
+  const set = (patch: Partial<ExamTerms>) => setRound((r) => ({ ...r, terms: { ...r.terms, ...patch } }));
   const act = useAction();
   const lost = draft.planId !== null && !open?.some((p) => p.id === draft.planId);
   const held = (planId: string) => waiting.some((w) => w.planId === planId);
@@ -66,10 +67,10 @@ function AssignForm({ draft, onClose, round, setRound, onFresh, issues, question
   const give = (revision: number | null, before?: () => Promise<unknown>) => void act.run(async () => {
     await before?.();
     try {
-      const classes = chosen.map((p) => ({ planId: p.id, shuffleOptions: shuffle, openAt: fromInputTime(round.rows[p.id].openAt), dueAt: fromInputTime(round.rows[p.id].dueAt), answerPolicy: policy, acceptMock }));
+      const classes = chosen.map((p) => ({ planId: p.id, shuffleOptions: shuffle, openAt: fromInputTime(round.rows[p.id].openAt), dueAt: fromInputTime(round.rows[p.id].dueAt), ...terms, acceptMock }));
       const { revision: sent, failed } = await onAssign.start(classes, revision ?? undefined);
       const done = classes.filter((c) => !failed[c.planId]);
-      setRound((r) => ({ revision: done.length > 0 ? sent : r.revision, rows: without(r.rows, ...done.map((c) => c.planId)), failed, done: { ...r.done, ...Object.fromEntries(done.map((c) => [c.planId, { openAt: c.openAt }])) } }));
+      setRound((r) => ({ ...r, revision: done.length > 0 ? sent : r.revision, rows: without(r.rows, ...done.map((c) => c.planId)), failed, done: { ...r.done, ...Object.fromEntries(done.map((c) => [c.planId, { openAt: c.openAt }])) } }));
     } finally {
       setWaiting(onAssign.waiting());
     }
@@ -77,7 +78,7 @@ function AssignForm({ draft, onClose, round, setRound, onFresh, issues, question
   const again = (w: AssignRequest) => void act.run(async () => {
     try {
       await onAssign.again(w.clientRequestId);
-      setRound((r) => ({ revision: w.revision, rows: without(r.rows, w.planId), failed: without(r.failed, w.planId), done: { ...r.done, [w.planId]: { openAt: w.openAt } } }));
+      setRound((r) => ({ ...r, revision: w.revision, rows: without(r.rows, w.planId), failed: without(r.failed, w.planId), done: { ...r.done, [w.planId]: { openAt: w.openAt } } }));
     } finally {
       setWaiting(onAssign.waiting());
     }
@@ -126,7 +127,7 @@ function AssignForm({ draft, onClose, round, setRound, onFresh, issues, question
       <p>Trước khi bỏ, xem <Link href="/tutor/exams" className="text-primary hover:underline">Bài đã giao</Link> để biết học sinh có bài chưa.</p>
     </div>
   );
-  const ready = known && errors.length === 0 && !act.pending;
+  const ready = known && errors.length === 0 && !act.pending && !(after(terms) && chosen.some((p) => !round.rows[p.id].dueAt));
   return (
     <form className="grid grid-cols-[minmax(0,1fr)] gap-4 text-sm" onSubmit={(e) => { e.preventDefault(); if (!changed) give(round.revision); }}>
       {strangers.map((w) => <div key={w.clientRequestId}>{unanswered(w)}</div>)}
@@ -154,11 +155,7 @@ function AssignForm({ draft, onClose, round, setRound, onFresh, issues, question
           })}
         </ul>
       </fieldset>
-      <Field label="Học sinh xem đáp án và lời giải">
-        <NativeSelect value={policy} onChange={(e) => setPolicy(e.target.value as AnswerPolicy)}>
-          {(Object.keys(ANSWER_POLICY) as AnswerPolicy[]).map((p) => <option key={p} value={p}>{ANSWER_POLICY[p]}</option>)}
-        </NativeSelect>
-      </Field>
+      <Terms terms={terms} set={set} paper={!!draft.paper} noDue={chosen.some((p) => !round.rows[p.id].dueAt)} />
       <label className="flex min-h-9 items-center gap-2">
         <input type="checkbox" className="size-4" checked={shuffle} disabled={!!draft.paper} onChange={(e) => onShuffle(e.target.checked)} />
         Đảo thứ tự phương án của mỗi câu
@@ -184,7 +181,7 @@ function AssignForm({ draft, onClose, round, setRound, onFresh, issues, question
       )}
       {samples > 0 && (
         <label className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning-soft p-3">
-          <input type="checkbox" required className="mt-0.5 size-4 shrink-0" checked={acceptMock} onChange={(e) => setAcceptMock(e.target.checked)} />
+          <input type="checkbox" required className="mt-0.5 size-4 shrink-0" checked={acceptMock} onChange={(e) => setRound((r) => ({ ...r, acceptMock: e.target.checked }))} />
           Đề có {samples} câu mô phỏng, nội dung chỉ để thử. Tôi vẫn muốn giao cho học sinh.
         </label>
       )}
@@ -200,5 +197,45 @@ function AssignForm({ draft, onClose, round, setRound, onFresh, issues, question
         </div>
       ) : <Button type="submit" className="w-fit" disabled={!ready || chosen.length === 0}>{act.pending ? "Đang giao…" : chosen.length > 1 ? `Giao bài cho ${chosen.length} lớp` : given.length > 0 ? "Giao lại lớp này" : "Giao bài"}</Button>}
     </form>
+  );
+}
+
+const after = (t: ExamTerms) => [t.scorePolicy, t.answerPolicy, t.explanationPolicy].includes("AFTER_DUE");
+const SHOWN = [["scorePolicy", "Xem điểm"], ["answerPolicy", "Xem đáp án"], ["explanationPolicy", "Xem lời giải"]] as const;
+
+/** How often the exam may be taken, in which order, and what the learner sees when. noDue: a chosen class has no due time. */
+function Terms({ terms: t, set, paper, noDue }: { terms: ExamTerms; set: (patch: Partial<ExamTerms>) => void; paper: boolean; noDue: boolean }) {
+  const several = t.maxAttempts > 1;
+  return (
+    <>
+      <div className="grid items-start gap-3 sm:grid-cols-2">
+        <Field label="Số lượt thi">
+          <NativeSelect value={t.maxAttempts} onChange={(e) => set({ maxAttempts: Number(e.target.value) })}>{Array.from({ length: 10 }, (_, i) => <option key={i} value={i + 1}>{i === 0 ? "1 lượt" : `Tối đa ${i + 1} lượt`}</option>)}</NativeSelect>
+        </Field>
+        <Field label="Mã đề" hint={paper ? "Đề làm trên trang đề không có mã đề." : t.variants ? "Mỗi mã trộn câu trong từng phần; câu ghim giữ vị trí, câu chung ngữ liệu đi cùng nhau." : undefined}>
+          <NativeSelect disabled={paper} value={t.variants} onChange={(e) => set({ variants: Number(e.target.value) })}><option value={0}>Không, giữ thứ tự câu của đề</option>{[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n} mã đề, trộn thứ tự câu</option>)}</NativeSelect>
+        </Field>
+      </div>
+      {several && (
+        <fieldset className="grid items-start gap-3 rounded-lg border p-3 sm:grid-cols-2">
+          <legend className="px-1 font-medium">Thi lại</legend>
+          <Field label="Được thi lại khi">
+            <NativeSelect value={t.retakeBelow === null ? "ANY" : "BELOW"} onChange={(e) => set(e.target.value === "ANY" ? { retakeBelow: null } : { retakeBelow: 5, scorePolicy: "AFTER_SUBMIT" })}><option value="ANY">Còn lượt</option><option value="BELOW">Còn lượt và điểm chính thức thấp</option></NativeSelect>
+          </Field>
+          {t.retakeBelow !== null && <Field label="Điểm chính thức dưới"><Input type="number" required min={0} max={10} step={0.25} value={t.retakeBelow} onChange={(e) => set({ retakeBelow: e.target.valueAsNumber || 0 })} /></Field>}
+          <Field label="Chờ giữa hai lượt (phút)"><Input type="number" required min={0} max={43200} value={t.retakeWaitMinutes} onChange={(e) => set({ retakeWaitMinutes: e.target.valueAsNumber || 0 })} /></Field>
+          <Field label="Điểm chính thức"><NativeSelect value={t.officialRule} onChange={(e) => set({ officialRule: e.target.value as OfficialRule })}>{(Object.keys(OFFICIAL_RULE) as OfficialRule[]).map((r) => <option key={r} value={r}>{OFFICIAL_RULE[r]}</option>)}</NativeSelect></Field>
+          <p className="text-muted-foreground sm:col-span-2">Đáp án chỉ mở khi học sinh không còn được thi lại. Những mục này không sửa được sau khi giao.</p>
+        </fieldset>
+      )}
+      <div className="grid items-start gap-3 sm:grid-cols-3">
+        {SHOWN.map(([key, label]) => (
+          <Field key={key} label={label}>
+            <NativeSelect disabled={key === "scorePolicy" && several && t.retakeBelow !== null} value={t[key]} onChange={(e) => set({ [key]: e.target.value as AnswerPolicy })}>{(Object.keys(ANSWER_POLICY) as AnswerPolicy[]).map((p) => <option key={p} value={p}>{ANSWER_POLICY[p]}</option>)}</NativeSelect>
+          </Field>
+        ))}
+      </div>
+      {after(t) && noDue && <p role="alert" className="text-destructive">Chọn mở sau hạn nộp thì mỗi lớp cần có hạn nộp.</p>}
+    </>
   );
 }

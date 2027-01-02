@@ -78,11 +78,11 @@ test("the to-do list goes by how things stand, not by notices", () => {
 });
 
 test("exams to do and essays to grade are on the to-do list", () => {
-  const exam = (id: string, state: ExamView["state"], dueAt: string | null = null) => ({ exam: { id, title: id, dueAt }, attempt: null, state }) as ExamView;
+  const exam = (id: string, state: ExamView["state"], dueAt: string | null = null) => ({ exam: { id, title: id, dueAt }, attempt: { id: `${id}-2`, no: 2 }, state }) as ExamView;
   const none = { plans: [], sessions: [], changes: [], tickets: [] };
   const mine = [exam("later", "SCHEDULED"), exam("any", "OPEN"), exam("due", "OPEN", "2026-12-31T00:00:00Z"), exam("sent", "GRADING"), exam("missed", "MISSED")];
   assert.deepEqual(liveTodos({ ...none, exams: mine }, "LEARNER", NOW, () => "").map((t) => t.href), ["/learner/exams/due", "/learner/exams/any"]);
-  assert.deepEqual(liveTodos({ ...none, exams: [exam("sent", "GRADING")] }, "TUTOR", NOW, () => "").map((t) => t.href), ["/tutor/exams/sent"]);
+  assert.deepEqual(liveTodos({ ...none, exams: [exam("sent", "GRADING")] }, "TUTOR", NOW, () => "").map((t) => t.href), ["/tutor/exams/sent?luot=2"]);
 });
 
 test("homework to do, to correct and to mark is on the to-do list", () => {

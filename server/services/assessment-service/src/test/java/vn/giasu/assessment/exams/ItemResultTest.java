@@ -39,13 +39,4 @@ class ItemResultTest {
         expect(.5, Outcome.RIGHT, ItemResult.of(true, 0.0, null, .5, .5));
         expect(1.0, Outcome.PARTIAL, ItemResult.of(true, null, 3.0, 1.0, 4));
     }
-
-    @Test
-    void aLearnerSeesNoEssayBeforeTheScore() {
-        ItemResult marked = ItemResult.of(true, null, 3.0, null, 4);
-        expect(null, Outcome.WAITING, ItemResult.shown(marked, true, false, true));
-        expect(3.0, Outcome.PARTIAL, ItemResult.shown(marked, true, true, true));
-        expect(3.0, Outcome.PARTIAL, ItemResult.shown(marked, true, false, false));
-        expect(0.0, Outcome.WRONG, ItemResult.shown(ItemResult.of(true, 0.0, null, null, 1), false, false, true));
-    }
 }

@@ -17,7 +17,7 @@ const NO_ROLE = [
 const BY_OWNER = [
   "/bookings/plans/{id}", "/bookings/plans/{id}/contact", "/bookings/sessions/{id}", "/bookings/sessions/{id}/obligation", "/bookings/sessions/{id}/report",
   "/bookings/sessions/{id}/attendance", "/bookings/trials/{id}", "/bookings/trials/{id}/contact",
-  "/bookings/sessions/{sessionId}/case", "/bookings/cases/{id}", "/bookings/cases/files/{fileId}", "/assessments/exams", "/assessments/exams/{id}", "/assessments/exams/{id}/result",
+  "/bookings/sessions/{sessionId}/case", "/bookings/cases/{id}", "/bookings/cases/files/{fileId}", "/assessments/exams", "/assessments/exams/{id}", "/assessments/exams/{id}/result", "/assessments/exams/{id}/attempts", "/assessments/exams/{id}/attempts/{attemptId}/result",
   "/assessments/plans/{planId}/gradebook", "/assessments/plans/{planId}/compare", "/assessments/plans/{planId}/reports", "/assessments/reports/{id}",
 ].map((p) => `GET /api/v1${p}`);
 

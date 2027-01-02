@@ -58,7 +58,7 @@ public class PrivateQuestions {
     private static final String SELECT = """
             SELECT i.*, (SELECT coalesce(max(no), 0) + 1 FROM question_versions v WHERE v.question_id = i.id)::int AS version, s.exams, s.attempts, s."right" FROM questions i
             LEFT JOIN LATERAL (SELECT count(DISTINCT x.exam_id)::int AS exams, count(a.score)::int AS attempts, (count(*) FILTER (WHERE a.score IS NOT NULL AND t.outcome = 'RIGHT'))::int AS "right"
-                FROM exam_questions x LEFT JOIN attempts a ON a.exam_id = x.exam_id LEFT JOIN attempt_items t ON t.attempt_id = a.id AND t.exam_question_id = x.id
+                FROM exam_questions x LEFT JOIN attempts a ON a.exam_id = x.exam_id AND a.no = 1 LEFT JOIN attempt_items t ON t.attempt_id = a.id AND t.exam_question_id = x.id
                 WHERE x.source_question_id = i.id) s ON true""";
 
     private final JdbcClient jdbc;

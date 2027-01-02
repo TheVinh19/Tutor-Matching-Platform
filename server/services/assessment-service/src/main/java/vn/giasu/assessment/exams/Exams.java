@@ -23,6 +23,7 @@ import vn.giasu.assessment.exams.Comparison.Warning;
 import vn.giasu.assessment.exams.ItemResult.Outcome;
 import vn.giasu.assessment.exams.Parts.Part;
 import vn.giasu.assessment.exams.Releases.Seen;
+import vn.giasu.assessment.exams.Retakes.Right;
 import vn.giasu.assessment.files.Blobs;
 import vn.giasu.assessment.files.Blobs.UsedFile;
 import vn.giasu.assessment.files.Blobs.Use;
@@ -32,30 +33,39 @@ import vn.giasu.assessment.questions.QuestionType;
 import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
 
-/** Exams given to learners, read together with the one attempt each may have. */
+/** Exams given to learners, read together with the attempts at them. */
 @Component
 public class Exams {
-    /** answersOpen, explanationsOpen: the learner may read them now; see Releases. */
+    /** answersOpen, explanationsOpen: the learner may read them now; see Releases. answersOpened: they were open once. */
     record Exam(UUID id, UUID planId, UUID tutorId, UUID learnerId, String kind, String subjectCode, String levelCode, String title,
                 String topics, int questionCount, int durationMinutes, String instructions, boolean shuffleOptions, OffsetDateTime openAt,
                 OffsetDateTime dueAt, String answerPolicy, OffsetDateTime answersVisibleAt, boolean answersOpen, boolean explanationsOpen, OffsetDateTime cancelledAt, String tutorComment,
-                OffsetDateTime createdAt) {}
-    /** correctCount, total: questions marked by themselves only. score: out of 10, empty until every essay is graded. */
-    record AttemptSummary(UUID id, OffsetDateTime startedAt, OffsetDateTime deadlineAt, OffsetDateTime submittedAt, boolean late,
-                          Integer correctCount, int total, String submitKind, Double score, boolean scoreOpen) {
+                OffsetDateTime createdAt, int maxAttempts, String retakeRule, Double retakeBelow, int retakeWaitMinutes, String officialRule, OffsetDateTime endedAt, boolean answersOpened,
+                String scorePolicy, String explanationPolicy) {
+        ExamRules rules() {
+            return new ExamRules(openAt, dueAt, cancelledAt, endedAt, answersOpened, maxAttempts, retakeRule, retakeBelow, retakeWaitMinutes, officialRule, scorePolicy, answerPolicy, explanationPolicy);
+        }
+    }
+    /** no: counts from 1 in the exam. correctCount, total: questions marked by themselves only. score: out of 10, empty until the tutor has handed the attempt back, which one without essays needs not; waiting tells that from a score the reader may not see. */
+    record AttemptSummary(UUID id, int no, String variantCode, OffsetDateTime startedAt, OffsetDateTime deadlineAt, OffsetDateTime submittedAt, boolean late,
+                          Integer correctCount, int total, String submitKind, Double score, boolean waiting, boolean scoreOpen, OffsetDateTime returnedAt, OffsetDateTime reviewUntil) {
         boolean submitted() { return submittedAt != null; }
         boolean graded() { return score != null; }
         /** Without what the reader may not see yet. */
         AttemptSummary seen(Seen s) {
-            return new AttemptSummary(id, startedAt, deadlineAt, submittedAt, late, s.answers() ? correctCount : null, total, submitKind, s.score() ? score : null, scoreOpen);
+            return new AttemptSummary(id, no, variantCode, startedAt, deadlineAt, submittedAt, late, s.answers() ? correctCount : null, total, submitKind, s.score() ? score : null, waiting, scoreOpen, returnedAt, scoreOpen ? reviewUntil : null);
         }
         /** Percent of the 10 points; for an exam without essays the share of right answers. */
         Double percent() { return score == null ? null : Scoring.percent(score, Scoring.FULL); }
     }
     /** GRADING: submitted, but an essay still waits for the tutor, so there is no score yet and the exam counts nowhere. */
     enum State { SCHEDULED, OPEN, IN_PROGRESS, GRADING, SUBMITTED, MISSED, CANCELLED }
-    record ExamView(Exam exam, AttemptSummary attempt, State state) {}
-    record ExamDetail(Exam exam, AttemptSummary attempt, State state, List<Part> parts) {}
+    /**
+     * attempt: the one being taken, else the latest; state is about it. official: the one that counts, empty while there is none or the reader may not see its score.
+     * used: attempts so far. grading: one of them waits for the tutor.
+     */
+    record ExamView(Exam exam, AttemptSummary attempt, State state, AttemptSummary official, int used, boolean grading, Right right) {}
+    record ExamDetail(Exam exam, AttemptSummary attempt, State state, AttemptSummary official, int used, boolean grading, Right right, List<Part> parts) {}
     /** correct, total: questions marked by themselves. points, percent: all questions of the topic, empty while one of its essays is not graded. */
     record TopicScore(String topic, int correct, int total, Double points, double maxPoints, Double percent) {}
     record Compared(List<Taken> exams, Change overall, List<Line> topics, List<Warning> warnings) {}
@@ -76,8 +86,13 @@ public class Exams {
      */
     record Row(int position, UUID questionId, UUID sectionId, UUID stimulusId, String optionOrder, String answer, int answerVersion, String answerId, Double credit,
                String topic, int difficulty, String content, QuestionBody body, String explanation, QuestionType type, Double maxPoints, String answerText,
-               Double essayPoints, Double overridePoints, String essayComment, UUID itemId, int filesVersion, boolean hasFiles) {
+               Double essayPoints, Double overridePoints, String essayComment, UUID itemId, int filesVersion, boolean hasFiles, String criteria, int gradeVersion, boolean hasMarked) {
         boolean essay() { return type.essay(); }
+        /** As the learner may see it before the attempt is handed back: without a trace of what the tutor did so far. */
+        Row ungraded() {
+            return new Row(position, questionId, sectionId, stimulusId, optionOrder, answer, answerVersion, answerId, credit, topic, difficulty, content, body, explanation, type, maxPoints, answerText,
+                    null, null, null, itemId, filesVersion, hasFiles, null, 0, false);
+        }
         boolean answered() { return essay() ? answerText != null || hasFiles : answer != null; }
         List<String> displayed() { return type.lettered() ? optionOrder.chars().mapToObj(c -> body.text((char) c)).toList() : List.of(); }
         String shown(String original) { return AnswerCode.shown(type, original, optionOrder); }
@@ -93,13 +108,16 @@ public class Exams {
     private static final String EXAM = """
             SELECT id, plan_id, tutor_id, learner_id, kind, subject_code, level_code, title, topics, question_count, duration_minutes, instructions,
                    shuffle_options, open_at, due_at, answer_policy, answers_visible_at, coalesce(answers_visible_at <= app_now(), false) AS answers_open,
-                   coalesce(explanations_visible_at <= app_now(), false) AS explanations_open, cancelled_at, tutor_comment, created_at FROM exams""";
+                   coalesce(explanations_visible_at <= app_now(), false) AS explanations_open, cancelled_at, tutor_comment, created_at,
+                   max_attempts, retake_rule, retake_below, retake_wait_minutes, official_rule, ended_at, answers_opened_once_at IS NOT NULL AS answers_opened, score_policy, explanation_policy FROM exams""";
     private static final String ATTEMPT = """
-            SELECT id, started_at, deadline_at, submitted_at, late, correct_count, total, submit_kind, score, coalesce(score_visible_at <= app_now(), false) AS score_open FROM attempts""";
+            SELECT id, no, variant_code, started_at, deadline_at, submitted_at, late, correct_count, total, submit_kind, score, submitted_at IS NOT NULL AND score IS NULL AS waiting, coalesce(score_visible_at <= app_now(), false) AS score_open,
+                   returned_at, score_visible_at + interval '7 days' AS review_until FROM attempts""";
     private static final String ROWS = """
             SELECT i.position, q.id AS question_id, q.section_id, q.stimulus_id, i.option_order, i.answer, i.answer_version, i.answer_id, i.credit, q.topic, q.difficulty,
                    q.content, q.body, q.explanation, q.type, q.max_points, i.answer_text, i.essay_points, i.override_points, i.essay_comment, i.id AS item_id, i.files_version,
-                   EXISTS (SELECT 1 FROM file_uses u WHERE u.kind = 'EXAM_ANSWER' AND u.ref_id = i.id) AS has_files
+                   EXISTS (SELECT 1 FROM file_uses u WHERE u.kind = 'EXAM_ANSWER' AND u.ref_id = i.id) AS has_files, i.criteria::text AS criteria, i.grade_version,
+                   EXISTS (SELECT 1 FROM file_uses u WHERE u.kind = 'EXAM_MARKED' AND u.ref_id = i.id) AS has_marked
             FROM attempt_items i JOIN exam_questions q ON q.id = i.exam_question_id WHERE i.attempt_id = ? ORDER BY i.position""";
 
     private static final RowMapper<Row> ROW = QuestionBody.rows(Row.class);
@@ -142,12 +160,29 @@ public class Exams {
         return jdbc.sql(EXAM + " WHERE learner_id = ? ORDER BY created_at DESC").param(learner).query(Exam.class).list();
     }
 
-    Optional<AttemptSummary> attempt(UUID examId) { return jdbc.sql(ATTEMPT + " WHERE exam_id = ?").param(examId).query(AttemptSummary.class).optional(); }
+    /** The first one first. Only the last can still be open. */
+    List<AttemptSummary> attempts(UUID examId) { return jdbc.sql(ATTEMPT + " WHERE exam_id = ? ORDER BY no").param(examId).query(AttemptSummary.class).list(); }
+
+    /** One that belongs to this exam; any other looks the same as none. */
+    AttemptSummary attempt(UUID examId, UUID attemptId) {
+        return jdbc.sql(ATTEMPT + " WHERE exam_id = ? AND id = ?").params(examId, attemptId).query(AttemptSummary.class).optional().orElseThrow(Exams::notFound);
+    }
+
+    /** For a request from before they named the attempt. Of several it is never guessed which one is meant. */
+    Optional<AttemptSummary> only(Exam e) {
+        if (e.maxAttempts() > 1) throw reload();
+        return attempts(e.id()).stream().findFirst();
+    }
+
+    static ApiException reload() { return new ApiException(HttpStatus.CONFLICT, "RELOAD_NEEDED", "Bài này có nhiều lượt thi. Tải lại trang rồi làm tiếp"); }
 
     List<Row> rows(UUID attemptId) { return jdbc.sql(ROWS).param(attemptId).query(ROW).list(); }
 
     /** Photos of the working. */
     List<UsedFile> files(Row r) { return r.hasFiles() ? blobs.list(Use.EXAM_ANSWER, r.itemId()) : List.of(); }
+
+    /** Files of the tutor with the corrections. */
+    List<UsedFile> markedFiles(Row r) { return r.hasMarked() ? blobs.list(Use.EXAM_MARKED, r.itemId()) : List.of(); }
 
     Layout layout(UUID examId) {
         return Layout.of(jdbc.sql("SELECT layout::text FROM exams WHERE id = ?").param(examId).query((rs, n) -> Optional.ofNullable(rs.getString(1))).single().orElse(null));
@@ -166,6 +201,9 @@ public class Exams {
 
     /** What every question of an attempt is worth and brought. Before the attempt is closed nothing is marked. */
     List<Marked> marked(UUID attemptId) { return marked(layoutOf(attemptId), rows(attemptId)); }
+
+    /** What the tutor did is left out; see {@link Row#ungraded}. */
+    List<Marked> ungraded(UUID attemptId) { return marked(layoutOf(attemptId), rows(attemptId).stream().map(Row::ungraded).toList()); }
 
     private Layout layoutOf(UUID attemptId) { return layout(jdbc.sql("SELECT exam_id FROM attempts WHERE id = ?").param(attemptId).query(UUID.class).single()); }
 
@@ -199,10 +237,13 @@ public class Exams {
         }).toList();
     }
 
-    /** Exams of this tutor that wait for essays to be graded, the longest waiting first. */
+    /** Attempts at exams of this tutor that wait for essays to be graded, the longest waiting first. An exam is there once for each. */
     List<ExamView> toGrade(UUID tutor) {
         return jdbc.sql(EXAM + " WHERE tutor_id = ? AND id IN (SELECT exam_id FROM attempts WHERE submitted_at IS NOT NULL AND score IS NULL)")
-                .param(tutor).query(Exam.class).list().stream().map(e -> view(e, false)).sorted(Comparator.comparing(v -> v.attempt().submittedAt())).toList();
+                .param(tutor).query(Exam.class).list().stream().flatMap(e -> {
+                    List<AttemptSummary> attempts = attempts(e.id());
+                    return attempts.stream().filter(a -> a.submitted() && !a.graded()).map(a -> view(e, attempts, a, false));
+                }).sorted(Comparator.comparing(v -> v.attempt().submittedAt())).toList();
     }
 
     /** What the exam is made of, without a word of it. */
@@ -212,8 +253,19 @@ public class Exams {
     }
 
     ExamView view(Exam e, boolean learner) {
-        AttemptSummary a = attempt(e.id()).orElse(null);
-        return new ExamView(e, a == null ? null : a.seen(Releases.seen(e, a, learner)), state(e, a));
+        List<AttemptSummary> attempts = attempts(e.id());
+        return view(e, attempts, attempts.isEmpty() ? null : attempts.getLast(), learner);
+    }
+
+    private static ExamView view(Exam e, List<AttemptSummary> attempts, AttemptSummary a, boolean learner) {
+        AttemptSummary official = Retakes.official(e.officialRule(), attempts).filter(o -> !learner || o.scoreOpen()).map(o -> o.seen(Releases.seen(e, o, learner))).orElse(null);
+        return new ExamView(e, a == null ? null : a.seen(Releases.seen(e, a, learner)), state(e, a), official, attempts.size(), attempts.stream().anyMatch(x -> x.submitted() && !x.graded()),
+                Retakes.of(e.rules(), attempts, AppTime.now()));
+    }
+
+    /** With the official attempt, the first handed in first; an exam without a score counts nowhere. */
+    private List<ExamView> counted(List<Exam> exams) {
+        return exams.stream().map(e -> view(e, false)).filter(v -> v.official() != null).sorted(Comparator.comparing(v -> v.official().submittedAt())).toList();
     }
 
     /**
@@ -224,13 +276,12 @@ public class Exams {
         if (ids.size() < min || ids.size() > MAX_COMPARED || ids.stream().distinct().count() < ids.size()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_EXAMS", "Chọn từ " + min + " đến " + MAX_COMPARED + " bài khác nhau");
         }
-        List<ExamView> taken = ofPlans(chain).stream().filter(e -> ids.contains(e.id())).map(e -> view(e, false)).filter(v -> v.state() == State.SUBMITTED)
-                .sorted(Comparator.comparing(v -> v.attempt().submittedAt())).toList();
+        List<ExamView> taken = counted(ofPlans(chain).stream().filter(e -> ids.contains(e.id())).toList());
         if (taken.size() < ids.size()) throw notFound();
-        Comparison c = Comparison.of(taken.stream().map(v -> graded(v.attempt().id())).toList());
+        Comparison c = Comparison.of(taken.stream().map(v -> graded(v.official().id())).toList());
         List<Taken> exams = new ArrayList<>();
         for (int i = 0; i < taken.size(); i++) {
-            AttemptSummary a = taken.get(i).attempt();
+            AttemptSummary a = taken.get(i).official();
             exams.add(new Taken(taken.get(i).exam(), a, a.percent(), c.averageDifficulty().get(i)));
         }
         return new Compared(exams, c.overall(), c.topics(), c.warnings());
@@ -242,7 +293,7 @@ public class Exams {
         List<Boolean> open = new ArrayList<>();
         for (Taken t : c.exams()) {
             Exam now = jdbc.sql(EXAM + " WHERE id = ?").param(t.exam().id()).query(Exam.class).optional().orElse(t.exam());
-            Seen seen = Releases.seen(now, attempt(now.id()).orElse(null), true);
+            Seen seen = Releases.seen(now, jdbc.sql(ATTEMPT + " WHERE id = ?").param(t.attempt().id()).query(AttemptSummary.class).optional().orElse(null), true);
             open.add(seen.answers());
             exams.add(new Taken(now, t.attempt().seen(seen), seen.score() ? t.percent() : null, t.averageDifficulty()));
         }
@@ -258,9 +309,8 @@ public class Exams {
 
     /** What the latest exams of a renewal chain say about each topic; empty while there is nothing to go on. */
     public List<Standing> standings(List<UUID> chain) {
-        List<ExamView> taken = ofPlans(chain).stream().map(e -> view(e, false)).filter(v -> v.state() == State.SUBMITTED)
-                .sorted(Comparator.comparing(v -> v.attempt().submittedAt())).toList();
-        return Comparison.standings(taken.subList(Math.max(0, taken.size() - MAX_COMPARED), taken.size()).stream().map(v -> graded(v.attempt().id())).toList());
+        List<ExamView> taken = counted(ofPlans(chain));
+        return Comparison.standings(taken.subList(Math.max(0, taken.size() - MAX_COMPARED), taken.size()).stream().map(v -> graded(v.official().id())).toList());
     }
 
     static State state(Exam e, AttemptSummary a) {
@@ -271,7 +321,7 @@ public class Exams {
         return e.dueAt() != null && !now.isBefore(e.dueAt()) ? State.MISSED : State.OPEN;
     }
 
-    /** scored: every essay has its points. */
+    /** scored: every essay has its points, and the reader may see them. */
     static List<TopicScore> byTopic(List<Marked> questions, boolean scored) {
         return questions.stream().collect(Collectors.groupingBy(m -> m.row().topic(), LinkedHashMap::new, Collectors.toList())).entrySet().stream().map(t -> {
             List<Marked> alone = t.getValue().stream().filter(m -> !m.row().essay()).toList();

@@ -27,6 +27,9 @@ import vn.giasu.assessment.exams.Exams.Spot;
 import vn.giasu.assessment.exams.ItemResult.Outcome;
 import vn.giasu.assessment.exams.Layout.Section;
 import vn.giasu.assessment.exams.Layout.Stimulus;
+import vn.giasu.assessment.exams.Retakes.Right;
+import vn.giasu.assessment.exams.Variants.Place;
+import vn.giasu.assessment.exams.Variants.Variant;
 import vn.giasu.assessment.files.Blobs.UsedFile;
 import vn.giasu.assessment.files.ContentFiles;
 import vn.giasu.assessment.questions.AnswerCode;
@@ -42,7 +45,7 @@ import vn.giasu.common.time.AppTime;
 import vn.giasu.common.web.ApiException;
 
 /**
- * The learner's one attempt at an exam: started once, saved answer by answer, closed exactly once. Answers are taken until a minute
+ * The learner's attempts at an exam, one at a time: started once, saved answer by answer, closed exactly once. Answers are taken until a minute
  * after the deadline, because the last ones may still be on their way; from then on only what is saved counts, whoever closes the attempt.
  */
 @Component
@@ -61,7 +64,7 @@ class Attempts {
     record ItemView(int position, UUID sectionId, UUID stimulusId, String topic, QuestionType type, Format format, double maxPoints, Rule rule, boolean numeric, String content, List<String> options,
                     String chosen, String text, int version, String answerId, List<UsedFile> files, int filesVersion, Spot paper) {}
     /** now: business time of the server, because the clock of the learner's device may be wrong. */
-    record AttemptView(UUID attemptId, UUID examId, OffsetDateTime deadlineAt, OffsetDateTime now, List<Section> sections, List<Stimulus> stimuli, List<UUID> pages, List<ItemView> items) {}
+    record AttemptView(UUID attemptId, int no, String variantCode, UUID examId, OffsetDateTime deadlineAt, OffsetDateTime now, List<Section> sections, List<Stimulus> stimuli, List<UUID> pages, List<ItemView> items) {}
     private record Asked(UUID id, QuestionType type, QuestionBody body) {
         String order(Random rnd) { return AnswerCode.order(type, body, rnd); }
     }
@@ -79,8 +82,10 @@ class Attempts {
     private final Outbox outbox;
 
     private final ContentFiles files;
+    private final Variants variants;
 
-    Attempts(JdbcClient jdbc, Exams exams, Releases releases, Outbox outbox, ContentFiles files) {
+    Attempts(JdbcClient jdbc, Exams exams, Releases releases, Outbox outbox, ContentFiles files, Variants variants) {
+        this.variants = variants;
         this.files = files;
         this.releases = releases;
         this.jdbc = jdbc;
@@ -88,34 +93,51 @@ class Attempts {
         this.outbox = outbox;
     }
 
-    /** Starting twice, also from another device, goes on with the same attempt: same questions, same deadline, the answers saved so far. */
+    /**
+     * Starting twice, also from another device, goes on with the same attempt: same questions, same deadline, the answers saved so far.
+     * no: the attempt the learner means to start. Every one after the first has to be asked for by its number, so a page that only wanted to go on with
+     * the one that has just ended does not use up the next.
+     */
     @Transactional
-    AttemptView start(UUID examId) {
+    AttemptView start(UUID examId, Integer no) {
         Exam e = exams.lock(examId);
-        Optional<Open> existing = jdbc.sql(OPEN + " WHERE exam_id = ?").param(examId).query(Open.class).optional();
-        if (existing.isPresent()) {
-            requireOpen(existing.get());
-            return view(e);
-        }
-        switch (Exams.state(e, null)) {
-            case SCHEDULED -> throw new ApiException(HttpStatus.CONFLICT, "EXAM_NOT_OPEN", "Bài chưa tới giờ mở");
-            case MISSED -> throw new ApiException(HttpStatus.CONFLICT, "EXAM_CLOSED", "Đã quá hạn nộp bài này");
-            case CANCELLED -> throw new ApiException(HttpStatus.CONFLICT, "EXAM_CLOSED", "Gia sư đã thu hồi bài này");
-            default -> {}
+        List<AttemptSummary> before = exams.attempts(examId);
+        Right right = Retakes.of(e.rules(), before, AppTime.now());
+        int next = before.size() + 1;
+        switch (right.kind()) {
+            case CONTINUE -> {
+                requireOpen(jdbc.sql(OPEN + " WHERE id = ?").param(before.getLast().id()).query(Open.class).single());
+                return view(e, before.getLast().id());
+            }
+            case NOT_OPEN -> throw new ApiException(HttpStatus.CONFLICT, "EXAM_NOT_OPEN", "Bài chưa tới giờ mở");
+            case WAIT -> throw new ApiException(HttpStatus.CONFLICT, "RETAKE_WAIT", "Chưa hết thời gian chờ trước lượt thi tiếp theo");
+            case WAIT_GRADING -> throw new ApiException(HttpStatus.CONFLICT, "RETAKE_WAIT", "Chờ gia sư chấm xong lượt trước");
+            case NONE -> throw none(e, before, right);
+            case AGAIN -> { if (no == null || no != next) throw new ApiException(HttpStatus.CONFLICT, "ALREADY_SUBMITTED", "Lượt này đã nộp. Mở lại trang bài để thi lượt tiếp theo"); }
+            case FIRST -> {}
         }
         if (jdbc.sql("SELECT snapshot_at IS NULL FROM exams WHERE id = ?").param(examId).query(Boolean.class).single()) copyPicked(e);
-        List<Asked> questions = jdbc.sql("SELECT id, type, body FROM exam_questions WHERE exam_id = ? ORDER BY position").param(examId).query(ASKED).list();
+        List<Variant> codes = variants.of(examId);
+        Variant code = codes.isEmpty() ? null : Variants.next(codes, before.isEmpty() ? null : before.getLast().variantCode());
+        List<Place> places = code != null ? code.places() : jdbc.sql("SELECT id, type, body FROM exam_questions WHERE exam_id = ? ORDER BY position").param(examId).query(ASKED).list().stream()
+                .map(q -> new Place(q.id(), q.order(e.shuffleOptions() ? ThreadLocalRandom.current() : null))).toList();
         UUID attemptId = UUID.randomUUID();
         jdbc.sql("""
-                INSERT INTO attempts (id, exam_id, learner_id, deadline_at, total)
-                SELECT ?, id, learner_id, least(app_now() + make_interval(mins => duration_minutes), due_at),
+                INSERT INTO attempts (id, no, variant_code, exam_id, learner_id, deadline_at, total)
+                SELECT ?, ?, ?, id, learner_id, least(app_now() + make_interval(mins => duration_minutes), due_at),
                     (SELECT count(*) FROM exam_questions q WHERE q.exam_id = exams.id AND q.type <> 'ESSAY') FROM exams WHERE id = ?""")
-                .params(attemptId, examId).update();
-        for (int i = 0; i < questions.size(); i++) {
+                .params(attemptId, next, code == null ? null : code.code(), examId).update();
+        for (int i = 0; i < places.size(); i++) {
             jdbc.sql("INSERT INTO attempt_items (attempt_id, position, exam_question_id, option_order) VALUES (?, ?, ?, ?)")
-                    .params(attemptId, i + 1, questions.get(i).id(), questions.get(i).order(e.shuffleOptions() ? ThreadLocalRandom.current() : null)).update();
+                    .params(attemptId, i + 1, places.get(i).questionId(), places.get(i).optionOrder()).update();
         }
-        return view(e);
+        return view(e, attemptId);
+    }
+
+    private static ApiException none(Exam e, List<AttemptSummary> before, Right right) {
+        if (e.cancelledAt() != null) return new ApiException(HttpStatus.CONFLICT, "EXAM_CLOSED", "Gia sư đã thu hồi bài này");
+        if (before.isEmpty()) return new ApiException(HttpStatus.CONFLICT, "EXAM_CLOSED", "Đã quá hạn nộp bài này");
+        return new ApiException(HttpStatus.CONFLICT, "ALREADY_SUBMITTED", right.left() == 0 ? "Bài đã nộp" : "Bài này không thi lại được nữa");
     }
 
     /** Two devices that answer different questions are both kept. On the same question the one with the older version gets a conflict. */
@@ -129,9 +151,9 @@ class Attempts {
         return a;
     }
 
-    /** The attempt of the exam, for a page from before requests named it. */
+    /** The attempt of an exam that is taken once, for a page from before requests named it. */
     UUID only(UUID examId) {
-        return exams.attempt(examId).map(AttemptSummary::id).orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "NOT_STARTED", "Chưa bắt đầu làm bài"));
+        return exams.only(exams.get(examId)).map(AttemptSummary::id).orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "NOT_STARTED", "Chưa bắt đầu làm bài"));
     }
 
     /** The attempt must belong to this exam and this learner; anything else looks the same as none. */
@@ -182,6 +204,7 @@ class Attempts {
         }
         String kind = a.over() ? "AUTO" : "LEARNER";
         jdbc.sql("UPDATE attempts SET submitted_at = " + (a.over() ? "deadline_at" : "app_now()") + ", submit_kind = ? WHERE id = ?").params(kind, a.id()).update();
+        if (exams.score(a.id()) != null) jdbc.sql("UPDATE attempts SET returned_at = submitted_at WHERE id = ?").param(a.id()).update(); // nothing for the tutor to do
         boolean graded = settle(a.id());
         releases.settle(a.examId());
         Exam e = exams.get(a.examId());
@@ -190,40 +213,18 @@ class Attempts {
                 "needsGrading", !graded));
     }
 
-    /** Brings what follows from the marks up to date: the outcome of every question, how many are right, and the score once no essay waits any more. */
-    private boolean settle(UUID attempt) {
+    /** Brings what follows from the marks up to date: the outcome of every question, how many are right, and the score once the attempt was handed back. Never before: nobody is to see the tutor at work. */
+    boolean settle(UUID attempt) {
         List<Marked> marked = exams.marked(attempt);
         for (Marked m : marked) {
             Outcome outcome = m.result().outcome();
             jdbc.sql("UPDATE attempt_items SET outcome = ?, correct = ? WHERE attempt_id = ? AND position = ?")
                     .params(outcome.name(), m.row().essay() ? null : outcome == Outcome.RIGHT, attempt, m.row().position()).update();
         }
-        Double score = exams.score(attempt);
+        Double score = jdbc.sql("SELECT returned_at IS NOT NULL FROM attempts WHERE id = ?").param(attempt).query(Boolean.class).single() ? exams.score(attempt) : null;
         jdbc.sql("UPDATE attempts SET correct_count = ?, score = ? WHERE id = ?")
                 .params(marked.stream().filter(m -> !m.row().essay() && m.result().outcome() == Outcome.RIGHT).count(), score, attempt).update();
         return score != null;
-    }
-
-    /**
-     * The tutor's points and comment for one essay; the caller holds the lock on the exam. The learner is told once, when the last essay is done;
-     * points corrected later change the score without another notice.
-     */
-    void grade(Exam e, int position, double points, String comment) {
-        AttemptSummary a = exams.attempt(e.id()).filter(AttemptSummary::submitted)
-                .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "NOT_SUBMITTED", "Học sinh chưa nộp bài"));
-        Marked marked = exams.marked(a.id()).stream().filter(m -> m.row().position() == position && m.row().essay()).findFirst()
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ESSAY_NOT_FOUND", "Không tìm thấy bài viết này"));
-        double max = marked.row().answered() ? ItemResult.limit(marked.result().max()) : 0;
-        if (points > max) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_POINTS", max == 0 ? "Bài để trống được 0 điểm" : "Điểm câu này từ 0 đến " + Scoring.text(max));
-        }
-        jdbc.sql("UPDATE attempt_items SET essay_points = ?, essay_comment = ?, graded_at = app_now() WHERE attempt_id = ? AND position = ?")
-                .params(points, comment == null || comment.isBlank() ? null : comment.strip(), a.id(), position).update();
-        boolean scored = settle(a.id());
-        releases.settle(e.id());
-        if (!scored || a.graded()) return;
-        outbox.add("assessment.events", e.id().toString(), "EXAM_GRADED", Map.of("examId", e.id(), "planId", e.planId(), "learnerId", e.learnerId(),
-                "tutorId", e.tutorId(), "kind", e.kind(), "title", e.title()));
     }
 
     /**
@@ -268,8 +269,8 @@ class Attempts {
         if (a.over()) throw new ApiException(HttpStatus.CONFLICT, "TIME_OVER", "Đã hết giờ làm bài");
     }
 
-    private AttemptView view(Exam e) {
-        AttemptSummary a = exams.attempt(e.id()).orElseThrow();
+    private AttemptView view(Exam e, UUID attempt) {
+        AttemptSummary a = exams.attempt(e.id(), attempt);
         Layout layout = exams.layout(e.id());
         List<UUID> pages = exams.pages(e.id());
         List<ItemView> items = exams.marked(a.id()).stream().map(m -> {
@@ -277,7 +278,7 @@ class Attempts {
             return new ItemView(r.position(), layout.sections().get(layout.indexOf(r.sectionId())).id(), r.stimulusId(), r.topic(), r.type(), r.body().format(), Scoring.score(m.result().max()),
                     Marking.rule(r.type(), r.body()), r.body().numeric(), r.content(), r.displayed(), r.shown(r.answer()), r.answerText(), r.answerVersion(), r.answerId(), exams.files(r), r.filesVersion(), Exams.spot(r, pages));
         }).toList();
-        return new AttemptView(a.id(), e.id(), a.deadlineAt(), AppTime.now(), layout.sections(), layout.stimuli(), pages, items);
+        return new AttemptView(a.id(), a.no(), a.variantCode(), e.id(), a.deadlineAt(), AppTime.now(), layout.sections(), layout.stimuli(), pages, items);
     }
 
     /** An exam assigned before exams had questions of their own: pick them from the bank once and keep the copy. */

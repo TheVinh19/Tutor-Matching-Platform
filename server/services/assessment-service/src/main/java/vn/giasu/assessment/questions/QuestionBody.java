@@ -3,6 +3,7 @@ package vn.giasu.assessment.questions;
 import java.sql.Array;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -10,6 +11,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.core.convert.support.DefaultConversionService;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.SimplePropertyRowMapper;
+import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -80,6 +82,9 @@ public record QuestionBody(Format format, List<Option> options, String correct, 
 
     /** Maps columns to a record that has a QuestionBody, or a list for an array. */
     public static <T> RowMapper<T> rows(Class<T> type) { return new SimplePropertyRowMapper<>(type, CONVERSION); }
+
+    /** Points by criterion, as kept in the database; null when there are none. */
+    public static Map<String, Double> criteria(String stored) { return stored == null ? null : JSON.readValue(stored, new TypeReference<Map<String, Double>>() {}); }
 
     /** Gives a question saved before questions had a body the one it would have now. */
     public static void upgrade(JsonNode question) {

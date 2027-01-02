@@ -71,7 +71,7 @@ Mọi service trừ identity còn hỏi identity danh sách nhân viên đã b�
 | `notification.requests` | booking, payment, care, assessment (tài liệu và bài tập) | Yêu cầu gửi thông báo | notification |
 | `notification.events` | notification | `NoticeDelivered`, `NoticeFailed`, `NoticeReturned` | booking |
 | `tutor.events` | tutor | `REVIEW_DECIDED` | notification |
-| `assessment.events` | assessment | `EXAM_ASSIGNED`, `EXAM_SUBMITTED`, `EXAM_GRADED`, `EXAM_CANCELLED`, `REPORT_PUBLISHED` | notification |
+| `assessment.events` | assessment | `EXAM_ASSIGNED`, `EXAM_SUBMITTED`, `EXAM_GRADED`, `EXAM_SCORE_CHANGED`, `EXAM_REVIEW_ASKED`, `EXAM_REVIEW_KEPT`, `EXAM_CANCELLED`, `REPORT_PUBLISHED` | notification |
 
 JWT do `identity-service` phát (`JwtIssuer`); gateway chuyển tiếp nguyên vẹn, mỗi service tự kiểm tra (`common-core`).
 
