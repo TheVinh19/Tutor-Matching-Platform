@@ -160,6 +160,23 @@ class ExamStatsPostgresTest extends NotebookPostgresTest {
         stats().andExpect(jsonPath("$.questions[0].missed").value(3)).andExpect(jsonPath("$.questions[0].fixed").value(1));
     }
 
+    /** Exams from before phase 6 do not know where a typed question came from, and saving it to the library in between gives it another origin. */
+    @Test
+    void theSameQuestionIsOneLineWhereverItCameFrom() throws Exception {
+        learners("ST4", 3);
+        draft = read(as(post(API + "/drafts"), "{\"planId\":\"" + course.plan() + "\",\"title\":\"Đề thống kê\"}"), "$.draft.id");
+        add(Q1, topic, 1, null);
+        String old = give(0, ""), saved = give(1, "");
+        give(2, "");
+        jdbc.sql("UPDATE exam_questions SET source_question_id = NULL, section_id = NULL WHERE exam_id = ?::uuid").param(old).update();
+        jdbc.sql("UPDATE exams SET layout = NULL WHERE id = ?::uuid").param(old).update();
+        jdbc.sql("UPDATE exam_questions SET source_question_id = gen_random_uuid() WHERE exam_id = ?::uuid").param(saved).update();
+        takes(0, old, "A");
+        takes(1, saved, "B");
+        stats().andExpect(counts("$.questions[*].count", count(2, 1, 0, 1, 0, 0))).andExpect(jsonPath("$.questions[0].version").value(nullValue()));
+        as(get(API + "/exams/" + old + "/stats"), null).andExpect(status().isOk()).andExpect(jsonPath("$.questions", hasSize(1)));
+    }
+
     @Test
     void onlyForTheTutorOfTheExam() throws Exception {
         learners("ST3", 1);

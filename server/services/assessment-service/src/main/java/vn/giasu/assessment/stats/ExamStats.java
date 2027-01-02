@@ -101,7 +101,10 @@ class ExamStats {
         // shortcut: reads the whole notebook of every learner, keep a summary once an exam is given to hundreds of classes.
         if (learners.size() >= ENOUGH_LEARNERS) learners.forEach(l -> notebooks.put(l, mistakes.mastered(l)));
 
-        Map<UUID, Map<String, List<Line>>> bySource = lines.stream().collect(Collectors.groupingBy(Line::source, LinkedHashMap::new, Collectors.groupingBy(Line::textKey, LinkedHashMap::new, Collectors.toList())));
+        // The same text is the same question, also in an exam from before phase 6, which does not say where a typed question came from, or after it was saved to the library.
+        Map<String, String> origin = new HashMap<>();
+        lines.forEach(l -> origin.putIfAbsent(l.textKey(), l.source() == null ? l.textKey() : l.source().toString()));
+        Map<String, Map<String, List<Line>>> bySource = lines.stream().collect(Collectors.groupingBy(l -> origin.get(l.textKey()), LinkedHashMap::new, Collectors.groupingBy(Line::textKey, LinkedHashMap::new, Collectors.toList())));
         List<Question> questions = new ArrayList<>();
         for (Map<String, List<Line>> versions : bySource.values()) {
             List<List<Line>> oldestFirst = new ArrayList<>(versions.values()).reversed();

@@ -27,7 +27,7 @@ export function ExamStats({ path }: { path: string }) {
         <li>Tỷ lệ đúng tính theo lượt thi đầu tiên của mỗi bài. Câu chờ chấm chưa được tính{e.count.waiting > 0 && `, hiện có ${e.count.waiting} câu`}.</li>
         <li>Điểm trung bình lấy điểm chính thức của mỗi bài, thang 10.</li>
         <li>{e.timed ? `Thời gian là ước tính, lấy mức ở giữa của ${e.timed} lượt.` : "Chưa có lượt nào ghi được thời gian làm."}{e.untimed > 0 && ` Bỏ ${e.untimed} lượt vì mất kết nối trước khi hết giờ.`}</li>
-        <li>Đã khắc phục: học sinh từng sai câu đó, nay đã nắm vững trong sổ tay câu sai. Chỉ hiện từ 3 học sinh.</li>
+        <li>Đã khắc phục: học sinh từng sai câu đó, nay đã nắm vững trong sổ tay lỗi sai. Chỉ hiện từ 3 học sinh.</li>
       </ul>
 
       {hardest.length > 0 && (
