@@ -32,7 +32,7 @@ public final class DraftRules {
     record Issue(UUID questionId, Integer position, Level level, String code, String message) {}
 
     static final int MAX_QUESTIONS = 50;
-    static final double SIMILAR = 0.85;
+    public static final double SIMILAR = 0.85;
     static final String LETTERS = "ABCD";
     /** The mock provider puts this before what it writes. */
     private static final String SAMPLE = "[Mock]";
@@ -224,7 +224,7 @@ public final class DraftRules {
     }
 
     /** Share of common words, 0 to 1. */
-    static double similarity(String a, String b) {
+    public static double similarity(String a, String b) {
         List<String> left = words(a);
         List<String> right = new ArrayList<>(words(b));
         int size = left.size() + right.size();

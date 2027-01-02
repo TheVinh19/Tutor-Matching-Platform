@@ -79,6 +79,19 @@ class ReleasePostgresTest extends TakenExamsPostgresTest {
         explain(exam, learner, "LEARNER").andExpect(jsonPath("$.text").value("AI: Vì vậy"));
     }
 
+    @Test
+    void whatAiSaysIsNotToldWhenTheExamClosedMeanwhile() throws Exception {
+        use("RL9", "Đại số");
+        String exam = done(0, plan, "Đại số 3");
+        for (String[] way : new String[][] {{"explanations_visible_at", "EXPLANATIONS_CLOSED"}, {"answers_visible_at", "ANSWERS_CLOSED"}}) {
+            doAnswer(i -> {
+                jdbc.sql("UPDATE exams SET " + way[0] + " = NULL WHERE id = ?::uuid").param(exam).update();
+                return new Explained("KIN", "OPENAI", "m", false);
+            }).when(ai).explain(any());
+            assertFalse(body(explain(exam, learner, "LEARNER").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value(way[1]))).contains("KIN"));
+        }
+    }
+
     ResultActions explain(String exam, UUID who, String role) throws Exception { return call(post(PATH + exam + "/questions/3/explain"), who, role, null); }
 
     /** The score of 5 points shows; that it was 2 of 4, and in which topic, does not. */

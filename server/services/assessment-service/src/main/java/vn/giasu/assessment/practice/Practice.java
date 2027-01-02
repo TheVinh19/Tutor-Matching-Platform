@@ -136,14 +136,13 @@ public class Practice {
                 FROM (SELECT q.*,\s""" + SOURCE_ANSWERS_OPEN + """
              AS open FROM practice_questions q WHERE q.session_id = s.id) o) c""";
     private static final String OPEN = "status IN ('GENERATING', 'IN_PROGRESS')";
-    /**
-     * SQL: a question with this source and content is in an exam of the learner whose answers are not open to them. The same rule as
-     * Releases; the content is compared too, because a tutor may have typed or changed the question.
-     */
-    private static final String IN_CLOSED_EXAM = """
-            EXISTS (SELECT 1 FROM exam_questions x JOIN exams e ON e.id = x.exam_id
-                    WHERE e.learner_id = :learner AND e.cancelled_at IS NULL AND (x.source_question_id = %s OR x.content = %s)
-                      AND NOT\s""" + Exams.ANSWERS_OPEN + ")";
+    /** A question a session may take. source: the bank question it is a copy of, or itself. Only what AI just wrote has no id and no key. */
+    private record Candidate(UUID id, UUID source, String textKey, String content) {
+        /** Practising the one would give away the other; a tutor may have typed or changed it, so the text is compared too. */
+        boolean like(Candidate o) {
+            return source != null && source.equals(o.source) || textKey != null && textKey.equals(o.textKey) || DraftRules.similarity(content, o.content) >= DraftRules.SIMILAR;
+        }
+    }
 
     private final JdbcClient jdbc;
     private final JsonMapper json;
@@ -205,17 +204,25 @@ public class Practice {
         Mode mode = type == Again.WRONG_ONLY ? Mode.PRACTICE : s.mode();
         UUID copy = insert(learner, mode, s.subjectCode(), s.levelCode(), s.grade(), s.config(), id, s.origin());
         if (copy == null) return open(learner, s.subjectCode()).orElseThrow();
-        int copied = jdbc.sql("""
+        List<Candidate> closed = inClosedExams(learner);
+        List<UUID> wanted = jdbc.sql("SELECT q.id, q.source_question_id AS source, q.text_key, q.content FROM practice_questions q WHERE q.session_id = ? AND q.reported_reason IS NULL AND (? OR q.is_correct = false) AND "
+                + SOURCE_ANSWERS_OPEN).params(id, type == Again.SAME).query(Candidate.class).list().stream().filter(c -> closed.stream().noneMatch(c::like)).map(Candidate::id).toList();
+        if (wanted.isEmpty()) throw new ApiException(HttpStatus.CONFLICT, "NOTHING_TO_PRACTICE", "Không còn câu nào của phiên này để luyện lại");
+        jdbc.sql("""
                 INSERT INTO practice_questions (id, session_id, source, source_ref, source_item, source_question_id, topic_id, topic, difficulty, type, content, body,
                     passage, passage_format, explanation)
                 SELECT gen_random_uuid(), :copy, q.source, q.source_ref, q.source_item, coalesce(q.source_question_id, q.id), q.topic_id, q.topic, q.difficulty, q.type,
                     q.content, q.body, q.passage, q.passage_format, q.explanation
-                FROM practice_questions q WHERE q.session_id = :source AND q.reported_reason IS NULL AND (:all OR q.is_correct = false) AND\s"""
-                + SOURCE_ANSWERS_OPEN + " AND NOT " + IN_CLOSED_EXAM.formatted("q.source_question_id", "q.content")).param("copy", copy).param("source", id).param("all", type == Again.SAME)
-                .param("learner", learner).update();
-        if (copied == 0) throw new ApiException(HttpStatus.CONFLICT, "NOTHING_TO_PRACTICE", "Không còn câu nào của phiên này để luyện lại");
+                FROM practice_questions q WHERE q.id IN (:wanted)""").param("copy", copy).param("wanted", wanted).update();
         ready(copy, null);
         return copy;
+    }
+
+    /** The questions in exams of the learner whose answers are not open to them: the same rule as Releases. */
+    private List<Candidate> inClosedExams(UUID learner) {
+        return jdbc.sql("""
+                SELECT x.id, x.source_question_id AS source, x.text_key, x.content FROM exam_questions x JOIN exams e ON e.id = x.exam_id
+                WHERE e.learner_id = ? AND e.cancelled_at IS NULL AND NOT\s""" + Exams.ANSWERS_OPEN).param(learner).query(Candidate.class).list();
     }
 
     private UUID fill(UUID learner, Mode mode, String subject, String level, Integer grade, Config c, List<Topic> chosen, UUID source) {
@@ -254,13 +261,14 @@ public class Practice {
     private AiTasks.Outcome write(UUID learner, UUID id, List<Topic> chosen, Got got) {
         Session s = own(learner, id, " FOR UPDATE");
         int written = 0;
+        List<Candidate> closed = inClosedExams(learner);
         for (AiClient.Question q : got.written() == null ? List.<AiClient.Question>of() : got.written().items()) {
             Topic t = chosen.get(Integer.parseInt(q.topic().substring(1)) - 1);
-            // AI may come up with a question of an exam whose answers are still closed.
+            Candidate c = new Candidate(null, null, null, q.content());
+            if (closed.stream().anyMatch(c::like)) continue; // AI may come up with a question of an exam whose answers are still closed
             written += jdbc.sql("""
                     INSERT INTO practice_questions (id, session_id, source, topic_id, topic, difficulty, content, body, explanation)
-                    SELECT :id, :session, 'AI', :topic, :name, :difficulty, :content, :body::jsonb, :explanation WHERE NOT\s"""
-                    + IN_CLOSED_EXAM.formatted("cast(NULL AS uuid)", ":content")).param("learner", learner).param("id", UUID.randomUUID()).param("session", id)
+                    VALUES (:id, :session, 'AI', :topic, :name, :difficulty, :content, :body::jsonb, :explanation)""").param("id", UUID.randomUUID()).param("session", id)
                     .param("topic", t.id()).param("name", t.name()).param("difficulty", q.difficulty()).param("content", q.content())
                     .param("body", QuestionBody.plain(q.options(), q.correct()).json()).param("explanation", q.explanation()).update();
         }
@@ -287,20 +295,22 @@ public class Practice {
 
     /** Copies up to n questions that everybody may use, first those this learner has not practised yet. Returns how many there were. */
     private int fromBank(UUID learner, UUID session, Collection<UUID> topicIds, Integer difficulty, int n) {
-        return jdbc.sql("""
+        List<Candidate> closed = inClosedExams(learner);
+        List<UUID> picked = jdbc.sql("""
+                SELECT q.id, q.id AS source, q.text_key, q.content FROM questions q
+                WHERE q.status = 'APPROVED' AND q.type <> 'ESSAY' AND q.owner_tutor_id IS NULL AND q.topic_id IN (:topics)
+                  AND (cast(:difficulty AS smallint) IS NULL OR q.difficulty = :difficulty)
+                  AND NOT EXISTS (SELECT 1 FROM practice_questions p WHERE p.session_id = :session AND p.source_question_id = q.id)
+                ORDER BY EXISTS (SELECT 1 FROM practice_questions p JOIN practice_sessions s ON s.id = p.session_id
+                                 WHERE s.learner_id = :learner AND p.source_question_id = q.id), random()""")
+                .param("session", session).param("topics", topicIds).param("difficulty", difficulty).param("learner", learner).query(Candidate.class).list()
+                .stream().filter(c -> closed.stream().noneMatch(c::like)).limit(n).map(Candidate::id).toList();
+        return picked.isEmpty() ? 0 : jdbc.sql("""
                 INSERT INTO practice_questions (id, session_id, source, source_question_id, topic_id, topic, difficulty, type, content, body, passage,
                     passage_format, explanation)
                 SELECT gen_random_uuid(), :session, 'BANK', q.id, q.topic_id, q.topic, q.difficulty, q.type, q.content, q.body, q.passage, q.passage_format,
                     q.explanation
-                FROM questions q
-                WHERE q.status = 'APPROVED' AND q.type <> 'ESSAY' AND q.owner_tutor_id IS NULL AND q.topic_id IN (:topics)
-                  AND (cast(:difficulty AS smallint) IS NULL OR q.difficulty = :difficulty)
-                  AND NOT EXISTS (SELECT 1 FROM practice_questions p WHERE p.session_id = :session AND p.source_question_id = q.id)
-                  AND NOT\s""" + IN_CLOSED_EXAM.formatted("q.id", "q.content") + """
-
-                ORDER BY EXISTS (SELECT 1 FROM practice_questions p JOIN practice_sessions s ON s.id = p.session_id
-                                 WHERE s.learner_id = :learner AND p.source_question_id = q.id), random()
-                LIMIT :n""").param("session", session).param("topics", topicIds).param("difficulty", difficulty).param("learner", learner).param("n", n).update();
+                FROM questions q WHERE q.id IN (:picked)""").param("session", session).param("picked", picked).update();
     }
 
     /** Mixes questions and options and opens the session; the time of a mock exam starts now. */
@@ -381,6 +391,8 @@ public class Practice {
                 before.stream().skip(Math.max(0, before.size() - MAX_TURNS)).map(t -> new AiClient.Turn(t.question(), t.answer())).toList(), message));
         Turn turn = new Turn(message, x.text(), x.simulated(), !explanation.isBlank());
         jdbc.sql("UPDATE practice_questions SET turns = turns || ?::jsonb WHERE id = ?").params(json.writeValueAsString(List.of(turn)), question).update();
+        requireNoExam(learner); // an exam may have begun, or the source have closed, while AI was writing
+        if (!visible(s, row(id, question)).explanationOpen() && turn.told()) throw new ApiException(HttpStatus.CONFLICT, "EXPLANATIONS_CLOSED", "Lời giải của bài nguồn vừa được đóng. Gửi lại để AI giải thích không dựa vào lời giải");
         return turn;
     }
 

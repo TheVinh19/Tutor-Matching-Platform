@@ -4,6 +4,7 @@ import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -14,8 +15,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 /** Drafts in sections, with texts that several questions share, up to the exam and its score. */
 class LayoutPostgresTest extends ApiPostgresTest {
@@ -117,6 +121,42 @@ class LayoutPostgresTest extends ApiPostgresTest {
         }
         view(draft).andExpect(jsonPath("$.questions", hasSize(2))).andExpect(jsonPath("$.draft.layout.stimuli", hasSize(1)))
                 .andExpect(jsonPath("$.draft.layout.stimuli[0].content").value("Đoạn **trích**")).andExpect(jsonPath("$.questions[1].stimulusId").isNotEmpty());
+    }
+
+    @Test
+    void aTextNoQuestionUsesStaysInTheDraft() throws Exception {
+        use("LAY9");
+        add("MULTIPLE_CHOICE", options(4, "A"), "", "");
+        layout(section(ONE, "I", "10"), text(ONE, "KIN-NGU-LIEU")).andExpect(status().isOk());
+        String exam = assign();
+        String seen = body(call(post(API + "/exams/" + exam + "/start"), learner, "LEARNER", null).andExpect(status().isOk()).andExpect(jsonPath("$.stimuli", hasSize(0))).andExpect(jsonPath("$.sections[0].title").value("I")));
+        assertFalse(seen.contains("KIN-"));
+        view(draft).andExpect(jsonPath("$.draft.layout.stimuli", hasSize(1)));
+    }
+
+    /** Requests that would all do something for the tutor whose draft it is. */
+    @Test
+    void nobodyElseChangesTheDraft() throws Exception {
+        use("LAY10");
+        String q = add("MULTIPLE_CHOICE", options(4, "A"), "", ""), path = API + "/drafts/" + draft;
+        int revision = revision();
+        Supplier<List<String>> rows = () -> jdbc.sql("SELECT to_jsonb(d)::text FROM exam_drafts d WHERE id = :id UNION ALL SELECT to_jsonb(q)::text FROM draft_questions q WHERE draft_id = :id UNION ALL SELECT to_jsonb(v)::text FROM draft_versions v WHERE draft_id = :id")
+                .param("id", UUID.fromString(draft)).query(String.class).list();
+        List<String> before = rows.get();
+        record Who(UUID id, String role, int status) {}
+        for (Who who : List.of(new Who(UUID.randomUUID(), "TUTOR", 404), new Who(learner, "LEARNER", 403), new Who(tutor, "LEARNER", 403), new Who(UUID.randomUUID(), "SUPPORT", 403), new Who(admin, "ADMIN", 403))) {
+            for (MockHttpServletRequestBuilder r : List.of(
+                    put(path + "/layout").content("{\"revision\":%d,\"sections\":[%s],\"stimuli\":[]}".formatted(revision, section(ONE, "I", "10"))),
+                    put(path + "/order").content("{\"revision\":%d,\"questionIds\":[\"%s\"]}".formatted(revision, q)),
+                    post(path + "/questions/bulk").content("{\"revision\":%d,\"action\":\"DELETE\",\"ids\":[\"%s\"]}".formatted(revision, q)),
+                    patch(path + "/questions/" + q).content("{\"version\":%d,\"type\":\"ESSAY\",\"body\":{}}".formatted(revision)),
+                    post(path + "/questions/" + q + "/suggest-to-bank").content("{}"), post(path + "/versions").content("{}"),
+                    post(path + "/assign").content("{\"clientRequestId\":\"%s\",\"planId\":\"%s\",\"revision\":%d,\"shuffleOptions\":false}".formatted(UUID.randomUUID(), plan, revision)))) {
+                call(r.contentType(MediaType.APPLICATION_JSON), who.id(), who.role(), null).andExpect(status().is(who.status()));
+            }
+        }
+        assertEquals(before, rows.get());
+        assertEquals(0, jdbc.sql("SELECT count(*) FROM exams WHERE plan_id = ?").param(plan).query(Integer.class).single());
     }
 
     @Test

@@ -1,7 +1,6 @@
 package vn.giasu.assessment.questions;
 
 import java.math.BigDecimal;
-import java.math.MathContext;
 import java.text.Normalizer;
 import java.util.Locale;
 import java.util.Optional;
@@ -15,6 +14,18 @@ public final class Marking {
     /** For 0 to 4 right statements out of 4, as in the national exam since 2025. */
     private static final double[] STEPS = {0, .1, .25, .5, 1};
     private static final Pattern NUMBER = Pattern.compile("[+-]?(\\d{1,40}([.,]\\d{0,40})?|[.,]\\d{1,40})");
+
+    /** A number as it was typed: 1/3 has no decimal form that is equal to it. bottom is above 0. */
+    public record Ratio(BigDecimal top, BigDecimal bottom) {
+        private static final Ratio ZERO = new Ratio(BigDecimal.ZERO, BigDecimal.ONE);
+
+        public boolean negative() { return top.signum() < 0; }
+
+        boolean near(Ratio o, Ratio tolerance) {
+            BigDecimal apart = top.multiply(o.bottom).subtract(o.top.multiply(bottom)).abs();
+            return apart.multiply(tolerance.bottom).compareTo(tolerance.top.multiply(bottom).multiply(o.bottom)) <= 0;
+        }
+    }
 
     private Marking() {}
 
@@ -56,9 +67,9 @@ public final class Marking {
 
     private static boolean same(Accepted accepted, String answer) {
         if (accepted.kind() == Accepted.Kind.TEXT) return text(accepted, accepted.value()).equals(text(accepted, answer));
-        Optional<BigDecimal> wanted = number(accepted.value()), given = number(answer);
+        Optional<Ratio> wanted = number(accepted.value()), given = number(answer);
         return wanted.isPresent() && given.isPresent()
-                && wanted.get().subtract(given.get()).abs().compareTo(accepted.tolerance() == null ? BigDecimal.ZERO : number(accepted.tolerance()).orElse(BigDecimal.ZERO)) <= 0;
+                && wanted.get().near(given.get(), accepted.tolerance() == null ? Ratio.ZERO : number(accepted.tolerance()).orElse(Ratio.ZERO));
     }
 
     private static String text(Accepted how, String value) {
@@ -69,13 +80,13 @@ public final class Marking {
     }
 
     /** "3,5", "3.5", "-2" and "1/3". One point or comma is the decimal one; with two it is not clear what is meant, so it is no number. */
-    public static Optional<BigDecimal> number(String text) {
+    public static Optional<Ratio> number(String text) {
         String[] parts = text.replaceAll("[\\s\\u00a0]+", "").replace('−', '-').split("/", -1);
         if (parts.length > 2 || !NUMBER.matcher(parts[0]).matches()) return Optional.empty();
         BigDecimal top = new BigDecimal(parts[0].replace(',', '.'));
-        if (parts.length == 1) return Optional.of(top);
+        if (parts.length == 1) return Optional.of(new Ratio(top, BigDecimal.ONE));
         if (!NUMBER.matcher(parts[1]).matches()) return Optional.empty();
         BigDecimal bottom = new BigDecimal(parts[1].replace(',', '.'));
-        return bottom.signum() == 0 ? Optional.empty() : Optional.of(top.divide(bottom, MathContext.DECIMAL64));
+        return bottom.signum() == 0 ? Optional.empty() : Optional.of(bottom.signum() < 0 ? new Ratio(top.negate(), bottom.negate()) : new Ratio(top, bottom));
     }
 }

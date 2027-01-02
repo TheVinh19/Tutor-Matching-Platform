@@ -144,6 +144,39 @@ class PracticePostgresTest extends TakenExamsPostgresTest {
                 .andExpect(jsonPath("$.session.note").value(containsString("2/3")));
     }
 
+    @Test
+    void aQuestionAlmostLikeOneInAClosedExamIsLeftOutToo() throws Exception {
+        use("PR15", "Đại số");
+        String secret = "Một hình chữ nhật có chiều dài mười hai và chiều rộng năm thì chu vi bằng bao nhiêu", almost = secret.replace("thì", "hỏi");
+        for (String content : List.of(almost, "Số nguyên tố nhỏ nhất", "Tổng ba góc của tam giác")) {
+            call(post(API + "/admin/questions"), admin, "ADMIN", "{\"subjectCode\":\"PR15\",\"levelCode\":\"THCS\",\"topicId\":\"%s\",\"difficulty\":1,\"content\":\"%s\",\"options\":[\"1\",\"2\",\"3\",\"4\"],\"correct\":\"A\"}"
+                    .formatted(topics.get("Đại số"), content)).andExpect(status().isCreated());
+        }
+        String before = read(createEasy(learner, "PR15", 3).andExpect(jsonPath("$.questions", hasSize(3))), "$.session.id");
+        finish(before);
+        String exam = exam(plan, "Đại số 1");
+        jdbc.sql("UPDATE exam_questions SET content = ? WHERE exam_id = ?::uuid").params(secret, exam).update();
+        String again = read(again(before, "SAME").andExpect(jsonPath("$.questions", hasSize(2))).andExpect(jsonPath("$.questions[*].content", everyItem(not(almost)))), "$.session.id");
+        finish(again);
+        doAnswer(i -> new Written(Stream.of(almost, "Câu mới").map(c -> new Question(c, List.of("1", "2", "3", "4"), "A", "Vì vậy", "t1", 1)).toList(), List.of(), "OPENAI", "m")).when(ai).generate(any());
+        ready(learner, read(createEasy(learner, "PR15", 3), "$.session.id"))
+                .andExpect(jsonPath("$.questions[*].content", containsInAnyOrder("Số nguyên tố nhỏ nhất", "Tổng ba góc của tam giác", "Câu mới")));
+    }
+
+    @Test
+    void whatAiSaysIsNotToldWhenTheExamClosedMeanwhile() throws Exception {
+        use("PR16", "Đại số");
+        String exam = done(0, plan, "Đại số 1"), id = copied(exam, "PR16", "PRACTICE"), content = "Đại số 1 câu 0", ask = PRACTICE + "/" + id + "/questions/" + question(id, content) + "/ask";
+        respond(id, content, "B");
+        for (String[] way : new String[][] {{"explanations_visible_at", "EXPLANATIONS_CLOSED"}, {"answers_visible_at", "SOURCE_CLOSED"}}) {
+            doAnswer(i -> {
+                jdbc.sql("UPDATE exams SET " + way[0] + " = NULL WHERE id = ?::uuid").param(exam).update();
+                return new Explained("KIN", "OPENAI", "m", false);
+            }).when(ai).explain(any());
+            assertFalse(body(call(post(ask), learner, "LEARNER", "{\"message\":\"Vì sao?\"}").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value(way[1]))).contains("KIN"));
+        }
+    }
+
     /** One wrong answer in one question says little; a topic known to be weak goes first. */
     @Test
     void aTopicWithTooFewQuestionsIsNotWeakBesideOneThatIs() throws Exception {
@@ -468,7 +501,7 @@ class PracticePostgresTest extends TakenExamsPostgresTest {
         assertFalse(body(seen).contains("Vì vậy"));
         assertFalse(readable(solution));
         String copy = read(again(id, "SAME"), "$.session.id");
-        respond(copy, content, "B");
+        respond(copy, content, letter(question(copy, content), false)); // its options are in another order
         String third = read(again(copy, "WRONG_ONLY"), "$.session.id");
         assertFalse(body(respond(third, content, "A").andExpect(jsonPath("$.questions[0].explanationClosed").value(true))).contains("Vì vậy"));
         jdbc.sql("UPDATE exams SET explanations_visible_at = answers_visible_at WHERE id = ?::uuid").param(exam).update();

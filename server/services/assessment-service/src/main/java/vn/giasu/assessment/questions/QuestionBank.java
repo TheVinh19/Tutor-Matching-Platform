@@ -12,6 +12,7 @@ import java.util.Random;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
+import vn.giasu.assessment.drafts.Drafts;
 import vn.giasu.assessment.files.Blobs.Use;
 import vn.giasu.assessment.files.ContentFiles;
 
@@ -67,15 +68,17 @@ public class QuestionBank {
         // One at a time for the same text: two drafts, or two tutors, may suggest it at once. Its own statement, so the insert sees what the other one did.
         jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended(content, 0)) FROM draft_questions WHERE id = ?").param(draftQuestion).query((rs, n) -> 0).list();
         UUID added = jdbc.sql("""
-                INSERT INTO questions (id, subject_code, level_code, grade, topic_id, topic, difficulty, type, content, body,
+                INSERT INTO questions (id, subject_code, level_code, grade, topic_id, topic, difficulty, type, content, body, passage, passage_format,
                     explanation, source, origin, status, created_by)
-                SELECT gen_random_uuid(), d.subject_code, d.level_code, t.grade, t.id, t.name, q.difficulty, q.type, q.content, q.body,
+                SELECT gen_random_uuid(), d.subject_code, d.level_code, t.grade, t.id, t.name, q.difficulty, q.type, q.content, q.body, coalesce(p.content, ''), coalesce(p.format, 'PLAIN'),
                     q.explanation, 'Gia sư đề xuất', CASE WHEN q.origin = 'AI' THEN 'AI' ELSE 'TUTOR' END, 'PENDING', :tutor
                 FROM draft_questions q JOIN exam_drafts d ON d.id = q.draft_id JOIN topics t ON t.id = q.topic_id
+                """ + Drafts.STIMULUS + """
+
                 WHERE q.id = :question AND NOT EXISTS (SELECT 1 FROM questions b WHERE b.owner_tutor_id IS NULL AND b.status IN ('PENDING', 'APPROVED')
-                    AND b.subject_code = d.subject_code AND b.level_code = d.level_code AND b.text_key = question_key(q.type, q.content, q.body, ''))
+                    AND b.subject_code = d.subject_code AND b.level_code = d.level_code AND b.text_key = question_key(q.type, q.content, q.body, coalesce(p.content, '')))
                 RETURNING id""").param("tutor", tutor).param("question", draftQuestion).query(UUID.class).optional().orElse(null);
-        if (added != null) files.sync(Use.QUESTION, added, tutor, jdbc.sql("SELECT content || body || explanation FROM questions WHERE id = ?").param(added).query(String.class).list());
+        if (added != null) files.sync(Use.QUESTION, added, tutor, jdbc.sql("SELECT content || body || passage || explanation FROM questions WHERE id = ?").param(added).query(String.class).list());
         return added;
     }
 

@@ -173,8 +173,17 @@ class UpgradePostgresTest extends ApiPostgresTest {
 
     @Test
     void anOldExamWithoutQuestionsGetsThemAtTheStart() throws Exception {
+        List<String> files = List.of(UUID.randomUUID().toString(), UUID.randomUUID().toString()); // in the bank by now: one in every question, one in every explanation
+        for (String f : files) {
+            jdbc.sql("INSERT INTO files (id, owner_id, client_id, name, mime, size, sha256, data) VALUES (?::uuid, gen_random_uuid(), gen_random_uuid(), 'a.png', 'image/png', 1, ?, '\\x00')").params(f, f).update();
+            jdbc.sql("INSERT INTO file_uses (file_id, kind, ref_id, position) SELECT ?::uuid, 'QUESTION', id, 0 FROM questions WHERE subject_code = 'UPG'").param(f).update();
+        }
+        jdbc.sql("UPDATE questions SET content = content || ?, explanation = explanation || ? WHERE subject_code = 'UPG'").params(" ![](file:" + files.get(0) + ")", " ![](file:" + files.get(1) + ")").update();
         call(post(API + "/exams/" + NOT_COPIED + "/start"), LEARNER, "LEARNER", null).andExpect(status().isOk()).andExpect(jsonPath("$.items", hasSize(5)))
                 .andExpect(jsonPath("$.items[0].options", hasSize(4)));
+        call(get("/api/v1/coursework/files/" + files.get(0)), LEARNER, "LEARNER", null).andExpect(status().isOk());
+        call(get("/api/v1/coursework/files/" + files.get(1)), LEARNER, "LEARNER", null).andExpect(status().isNotFound());
+        assertEquals(List.of("EXAM", "EXAM_SOLUTION"), jdbc.sql("SELECT kind FROM file_uses WHERE ref_id = ? ORDER BY 1").param(NOT_COPIED).query(String.class).list());
     }
 
     /** The proposal first, because going back to the old version takes the question it is about away from what it was. */

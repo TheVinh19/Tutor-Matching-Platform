@@ -83,7 +83,7 @@ public record QuestionBody(Format format, List<Option> options, String correct, 
                 || lettered && (options.isEmpty() || ids().chars().distinct().count() < options.size())
                 || options.stream().anyMatch(o -> o.id() == null || !o.id().matches("[A-Z]") || o.text() == null || o.text().length() > MAX_TEXT)
                 || accepted.stream().anyMatch(a -> a.kind() == null || a.value() == null || a.value().length() > AnswerCode.MAX
-                        || a.tolerance() != null && Marking.number(a.tolerance()).filter(t -> t.signum() >= 0).isEmpty())
+                        || a.tolerance() != null && Marking.number(a.tolerance()).filter(t -> !t.negative()).isEmpty())
                 || rubric.stream().anyMatch(c -> c.id() == null || c.id().length() > 36 || c.name() == null || c.name().isBlank() || c.name().length() > AnswerCode.MAX
                         || !(c.points() > 0 && c.points() <= 100))
                 || sure && rule != null && (type == QuestionType.TRUE_FALSE) != (rule == Rule.STEPS || rule == Rule.EQUAL)) {

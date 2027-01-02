@@ -53,7 +53,7 @@ public class Drafts {
             """;
 
     /** SQL: p, the shared text of question q of draft d. */
-    static final String STIMULUS = "LEFT JOIN LATERAL (SELECT s ->> 'content' AS content, s ->> 'format' AS format FROM jsonb_array_elements(d.layout -> 'stimuli') s"
+    public static final String STIMULUS = "LEFT JOIN LATERAL (SELECT s ->> 'content' AS content, s ->> 'format' AS format FROM jsonb_array_elements(d.layout -> 'stimuli') s"
             + " WHERE (s ->> 'id')::uuid = q.stimulus_id) p ON true";
     /** What a tutor may put into a draft. passage: the text a question shares with others, wherever it is kept. */
     private static final String USABLE = """
@@ -279,6 +279,7 @@ public class Drafts {
         jdbc.sql("""
                 DELETE FROM draft_versions WHERE id IN (SELECT id FROM draft_versions WHERE draft_id = ? AND reason <> 'ASSIGNED'
                     ORDER BY no DESC OFFSET ?)""").params(d.id(), KEPT_VERSIONS).update();
+        syncFiles(d);
         return id;
     }
 

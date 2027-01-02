@@ -67,6 +67,14 @@ class ExplainController {
         if (!q.body().classic(q.type())) throw new ApiException(HttpStatus.CONFLICT, "TYPE_NOT_FOR_AI", "AI chỉ giải thích được câu một đáp án với bốn phương án bằng chữ");
         String chosen = q.answer() == null ? "-" : q.answer();
         boolean solution = seen.explanations(); // closed: AI must not know it, and a text AI wrote from it stays hidden
+        Explanation told = told(caller, learner, e, position, q, chosen, solution);
+        Seen now = Releases.seen(exams.get(id), exams.attempt(id).orElse(null), learner); // the tutor may have closed them while AI was writing
+        if (!now.answers()) throw new ApiException(HttpStatus.CONFLICT, "ANSWERS_CLOSED", "Đáp án của bài này vừa được đóng");
+        if (solution && !now.explanations()) throw new ApiException(HttpStatus.CONFLICT, "EXPLANATIONS_CLOSED", "Lời giải của bài này vừa được đóng. Bấm lại để AI giải thích không dựa vào lời giải");
+        return told;
+    }
+
+    private Explanation told(UUID caller, boolean learner, Exam e, int position, Question q, String chosen, boolean solution) {
         Optional<Explanation> kept = kept(q.id(), chosen, solution);
         if (kept.isPresent()) return kept.get();
         String key = q.id() + chosen + solution;

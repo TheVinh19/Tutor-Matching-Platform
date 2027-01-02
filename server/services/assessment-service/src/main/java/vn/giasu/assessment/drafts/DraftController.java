@@ -334,6 +334,7 @@ class DraftController {
             }
             case MARK_READ -> chosen.forEach(q -> drafts.save(id, q.read(true), version));
         }
+        drafts.syncFiles(d);
         return view(id, d.tutorId());
     }
 
@@ -459,16 +460,18 @@ class DraftController {
 
         UUID version = drafts.saveVersion(d, "ASSIGNED", null);
         UUID exam = UUID.randomUUID();
+        Set<UUID> texts = questions.stream().map(DraftQuestion::stimulusId).collect(Collectors.toSet()); // a text nobody asks about is not for the learner
+        Layout layout = d.layout().with(d.layout().stimuli().stream().filter(s -> texts.contains(s.id())).toList());
         int added = jdbc.sql("""
                 INSERT INTO exams (id, plan_id, tutor_id, learner_id, kind, subject_code, level_code, title, question_count, duration_minutes, instructions,
                     shuffle_options, open_at, due_at, answer_policy, snapshot_at, chain_id, draft_version_id, client_request_id, client_request, layout)
                 SELECT :exam, :plan, tutor_id, :learner, kind, subject_code, level_code, title, (SELECT count(*) FROM draft_questions WHERE draft_id = :draft),
                     duration_minutes, instructions, :shuffle, cast(:open AS timestamptz), cast(:due AS timestamptz), :policy, app_now(), :chain, :version, :request,
-                    :content, layout
+                    :content, cast(:layout AS jsonb)
                 FROM exam_drafts WHERE id = :draft ON CONFLICT (tutor_id, client_request_id) DO NOTHING""")
                 .param("exam", exam).param("plan", plan.id()).param("learner", plan.learnerId()).param("draft", id).param("shuffle", r.shuffleOptions())
                 .param("open", r.openAt()).param("due", r.dueAt()).param("policy", r.policy().name())
-                .param("chain", chain).param("version", version).param("request", r.clientRequestId()).param("content", r.content(id)).update();
+                .param("chain", chain).param("version", version).param("request", r.clientRequestId()).param("content", r.content(id)).param("layout", layout.json()).update();
         if (added == 0) throw idReused(); // the same id came for another draft at the same moment
         jdbc.sql("""
                 INSERT INTO exam_questions (id, exam_id, position, source_question_id, topic_id, topic, difficulty, type, max_points, content, body, explanation,

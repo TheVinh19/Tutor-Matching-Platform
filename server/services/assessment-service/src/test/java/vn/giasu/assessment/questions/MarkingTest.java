@@ -10,6 +10,7 @@ import static vn.giasu.assessment.questions.QuestionType.SHORT_ANSWER;
 import static vn.giasu.assessment.questions.QuestionType.TRUE_FALSE;
 
 import java.math.BigDecimal;
+import java.math.MathContext;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.stream.IntStream;
@@ -45,7 +46,7 @@ class MarkingTest {
         }
     }
 
-    private static BigDecimal read(String text) { return Marking.number(text).map(BigDecimal::stripTrailingZeros).orElse(null); }
+    private static BigDecimal read(String text) { return Marking.number(text).map(r -> r.top().divide(r.bottom(), MathContext.DECIMAL64).stripTrailingZeros()).orElse(null); }
 
     private static QuestionBody text(String value, Spaces spaces) { return accepting(new Accepted(Accepted.Kind.TEXT, value, null, false, spaces)); }
 
@@ -89,6 +90,9 @@ class MarkingTest {
         assertEquals(1, credit(SHORT_ANSWER, number("0.33", "0.01"), "1/3"));
         assertEquals(1, credit(SHORT_ANSWER, number("1/3", "0"), "2/6"));
         assertEquals(0, credit(SHORT_ANSWER, number("0.33", null), "1/3"));
+        assertEquals(0, credit(SHORT_ANSWER, number("1/3", "0"), "0.3333333333333333"), "close is not equal");
+        assertEquals(1, credit(SHORT_ANSWER, number("10000000000000001", "0"), "10000000000000001/1"));
+        assertEquals(1, credit(SHORT_ANSWER, number("0", "1/3"), "-1/3"), "on the edge of the tolerance");
         assertEquals(1, credit(SHORT_ANSWER, number("-2", "0"), "−2"), "the minus sign of a phone");
         assertEquals(0, credit(SHORT_ANSWER, number("1000", "0"), "1.000.000"));
         assertEquals(0, credit(SHORT_ANSWER, number("1000", "0"), "1.000"), "one separator is a decimal point");
@@ -102,7 +106,7 @@ class MarkingTest {
 
     @Test
     void numbers() {
-        assertEquals(new BigDecimal("0.5"), Marking.number(",5").orElseThrow());
+        assertEquals(1, credit(SHORT_ANSWER, number("0.5", "0"), ",5"));
         for (String no : List.of("", "1/0", "abc", "1e9", "1e999999999", "1.2.3", "1,000.5", "--2", "1/2/3", "x=2", "9".repeat(300))) {
             assertTrue(Marking.number(no).isEmpty(), no);
         }

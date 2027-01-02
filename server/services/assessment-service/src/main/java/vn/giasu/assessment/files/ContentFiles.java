@@ -42,10 +42,10 @@ public class ContentFiles {
         Set<UUID> added = new LinkedHashSet<>(wanted);
         added.removeAll(now);
         if (!added.isEmpty()) {
-            blobs.refuseSources(added);
-            List<UUID> allowed = jdbc.sql("SELECT f.id FROM files f WHERE f.id IN (:ids) AND (f.owner_id = :tutor OR " + IN_QUESTIONS + ") ORDER BY f.id FOR SHARE OF f")
-                    .param("ids", added).param("tutor", tutor).query(UUID.class).list();
-            if (allowed.size() < added.size()) throw PrivateFile.notFound();
+            int allowed = jdbc.sql("SELECT count(*) FROM files f WHERE f.id IN (:ids) AND (f.owner_id = :tutor OR " + IN_QUESTIONS + ")")
+                    .param("ids", added).param("tutor", tutor).query(Integer.class).single();
+            if (allowed < added.size()) throw PrivateFile.notFound();
+            blobs.refuseSources(added); // and locks them
         }
         blobs.release(kind, ref);
         int position = 0;
@@ -58,6 +58,15 @@ public class ContentFiles {
     public Set<UUID> broken(Use kind, UUID ref) {
         return Set.copyOf(jdbc.sql("SELECT f.id FROM file_uses u JOIN files f ON f.id = u.file_id WHERE u.kind = ? AND u.ref_id = ? AND f.purged_at IS NOT NULL")
                 .params(kind.name(), ref).query(UUID.class).list());
+    }
+
+    /** Gives an exam whose questions were picked from the bank when the learner began the pictures of those. */
+    public void picked(UUID exam) {
+        jdbc.sql("""
+                INSERT INTO file_uses (kind, ref_id, file_id, position)
+                SELECT CASE WHEN bool_or(strpos(q.content || q.body || q.passage, u.file_id::text) > 0) THEN 'EXAM' ELSE 'EXAM_SOLUTION' END, q.exam_id, u.file_id, 0
+                FROM exam_questions q JOIN file_uses u ON u.kind = 'QUESTION' AND u.ref_id = q.source_question_id
+                WHERE q.exam_id = ? GROUP BY q.exam_id, u.file_id""").param(exam).update();
     }
 
     /** Gives the questions of a practice session the pictures of what they were copied from. What is only in the explanation opens with it. */

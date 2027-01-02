@@ -107,7 +107,7 @@ class Proposals {
      * The caller has locked the draft. A question accepted by itself counts as read; several at once still have to be read one by one. What was
      * decided before keeps its answer, so a request sent twice changes nothing. Not taken: a proposal for a locked question, which goes on waiting,
      * and a stale one, unless overwrite has the version the question is at now, so the tutor has seen both: then the question becomes all of
-     * `after`, because the new parts were written for the rest of it.
+     * `after`, because the new parts were written for the rest of it. A question that is no longer one for AI is never overwritten.
      */
     List<Result> decide(Draft d, UUID task, List<UUID> accept, List<UUID> reject, Map<UUID, Integer> overwrite) {
         List<UUID> ids = Stream.concat(accept.stream(), reject.stream()).distinct().toList();
@@ -117,7 +117,7 @@ class Proposals {
         List<Proposal> taken = chosen.stream().filter(p -> accept.contains(p.id()))
                 .filter(p -> p.op().equals("ADD") || now.containsKey(p.questionId()) && !now.get(p.questionId()).locked())
                 .filter(p -> p.status().equals("PENDING")
-                        || p.status().equals("STALE") && Objects.equals(overwrite.get(p.questionId()), now.get(p.questionId()).version())).toList();
+                        || p.status().equals("STALE") && now.get(p.questionId()).classic() && Objects.equals(overwrite.get(p.questionId()), now.get(p.questionId()).version())).toList();
         if (!taken.isEmpty()) {
             drafts.requireRoom(d.id(), (int) taken.stream().filter(p -> p.op().equals("ADD")).count());
             if (taken.size() > 1 || taken.getFirst().status().equals("STALE")) drafts.saveVersion(d, "BEFORE_AI", null);
@@ -127,6 +127,7 @@ class Proposals {
                 drafts.save(d.id(), q, version);
                 jdbc.sql("UPDATE ai_proposals SET status = 'ACCEPTED', question_id = ?, decided_at = app_now() WHERE id = ?").params(q.id(), p.id()).update();
             }
+            drafts.syncFiles(d);
         }
         if (!reject.isEmpty()) {
             jdbc.sql("UPDATE ai_proposals SET status = 'REJECTED', decided_at = app_now() WHERE task_id = :task AND id IN (:ids) AND status = 'PENDING'")
@@ -140,7 +141,7 @@ class Proposals {
     private static DraftQuestion accepted(Proposal p, DraftQuestion q, boolean read) {
         Text t = q == null || p.status().equals("STALE") ? p.after() : Text.of(q).with(p.after(), p.fields());
         boolean written = q == null || p.action() == AiAction.REPLACE; // nothing is left of where it came from
-        QuestionBody body = q == null || !q.classic() ? QuestionBody.plain(t.options(), t.correct()) : q.body().with(t.options(), t.correct());
+        QuestionBody body = q == null ? QuestionBody.plain(t.options(), t.correct()) : q.body().with(t.options(), t.correct());
         return new DraftQuestion(q == null ? UUID.randomUUID() : q.id(), 0, QuestionType.MULTIPLE_CHOICE, q == null ? null : q.maxPoints(), t.topicId(),
                 t.topic(), t.difficulty(), t.content(), body, t.explanation(), 0, false, read, written ? "AI" : q.origin(), "AI",
                 written ? null : q.sourceQuestionId(), p.taskId(), false,

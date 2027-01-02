@@ -27,6 +27,7 @@ import vn.giasu.assessment.exams.ItemResult.Outcome;
 import vn.giasu.assessment.exams.Layout.Section;
 import vn.giasu.assessment.exams.Layout.Stimulus;
 import vn.giasu.assessment.files.Blobs.UsedFile;
+import vn.giasu.assessment.files.ContentFiles;
 import vn.giasu.assessment.questions.AnswerCode;
 import vn.giasu.assessment.questions.Marking;
 import vn.giasu.assessment.questions.QuestionBank;
@@ -76,7 +77,10 @@ class Attempts {
     private final Releases releases;
     private final Outbox outbox;
 
-    Attempts(JdbcClient jdbc, Exams exams, Releases releases, Outbox outbox) {
+    private final ContentFiles files;
+
+    Attempts(JdbcClient jdbc, Exams exams, Releases releases, Outbox outbox, ContentFiles files) {
+        this.files = files;
         this.releases = releases;
         this.jdbc = jdbc;
         this.exams = exams;
@@ -287,6 +291,7 @@ class Attempts {
                         passage_format, explanation)
                     SELECT gen_random_uuid(), ?, ?, id, topic_id, topic, difficulty, type, content, body, passage, passage_format, explanation FROM questions WHERE id = ?""").params(e.id(), i + 1, picked.get(i)).update();
         }
+        files.picked(e.id());
         jdbc.sql("UPDATE exams SET snapshot_at = app_now() WHERE id = ?").param(e.id()).update();
     }
 

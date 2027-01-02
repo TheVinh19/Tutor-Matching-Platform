@@ -113,9 +113,26 @@ class AnswerFilesPostgresTest extends CourseworkPostgresTest {
         together.await();
         submit("").andExpect(status().isOk());
         int files = this.<List<Object>>items("$.items[0].files").size();
+        assertTrue(List.of(200, 409).contains(attached.join()), "it was " + attached.join());
         assertEquals(attached.join() == 200 ? 1 : 0, files);
+        attach(files, file).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ALREADY_SUBMITTED"));
         // And with photos it waits for the tutor.
         assertEquals(files == 1, jdbc.sql("SELECT score IS NULL FROM attempts WHERE id = ?::uuid").param(attempt).query(Boolean.class).single());
+    }
+
+    /** Requests that would all do something for the learner whose attempt it is. */
+    @Test
+    void nobodyElseWritesToTheAttempt() throws Exception {
+        start("AF9");
+        String path = path(exam, attempt), file = photo();
+        record Who(UUID id, String role, int status) {}
+        for (Who who : List.of(new Who(UUID.randomUUID(), "LEARNER", 404), new Who(tutor, "TUTOR", 403), new Who(UUID.randomUUID(), "SUPPORT", 403), new Who(admin, "ADMIN", 403))) {
+            call(put(path + "/answers"), who.id(), who.role(), "{\"answers\":[{\"position\":1,\"text\":\"Bài\",\"version\":0}]}").andExpect(status().is(who.status()));
+            call(put(path + "/questions/1/files"), who.id(), who.role(), "{\"version\":0,\"files\":[{\"fileId\":\"" + file + "\"}]}").andExpect(status().is(who.status()));
+            call(post(path + "/submit"), who.id(), who.role(), "{\"answers\":[]}").andExpect(status().is(who.status()));
+        }
+        begin().andExpect(jsonPath("$.attemptId").value(attempt)).andExpect(jsonPath("$.items[0].text").value(nullValue())).andExpect(jsonPath("$.items[0].files", hasSize(0)))
+                .andExpect(jsonPath("$.items[0].version").value(0));
     }
 
     <T> T items(String path) throws Exception { return read(call(get(API + "/exams/" + exam + "/result"), course.learner(), "LEARNER", null), path); }
