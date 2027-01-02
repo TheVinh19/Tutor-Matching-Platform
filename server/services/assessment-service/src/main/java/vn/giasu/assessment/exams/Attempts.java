@@ -19,6 +19,7 @@ import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
+import vn.giasu.assessment.exams.AttemptTimes.Times;
 import vn.giasu.assessment.exams.Exams.AttemptSummary;
 import vn.giasu.assessment.exams.Exams.Exam;
 import vn.giasu.assessment.exams.Exams.Marked;
@@ -83,8 +84,10 @@ class Attempts {
 
     private final ContentFiles files;
     private final Variants variants;
+    private final AttemptTimes times;
 
-    Attempts(JdbcClient jdbc, Exams exams, Releases releases, Outbox outbox, ContentFiles files, Variants variants) {
+    Attempts(JdbcClient jdbc, Exams exams, Releases releases, Outbox outbox, ContentFiles files, Variants variants, AttemptTimes times) {
+        this.times = times;
         this.variants = variants;
         this.files = files;
         this.releases = releases;
@@ -142,7 +145,11 @@ class Attempts {
 
     /** Two devices that answer different questions are both kept. On the same question the one with the older version gets a conflict. */
     @Transactional
-    SaveResult save(UUID attempt, List<Answer> answers) { return apply(lockOpen(attempt), answers, false); }
+    SaveResult save(UUID attempt, List<Answer> answers, Times spent) {
+        Open a = lockOpen(attempt);
+        times.add(attempt, spent);
+        return answers.isEmpty() ? new SaveResult(List.of(), List.of()) : apply(a, answers, false);
+    }
 
     /** Locked, and answers are still taken. */
     Open lockOpen(UUID attempt) {
@@ -164,10 +171,13 @@ class Attempts {
 
     /** Submitting again changes nothing. After the cut-off the answers sent along are ignored. */
     @Transactional
-    void submit(UUID attempt, List<Answer> answers) {
+    void submit(UUID attempt, List<Answer> answers, Times spent) {
         exams.lock(examOf(attempt));
         Open a = lock(attempt);
-        if (a.submittedAt() == null && !a.over()) apply(a, answers, true);
+        if (a.submittedAt() == null && !a.over()) {
+            times.add(attempt, spent);
+            apply(a, answers, true);
+        }
         close(a);
     }
 

@@ -137,17 +137,18 @@ class DraftController {
     enum OfficialRule { BEST, LATEST, FIRST }
     /**
      * clientRequestId: made by the browser, the same click sent twice is one exam. openAt, dueAt: open at once and never due when left out. answerPolicy: when the learner sees the right answers, AFTER_SUBMIT by default.
-     * acceptMock: the tutor knows that some questions are sample text.
+     * acceptMock: the tutor knows that some questions are sample text. watch: see AttemptEvents; off by default.
      */
     record AssignRequest(@NotNull UUID clientRequestId, @NotNull UUID planId, @NotNull Integer revision, @NotNull Boolean shuffleOptions,
                          OffsetDateTime openAt, OffsetDateTime dueAt, AnswerPolicy answerPolicy, Boolean acceptMock, AnswerPolicy scorePolicy, AnswerPolicy explanationPolicy,
                          @Min(1) @Max(10) Integer maxAttempts, @DecimalMin("0") @DecimalMax("10") @Digits(integer = 2, fraction = 2) BigDecimal retakeBelow, @Min(0) @Max(43_200) Integer retakeWaitMinutes,
-                         OfficialRule officialRule, @Min(0) @Max(Variants.MAX) Integer variants) {
+                         OfficialRule officialRule, @Min(0) @Max(Variants.MAX) Integer variants, Boolean watch) {
         AnswerPolicy policy() { return answerPolicy == null ? AnswerPolicy.AFTER_SUBMIT : answerPolicy; }
         AnswerPolicy ofScore() { return scorePolicy == null ? AnswerPolicy.AFTER_SUBMIT : scorePolicy; }
         AnswerPolicy ofExplanations() { return explanationPolicy == null ? policy() : explanationPolicy; }
         int attempts() { return maxAttempts == null ? 1 : maxAttempts; }
         int codes() { return variants == null ? 0 : variants; }
+        boolean watched() { return Boolean.TRUE.equals(watch); }
         /** What only matters when the exam can be taken again is left out for one that cannot. */
         BigDecimal below() { return attempts() == 1 ? null : retakeBelow; }
         int waitMinutes() { return attempts() == 1 || retakeWaitMinutes == null ? 0 : retakeWaitMinutes; }
@@ -156,7 +157,7 @@ class DraftController {
         private String more() {
             String more = " score=%s explanations=%s attempts=%d below=%s wait=%d official=%s codes=%d".formatted(ofScore(), ofExplanations(), attempts(),
                     below() == null ? null : below().stripTrailingZeros().toPlainString(), waitMinutes(), official(), codes());
-            return more.equals(" score=AFTER_SUBMIT explanations=%s attempts=1 below=null wait=0 official=BEST codes=0".formatted(policy())) ? "" : more;
+            return (more.equals(" score=AFTER_SUBMIT explanations=%s attempts=1 below=null wait=0 official=BEST codes=0".formatted(policy())) ? "" : more) + (watched() ? " watch=true" : "");
         }
         /** What was asked for, the same text for the same content however it is written. acceptMock is not in it: it changes nothing in the exam. */
         String content(UUID draft) {
@@ -620,16 +621,16 @@ class DraftController {
         int added = jdbc.sql("""
                 INSERT INTO exams (id, plan_id, tutor_id, learner_id, kind, subject_code, level_code, title, question_count, duration_minutes, instructions,
                     shuffle_options, open_at, due_at, answer_policy, snapshot_at, chain_id, draft_version_id, client_request_id, client_request, layout, paper,
-                    score_policy, explanation_policy, max_attempts, retake_rule, retake_below, retake_wait_minutes, official_rule)
+                    score_policy, explanation_policy, max_attempts, retake_rule, retake_below, retake_wait_minutes, official_rule, watch)
                 SELECT :exam, :plan, tutor_id, :learner, kind, subject_code, level_code, title, (SELECT count(*) FROM draft_questions WHERE draft_id = :draft),
                     duration_minutes, instructions, :shuffle, cast(:open AS timestamptz), cast(:due AS timestamptz), :policy, app_now(), :chain, :version, :request,
-                    :content, cast(:layout AS jsonb), paper, :score, :explanations, :attempts, :rule, :below, :wait, :official
+                    :content, cast(:layout AS jsonb), paper, :score, :explanations, :attempts, :rule, :below, :wait, :official, :watch
                 FROM exam_drafts WHERE id = :draft ON CONFLICT (tutor_id, client_request_id) DO NOTHING""")
                 .param("exam", exam).param("plan", plan.id()).param("learner", plan.learnerId()).param("draft", id).param("shuffle", r.shuffleOptions())
                 .param("open", r.openAt()).param("due", r.dueAt()).param("policy", r.policy().name())
                 .param("chain", chain).param("version", version).param("request", r.clientRequestId()).param("content", r.content(id)).param("layout", layout.json())
                 .param("score", r.ofScore().name()).param("explanations", r.ofExplanations().name()).param("attempts", r.attempts()).param("rule", r.below() == null ? "ANY" : "BELOW_SCORE")
-                .param("below", r.below(), Types.NUMERIC).param("wait", r.waitMinutes()).param("official", r.official().name()).update();
+                .param("below", r.below(), Types.NUMERIC).param("wait", r.waitMinutes()).param("official", r.official().name()).param("watch", r.watched()).update();
         if (added == 0) throw idReused(); // the same id came for another draft at the same moment
         jdbc.sql("""
                 INSERT INTO exam_questions (id, exam_id, position, source_question_id, topic_id, topic, difficulty, type, max_points, content, body, explanation,

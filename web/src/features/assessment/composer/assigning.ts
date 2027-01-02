@@ -3,7 +3,7 @@ import type { AnswerPolicy, OfficialRule } from "@/types/api";
 
 /** The same for every class. variants: how many codes, 0 for the order of the draft. What is about another attempt only matters with more than one. */
 export type ExamTerms = {
-  maxAttempts: number; retakeBelow: number | null; retakeWaitMinutes: number; officialRule: OfficialRule; variants: number;
+  maxAttempts: number; retakeBelow: number | null; retakeWaitMinutes: number; officialRule: OfficialRule; variants: number; watch: boolean;
   scorePolicy: AnswerPolicy; answerPolicy: AnswerPolicy; explanationPolicy: AnswerPolicy;
 };
 /** Without openAt the exam is open at once, without dueAt it has no due time. A request stored before an exam could be taken several times has the answerPolicy alone. */

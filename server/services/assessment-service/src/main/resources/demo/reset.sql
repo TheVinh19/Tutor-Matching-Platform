@@ -4,6 +4,8 @@
 DELETE FROM answer_explanations;
 DELETE FROM score_changes;
 DELETE FROM score_reviews;
+DELETE FROM attempt_events;
+DELETE FROM attempt_times;
 DELETE FROM attempt_items;
 DELETE FROM attempts;
 DELETE FROM exam_variants;

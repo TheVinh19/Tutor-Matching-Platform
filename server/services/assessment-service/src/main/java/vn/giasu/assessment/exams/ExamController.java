@@ -27,10 +27,13 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import vn.giasu.assessment.BookingClient;
 import vn.giasu.assessment.BookingClient.PlanSummary;
 import vn.giasu.assessment.exams.AnswerFiles.Files;
+import vn.giasu.assessment.exams.AttemptEvents.Event;
+import vn.giasu.assessment.exams.AttemptTimes.Times;
 import vn.giasu.assessment.exams.Attempts.Answer;
 import vn.giasu.assessment.exams.Attempts.AttemptView;
 import vn.giasu.assessment.exams.Attempts.SaveResult;
@@ -68,8 +71,10 @@ import vn.giasu.common.web.ApiException;
  */
 @RestController
 class ExamController {
-    record SaveRequest(@NotNull @Size(min = 1, max = 50) List<@Valid @NotNull Answer> answers) {}
-    record SubmitRequest(@NotNull @Size(max = 50) List<@Valid @NotNull Answer> answers) {}
+    /** answers may only be empty when there are times to keep. */
+    record SaveRequest(@NotNull @Size(max = 50) List<@Valid @NotNull Answer> answers, @Valid Times times) {}
+    record SubmitRequest(@NotNull @Size(max = 50) List<@Valid @NotNull Answer> answers, @Valid Times times) {}
+    record EventsRequest(@NotNull @Size(min = 1, max = 50) List<@Valid @NotNull Event> events) {}
     record FilesRequest(@NotNull @Size(max = AnswerFiles.MAX) List<@Valid @NotNull FileRef> files, @NotNull @Min(0) Integer version) {}
     /** no: which attempt is to start; may be left out for the first. */
     record StartRequest(@Min(1) Integer no) {}
@@ -104,8 +109,10 @@ class ExamController {
     private final Outbox outbox;
     private final Grading grading;
     private final ScoreReviews reviews;
+    private final AttemptEvents events;
 
-    ExamController(JdbcClient jdbc, Exams exams, Attempts attempts, Releases releases, AnswerFiles answerFiles, BookingClient booking, Outbox outbox, Grading grading, ScoreReviews reviews) {
+    ExamController(JdbcClient jdbc, Exams exams, Attempts attempts, Releases releases, AnswerFiles answerFiles, BookingClient booking, Outbox outbox, Grading grading, ScoreReviews reviews, AttemptEvents events) {
+        this.events = events;
         this.grading = grading;
         this.reviews = reviews;
         this.jdbc = jdbc;
@@ -260,15 +267,31 @@ class ExamController {
     @PreAuthorize("hasRole('LEARNER')")
     SaveResult saveAttempt(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @PathVariable UUID attemptId, @Valid @RequestBody SaveRequest r) {
         attempts.require(id, attemptId, caller(jwt));
-        return attempts.save(attemptId, r.answers());
+        return save(attemptId, r);
     }
 
     @PostMapping("/api/v1/assessments/exams/{id}/attempts/{attemptId}/submit")
     @PreAuthorize("hasRole('LEARNER')")
     Result submitAttempt(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @PathVariable UUID attemptId, @Valid @RequestBody SubmitRequest r) {
         attempts.require(id, attemptId, caller(jwt));
-        attempts.submit(attemptId, r.answers());
+        attempts.submit(attemptId, r.answers(), r.times());
         return result(exams.get(id), exams.attempt(id, attemptId), true);
+    }
+
+    /** When the page was left, only for an exam that says so beforehand. */
+    @PostMapping("/api/v1/assessments/exams/{id}/attempts/{attemptId}/events")
+    @PreAuthorize("hasRole('LEARNER')")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void events(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @PathVariable UUID attemptId, @Valid @RequestBody EventsRequest r) {
+        attempts.require(id, attemptId, caller(jwt));
+        events.add(attemptId, r.events());
+    }
+
+    @GetMapping("/api/v1/assessments/exams/{id}/attempts/{attemptId}/events")
+    @PreAuthorize("hasRole('TUTOR')")
+    List<AttemptEvents.Seen> events(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @PathVariable UUID attemptId) {
+        if (!caller(jwt).equals(exams.get(id).tutorId())) throw Exams.notFound();
+        return events.of(exams.attempt(id, attemptId).id());
     }
 
     /** Photos of the working for one essay question: the whole list each time. */
@@ -284,7 +307,7 @@ class ExamController {
     @PreAuthorize("hasRole('LEARNER')")
     SaveResult save(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody SaveRequest r) {
         if (!caller(jwt).equals(exams.get(id).learnerId())) throw Exams.notFound();
-        return attempts.save(attempts.only(id), r.answers());
+        return save(attempts.only(id), r);
     }
 
     @PostMapping("/api/v1/assessments/exams/{id}/submit")
@@ -333,6 +356,11 @@ class ExamController {
     }
 
     // ---- helpers ----
+
+    private SaveResult save(UUID attempt, SaveRequest r) {
+        if (r.answers().isEmpty() && r.times() == null) throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Không có câu trả lời nào để lưu");
+        return attempts.save(attempt, r.answers(), r.times());
+    }
 
     private Result result(Exam e, AttemptSummary a, boolean learner) {
         if (a == null || !a.submitted()) throw new ApiException(HttpStatus.CONFLICT, "NOT_SUBMITTED", "Học sinh chưa nộp bài");

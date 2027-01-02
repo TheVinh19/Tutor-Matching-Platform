@@ -5,6 +5,7 @@
 - `library/`: kho đề và câu hỏi riêng. `shelf.tsx` là danh sách chung với thư mục của Kho học liệu; `question-editor.tsx` soạn một câu bằng phần soạn của `composer/question-card.tsx`; `duplicates.tsx` lưu câu từ đề và xử lý câu trùng.
 - `questions/`: hiển thị và trả lời mọi dạng câu, dùng chung cho làm bài, kết quả, tự luyện và xem trước. `groups.ts` chia câu theo phần và ngữ liệu, tính chỗ mới khi chuyển câu.
 - `take-exam.tsx`: làm bài. `use-attempt.ts` và `attempt-sync.ts` lưu từng câu, gửi lại khi mất mạng, xử lý hai máy cùng sửa; `answers.ts` chứa quy tắc không phụ thuộc React.
+- `watch.ts`, `use-watch.ts`: đo thời gian mỗi câu và, khi gia sư bật, ghi lúc rời trang, thoát toàn màn hình, mất mạng. Chỉ kể lại, không kết luận.
 - `result-view.tsx`, `explain.tsx`: kết quả, đáp án và AI giải thích câu sai. `gradebook.tsx`, `progress.tsx`, `progress-charts.tsx`, `comparing.ts`: bảng điểm và so sánh; mọi kết luận do máy chủ tính. `reports.tsx`, `reporting.ts`: báo cáo của gia sư.
 - `practice.tsx`, `practice-run.tsx`: tự luyện của học sinh.
 - `question-bank.tsx`, `topic-manager.tsx`, `practice-reports.tsx`: trang `/admin/questions`.

@@ -24,7 +24,7 @@ Các quy tắc đã thống nhất trong tài liệu nghiệp vụ. Cách chia s
 | `server/services/booking-service/` | Kết nối/trao đổi, lịch trống, kế hoạch, giữ lịch, kỳ học, buổi học và vụ việc. |
 | `server/services/payment-service/` | Giá, QR mô phỏng, giao dịch, sổ tiền, hoàn/thu hồi/chi mô phỏng. |
 | `server/services/notification-service/` | Thông báo web, email và lịch sử gửi. |
-| `server/services/assessment-service/` | Khảo thí mức 2 theo P16 (cổng 8086): ngân hàng câu hỏi, nhập CSV, đề nháp có AI hỗ trợ, bài đầu vào/định kỳ/cuối kỳ, năm dạng câu hỏi, kho đề và câu hỏi riêng của gia sư, thi nhiều lượt với mã đề, chấm tự động, gia sư chấm theo tiêu chí rồi trả bài, xem lại điểm, bảng điểm nối qua gia hạn, so sánh, báo cáo, tự luyện. Cũng chứa học liệu và bài tập: kho của gia sư, tài liệu của lớp, giáo án, bài tập về nhà. |
+| `server/services/assessment-service/` | Khảo thí mức 2 theo P16 (cổng 8086): ngân hàng câu hỏi, nhập CSV, đề nháp có AI hỗ trợ, bài đầu vào/định kỳ/cuối kỳ, năm dạng câu hỏi, kho đề và câu hỏi riêng của gia sư, thi nhiều lượt với mã đề, chấm tự động, gia sư chấm theo tiêu chí rồi trả bài, xem lại điểm, mốc rời trang lúc thi khi gia sư bật, bảng điểm nối qua gia hạn, so sánh, báo cáo, tự luyện. Cũng chứa học liệu và bài tập: kho của gia sư, tài liệu của lớp, giáo án, bài tập về nhà. |
 | `server/services/care-service/` | Chăm sóc khách hàng theo P18 (cổng 8087): yêu cầu hỗ trợ, tệp đính kèm, FAQ, nhật ký tra cứu. |
 | `server/services/ai-service/` | AI theo P17 (cổng 8089): cửa duy nhất gọi mô hình, trợ lý hỏi đáp, sinh nội dung cho khảo thí. Admin chọn provider, mặc định Mock. |
 | `web/src/app/` | Next.js App Router cho giao diện công khai và các vai trò Người thuê, Gia sư, Nhân viên CSKH, Admin. |

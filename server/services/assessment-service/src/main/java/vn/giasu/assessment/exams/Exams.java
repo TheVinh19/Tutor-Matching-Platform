@@ -41,7 +41,7 @@ public class Exams {
                 String topics, int questionCount, int durationMinutes, String instructions, boolean shuffleOptions, OffsetDateTime openAt,
                 OffsetDateTime dueAt, String answerPolicy, OffsetDateTime answersVisibleAt, boolean answersOpen, boolean explanationsOpen, OffsetDateTime cancelledAt, String tutorComment,
                 OffsetDateTime createdAt, int maxAttempts, String retakeRule, Double retakeBelow, int retakeWaitMinutes, String officialRule, OffsetDateTime endedAt, boolean answersOpened,
-                String scorePolicy, String explanationPolicy) {
+                String scorePolicy, String explanationPolicy, boolean watch) {
         ExamRules rules() {
             return new ExamRules(openAt, dueAt, cancelledAt, endedAt, answersOpened, maxAttempts, retakeRule, retakeBelow, retakeWaitMinutes, officialRule, scorePolicy, answerPolicy, explanationPolicy);
         }
@@ -109,7 +109,7 @@ public class Exams {
             SELECT id, plan_id, tutor_id, learner_id, kind, subject_code, level_code, title, topics, question_count, duration_minutes, instructions,
                    shuffle_options, open_at, due_at, answer_policy, answers_visible_at, coalesce(answers_visible_at <= app_now(), false) AS answers_open,
                    coalesce(explanations_visible_at <= app_now(), false) AS explanations_open, cancelled_at, tutor_comment, created_at,
-                   max_attempts, retake_rule, retake_below, retake_wait_minutes, official_rule, ended_at, answers_opened_once_at IS NOT NULL AS answers_opened, score_policy, explanation_policy FROM exams""";
+                   max_attempts, retake_rule, retake_below, retake_wait_minutes, official_rule, ended_at, answers_opened_once_at IS NOT NULL AS answers_opened, score_policy, explanation_policy, watch FROM exams""";
     private static final String ATTEMPT = """
             SELECT id, no, variant_code, started_at, deadline_at, submitted_at, late, correct_count, total, submit_kind, score, submitted_at IS NOT NULL AND score IS NULL AS waiting, coalesce(score_visible_at <= app_now(), false) AS score_open,
                    returned_at, score_visible_at + interval '7 days' AS review_until FROM attempts""";

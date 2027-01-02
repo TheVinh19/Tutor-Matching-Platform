@@ -1,4 +1,4 @@
-import type { Charge, CheckReason, MinutePromise, NoticeState, ChargeKind, ChargeStatus, DeliveryStatus, EvidenceKind, FundKind, FundStatus, LedgerState, OrderStatus, PayoutLineResult, PayoutStatus, PracticeMode, PracticeSession, ReceiptStatus, ReconcileKind, ReconcileSource, ReconcileStatus, RecoveryView, Refund, RefundReason, WaitingReceipt,
+import type { WatchKind, Charge, CheckReason, MinutePromise, NoticeState, ChargeKind, ChargeStatus, DeliveryStatus, EvidenceKind, FundKind, FundStatus, LedgerState, OrderStatus, PayoutLineResult, PayoutStatus, PracticeMode, PracticeSession, ReceiptStatus, ReconcileKind, ReconcileSource, ReconcileStatus, RecoveryView, Refund, RefundReason, WaitingReceipt,
   AiCallStatus, AiFeature, AiMinorsRule, AiPrompt, AiProvider, AiTaskKind, AnswerPolicy, CaseInfo, CaseOutcome, Channel, DraftVersion, ExamKind, ExamState, ImportProblem, MarkRule, Outcome, QuestionType, ExpEntry, FraudFlag, FraudStatus, LearningReport, Language, Mode, OfficialRule, PlanStatus, ProfileStatus, QuestionStatus, RankFlag, ReportSection, ReviewStatus, SessionStatus, Strike,
   StrikeProposal, FaqStatus, ItemKind, LookupSection, TicketCategory, TicketPriority, TicketStatus, Topic, Trend, TrialOffer, TrialStatus, AnswerMode, HomeworkGrading, HomeworkProgress, HomeworkStatus, SolutionPolicy, SubmissionState,
 } from "@/types/api";
@@ -304,4 +304,8 @@ export const HOMEWORK_PROGRESS: Record<HomeworkProgress, [string, Tone]> = {
 };
 export const SUBMISSION_STATE: Record<SubmissionState, [string, Tone]> = {
   SUBMITTED: ["Chờ chấm", "warning"], REPLACED: ["Đã nộp lại", "outline"], GRADING: ["Đang chấm", "info"], REDO: ["Đã yêu cầu sửa", "warning"], RETURNED: ["Đã trả", "success"],
+};
+/** What the tutor reads about an attempt, without a judgement. */
+export const WATCH_KIND: Record<WatchKind, string> = {
+  HIDDEN: "Rời trang làm bài", SHOWN: "Trở lại trang làm bài", FULLSCREEN_LEFT: "Thoát toàn màn hình", OFFLINE: "Mất kết nối", ONLINE: "Có kết nối lại",
 };

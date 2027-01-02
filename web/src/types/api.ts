@@ -307,7 +307,7 @@ export type Exam = {
   /** How often it may be taken, and which attempt counts. retakeBelow: only while the official score is less. */
   maxAttempts: number; retakeBelow: number | null; retakeWaitMinutes: number; officialRule: OfficialRule; endedAt: string | null;
   /** answersOpened: they were open once, so nobody takes it again. answerPolicy is for the answers alone. */
-  answersOpened: boolean; scorePolicy: AnswerPolicy; explanationPolicy: AnswerPolicy;
+  answersOpened: boolean; scorePolicy: AnswerPolicy; explanationPolicy: AnswerPolicy; /** The tutor sees when the page was left during an attempt. */ watch: boolean;
 };
 /** When something shows. AFTER_SUBMIT: the score with the attempt; answers and explanations once there is no attempt left. */
 export type AnswerPolicy = "AFTER_SUBMIT" | "AFTER_DUE" | "WHEN_RELEASED";
@@ -364,6 +364,9 @@ export type ResultItem = {
   rubric: { id: string; name: string; points: number }[]; criteria: Record<string, number> | null; marked: UsedFile[]; gradeVersion: number;
   review: ScoreReview | null; /** After the attempt was handed back, the first one first. */ changes: { before: number; after: number; reason: string; createdAt: string }[];
 };
+export type WatchKind = "HIDDEN" | "SHOWN" | "FULLSCREEN_LEFT" | "OFFLINE" | "ONLINE";
+/** deviceAt: by the clock of the learner's device, null when that is far off. */
+export type AttemptEvent = { kind: WatchKind; receivedAt: string; deviceAt: string | null };
 /** The learner asked for another look at the points of a question. answer: what the tutor said to it. */
 export type ScoreReview = { id: string; position: number; reason: string; status: "OPEN" | "KEPT" | "CHANGED"; answer: string | null; createdAt: string; decidedAt: string | null };
 export type AskedReview = ScoreReview & { examId: string; title: string; kind: Exam["kind"]; planId: string; learnerId: string; attemptId: string; attemptNo: number };

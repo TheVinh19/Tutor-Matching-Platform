@@ -28,7 +28,7 @@ type Props = DialogProps & {
   issues: DraftIssue[]; questions: DraftQuestion[]; parts: ExamPart[]; /** issues and parts are of the draft before the last change. */ checking: boolean; unchecked: Error | null; onCheck: () => Promise<void>; shuffle: boolean; onShuffle: (on: boolean) => void;
   onAssign: DraftStore["assign"]; onRestore: DraftStore["restore"]; onShow: (where: Where) => void;
 };
-const TERMS: ExamTerms = { maxAttempts: 1, retakeBelow: null, retakeWaitMinutes: 0, officialRule: "BEST", variants: 0, scorePolicy: "AFTER_SUBMIT", answerPolicy: "AFTER_SUBMIT", explanationPolicy: "AFTER_SUBMIT" };
+const TERMS: ExamTerms = { maxAttempts: 1, retakeBelow: null, retakeWaitMinutes: 0, officialRule: "BEST", variants: 0, watch: false, scorePolicy: "AFTER_SUBMIT", answerPolicy: "AFTER_SUBMIT", explanationPolicy: "AFTER_SUBMIT" };
 const without = <T,>(record: Record<string, T>, ...ids: string[]) => Object.fromEntries(Object.entries(record).filter(([id]) => !ids.includes(id)));
 
 export function AssignDialog({ open, onClose, draft, focusAfter, ...rest }: Props & { focusAfter: () => HTMLElement | null }) {
@@ -235,6 +235,10 @@ function Terms({ terms: t, set, paper, noDue }: { terms: ExamTerms; set: (patch:
           </Field>
         ))}
       </div>
+      <label className="flex items-start gap-2">
+        <input type="checkbox" className="mt-0.5 size-4 accent-primary" checked={t.watch} onChange={(e) => set({ watch: e.target.checked })} />
+        <span>Ghi lúc học sinh rời trang, thoát toàn màn hình hoặc mất mạng <span className="block text-muted-foreground">Học sinh được báo trước khi làm. Chỉ để bạn tham khảo, không trừ điểm.</span></span>
+      </label>
       {after(t) && noDue && <p role="alert" className="text-destructive">Chọn mở sau hạn nộp thì mỗi lớp cần có hạn nộp.</p>}
     </>
   );

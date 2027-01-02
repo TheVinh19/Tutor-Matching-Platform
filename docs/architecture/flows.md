@@ -365,6 +365,7 @@ flowchart TD
 - Bài có thể thi nhiều lượt. Đáp án chỉ mở khi học sinh không còn quyền làm tiếp (`Retakes.of`): hết lượt, đủ điểm, quá hạn, bỏ thi lại hoặc gia sư kết thúc. Đáp án đã mở một lần thì không ai thi lại nữa, kể cả khi đóng lại.
 - Lượt có bài tự luận chỉ có điểm khi gia sư bấm "Trả bài" (`attempts.returned_at`). Trước đó điểm từng câu, tiêu chí, nhận xét và tệp đã chữa là bản nháp, không đường nào của học sinh trả về. Sau đó mỗi lần đổi điểm ghi vào `score_changes` kèm lý do, rồi tính lại điểm lượt, lượt chính thức và mốc mở trong cùng transaction.
 - Học sinh xin xem lại điểm một lần cho mỗi câu, trong 7 ngày từ khi điểm của lượt đó mở. Báo cáo đã công bố không tự đổi theo điểm mới; gia sư bấm "Cập nhật số liệu".
+- Gia sư có thể bật ghi lúc học sinh rời trang, thoát toàn màn hình hoặc mất mạng; học sinh được báo trước khi bắt đầu. Hệ thống chỉ hiện mốc cho gia sư của bài, không kết luận, không trừ điểm. Thời gian mỗi câu đo ở mọi bài, chỉ để ước tính: tổng các tab vượt thời gian thật của lượt thì chia lại theo tỷ lệ (`AttemptTimes`).
 - Mỗi yêu cầu của một lượt ghi rõ mã lượt, nên tab cũ của lượt 1 không ghi được vào lượt 2. Bảng điểm, so sánh và báo cáo dùng lượt chính thức.
 - Tự luyện là luồng riêng của học sinh, không vào bảng điểm và bị chặn khi đang làm bài chính thức.
 

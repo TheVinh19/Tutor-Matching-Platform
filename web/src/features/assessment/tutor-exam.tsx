@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ErrorBox, Field, Loading, useAction } from "@/components/common";
 import { ConfirmModal } from "@/components/confirm-modal";
-import { EXAM_KIND } from "@/config/labels";
+import { EXAM_KIND, WATCH_KIND } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtDateTime } from "@/lib/api";
 import { appNow, fromInputTime, toInputTime } from "@/lib/app-time";
@@ -15,7 +15,7 @@ import { examFacts, ExamStateBadge } from "@/features/assessment/learner-exams";
 import { ResultView } from "@/features/assessment/result-view";
 import { HANDED_IN } from "@/features/assessment/take-exam";
 import { AttemptHistory, attemptTerms, useAttemptChoice } from "./attempt-history";
-import type { AttemptList, Exam, ExamResult, ExamView } from "@/types/api";
+import type { AttemptEvent, AttemptList, Exam, ExamResult, ExamView } from "@/types/api";
 
 /** /tutor/exams/[id]: an exam I gave. Before the learner starts I can still move its due time or take it back; afterwards I see every attempt, mark it, hand it back, comment and open the answers. */
 export function TutorExam({ id }: { id: string }) {
@@ -39,7 +39,7 @@ export function TutorExam({ id }: { id: string }) {
             <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
               {several && list.data ? <Attempts view={view} onChanged={changed}><AttemptHistory list={list.data} shown={shown?.attempt.no ?? null} onShow={at.choose} /></Attempts>
                 : !shown && <Unfinished view={view} onChanged={reload} />}
-              {shown && <ResultView key={shown.attempt.id} result={shown} tutor onChanged={changed}><Feedback view={view} onChanged={changed} /></ResultView>}
+              {shown && <ResultView key={shown.attempt.id} result={shown} tutor onChanged={changed}><Feedback view={view} onChanged={changed} />{view.exam.watch && <Timeline path={`${base}/attempts/${shown.attempt.id}/events`} />}</ResultView>}
             </div>
           )}
     </>
@@ -69,6 +69,31 @@ function Attempts({ view, onChanged, children }: { view: ExamView; onChanged: ()
     </Card>
   );
 }
+
+/** When the page was left during the attempt. Only tells, never judges. */
+function Timeline({ path }: { path: string }) {
+  const { data, error, reload } = useLoad<AttemptEvent[]>(path);
+  return (
+    <Card>
+      <CardHeader><CardTitle>Trong lúc làm bài</CardTitle></CardHeader>
+      <CardContent className="grid gap-3 text-sm">
+        <p className="text-muted-foreground">Chỉ để tham khảo, có thể do mất mạng hoặc thông báo trên máy.</p>
+        {error ? <ErrorBox error={error} onRetry={() => void reload()} /> : !data ? <Loading className="h-16" /> : data.length === 0 ? <p>Không ghi nhận lần rời trang nào.</p> : (
+          <ol className="grid max-h-80 gap-1 overflow-y-auto" tabIndex={0} aria-label="Các mốc trong lúc làm bài">
+            {data.map((e, i) => (
+              <li key={i} className="flex flex-wrap gap-x-3">
+                <span className="tabular-nums">{atTime(e.receivedAt)}</span><span>{WATCH_KIND[e.kind]}</span>
+                {e.deviceAt && Math.abs(Date.parse(e.deviceAt) - Date.parse(e.receivedAt)) > 5000 && <span className="text-muted-foreground">giờ trên máy học sinh {atTime(e.deviceAt)}</span>}
+              </li>
+            ))}
+          </ol>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+const clock = new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const atTime = (iso: string) => clock.format(new Date(iso));
 
 /** What the learner gets besides the score: my comment and, when I kept them closed, the score, the answers and the explanations. */
 function Feedback({ view, onChanged }: { view: ExamView; onChanged: () => Promise<void> }) {

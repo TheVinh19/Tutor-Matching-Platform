@@ -29,6 +29,8 @@ export function attemptTerms(e: Exam): string[] {
     several ? [`Làm tối đa ${e.maxAttempts} lượt`, e.retakeBelow !== null && `chỉ thi lại khi điểm chính thức dưới ${fmtScore(e.retakeBelow)}`, e.retakeWaitMinutes > 0 && `chờ ${e.retakeWaitMinutes} phút giữa hai lượt`].filter(Boolean).join(", ") + "." : "Chỉ làm một lượt.",
     ...(several ? [`Điểm chính thức: ${OFFICIAL_RULE[e.officialRule].toLowerCase()}.`] : []),
     `Xem điểm ${opens(e.scorePolicy, e, "ngay khi bài chấm xong")}; đáp án ${opens(e.answerPolicy, e, over)}; lời giải ${opens(e.explanationPolicy, e, over)}.`,
+    ...(e.watch ? ["Bài này ghi lại lúc rời trang, thoát toàn màn hình hoặc mất mạng. Chỉ gia sư của bài xem được, để tham khảo; không trừ điểm."] : []),
+    "Thời gian dừng ở từng câu được đo để gia sư xem thống kê ước tính.",
   ];
 }
 

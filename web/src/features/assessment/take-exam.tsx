@@ -1,7 +1,7 @@
 "use client";
-import { memo, useCallback, useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { Timer } from "lucide-react";
+import { Maximize, Timer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ErrorBox, Loading, StatusBadge, useAction } from "@/components/common";
@@ -20,6 +20,7 @@ import { PaperSplit, usePaper } from "@/features/assessment/paper-view";
 import { ResultView } from "@/features/assessment/result-view";
 import { isOver } from "@/features/assessment/attempt-sync";
 import { useAttempt } from "@/features/assessment/use-attempt";
+import { useTimes, useWatch } from "@/features/assessment/use-watch";
 import type { Saving } from "@/features/assessment/composer/use-draft";
 import { AttemptHistory, attemptTerms, Retakes, useAttemptChoice } from "./attempt-history";
 import type { AttemptItem, AttemptList, AttemptView, Exam, ExamDetail, ExamResult, ExamState } from "@/types/api";
@@ -120,7 +121,10 @@ export function TakeExam({ id, accountId }: { id: string; accountId: string }) {
 }
 
 function AttemptForm({ accountId, exam, attempt, onDone }: { accountId: string; exam: Exam; attempt: AttemptView; onDone: (r: ExamResult) => void }) {
-  const { sheet, saving, skew, over, overError, pick, submit, timeUp } = useAttempt(accountId, attempt, onDone);
+  const [active, setActive] = useState<number | null>(null); // the question being answered: its page opens, and it stays so on another page
+  const times = useTimes(accountId, attempt, active);
+  useWatch(attempt, exam.watch);
+  const { sheet, saving, skew, over, overError, pick, submit, timeUp } = useAttempt(accountId, attempt, onDone, times);
   const [confirming, setConfirming] = useState(false);
   const { run, pending, error } = useAction();
   const [works, setWorks] = useState<Record<number, Work>>(() => Object.fromEntries(attempt.items.map((i) => [i.position, { count: i.files.length, busy: false }])));
@@ -131,7 +135,6 @@ function AttemptForm({ accountId, exam, attempt, onDone }: { accountId: string; 
   const frozen = over || pending;
   const numbers = new Map(attempt.items.map((i) => [i.position, numberOf(i.position, i.paper)]));
   const paper = usePaper(), { show, open } = paper;
-  const [active, setActive] = useState<number | null>(null); // the question being answered: its page opens, and it stays so on another page
   const onSelect = useCallback((item: AttemptItem) => { setActive(item.position); show({ ...item.paper! }); }, [show]);
   const onPage = useCallback((item: AttemptItem) => { setActive(item.position); open(item.paper!); }, [open]);
   const clock = <Clock deadline={Date.parse(attempt.deadlineAt)} skew={skew} onTimeUp={timeUp} />;
@@ -173,6 +176,7 @@ function AttemptForm({ accountId, exam, attempt, onDone }: { accountId: string; 
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
           {clock}
           <span className="text-muted-foreground">Đã làm {attempt.items.length - unanswered}/{attempt.items.length}</span>
+          {exam.watch && <FullScreen />}
           <SaveState saving={saving} conflicts={Object.keys(sheet.conflicts).map((p) => numbers.get(Number(p))!)} over={over} overError={overError} />
         </div>
         <nav aria-label="Chuyển tới câu" className="-mx-1 flex gap-1 overflow-x-auto p-1 lg:flex-wrap">
@@ -198,6 +202,13 @@ function AttemptForm({ accountId, exam, attempt, onDone }: { accountId: string; 
     </div>
   );
 }
+
+/** Only offered: leaving it is told to the tutor of an exam that says so, staying out of it is not. */
+function FullScreen() {
+  const able = useSyncExternalStore(noChange, () => document.fullscreenEnabled, () => false);
+  return able && <Button size="sm" variant="ghost" onClick={() => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {})}><Maximize aria-hidden /> Toàn màn hình</Button>;
+}
+const noChange = () => () => {};
 
 /** Ticks alone, so the questions are not drawn again every second. */
 export function Clock({ deadline, skew, onTimeUp }: { deadline: number; skew: number; onTimeUp: () => void }) {

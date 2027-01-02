@@ -12,7 +12,8 @@ import type { AttemptView, ExamResult } from "@/types/api";
  * the attempt, onDone gets the result.
  */
 // shortcut: answers given on another device show up here after a reload, refresh on focus if learners often switch devices mid-exam.
-export function useAttempt(accountId: string, attempt: AttemptView, onDone: (result: ExamResult) => void) {
+/** times: how long each question was looked at, which goes along with every answer. */
+export function useAttempt(accountId: string, attempt: AttemptView, onDone: (result: ExamResult) => void, times: () => object) {
   /** Added to appNow(), gives the time of the server. */
   const [skew] = useState(() => Date.parse(attempt.now) - appNow());
   const [state, setState] = useState<AttemptState>(() => ({
@@ -22,8 +23,8 @@ export function useAttempt(accountId: string, attempt: AttemptView, onDone: (res
   const path = `/v1/assessments/exams/${attempt.examId}/attempts/${attempt.attemptId}`;
   const [sync] = useState(() => attemptSync<ExamResult>({
     sheet: state.sheet,
-    save: async (answers, signal) => travel.in(await api(`${path}/answers`, { method: "PUT", body: { answers: travel.out(answers) }, signal })),
-    submit: (answers, signal) => api(`${path}/submit`, { method: "POST", body: { answers: travel.out(answers) }, signal }),
+    save: async (answers, signal) => travel.in(await api(`${path}/answers`, { method: "PUT", body: { answers: travel.out(answers), times: times() }, signal })),
+    submit: (answers, signal) => api(`${path}/submit`, { method: "POST", body: { answers: travel.out(answers), times: times() }, signal }),
     now: () => appNow() + skew,
     deadline: Date.parse(attempt.deadlineAt),
     keep: (unsent) => keep(`exam:${accountId}:${attempt.attemptId}`, unsent),
