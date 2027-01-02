@@ -11,7 +11,8 @@ async function open(browser: Browser, user: User): Promise<Page> {
 }
 /** As when the person comes back to the tab. */
 const back = (page: Page) => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+/** Waits, since a page that is opened right after the demo clock moved loads itself once more (demo-clock-bar.tsx). */
+const fits = (page: Page) => page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth, undefined, { timeout: 5000 }).then(() => true);
 
 test("two people go through lessons online: no link yet, late, forgotten, moved and absent", async ({ page, browser }) => {
   test.setTimeout(600_000);
