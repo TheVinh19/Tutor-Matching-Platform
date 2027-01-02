@@ -8,7 +8,9 @@ import { useLoad } from "@/hooks/use-load";
 import { api, fmtDateTime } from "@/lib/api";
 import { useCatalog } from "@/features/tutors/catalog";
 import { QuestionText } from "@/features/assessment/composer/question-text";
-import type { PracticeReport } from "@/types/api";
+import type { PracticeReport, PracticeSource } from "@/types/api";
+
+const SOURCE: Record<PracticeSource, string> = { AI: "AI soạn", BANK: "Ngân hàng", EXAM: "Từ bài kiểm tra", HOMEWORK: "Từ bài tập" };
 
 /** Questions learners reported while practising. Who reported them is not shown, and the API does not tell either. */
 export function PracticeReports() {
@@ -30,14 +32,14 @@ export function PracticeReports() {
         {data?.map((r) => (
           <li key={r.id} className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-lg border p-3">
             <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-              <Badge variant={r.source === "AI" ? "info" : "outline"}>{r.source === "AI" ? "AI soạn" : "Ngân hàng"}</Badge>
+              <Badge variant={r.source === "AI" ? "info" : "outline"}>{SOURCE[r.source]}</Badge>
               <span>{subject(r.subjectCode)} {level(r.levelCode)} · {r.topic} · {DIFFICULTY_LABEL[r.difficulty]} · báo lúc {fmtDateTime(r.reportedAt)}</span>
             </div>
             <p className="wrap-anywhere"><span className="font-medium">Lý do:</span> {r.reason}</p>
             <QuestionText q={r} answers />
             {!r.resolvedAt && (
               <div className="flex flex-wrap gap-2">
-                <Button size="sm" variant="outline" disabled={act.pending} onClick={() => void resolve(r, false)}>{r.source === "AI" ? "Đã xem" : "Câu không sai"}</Button>
+                <Button size="sm" variant="outline" disabled={act.pending} onClick={() => void resolve(r, false)}>{r.source === "BANK" ? "Câu không sai" : "Đã xem"}</Button>
                 {r.source === "BANK" && <Button size="sm" variant="destructive" disabled={act.pending} onClick={() => void resolve(r, true)}>Gỡ khỏi ngân hàng</Button>}
               </div>
             )}

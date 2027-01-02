@@ -3,6 +3,7 @@ package vn.giasu.assessment.files;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
+import vn.giasu.assessment.practice.Practice;
 import vn.giasu.common.web.PrivateFile;
 
 /**
@@ -32,17 +33,24 @@ class FileAccess {
             EXISTS (SELECT 1 FROM file_uses u JOIN attempt_items i ON i.id = u.ref_id JOIN attempts a ON a.id = i.attempt_id JOIN exams e ON e.id = a.exam_id
                     WHERE u.file_id = :file AND u.kind = 'EXAM_ANSWER' AND e.tutor_id = :caller AND a.submitted_at IS NOT NULL)""";
 
+    /** Of a question being practised, as long as what it was copied from is open; its explanation once the learner may read that. */
+    private static final String PRACTICE = """
+            EXISTS (SELECT 1 FROM file_uses u JOIN practice_questions q ON q.id = u.ref_id JOIN practice_sessions s ON s.id = q.session_id
+                    WHERE u.file_id = :file AND s.learner_id = :caller AND (u.kind = 'PRACTICE' AND %s
+                      OR u.kind = 'PRACTICE_SOLUTION' AND %s AND CASE s.mode WHEN 'PRACTICE' THEN q.answer IS NOT NULL ELSE s.status = 'DONE' END))"""
+            .formatted(Practice.SOURCE_ANSWERS_OPEN, Practice.SOURCE_EXPLANATIONS_OPEN);
+
     private final JdbcClient jdbc;
 
     FileAccess(JdbcClient jdbc) { this.jdbc = jdbc; }
 
     void requireRead(UUID file, UUID caller, UUID share) {
-        if (!allowed("f.owner_id = :caller OR " + HOMEWORK + " OR " + EXAM + " OR " + SHARED + ")", file, caller, share)) throw PrivateFile.notFound();
+        if (!allowed("f.owner_id = :caller OR " + HOMEWORK + " OR " + EXAM + " OR " + PRACTICE + " OR " + SHARED + ")", file, caller, share)) throw PrivateFile.notFound();
     }
 
     /** Materials are downloaded through one share, which must allow it. */
     void requireDownload(UUID file, UUID caller, UUID share) {
-        if (!allowed("f.owner_id = :caller OR " + HOMEWORK + " OR " + EXAM + " OR CAST(:share AS uuid) IS NOT NULL AND " + SHARED + " AND s.can_download)", file, caller, share)) throw PrivateFile.notFound();
+        if (!allowed("f.owner_id = :caller OR " + HOMEWORK + " OR " + EXAM + " OR " + PRACTICE + " OR CAST(:share AS uuid) IS NOT NULL AND " + SHARED + " AND s.can_download)", file, caller, share)) throw PrivateFile.notFound();
     }
 
     private boolean allowed(String rule, UUID file, UUID caller, UUID share) {

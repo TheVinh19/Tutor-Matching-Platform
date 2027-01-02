@@ -98,6 +98,9 @@ public record QuestionBody(Format format, List<Option> options, String correct, 
         return type == QuestionType.MULTIPLE_CHOICE && format == Format.PLAIN && paper == null && ids().equals(LETTERS);
     }
 
+    /** A short answer that has to be a number. */
+    public boolean numeric() { return !accepted.isEmpty() && accepted.stream().allMatch(a -> a.kind() == Accepted.Kind.NUMBER); }
+
     /** The letters of the options as they stand in the question. */
     public String ids() { return options.stream().map(Option::id).collect(Collectors.joining()); }
 

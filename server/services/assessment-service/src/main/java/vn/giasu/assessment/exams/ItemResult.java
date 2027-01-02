@@ -12,7 +12,7 @@ public record ItemResult(Double earned, double max, Outcome outcome) {
      * credit: the share the question got by itself, empty for an essay. essay, override: points the tutor typed, with two decimals at most. Typing the
      * maximum as it is shown gives all of it: 0,33 of a third of a point.
      */
-    static ItemResult of(boolean answered, Double credit, Double essay, Double override, double max) {
+    public static ItemResult of(boolean answered, Double credit, Double essay, Double override, double max) {
         Double typed = override != null ? override : essay;
         if (typed == null && credit == null) return new ItemResult(null, max, Outcome.WAITING);
         double earned = typed == null ? credit * max : typed > 0 && typed >= limit(max) ? max : typed;

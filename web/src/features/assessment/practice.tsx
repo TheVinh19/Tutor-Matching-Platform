@@ -165,7 +165,7 @@ function SessionList({ title, sessions }: { title: string; sessions: PracticeSes
                 <span className="font-medium">{PRACTICE_MODE[s.mode]} · {subject(s.subjectCode)} {level(s.levelCode)}{s.grade && ` lớp ${s.grade}`}</span>
                 <span className="text-muted-foreground">{fmtDateTime(s.createdAt)}{s.total > 0 && ` · đã làm ${s.answered}/${s.total} câu`}</span>
               </span>
-              {s.status === "DONE" ? <StatusBadge value={[`${s.correctCount}/${s.total} câu đúng`, "success"]} /> : <StatusBadge value={PRACTICE_STATUS[s.status]} />}
+              {s.status === "DONE" ? <StatusBadge value={s.total > 0 ? [`${s.correctCount}/${s.total} câu đúng`, "success"] : ["Đang đóng đáp án", "secondary"]} /> : <StatusBadge value={PRACTICE_STATUS[s.status]} />}
             </Link>
           </li>
         ))}

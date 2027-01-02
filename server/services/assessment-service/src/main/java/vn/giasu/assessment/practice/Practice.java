@@ -30,7 +30,6 @@ import vn.giasu.assessment.ai.AiClient.Spec;
 import vn.giasu.assessment.ai.AiClient.Written;
 import vn.giasu.assessment.ai.AiTasks;
 import vn.giasu.assessment.ai.AiTasks.On;
-import vn.giasu.assessment.ai.AiTasks.Outcome;
 import vn.giasu.assessment.drafts.DraftConfig;
 import vn.giasu.assessment.drafts.DraftConfig.TopicWeight;
 import vn.giasu.assessment.drafts.DraftRules;
@@ -43,6 +42,11 @@ import vn.giasu.assessment.questions.AnswerCode;
 import vn.giasu.assessment.questions.Marking;
 import vn.giasu.assessment.questions.QuestionBody;
 import vn.giasu.assessment.questions.QuestionType;
+import vn.giasu.assessment.exams.ItemResult;
+import vn.giasu.assessment.exams.ItemResult.Outcome;
+import vn.giasu.assessment.questions.QuestionBody.Accepted;
+import vn.giasu.assessment.questions.QuestionBody.Format;
+import vn.giasu.assessment.questions.QuestionBody.Rule;
 import vn.giasu.assessment.topics.Topics;
 import vn.giasu.assessment.topics.Topics.Topic;
 import vn.giasu.common.time.AppTime;
@@ -53,20 +57,38 @@ import vn.giasu.common.web.ApiException;
  * the bank has. Nothing here may help with an exam: no session while one runs, and no question of an exam whose answers are still closed.
  */
 @Component
-class Practice {
+public class Practice {
     enum Mode { PRACTICE, MOCK_EXAM }
+    /** MISTAKES: made from the notebook of mistakes. */
+    enum Origin { NORMAL, MISTAKES, SIMILAR }
     enum Again { WRONG_ONLY, SAME, WEAK_TOPICS }
     /** topicIds empty: any topic. difficulty empty: 30/50/20 percent easy, medium and hard. minutes: for a mock exam. */
     record Config(int questionCount, List<UUID> topicIds, Integer difficulty, Integer minutes) {}
-    /** note: why there are fewer questions than asked for, or why there are none. correctCount and score: once it is done. */
-    record Session(UUID id, Mode mode, String subjectCode, String levelCode, Integer grade, Config config, String status, String note, OffsetDateTime deadlineAt,
-                   int total, int answered, Integer correctCount, Double score, UUID sourceSessionId, OffsetDateTime createdAt, OffsetDateTime finishedAt) {
+    /**
+     * note: why there are fewer questions than asked for, or why there are none. closed: questions of an exam or homework whose answers are closed
+     * now; they are in none of the other numbers. correctCount and score: once it is done, and empty when every question is closed.
+     */
+    record Session(UUID id, Mode mode, Origin origin, String subjectCode, String levelCode, Integer grade, Config config, String status, String note, OffsetDateTime deadlineAt,
+                   int total, int answered, int closed, Integer correctCount, Double score, UUID sourceSessionId, OffsetDateTime createdAt, OffsetDateTime finishedAt) {
         boolean done() { return status.equals("DONE"); }
     }
-    record Turn(String question, String answer, boolean simulated) {}
-    /** chosen and correctOption: letters as shown. The fields after chosen are empty until the learner may see them. */
-    record Question(UUID id, int position, String source, String topic, int difficulty, String content, List<String> options, String chosen, Boolean correct,
-                    String correctOption, String explanation, List<Turn> turns, boolean reported) {}
+    /** withSolution: AI had read the explanation; empty in turns from before this was noted, which had. */
+    record Turn(String question, String answer, boolean simulated, Boolean withSolution) {
+        boolean told() { return !Boolean.FALSE.equals(withSolution); }
+    }
+    /**
+     * closed: the exam or homework it is from has closed its answers, so there is nothing else but source.
+     * chosen and correctOption: letters as shown. The fields after chosen are empty until the learner may see them. explanationClosed: the exam
+     * keeps its explanation closed. askable: AI can explain it.
+     */
+    record Question(UUID id, int position, String source, boolean closed, String topic, Integer difficulty, QuestionType type, Format format, Rule rule, boolean numeric,
+                    String passage, String passageFormat, String content, List<String> options, String chosen, Boolean correct, Outcome outcome, String correctOption,
+                    List<Accepted> accepted, String explanation, boolean explanationClosed, boolean askable, List<Turn> turns, boolean reported) {
+        static Question closed(Row r) {
+            return new Question(r.id(), r.position(), r.source(), true, null, null, null, null, null, false, null, null, null, List.of(), null, null, null, null, List.of(), null,
+                    false, false, List.of(), false);
+        }
+    }
     /** now: business time of the server, because the clock of the learner's device may be wrong. */
     record View(Session session, OffsetDateTime now, List<Question> questions) {}
     record Choice(UUID questionId, String choice) {}
@@ -75,7 +97,10 @@ class Practice {
     record Progress(List<TopicProgress> topics, List<Session> sessions) {}
 
     private record Row(UUID id, int position, String source, String topic, int difficulty, QuestionType type, String content,
-                       QuestionBody body, String explanation, String optionOrder, String answer, Boolean isCorrect, String turns, boolean reported) {
+                       QuestionBody body, String passage, String passageFormat, String explanation, String optionOrder, String answer, Boolean isCorrect, Outcome outcome,
+                       String turns, boolean reported, boolean open, boolean explanationOpen) {
+        boolean classic() { return body.classic(type) && passage.isEmpty(); }
+        ItemResult result() { return ItemResult.of(answer != null, Marking.credit(type, body, answer), null, null, 1); }
         String shown(String original) { return AnswerCode.shown(type, original, optionOrder); }
         String original(String shown) { return AnswerCode.original(type, shown, optionOrder); }
         List<String> displayed() { return optionOrder.chars().mapToObj(c -> body.text((char) c)).toList(); }
@@ -94,10 +119,21 @@ class Practice {
     private static final int PROGRESS_SESSIONS = 10;
     private static final TypeReference<List<Turn>> TURNS = new TypeReference<>() {};
 
+    /** SQL, as Exams and Homeworks decide it: what practice question q is a copy of shows its answers now. Every way to a question goes through this. */
+    public static final String SOURCE_ANSWERS_OPEN = source(Exams.ANSWERS_OPEN);
+    /** SQL: and its explanation. */
+    public static final String SOURCE_EXPLANATIONS_OPEN = source(Exams.EXPLANATIONS_OPEN);
+
+    /** The numbers of a session with questions from an exam or homework change when that closes or opens; those of any other are stored. */
     private static final String SESSION = """
-            SELECT s.*, (SELECT count(*) FROM practice_questions q WHERE q.session_id = s.id)::int AS total,
-                   (SELECT count(*) FROM practice_questions q WHERE q.session_id = s.id AND q.answer IS NOT NULL)::int AS answered
-            FROM practice_sessions s""";
+            SELECT s.*, c.total, c.answered, c.closed, CASE WHEN c.sourced THEN c.hits ELSE s.correct_count END AS hits,
+                   CASE WHEN c.sourced THEN c.credit ELSE s.score END AS points, c.sourced
+            FROM practice_sessions s CROSS JOIN LATERAL (
+                SELECT count(*) FILTER (WHERE o.open)::int AS total, count(*) FILTER (WHERE o.open AND o.answer IS NOT NULL)::int AS answered,
+                       count(*) FILTER (WHERE NOT o.open)::int AS closed, count(*) FILTER (WHERE o.open AND o.is_correct)::int AS hits,
+                       coalesce(sum(o.credit) FILTER (WHERE o.open), 0)::numeric AS credit, coalesce(bool_or(o.source IN ('EXAM', 'HOMEWORK')), false) AS sourced
+                FROM (SELECT q.*,\s""" + SOURCE_ANSWERS_OPEN + """
+             AS open FROM practice_questions q WHERE q.session_id = s.id) o) c""";
     private static final String OPEN = "status IN ('GENERATING', 'IN_PROGRESS')";
     /**
      * SQL: a question with this source and content is in an exam of the learner whose answers are not open to them. The same rule as
@@ -139,6 +175,14 @@ class Practice {
         return fill(learner, mode, subject, level, grade, c, chosen.stream().limit(Math.min(MAX_TOPICS, c.questionCount())).toList(), null);
     }
 
+    private static String source(String open) {
+        return """
+                (CASE q.source WHEN 'EXAM' THEN EXISTS (SELECT 1 FROM exam_questions x JOIN exams e ON e.id = x.exam_id WHERE x.id = q.source_ref AND %s)
+                    WHEN 'HOMEWORK' THEN EXISTS (SELECT 1 FROM submissions b JOIN homework h ON h.id = b.homework_id
+                                               WHERE b.id = q.source_ref AND h.solution_released_at IS NOT NULL)
+                    ELSE true END)""".formatted(open);
+    }
+
     /** From a session that is over: its questions once more, or new ones on the topics that went badly. */
     @Transactional
     UUID again(UUID learner, UUID id, Again type) {
@@ -156,15 +200,15 @@ class Practice {
             return fill(learner, s.mode(), s.subjectCode(), s.levelCode(), s.grade(), c, chosen, id);
         }
         Mode mode = type == Again.WRONG_ONLY ? Mode.PRACTICE : s.mode();
-        UUID copy = insert(learner, mode, s.subjectCode(), s.levelCode(), s.grade(), s.config(), id);
+        UUID copy = insert(learner, mode, s.subjectCode(), s.levelCode(), s.grade(), s.config(), id, s.origin());
         if (copy == null) return open(learner, s.subjectCode()).orElseThrow();
         int copied = jdbc.sql("""
-                INSERT INTO practice_questions (id, session_id, source, source_question_id, topic_id, topic, difficulty, type, content, body, passage,
-                    passage_format, explanation)
-                SELECT gen_random_uuid(), :copy, q.source, coalesce(q.source_question_id, q.id), q.topic_id, q.topic, q.difficulty, q.type, q.content, q.body,
-                    q.passage, q.passage_format, q.explanation
-                FROM practice_questions q WHERE q.session_id = :source AND q.reported_reason IS NULL AND (:all OR q.is_correct = false) AND NOT\s"""
-                + IN_CLOSED_EXAM.formatted("q.source_question_id", "q.content")).param("copy", copy).param("source", id).param("all", type == Again.SAME)
+                INSERT INTO practice_questions (id, session_id, source, source_ref, source_item, source_question_id, topic_id, topic, difficulty, type, content, body,
+                    passage, passage_format, explanation)
+                SELECT gen_random_uuid(), :copy, q.source, q.source_ref, q.source_item, coalesce(q.source_question_id, q.id), q.topic_id, q.topic, q.difficulty, q.type,
+                    q.content, q.body, q.passage, q.passage_format, q.explanation
+                FROM practice_questions q WHERE q.session_id = :source AND q.reported_reason IS NULL AND (:all OR q.is_correct = false) AND\s"""
+                + SOURCE_ANSWERS_OPEN + " AND NOT " + IN_CLOSED_EXAM.formatted("q.source_question_id", "q.content")).param("copy", copy).param("source", id).param("all", type == Again.SAME)
                 .param("learner", learner).update();
         if (copied == 0) throw new ApiException(HttpStatus.CONFLICT, "NOTHING_TO_PRACTICE", "Không còn câu nào của phiên này để luyện lại");
         ready(copy, null);
@@ -172,7 +216,7 @@ class Practice {
     }
 
     private UUID fill(UUID learner, Mode mode, String subject, String level, Integer grade, Config c, List<Topic> chosen, UUID source) {
-        UUID id = insert(learner, mode, subject, level, grade, c, source);
+        UUID id = insert(learner, mode, subject, level, grade, c, source, Origin.NORMAL);
         if (id == null) return open(learner, subject).orElseThrow();
         Integer d = c.difficulty();
         List<Target> missing = new ArrayList<>();
@@ -204,7 +248,7 @@ class Practice {
     }
 
     /** Adds what AI wrote. Where that is not enough, the bank gives questions of the same topics whatever their difficulty. */
-    private Outcome write(UUID learner, UUID id, List<Topic> chosen, Got got) {
+    private AiTasks.Outcome write(UUID learner, UUID id, List<Topic> chosen, Got got) {
         Session s = own(learner, id, " FOR UPDATE");
         int written = 0;
         for (AiClient.Question q : got.written() == null ? List.<AiClient.Question>of() : got.written().items()) {
@@ -225,16 +269,16 @@ class Practice {
             throw got.error() != null ? got.error() : new ApiException(HttpStatus.CONFLICT, "NOT_ENOUGH_QUESTIONS", reason);
         }
         ready(id, total == wanted ? null : "Chỉ có " + total + "/" + wanted + " câu. " + reason);
-        return new Outcome(written, Map.of(), got.written() == null ? null : got.written().provider(), got.written() == null ? null : got.written().model());
+        return new AiTasks.Outcome(written, Map.of(), got.written() == null ? null : got.written().provider(), got.written() == null ? null : got.written().model());
     }
 
     /** Null when the learner has an unfinished session of the subject by now. */
-    private UUID insert(UUID learner, Mode mode, String subject, String level, Integer grade, Config c, UUID source) {
+    private UUID insert(UUID learner, Mode mode, String subject, String level, Integer grade, Config c, UUID source, Origin origin) {
         UUID id = UUID.randomUUID();
         int added = jdbc.sql("""
-                INSERT INTO practice_sessions (id, learner_id, mode, subject_code, level_code, grade, config, source_session_id) VALUES (?, ?, ?, ?, ?, ?, ?::jsonb, ?)
+                INSERT INTO practice_sessions (id, learner_id, mode, subject_code, level_code, grade, config, source_session_id, origin) VALUES (?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?)
                 ON CONFLICT (learner_id, subject_code) WHERE status IN ('GENERATING', 'IN_PROGRESS') DO NOTHING""")
-                .params(id, learner, mode.name(), subject, level, grade, json.writeValueAsString(c), source).update();
+                .params(id, learner, mode.name(), subject, level, grade, json.writeValueAsString(c), source, origin.name()).update();
         return added == 0 ? null : id;
     }
 
@@ -288,12 +332,13 @@ class Practice {
         Session s = working(learner, id);
         if (s.mode() != Mode.PRACTICE) throw new ApiException(HttpStatus.CONFLICT, "MOCK_EXAM", "Đề thi thử chỉ chấm khi nộp bài");
         Row r = row(id, question);
+        requireSource(r);
         if (r.answer() != null) throw new ApiException(HttpStatus.CONFLICT, "ALREADY_ANSWERED", "Bạn đã trả lời câu này");
         String original = r.original(choice);
         if (original == null) throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_ANSWER", "Chưa có câu trả lời");
-        jdbc.sql("UPDATE practice_questions SET answer = ?, is_correct = ?, answered_at = app_now() WHERE id = ?")
-                .params(original, Marking.credit(r.type(), r.body(), original) == 1, question).update();
-        if (s.answered() + 1 == s.total()) close(s);
+        jdbc.sql("UPDATE practice_questions SET answer = ?, answered_at = app_now() WHERE id = ?").params(original, question).update();
+        mark(row(id, question));
+        if (rows(id).stream().allMatch(x -> x.answer() != null)) close(s);
         return view(learner, id);
     }
 
@@ -324,12 +369,13 @@ class Practice {
         requireNoExam(learner);
         Session s = own(learner, id, "");
         Row r = visible(s, row(id, question));
-        if (!r.body().classic(r.type())) throw new ApiException(HttpStatus.CONFLICT, "TYPE_NOT_FOR_AI", "AI chỉ giải thích được câu một đáp án với bốn phương án bằng chữ");
+        if (!r.classic()) throw new ApiException(HttpStatus.CONFLICT, "TYPE_NOT_FOR_AI", "AI chỉ giải thích được câu một đáp án với bốn phương án bằng chữ");
         List<Turn> before = turns(r);
+        String explanation = r.explanationOpen() ? r.explanation() : "";
         Explained x = ai.explain(new ExplainRequest(UUID.randomUUID(), learner, "LEARNER", null, s.subjectCode(), s.levelCode(), s.grade(),
-                new AiClient.Target("q1", r.content(), r.body().texts(), r.body().correct(), r.explanation(), null, null), r.answer(),
+                new AiClient.Target("q1", r.content(), r.body().texts(), r.body().correct(), explanation, null, null), r.answer(),
                 before.stream().skip(Math.max(0, before.size() - MAX_TURNS)).map(t -> new AiClient.Turn(t.question(), t.answer())).toList(), message));
-        Turn turn = new Turn(message, x.text(), x.simulated());
+        Turn turn = new Turn(message, x.text(), x.simulated(), !explanation.isBlank());
         jdbc.sql("UPDATE practice_questions SET turns = turns || ?::jsonb WHERE id = ?").params(json.writeValueAsString(List.of(turn)), question).update();
         return turn;
     }
@@ -365,7 +411,8 @@ class Practice {
         List<TopicProgress> byTopic = jdbc.sql("""
                 WITH last AS (SELECT DISTINCT ON (coalesce(q.source_question_id, q.id)) q.topic_id, q.is_correct
                               FROM practice_questions q JOIN practice_sessions s ON s.id = q.session_id
-                              WHERE s.id IN (:sessions) AND q.is_correct IS NOT NULL ORDER BY coalesce(q.source_question_id, q.id), s.finished_at DESC)
+                              WHERE s.id IN (:sessions) AND q.is_correct IS NOT NULL AND\s""" + SOURCE_ANSWERS_OPEN + """
+                              ORDER BY coalesce(q.source_question_id, q.id), s.finished_at DESC)
                 SELECT coalesce(m.id, t.id) AS id, coalesce(m.name, t.name) AS name, count(*) FILTER (WHERE last.is_correct)::int AS correct, count(*)::int AS total
                 FROM last JOIN topics t ON t.id = last.topic_id LEFT JOIN topics m ON m.id = t.merged_into
                 GROUP BY 1, 2 ORDER BY count(*) FILTER (WHERE last.is_correct)::float8 / count(*), 2""").param("sessions", latest.stream().map(Session::id).toList())
@@ -399,19 +446,26 @@ class Practice {
     /** The one place that ends a session. The caller holds the lock on it. A question left out of a mock exam is wrong, in practice it does not count. */
     private void close(Session s) {
         if (s.mode() == Mode.MOCK_EXAM) {
-            for (Row r : rows(s.id())) {
-                jdbc.sql("UPDATE practice_questions SET is_correct = ?, answered_at = coalesce(answered_at, app_now()) WHERE id = ?")
-                        .params(Marking.credit(r.type(), r.body(), r.answer()) == 1, r.id()).update();
-            }
+            jdbc.sql("UPDATE practice_questions SET answered_at = app_now() WHERE session_id = ? AND answered_at IS NULL").param(s.id()).update();
+            rows(s.id()).forEach(this::mark);
         }
-        int correct = jdbc.sql("SELECT count(*) FROM practice_questions WHERE session_id = ? AND is_correct").param(s.id()).query(Integer.class).single();
+        List<ItemResult> done = rows(s.id()).stream().filter(r -> r.outcome() != null).map(Row::result).toList();
+        int all = s.total() + s.closed();
         jdbc.sql("UPDATE practice_sessions SET status = 'DONE', correct_count = ?, score = ?, finished_at = least(app_now(), deadline_at) WHERE id = ?")
-                .params(correct, Scoring.score(correct * Scoring.FULL / s.total()), s.id()).update();
+                .params(done.stream().filter(r -> r.outcome() == Outcome.RIGHT).count(), score(done.stream().mapToDouble(ItemResult::earned).sum(), all), s.id()).update();
+    }
+
+    private static double score(double credit, int questions) { return Scoring.score(credit * Scoring.FULL / questions); }
+
+    private void mark(Row r) {
+        ItemResult x = r.result();
+        jdbc.sql("UPDATE practice_questions SET credit = ?, outcome = ?, is_correct = ? WHERE id = ?").params(x.earned(), x.outcome().name(), x.outcome() == Outcome.RIGHT, r.id()).update();
     }
 
     private void put(UUID id, List<Choice> choices) {
         for (Choice c : choices) {
             Row r = row(id, c.questionId());
+            if (!r.open()) continue; // the others are still saved
             jdbc.sql("UPDATE practice_questions SET answer = ?, answered_at = app_now() WHERE id = ?").params(r.original(c.choice()), r.id()).update();
         }
     }
@@ -440,22 +494,31 @@ class Practice {
     /** Whether the learner may see the right answer: in practice once it is answered, in a mock exam once it is over. */
     private static boolean open(Session s, Row r) { return s.mode() == Mode.PRACTICE ? r.answer() != null : s.done(); }
 
+    private static void requireSource(Row r) {
+        if (!r.open()) throw new ApiException(HttpStatus.CONFLICT, "SOURCE_CLOSED", "Bài nguồn của câu này đang đóng đáp án");
+    }
+
     private static Row visible(Session s, Row r) {
+        requireSource(r);
         if (!open(s, r)) throw new ApiException(HttpStatus.CONFLICT, "NOT_ANSWERED", s.mode() == Mode.PRACTICE ? "Trả lời câu này trước đã" : "Nộp bài thi thử trước đã");
         return r;
     }
 
     private Question question(Session s, Row r) {
+        if (!r.open()) return Question.closed(r);
         boolean open = open(s, r);
-        return new Question(r.id(), r.position(), r.source(), r.topic(), r.difficulty(), r.content(), r.displayed(), r.shown(r.answer()), open ? r.isCorrect() : null,
-                open ? r.shown(r.body().correct()) : null, open ? r.explanation() : null, open ? turns(r) : List.of(), r.reported());
+        return new Question(r.id(), r.position(), r.source(), false, r.topic(), r.difficulty(), r.type(), r.body().format(), Marking.rule(r.type(), r.body()), r.body().numeric(),
+                r.passage(), r.passageFormat(), r.content(), r.displayed(), r.shown(r.answer()), open ? r.isCorrect() : null, open ? r.outcome() : null,
+                open ? r.shown(r.body().correct()) : null, open ? r.body().accepted() : List.of(), open && r.explanationOpen() ? r.explanation() : null,
+                open && !r.explanationOpen(), r.classic(), open ? turns(r) : List.of(), r.reported());
     }
 
-    private List<Turn> turns(Row r) { return json.readValue(r.turns(), TURNS); }
+    /** Without those that may repeat an explanation the exam has closed. */
+    private List<Turn> turns(Row r) { return json.readValue(r.turns(), TURNS).stream().filter(t -> r.explanationOpen() || !t.told()).toList(); }
 
     private List<Row> rows(UUID session) {
-        return jdbc.sql("SELECT *, reported_reason IS NOT NULL AS reported FROM practice_questions WHERE session_id = ? ORDER BY position").param(session)
-                .query(ROW).list();
+        return jdbc.sql("SELECT q.*, reported_reason IS NOT NULL AS reported, " + SOURCE_ANSWERS_OPEN + " AS open, " + SOURCE_EXPLANATIONS_OPEN
+                + " AS explanation_open FROM practice_questions q WHERE session_id = ? ORDER BY position").param(session).query(ROW).list();
     }
 
     private Row row(UUID session, UUID question) {
@@ -471,11 +534,13 @@ class Practice {
     }
 
     private Session session(ResultSet rs) throws SQLException {
-        BigDecimal score = rs.getBigDecimal("score");
-        return new Session(rs.getObject("id", UUID.class), Mode.valueOf(rs.getString("mode")), rs.getString("subject_code"), rs.getString("level_code"),
+        BigDecimal points = rs.getBigDecimal("points");
+        int total = rs.getInt("total");
+        boolean done = rs.getString("status").equals("DONE") && total > 0;
+        return new Session(rs.getObject("id", UUID.class), Mode.valueOf(rs.getString("mode")), Origin.valueOf(rs.getString("origin")), rs.getString("subject_code"), rs.getString("level_code"),
                 rs.getObject("grade", Integer.class), json.readValue(rs.getString("config"), Config.class), rs.getString("status"), rs.getString("note"),
-                rs.getObject("deadline_at", OffsetDateTime.class), rs.getInt("total"), rs.getInt("answered"), rs.getObject("correct_count", Integer.class),
-                score == null ? null : score.doubleValue(), rs.getObject("source_session_id", UUID.class), rs.getObject("created_at", OffsetDateTime.class),
+                rs.getObject("deadline_at", OffsetDateTime.class), total, rs.getInt("answered"), rs.getInt("closed"),
+                done ? rs.getObject("hits", Integer.class) : null, !done || points == null ? null : rs.getBoolean("sourced") ? score(points.doubleValue(), total) : points.doubleValue(), rs.getObject("source_session_id", UUID.class), rs.getObject("created_at", OffsetDateTime.class),
                 rs.getObject("finished_at", OffsetDateTime.class));
     }
 

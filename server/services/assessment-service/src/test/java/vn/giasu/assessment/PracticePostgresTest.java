@@ -2,6 +2,7 @@ package vn.giasu.assessment;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.everyItem;
 import static org.hamcrest.Matchers.hasSize;
@@ -18,6 +19,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -314,4 +316,163 @@ class PracticePostgresTest extends TakenExamsPostgresTest {
     }
 
     ResultActions again(String id, String type) throws Exception { return call(post(PRACTICE + "/" + id + "/again"), learner, "LEARNER", "{\"type\":\"" + type + "\"}"); }
+
+    /** A bank question of this type; body without braces. */
+    void banked(String subject, String type, String content, String body) {
+        jdbc.sql("""
+                INSERT INTO questions (id, subject_code, level_code, topic_id, topic, difficulty, type, content, body, explanation, origin, status, created_by)
+                SELECT gen_random_uuid(), ?, 'THCS', id, name, 1, ?, ?, ?::jsonb, 'Vì vậy', 'MANUAL', 'APPROVED', ? FROM topics WHERE id = ?::uuid""")
+                .params(subject, type, content, "{" + body + "}", admin, topics.get("Đại số")).update();
+    }
+
+    @Test
+    void everyKindOfQuestionThatIsMarkedByItselfIsPractised() throws Exception {
+        use("PR21", "Đại số");
+        String options = "\"format\":\"PLAIN\",\"options\":[{\"id\":\"A\",\"text\":\"a\"},{\"id\":\"B\",\"text\":\"b\"},{\"id\":\"C\",\"text\":\"c\"},{\"id\":\"D\",\"text\":\"d\"}";
+        banked("PR21", "MULTIPLE_CHOICE", "Một đáp án", options + ",{\"id\":\"E\",\"text\":\"e\"}],\"correct\":\"E\"");
+        banked("PR21", "MULTI_SELECT", "Nhiều đáp án", options + "],\"correct\":\"AC\"");
+        banked("PR21", "TRUE_FALSE", "Đúng sai", options + "],\"correct\":\"A1B0C1D0\"");
+        banked("PR21", "SHORT_ANSWER", "Trả lời ngắn", "\"format\":\"PLAIN\",\"accepted\":[{\"kind\":\"NUMBER\",\"value\":\"3,5\"}]");
+        banked("PR21", "ESSAY", "Tự luận", "\"format\":\"PLAIN\"");
+        String id = read(createEasy(learner, "PR21", 4).andExpect(jsonPath("$.questions[*].type", containsInAnyOrder("MULTIPLE_CHOICE", "MULTI_SELECT", "TRUE_FALSE", "SHORT_ANSWER")))
+                .andExpect(jsonPath("$.questions[?(@.numeric == true)].type", contains("SHORT_ANSWER"))).andExpect(jsonPath("$.questions[*].accepted[*]", hasSize(0))), "$.session.id");
+        respond(id, "Trả lời ngắn", "B".repeat(201)).andExpect(status().isBadRequest());
+        respond(id, "Đúng sai", "AB").andExpect(jsonPath("$.code").value("INVALID_ANSWER"));
+        respond(id, "Một đáp án", String.valueOf("ABCDE".charAt(order(id, "Một đáp án").indexOf('E')))).andExpect(only("Một đáp án", "outcome", "RIGHT"));
+        String order = order(id, "Nhiều đáp án");
+        respond(id, "Nhiều đáp án", Stream.of('A', 'C').map(c -> String.valueOf("ABCD".charAt(order.indexOf(c)))).sorted().reduce("", String::concat)).andExpect(only("Nhiều đáp án", "outcome", "RIGHT"));
+        respond(id, "Đúng sai", "A1B0C1D1").andExpect(only("Đúng sai", "outcome", "PARTIAL")).andExpect(only("Đúng sai", "correct", false));
+        respond(id, "Trả lời ngắn", "7/2").andExpect(only("Trả lời ngắn", "outcome", "RIGHT")).andExpect(only("Trả lời ngắn", "askable", false))
+                .andExpect(jsonPath("$.session.status").value("DONE")).andExpect(jsonPath("$.session.correctCount").value(3)).andExpect(jsonPath("$.session.score").value(8.75));
+        call(post(PRACTICE + "/" + id + "/questions/" + question(id, "Trả lời ngắn") + "/ask"), learner, "LEARNER", "{\"message\":\"Vì sao?\"}").andExpect(jsonPath("$.code").value("TYPE_NOT_FOR_AI"));
+        again(id, "WRONG_ONLY").andExpect(jsonPath("$.questions[*].content", contains("Đúng sai")));
+    }
+
+    static org.springframework.test.web.servlet.ResultMatcher only(String content, String field, Object value) { return jsonPath("$.questions[?(@.content == '" + content + "')]." + field, contains(value)); }
+
+    String question(String session, String content) { return of(session, content, "id::text"); }
+
+    String order(String session, String content) { return of(session, content, "option_order"); }
+
+    String of(String session, String content, String column) {
+        return jdbc.sql("SELECT " + column + " FROM practice_questions WHERE session_id = ?::uuid AND content = ?").params(session, content).query(String.class).single();
+    }
+
+    ResultActions respond(String id, String content, String choice) throws Exception {
+        return call(post(PRACTICE + "/" + id + "/questions/" + question(id, content) + "/answer"), learner, "LEARNER", "{\"choice\":\"" + choice + "\"}");
+    }
+
+    /** A session with the questions of an exam, as the notebook of mistakes makes it. */
+    String copied(String exam, String subject, String mode) {
+        String id = UUID.randomUUID().toString();
+        jdbc.sql("""
+                INSERT INTO practice_sessions (id, learner_id, mode, subject_code, level_code, config, status, origin, deadline_at)
+                VALUES (?::uuid, ?, ?, ?, 'THCS', '{"questionCount":4,"topicIds":[],"minutes":30}', 'IN_PROGRESS', 'MISTAKES', CASE WHEN ? = 'MOCK_EXAM' THEN app_now() + interval '30 minutes' END)""")
+                .params(id, learner, mode, subject, mode).update();
+        jdbc.sql("""
+                INSERT INTO practice_questions (id, session_id, position, source, source_ref, topic_id, topic, difficulty, type, content, body, explanation, option_order)
+                SELECT gen_random_uuid(), ?::uuid, position, 'EXAM', id, topic_id, topic, difficulty, type, content, body, explanation, 'ABCD' FROM exam_questions WHERE exam_id = ?::uuid""")
+                .params(id, exam).update();
+        return id;
+    }
+
+    void answersOpen(String exam, boolean open) throws Exception {
+        call(patch(API + "/exams/" + exam), tutor, "TUTOR", "{\"answersReleased\":" + open + "}").andExpect(status().isOk());
+    }
+
+    ResultActions finish(String id) throws Exception { return call(post(PRACTICE + "/" + id + "/finish"), learner, "LEARNER", null); }
+
+    String file(String question, String kind) {
+        String file = UUID.randomUUID().toString();
+        jdbc.sql("INSERT INTO files (id, owner_id, client_id, name, mime, size, sha256, data) VALUES (?::uuid, ?, gen_random_uuid(), 'a.png', 'image/png', 1, ?, '\\x00')").params(file, tutor, file).update();
+        jdbc.sql("INSERT INTO file_uses (file_id, kind, ref_id, position) VALUES (?::uuid, ?, ?::uuid, 1)").params(file, kind, question).update();
+        return file;
+    }
+
+    boolean readable(String file) throws Exception { return call(get("/api/v1/coursework/files/" + file), learner, "LEARNER", null).andReturn().getResponse().getStatus() != 404; }
+
+    @Test
+    void aQuestionFromAnExamIsGoneWhileTheExamKeepsItsAnswersClosed() throws Exception {
+        use("PR12", "Đại số");
+        String exam = done(0, plan, "Đại số 3"), other = done(0, plan, "Đại số 1");
+        String id = copied(exam, "PR12", "PRACTICE"), last = "Đại số 1 câu 0";
+        jdbc.sql("""
+                INSERT INTO practice_questions (id, session_id, position, source, source_ref, topic_id, topic, difficulty, type, content, body, explanation, option_order)
+                SELECT gen_random_uuid(), ?::uuid, 4, 'EXAM', id, topic_id, topic, difficulty, type, content, body, explanation, 'ABCD' FROM exam_questions WHERE exam_id = ?::uuid""").params(id, other).update();
+        String first = question(id, "Đại số 3 câu 0"), picture = file(first, "PRACTICE");
+        respond(id, "Đại số 3 câu 0", "A").andExpect(only("Đại số 3 câu 0", "correct", true));
+        assertTrue(readable(picture));
+
+        answersOpen(exam, false);
+        ResultActions seen = view(learner, id).andExpect(jsonPath("$.questions[*].closed", contains(true, true, true, false))).andExpect(jsonPath("$.session.total").value(1))
+                .andExpect(jsonPath("$.session.answered").value(0)).andExpect(jsonPath("$.session.closed").value(3));
+        assertFalse(body(seen).contains("Đại số 3"), body(seen));
+        assertFalse(readable(picture));
+        respond(id, "Đại số 3 câu 1", "A").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SOURCE_CLOSED"));
+        for (String[] way : new String[][] {{"ask", "{\"message\":\"Vì sao?\"}"}, {"report", "{\"reason\":\"Sai\"}"}}) {
+            call(post(PRACTICE + "/" + id + "/questions/" + first + "/" + way[0]), learner, "LEARNER", way[1]).andExpect(jsonPath("$.code").value("SOURCE_CLOSED"));
+        }
+        respond(id, last, "B").andExpect(jsonPath("$.session.status").value("IN_PROGRESS")); // two are unanswered, and may open again
+        finish(id).andExpect(jsonPath("$.session.correctCount").value(0)).andExpect(jsonPath("$.session.score").value(0.0));
+        String progress = PRACTICE + "/progress?subject=PR12&level=THCS";
+        call(get(progress), learner, "LEARNER", null).andExpect(jsonPath("$.topics[0].total").value(1));
+        String copy = read(again(id, "SAME").andExpect(jsonPath("$.questions[*].content", contains(last))), "$.session.id");
+        finish(copy);
+
+        answersOpen(other, false);
+        finish(id).andExpect(jsonPath("$.session.status").value("DONE")).andExpect(jsonPath("$.session.score").isEmpty()).andExpect(jsonPath("$.session.correctCount").isEmpty());
+        call(get(progress), learner, "LEARNER", null).andExpect(jsonPath("$.topics", hasSize(0)));
+        again(id, "SAME").andExpect(jsonPath("$.code").value("NOTHING_TO_PRACTICE"));
+
+        answersOpen(exam, true);
+        view(learner, id).andExpect(jsonPath("$.session.total").value(3)).andExpect(jsonPath("$.session.correctCount").value(1)).andExpect(jsonPath("$.session.score").value(3.33))
+                .andExpect(jsonPath("$.questions[0].content").value("Đại số 3 câu 0"));
+        assertTrue(readable(picture));
+    }
+
+    @Test
+    void aSessionWithNothingOpenCanStillBeEnded() throws Exception {
+        use("PR13", "Đại số");
+        bankOf("PR13", 3);
+        String exam = done(0, plan, "Đại số 2"), id = copied(exam, "PR13", "MOCK_EXAM"), question = question(id, "Đại số 2 câu 0");
+        String right = "{\"answers\":[{\"questionId\":\"" + question + "\",\"choice\":\"A\"}]}";
+        call(put(PRACTICE + "/" + id + "/answers"), learner, "LEARNER", right).andExpect(status().isNoContent());
+        answersOpen(exam, false);
+        call(put(PRACTICE + "/" + id + "/answers"), learner, "LEARNER", right.replace("\"A\"", "\"B\"")).andExpect(status().isNoContent()); // kept as it was
+        finish(id).andExpect(jsonPath("$.session.status").value("DONE")).andExpect(jsonPath("$.session.score").isEmpty()).andExpect(jsonPath("$.questions[*].closed", contains(true, true)));
+        assertNotEquals(id, read(create(learner, "PRACTICE", "PR13", 3).andExpect(status().isAccepted()), "$.session.id"));
+        answersOpen(exam, true);
+        view(learner, id).andExpect(jsonPath("$.session.score").value(5.0)).andExpect(jsonPath("$.questions[*].outcome", contains("RIGHT", "BLANK")));
+    }
+
+    @Test
+    void anExplanationTheExamKeepsClosedIsNotTold() throws Exception {
+        use("PR14", "Đại số");
+        List<String> told = new ArrayList<>();
+        doAnswer(i -> {
+            told.add(i.<ExplainRequest>getArgument(0).question().explanation() + "|" + i.<ExplainRequest>getArgument(0).history().size());
+            return new Explained("AI nói " + told.size(), "OPENAI", "m", false);
+        }).when(ai).explain(any());
+        String exam = done(0, plan, "Đại số 1"), id = copied(exam, "PR14", "PRACTICE"), content = "Đại số 1 câu 0", question = question(id, content);
+        String ask = PRACTICE + "/" + id + "/questions/" + question + "/ask", solution = file(question, "PRACTICE_SOLUTION");
+        assertFalse(readable(solution)); // not answered yet
+        respond(id, content, "B").andExpect(only(content, "explanation", "Vì vậy"));
+        assertTrue(readable(solution));
+        call(post(ask), learner, "LEARNER", "{\"message\":\"Một\"}").andExpect(status().isOk());
+        Runnable hide = () -> jdbc.sql("UPDATE exams SET explanations_visible_at = NULL WHERE id = ?::uuid").param(exam).update();
+        hide.run();
+        call(post(ask), learner, "LEARNER", "{\"message\":\"Hai\"}").andExpect(status().isOk());
+        assertEquals(List.of("Vì vậy|0", "|0"), told);
+        ResultActions seen = view(learner, id).andExpect(jsonPath("$.questions[0].explanationClosed").value(true)).andExpect(jsonPath("$.questions[0].correctOption").value("A"))
+                .andExpect(jsonPath("$.questions[0].turns[*].answer", contains("AI nói 2")));
+        assertFalse(body(seen).contains("Vì vậy"));
+        assertFalse(readable(solution));
+        String copy = read(again(id, "SAME"), "$.session.id");
+        respond(copy, content, "B");
+        String third = read(again(copy, "WRONG_ONLY"), "$.session.id");
+        assertFalse(body(respond(third, content, "A").andExpect(jsonPath("$.questions[0].explanationClosed").value(true))).contains("Vì vậy"));
+        jdbc.sql("UPDATE exams SET explanations_visible_at = answers_visible_at WHERE id = ?::uuid").param(exam).update();
+        view(learner, third).andExpect(only(content, "explanation", "Vì vậy"));
+        view(learner, id).andExpect(jsonPath("$.questions[0].turns", hasSize(2)));
+    }
 }

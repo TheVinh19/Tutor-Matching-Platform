@@ -2,29 +2,30 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check, LoaderCircle, Sparkles, X } from "lucide-react";
+import { LoaderCircle, Sparkles } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { ErrorBox, Loading, ReasonAction, useAction } from "@/components/common";
 import { MathText } from "@/components/math-text";
-import { DIFFICULTY_LABEL, PRACTICE_MODE } from "@/config/labels";
+import { DIFFICULTY_LABEL, MARK_RULE, OUTCOME, PRACTICE_MODE, QUESTION_TYPE } from "@/config/labels";
 import { AiClosed } from "@/features/ai/ai-closed";
 import { AiConsentDialog, useAiStatus } from "@/features/ai/ai-consent";
 import { blocked } from "@/features/ai/uses";
 import { inTime } from "@/features/assessment/attempt-sync";
 import { AiSaid } from "@/features/assessment/explain";
-import { AnsweredOptions } from "@/features/assessment/questions/question-view";
+import { QuestionView } from "@/features/assessment/questions/question-view";
 import { Clock } from "@/features/assessment/take-exam";
 import { useCatalog } from "@/features/tutors/catalog";
 import { useLoad } from "@/hooks/use-load";
 import { api, ApiError, fmtScore } from "@/lib/api";
 import { appNow } from "@/lib/app-time";
 import { cn } from "@/lib/utils";
-import type { Choice, PracticeQuestion, PracticeSession, PracticeTurn, PracticeView } from "@/types/api";
+import type { PracticeQuestion, PracticeSession, PracticeTurn, PracticeView } from "@/types/api";
 
-const LETTERS: Choice[] = ["A", "B", "C", "D"];
+type OpenQuestion = Extract<PracticeQuestion, { closed: false }>;
+
 const POLL_MS = 2000;
 const SAVE_MS = 500;
 const RETRY_MS = 5000;
@@ -81,14 +82,14 @@ function Title({ session: s }: { session: PracticeSession }) {
 /** Practice mode: one question at a time, right or wrong at once. */
 function StepByStep({ view, path, onView }: { view: PracticeView; path: string; onView: (v: PracticeView) => void }) {
   const { questions, session: s } = view;
-  const [at, setAt] = useState(() => Math.max(0, questions.findIndex((q) => !q.chosen)));
-  const [mine, setMine] = useState<Choice | null>(null);
+  const [at, setAt] = useState(() => Math.max(0, questions.findIndex((q) => !q.closed && !q.chosen)));
+  const [mine, setMine] = useState<string | null>(null);
   const act = useAction();
   const q = questions[at];
   const go = (i: number) => { setAt(i); setMine(null); };
   const answer = () => act.run(async () => {
     try {
-      onView(await api<PracticeView>(`${path}/questions/${q.id}/answer`, { method: "POST", body: { choice: mine } }));
+      onView(await api<PracticeView>(`${path}/questions/${q.id}/answer`, { method: "POST", body: { choice: mine?.trim() } }));
     } catch (e) {
       if (!(e instanceof ApiError && e.code === "ALREADY_ANSWERED")) throw e;
       onView(await api<PracticeView>(path)); // answered in another tab, or the reply was lost
@@ -97,75 +98,62 @@ function StepByStep({ view, path, onView }: { view: PracticeView; path: string; 
   return (
     <>
       <nav aria-label="Chuyển tới câu" className="flex flex-wrap gap-1">
-        {questions.map((x, i) => (
-          <button key={x.id} type="button" onClick={() => go(i)} aria-current={i === at || undefined}
-            aria-label={`Câu ${x.position}${x.chosen ? (x.correct ? ", đúng" : ", sai") : ", chưa làm"}`}
+        {questions.map((x, i) => {
+          const result = x.closed ? null : x.outcome;
+          return <button key={x.id} type="button" onClick={() => go(i)} aria-current={i === at || undefined}
+            aria-label={`Câu ${x.position}, ${x.closed ? "đang đóng" : result ? OUTCOME[result][0].toLowerCase() : "chưa làm"}`}
             className={cn("flex size-9 items-center justify-center rounded-md border bg-white text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-              x.chosen && (x.correct ? "border-success bg-success-soft text-success" : "border-destructive bg-destructive/5 text-destructive"), i === at && "ring-2 ring-primary")}>
+              x.closed && "text-muted-foreground opacity-60", result && (result === "RIGHT" ? "border-success bg-success-soft text-success" : result === "PARTIAL" ? "border-warning bg-warning-soft text-warning" : "border-destructive bg-destructive/5 text-destructive"), i === at && "ring-2 ring-primary")}>
             {x.position}
-          </button>
-        ))}
+          </button>;
+        })}
       </nav>
-      {q.chosen ? <Answered key={q.id} q={q} path={path} /> : (
+      {q.closed ? <Card><CardContent className="text-sm text-muted-foreground">Câu {q.position}. {CLOSED}</CardContent></Card> : q.chosen ? <Answered key={q.id} q={q} path={path} /> : (
         <Card><CardContent className="grid grid-cols-[minmax(0,1fr)] gap-3 text-sm">
           <Head q={q} />
-          <Options q={q} mine={mine} disabled={act.pending} onPick={setMine} />
+          <QuestionView key={q.id} question={q} label={`câu ${q.position}`} answer={mine} disabled={act.pending} onPick={setMine} />
           <ErrorBox error={act.error} />
-          <Button className="w-fit" disabled={!mine || act.pending} onClick={() => void answer()}>{act.pending ? "Đang chấm…" : "Trả lời"}</Button>
+          <Button className="w-fit" disabled={!mine?.trim() || act.pending} onClick={() => void answer()}>{act.pending ? "Đang chấm…" : "Trả lời"}</Button>
         </CardContent></Card>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        {at < questions.length - 1 && <Button variant={q.chosen ? "default" : "outline"} onClick={() => go(at + 1)}>Câu tiếp</Button>}
+        {at < questions.length - 1 && <Button variant={q.closed || q.chosen ? "default" : "outline"} onClick={() => go(at + 1)}>Câu tiếp</Button>}
         <Button variant="ghost" disabled={act.pending} onClick={() => void act.run(async () => onView(await api<PracticeView>(`${path}/finish`, { method: "POST" })))}>Kết thúc phiên</Button>
-        <span className="text-sm text-muted-foreground">Đã làm {s.answered}/{s.total}</span>
+        <span className="text-sm text-muted-foreground">Đã làm {s.answered}/{s.total}{s.closed > 0 && `, ${s.closed} câu đang đóng`}</span>
       </div>
     </>
   );
 }
 
-function Head({ q }: { q: PracticeQuestion }) {
+const CLOSED = "Bài nguồn đang đóng đáp án. Câu này sẽ hiện lại khi gia sư mở.";
+function Head({ q }: { q: OpenQuestion }) {
   return (
-    <div className="grid gap-1">
+    <div className="grid min-w-0 gap-1">
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-        <span className="text-sm font-medium text-foreground">Câu {q.position}</span>
-        <span>{q.topic} · {DIFFICULTY_LABEL[q.difficulty]}</span>
+        <span className="text-sm font-medium text-foreground">Câu {q.position}{q.type !== "MULTIPLE_CHOICE" && ` · ${QUESTION_TYPE[q.type]}`}</span>
+        <span>{q.topic} · {DIFFICULTY_LABEL[q.difficulty]}{q.rule && ` · ${MARK_RULE[q.rule]}`}</span>
         {q.source === "AI" && <Badge variant="info">Câu do AI soạn, có thể sai</Badge>}
       </div>
-      <MathText text={q.content} />
-    </div>
-  );
-}
-
-function Options({ q, mine, disabled, onPick }: { q: PracticeQuestion; mine: Choice | null; disabled: boolean; onPick: (c: Choice) => void }) {
-  return (
-    <div role="radiogroup" aria-label={`Câu ${q.position}`} className="grid gap-1.5">
-      {q.options.map((o, i) => {
-        const on = mine === LETTERS[i];
-        return (
-          <button key={LETTERS[i]} type="button" role="radio" aria-checked={on} disabled={disabled} onClick={() => onPick(LETTERS[i])}
-            className={cn("flex min-w-0 gap-1.5 rounded-md border px-3 py-2 text-left hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none", on && "border-primary bg-primary/10")}>
-            <span className="font-medium">{LETTERS[i]}.</span> <MathText text={o} className="min-w-0" />
-          </button>
-        );
-      })}
+      {q.passage && <MathText text={q.passage} className="rounded-md border px-3 py-2 leading-relaxed" />}
     </div>
   );
 }
 
 /** A question the learner may see the answer of, with follow-up questions to AI and a way to say it is wrong. */
-function Answered({ q, path }: { q: PracticeQuestion; path: string }) {
+function Answered({ q, path }: { q: OpenQuestion; path: string }) {
   const [reported, setReported] = useState(q.reported);
   const act = useAction();
   return (
     <Card><CardContent className="grid grid-cols-[minmax(0,1fr)] gap-3 text-sm">
       <div className="flex items-start justify-between gap-2">
         <Head q={q} />
-        {q.correct ? <Check className="size-5 shrink-0 text-success" aria-label="Đúng" /> : <X className="size-5 shrink-0 text-destructive" aria-label="Sai" />}
+        {q.outcome && <Badge variant={OUTCOME[q.outcome][1]}>{OUTCOME[q.outcome][0]}</Badge>}
       </div>
-      <AnsweredOptions options={q.options} chosen={q.chosen} correct={q.correctOption} by="Bạn chọn" />
+      <QuestionView question={q} label={`câu ${q.position}`} answer={q.chosen} solution={{ correct: q.correctOption, accepted: q.accepted }} by="Bạn trả lời" />
       {!q.chosen && <p className="text-xs text-muted-foreground">Không trả lời.</p>}
       {q.explanation && <div className="rounded-md bg-muted px-2 py-1.5 text-muted-foreground">Vì sao: <MathText text={q.explanation} /></div>}
-      <Ask q={q} path={path} />
+      {q.explanationClosed && <p className="text-muted-foreground">Lời giải: chưa mở.</p>}
+      {q.askable ? <Ask q={q} path={path} /> : <p className="text-xs text-muted-foreground">AI hiện chỉ giải thích câu một đáp án với bốn phương án bằng chữ.</p>}
       <ErrorBox error={act.error} />
       {reported ? <p role="status" className="text-muted-foreground">Bạn đã báo câu này sai. Cảm ơn bạn, quản trị viên sẽ xem lại.</p>
         : <ReasonAction label="Báo câu sai" placeholder="Sai ở đâu? VD: không có đáp án đúng" onSubmit={(reason) => act.run(async () => {
@@ -176,7 +164,7 @@ function Answered({ q, path }: { q: PracticeQuestion; path: string }) {
   );
 }
 
-function Ask({ q, path }: { q: PracticeQuestion; path: string }) {
+function Ask({ q, path }: { q: OpenQuestion; path: string }) {
   const [turns, setTurns] = useState<PracticeTurn[]>(q.turns);
   const [open, setOpen] = useState(q.turns.length > 0);
   const [message, setMessage] = useState("");
@@ -210,7 +198,8 @@ function Ask({ q, path }: { q: PracticeQuestion; path: string }) {
  */
 function MockExam({ view, path, onView }: { view: PracticeView; path: string; onView: (v: PracticeView) => void }) {
   const [skew] = useState(() => Date.parse(view.now) - appNow());
-  const [choices, setChoices] = useState<Record<string, Choice>>(() => Object.fromEntries(view.questions.filter((q) => q.chosen).map((q) => [q.id, q.chosen as Choice])));
+  const questions = view.questions.filter((q): q is OpenQuestion => !q.closed);
+  const [choices, setChoices] = useState<Record<string, string | null>>(() => Object.fromEntries(questions.map((q) => [q.id, q.chosen])));
   const [unsaved, setUnsaved] = useState<string[]>([]);
   const [lost, setLost] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -219,7 +208,7 @@ function MockExam({ view, path, onView }: { view: PracticeView; path: string; on
   const latest = useRef(choices);
   useEffect(() => { latest.current = choices; }, [choices]);
   const act = useAction();
-  const left = view.questions.length - Object.keys(choices).length;
+  const left = questions.filter((q) => !choices[q.id]?.trim()).length;
 
   useEffect(() => {
     if (unsaved.length === 0) return;
@@ -255,14 +244,14 @@ function MockExam({ view, path, onView }: { view: PracticeView; path: string; on
     <>
       <div className="sticky top-14 z-[5] flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border bg-background/95 px-3 py-2 text-sm backdrop-blur">
         <Clock deadline={Date.parse(view.session.deadlineAt ?? view.now)} skew={skew} onTimeUp={timeUp} />
-        <span className="text-muted-foreground">Đã làm {view.questions.length - left}/{view.questions.length}</span>
+        <span className="text-muted-foreground">Đã làm {questions.length - left}/{questions.length}</span>
         <span role="status" className={cn(lost ? "font-medium text-destructive" : "text-muted-foreground")}>{lost ? "Chưa lưu được, đang thử lại" : unsaved.length > 0 ? "Đang lưu…" : ""}</span>
       </div>
       <ol className="grid grid-cols-[minmax(0,1fr)] gap-3">
-        {view.questions.map((q) => (
+        {view.questions.map((q) => q.closed ? <li key={q.id} className="rounded-lg border bg-white p-3 text-sm text-muted-foreground">Câu {q.position}. {CLOSED}</li> : (
           <li key={q.id} className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-lg border bg-white p-3 text-sm">
             <Head q={q} />
-            <Options q={q} mine={choices[q.id] ?? null} disabled={act.pending}
+            <QuestionView question={q} label={`câu ${q.position}`} answer={choices[q.id] ?? null} disabled={act.pending}
               onPick={(c) => { setChoices((x) => ({ ...x, [q.id]: c })); setUnsaved((x) => [...x.filter((id) => id !== q.id), q.id]); }} />
           </li>
         ))}
@@ -286,21 +275,22 @@ function Done({ view: { session: s, questions }, path }: { view: PracticeView; p
     const { session } = await api<PracticeView>(`${path}/again`, { method: "POST", body: { type } });
     router.push(`/learner/practice/${session.id}`);
   });
-  const shown = questions.filter((q) => q.correctOption);
+  const shown = questions.filter((q): q is OpenQuestion => !q.closed && q.outcome !== null);
   const wrong = shown.some((q) => !q.correct);
   return (
     <>
       <Card><CardContent className="grid gap-3 text-sm">
-        <p className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+        {s.total === 0 ? <p>{CLOSED.replace("Câu này", "Kết quả và các câu")}</p> : <p className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
           <span className="text-3xl font-semibold text-primary">{s.correctCount}<span className="text-base font-normal text-muted-foreground">/{s.total} câu đúng</span></span>
           <span>{fmtScore(s.score)}/10 điểm</span>
           {s.answered < s.total && <span className="text-muted-foreground">Bỏ {s.total - s.answered} câu</span>}
-        </p>
+          {s.closed > 0 && <span className="text-muted-foreground">Không tính {s.closed} câu có bài nguồn đang đóng đáp án</span>}
+        </p>}
         <ErrorBox error={act.error} />
         <div className="flex flex-wrap gap-2">
           {wrong && <Button disabled={act.pending} onClick={() => void again("WRONG_ONLY")}>Luyện lại câu sai</Button>}
           <Button variant="outline" disabled={act.pending} onClick={() => void again("WEAK_TOPICS")}>Đề mới theo điểm yếu</Button>
-          <Button variant="outline" disabled={act.pending} onClick={() => void again("SAME")}>Làm lại đề này</Button>
+          {s.total > 0 && <Button variant="outline" disabled={act.pending} onClick={() => void again("SAME")}>Làm lại đề này</Button>}
         </div>
       </CardContent></Card>
       {shown.map((q) => <Answered key={q.id} q={q} path={path} />)}

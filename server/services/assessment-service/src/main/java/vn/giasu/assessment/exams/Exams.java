@@ -86,6 +86,8 @@ public class Exams {
     public static final String CUT_OFF = "deadline_at + make_interval(secs => 60)";
     /** SQL: the learner of exam e may see its right answers now. */
     public static final String ANSWERS_OPEN = "coalesce(e.answers_visible_at <= app_now(), false)";
+    /** SQL: and the explanations. */
+    public static final String EXPLANATIONS_OPEN = "(" + ANSWERS_OPEN + " AND coalesce(e.explanations_visible_at <= app_now(), false))";
     private static final String EXAM = """
             SELECT id, plan_id, tutor_id, learner_id, kind, subject_code, level_code, title, topics, question_count, duration_minutes, instructions,
                    shuffle_options, open_at, due_at, answer_policy, answers_visible_at, coalesce(answers_visible_at <= app_now(), false) AS answers_open,

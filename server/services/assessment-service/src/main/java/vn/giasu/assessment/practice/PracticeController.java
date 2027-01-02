@@ -5,7 +5,6 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.util.List;
 import java.util.Objects;
@@ -31,6 +30,7 @@ import vn.giasu.assessment.practice.Practice.Progress;
 import vn.giasu.assessment.practice.Practice.Session;
 import vn.giasu.assessment.practice.Practice.Turn;
 import vn.giasu.assessment.practice.Practice.View;
+import vn.giasu.assessment.questions.AnswerCode;
 
 /** Self practice of the signed-in learner, with or without a tutor. */
 @RestController
@@ -41,8 +41,9 @@ class PracticeController {
     record CreateRequest(@NotNull Mode mode, @NotBlank @Size(max = 32) String subjectCode, @NotBlank @Size(max = 32) String levelCode, @Min(1) @Max(12) Integer grade,
                          @Size(max = 20) List<@NotNull UUID> topicIds, @Min(1) @Max(3) Integer difficulty, @NotNull @Min(3) @Max(Practice.MAX_QUESTIONS) Integer questionCount,
                          @Min(5) @Max(180) Integer minutes) {}
-    record AnswerRequest(@NotNull @Pattern(regexp = "[ABCD]") String choice) {}
-    record ChoiceRequest(@NotNull UUID questionId, @Pattern(regexp = "[ABCD]") String choice) {}
+    /** choice: as in {@link AnswerCode}, in the letters shown. */
+    record AnswerRequest(@NotBlank @Size(max = AnswerCode.MAX) String choice) {}
+    record ChoiceRequest(@NotNull UUID questionId, @Size(max = AnswerCode.MAX) String choice) {}
     record AnswersRequest(@Size(max = Practice.MAX_QUESTIONS) List<@NotNull @Valid ChoiceRequest> answers) {
         List<Choice> choices() { return answers == null ? List.of() : answers.stream().map(a -> new Choice(a.questionId(), a.choice())).toList(); }
     }

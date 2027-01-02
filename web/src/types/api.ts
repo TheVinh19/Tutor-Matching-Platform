@@ -381,26 +381,32 @@ export type LearningReport = {
 };
 export type AnswerExplanation = { text: string; simulated: boolean };
 export type PracticeMode = "PRACTICE" | "MOCK_EXAM";
-/** note: why there are fewer questions than asked for, or none. correctCount and score: once it is done. */
+/** note: why there are fewer questions than asked for, or none. correctCount and score: once it is done.
+ * closed: questions of an exam or homework that keeps its answers closed now; total and the rest leave them out. */
 export type PracticeSession = {
-  id: string; mode: PracticeMode; subjectCode: string; levelCode: string; grade: number | null;
+  id: string; mode: PracticeMode; origin: "NORMAL" | "MISTAKES" | "SIMILAR"; subjectCode: string; levelCode: string; grade: number | null;
   config: { questionCount: number; topicIds: string[]; difficulty: number | null; minutes: number | null };
-  status: "GENERATING" | "IN_PROGRESS" | "DONE" | "FAILED"; note: string | null; deadlineAt: string | null; total: number; answered: number;
+  status: "GENERATING" | "IN_PROGRESS" | "DONE" | "FAILED"; note: string | null; deadlineAt: string | null; total: number; answered: number; closed: number;
   correctCount: number | null; score: number | null; sourceSessionId: string | null; createdAt: string; finishedAt: string | null;
 };
 export type PracticeTurn = { question: string; answer: string; simulated: boolean };
-/** correct, correctOption and explanation stay empty until the learner may see them. */
-export type PracticeQuestion = {
-  id: string; position: number; source: "BANK" | "AI"; topic: string; difficulty: number; content: string; options: string[]; chosen: Choice | null;
-  correct: boolean | null; correctOption: Choice | null; explanation: string | null; turns: PracticeTurn[]; reported: boolean;
-};
+export type PracticeSource = "BANK" | "AI" | "EXAM" | "HOMEWORK";
+/**
+ * closed: what it was copied from keeps its answers closed now. outcome, correctOption, accepted and explanation stay empty until the learner may see them.
+ * explanationClosed: only the explanation is kept closed there. askable: AI can explain it.
+ */
+export type PracticeQuestion = { id: string; position: number; source: PracticeSource } & ({ closed: true } | {
+  closed: false; topic: string; difficulty: number; type: QuestionType; format: TextFormat; rule: MarkRule | null; numeric: boolean; passage: string; passageFormat: TextFormat;
+  content: string; options: string[]; chosen: string | null; correct: boolean | null; outcome: Outcome | null; correctOption: string | null; accepted: AcceptedAnswer[];
+  explanation: string | null; explanationClosed: boolean; askable: boolean; turns: PracticeTurn[]; reported: boolean;
+});
 export type PracticeView = { session: PracticeSession; now: string; questions: PracticeQuestion[] };
 export type PracticeProgress = {
   topics: { topicId: string; topic: string; correct: number; total: number; percent: number; weak: boolean }[]; sessions: PracticeSession[];
 };
 /** A question some learner says is wrong; bankQuestionId is empty for one written by AI. */
 export type PracticeReport = {
-  id: string; source: "BANK" | "AI"; bankQuestionId: string | null; subjectCode: string; levelCode: string; grade: number | null; topic: string;
+  id: string; source: PracticeSource; bankQuestionId: string | null; subjectCode: string; levelCode: string; grade: number | null; topic: string;
   difficulty: number; type: QuestionType; content: string; body: QuestionBody; explanation: string;
   reason: string; reportedAt: string; resolvedAt: string | null;
 };
