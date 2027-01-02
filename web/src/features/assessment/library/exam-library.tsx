@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
-import { Archive, ArchiveRestore, FileUp, History, Plus } from "lucide-react";
+import { Archive, ArchiveRestore, ChartColumn, FileUp, History, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -14,6 +14,7 @@ import { api, fmtDate, fmtDateTime } from "@/lib/api";
 import { useCreateDraft } from "../composer/use-create-draft";
 import { ImportDialog } from "@/features/assessment/importing/import-form";
 import { learnerTag } from "@/features/booking/courses";
+import { ExamStats } from "../exam-stats";
 import { Uses } from "./question-history";
 import { Shelf } from "./shelf";
 import type { DraftSummary, ExamKind, PlanCard } from "@/types/api";
@@ -25,6 +26,7 @@ export function ExamLibrary() {
   const [creating, setCreating] = useState(false);
   const [importing, setImporting] = useState(false);
   const [uses, setUses] = useState<DraftSummary | null>(null);
+  const [stats, setStats] = useState<DraftSummary | null>(null);
   const { subject, level } = useCatalog();
   const act = useAction();
   return (
@@ -53,6 +55,7 @@ export function ExamLibrary() {
                 {menu([
                   d.status === "ACTIVE" ? { label: "Lưu trữ", icon: Archive, run: () => mark("ARCHIVED", "Đã lưu trữ đề") } : { label: "Khôi phục", icon: ArchiveRestore, run: () => mark("ACTIVE", "Đã khôi phục đề") },
                   d.exams > 0 && { label: "Đã giao ở đâu", icon: History, run: () => setUses(d) },
+                  d.exams > 0 && { label: "Thống kê", icon: ChartColumn, run: () => setStats(d) },
                 ])}
               </span>
             </div>
@@ -61,6 +64,7 @@ export function ExamLibrary() {
       </Shelf>
       <ImportDialog open={importing} onClose={() => setImporting(false)} />
       <Modal title="Đã giao ở đâu" open={!!uses} onClose={() => setUses(null)}>{uses && <Uses path={`${PATH}/${uses.id}`} />}</Modal>
+      <Modal title={`Thống kê: ${stats?.title ?? ""}`} wide full open={!!stats} onClose={() => setStats(null)}>{stats && <ExamStats path={`${PATH}/${stats.id}`} />}</Modal>
     </>
   );
 }

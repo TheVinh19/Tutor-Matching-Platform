@@ -22,7 +22,7 @@ test("an exam goes out to Word with its answers and comes back the same, and pri
   await signIn(page, tutor.login);
 
   await page.goto(`/tutor/exams/drafts/${draft.id}`);
-  await page.getByRole("button", { name: "Xuất đề" }).click();
+  await page.getByRole("button", { name: "Xuất đề", exact: true }).click();
   const dialog = page.getByRole("dialog");
   const save = async () => {
     const button = dialog.getByRole("button", { name: "Tải tệp Word" });
@@ -70,7 +70,7 @@ test("an exam goes out to Word with its answers and comes back the same, and pri
 
   await page.setViewportSize({ width: 360, height: 760 });
   await page.goto(`/tutor/exams/drafts/${draft.id}`);
-  await page.getByRole("button", { name: "Xuất đề" }).click();
+  await page.getByRole("button", { name: "Xuất đề", exact: true }).click();
   await expect(dialog.getByRole("button", { name: "Tải tệp Word" })).toBeEnabled();
   await page.screenshot({ path: ".next/e2e/export-phone.png" });
 });

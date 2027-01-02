@@ -41,6 +41,6 @@ public class AttemptTimes {
         return jdbc.sql("""
                 SELECT t.position, floor(sum(t.seconds) * least(1, greatest(0, extract(epoch FROM coalesce(a.submitted_at, app_now()) - a.started_at)) / nullif(sum(sum(t.seconds)) OVER (), 0)))::integer AS seconds
                 FROM attempt_times t JOIN attempts a ON a.id = t.attempt_id WHERE a.id = ? GROUP BY t.position, a.id HAVING sum(t.seconds) > 0""")
-                .param(attempt).query(Line.class).stream().collect(Collectors.toMap(Line::position, Line::seconds));
+                .param(attempt).query(Line.class).list().stream().collect(Collectors.toMap(Line::position, Line::seconds));
     }
 }

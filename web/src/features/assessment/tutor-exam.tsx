@@ -1,13 +1,14 @@
 "use client";
 import { useCallback, useRef, useState } from "react";
 import Link from "next/link";
-import { Download } from "lucide-react";
+import { ChartColumn, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ErrorBox, Field, Loading, useAction } from "@/components/common";
 import { ConfirmModal } from "@/components/confirm-modal";
+import { Modal } from "@/components/modal";
 import { EXAM_KIND, WATCH_KIND } from "@/config/labels";
 import { useLoad } from "@/hooks/use-load";
 import { api, fmtDateTime } from "@/lib/api";
@@ -15,6 +16,7 @@ import { appNow, fromInputTime, toInputTime } from "@/lib/app-time";
 import { examFacts, ExamStateBadge } from "@/features/assessment/learner-exams";
 import { ResultView } from "@/features/assessment/result-view";
 import { HANDED_IN } from "@/features/assessment/take-exam";
+import { ExamStats } from "./exam-stats";
 import { ExportDialog } from "./export/export-dialog";
 import { AttemptHistory, attemptTerms, useAttemptChoice } from "./attempt-history";
 import type { AttemptEvent, AttemptList, Exam, ExamResult, ExamView } from "@/types/api";
@@ -31,6 +33,7 @@ export function TutorExam({ id }: { id: string }) {
   const result = useLoad<ExamResult>(view && shownId && (HANDED_IN.includes(view.state) || several) ? `${base}/attempts/${shownId}/result` : null);
   const shown = result.data;
   const [exporting, setExporting] = useState(false);
+  const [counting, setCounting] = useState(false);
   const failed = error ?? list.error ?? result.error;
   const unsaved = useRef(false);
   const onUnsaved = useCallback((any: boolean) => { unsaved.current = any; }, []);
@@ -40,9 +43,15 @@ export function TutorExam({ id }: { id: string }) {
     <>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <Link href="/tutor/exams" className="max-md:tap inline-block text-sm text-primary hover:underline">← Khảo thí</Link>
-        {view && <Button variant="outline" onClick={() => setExporting(true)}><Download aria-hidden /> Xuất đề</Button>}
+        {view && (
+          <div className="flex flex-wrap gap-2">
+            {view.used > 0 && <Button variant="outline" onClick={() => setCounting(true)}><ChartColumn aria-hidden /> Thống kê</Button>}
+            <Button variant="outline" onClick={() => setExporting(true)}><Download aria-hidden /> Xuất đề</Button>
+          </div>
+        )}
       </div>
       <ExportDialog of={`exams/${id}`} open={exporting} onClose={() => setExporting(false)} />
+      <Modal title="Thống kê bài kiểm tra" wide full open={counting} onClose={() => setCounting(false)}><ExamStats path={base} /></Modal>
       {failed && <div className="mb-4"><ErrorBox error={failed} onRetry={() => void (error ? reload() : list.error ? list.reload() : result.reload())} /></div>}
       {!view || (HANDED_IN.includes(view.state) && !shown) || (several && !list.data) ? !failed && <Loading className="h-64" />
           : ( // also beside an error: what is typed in it stays
