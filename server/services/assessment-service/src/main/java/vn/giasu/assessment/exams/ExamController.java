@@ -38,6 +38,7 @@ import vn.giasu.assessment.exams.Exams.Marked;
 import vn.giasu.assessment.exams.Exams.Row;
 import vn.giasu.assessment.exams.Exams.TopicScore;
 import vn.giasu.assessment.exams.ItemResult.Outcome;
+import vn.giasu.assessment.exams.Releases.Seen;
 import vn.giasu.assessment.questions.QuestionType;
 import vn.giasu.common.events.Outbox;
 import vn.giasu.common.web.ApiException;
@@ -59,21 +60,23 @@ class ExamController {
      */
     record ResultItem(int position, String topic, QuestionType type, String content, List<String> options, String chosen, String correctOption,
                       Boolean correct, String explanation, Double maxPoints, String text, Double points, String comment, Outcome outcome) {}
-    /** items is empty while the caller may not see the answers, percent while an essay waits for the tutor. */
-    record Result(Exam exam, AttemptSummary attempt, Double percent, List<TopicScore> byTopic, boolean answersVisible, List<ResultItem> items) {}
+    /** byTopic and items are empty while the caller may not see the answers, percent while an essay waits for the tutor. */
+    record Result(Exam exam, AttemptSummary attempt, Double percent, List<TopicScore> byTopic, boolean answersVisible, boolean explanationsVisible, List<ResultItem> items) {}
     record GradebookEntry(Exam exam, AttemptSummary attempt, Double percent) {}
     record Gradebook(List<UUID> planChain, List<GradebookEntry> exams) {}
 
     private final JdbcClient jdbc;
     private final Exams exams;
     private final Attempts attempts;
+    private final Releases releases;
     private final BookingClient booking;
     private final Outbox outbox;
 
-    ExamController(JdbcClient jdbc, Exams exams, Attempts attempts, BookingClient booking, Outbox outbox) {
+    ExamController(JdbcClient jdbc, Exams exams, Attempts attempts, Releases releases, BookingClient booking, Outbox outbox) {
         this.jdbc = jdbc;
         this.exams = exams;
         this.attempts = attempts;
+        this.releases = releases;
         this.booking = booking;
         this.outbox = outbox;
     }
@@ -81,21 +84,21 @@ class ExamController {
     @GetMapping("/api/v1/assessments/exams")
     List<ExamView> list(@AuthenticationPrincipal Jwt jwt, @RequestParam UUID planId) {
         requirePlanReader(jwt, booking.plan(planId));
-        return exams.ofPlans(List.of(planId)).stream().map(exams::view).toList();
+        return exams.ofPlans(List.of(planId)).stream().map(e -> exams.view(e, learner(jwt, e))).toList();
     }
 
     /** Every exam given to the caller, in any period, the newest first. */
     @GetMapping("/api/v1/assessments/exams/me")
     @PreAuthorize("hasRole('LEARNER')")
     List<ExamView> mine(@AuthenticationPrincipal Jwt jwt) {
-        return exams.ofLearner(caller(jwt)).stream().map(exams::view).toList();
+        return exams.ofLearner(caller(jwt)).stream().map(e -> exams.view(e, true)).toList();
     }
 
     @GetMapping("/api/v1/assessments/exams/{id}")
     ExamView get(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
         Exam e = exams.get(id);
         if (!mayRead(jwt, e)) throw Exams.notFound();
-        return exams.view(e);
+        return exams.view(e, learner(jwt, e));
     }
 
     @PatchMapping("/api/v1/assessments/exams/{id}")
@@ -109,12 +112,12 @@ class ExamController {
             Exams.requireWindow(e.openAt(), r.dueAt());
         }
         jdbc.sql("""
-                UPDATE exams SET due_at = coalesce(cast(:due AS timestamptz), due_at), tutor_comment = coalesce(cast(:comment AS text), tutor_comment),
-                    answers_released_at = CASE cast(:released AS boolean) WHEN true THEN coalesce(answers_released_at, app_now()) WHEN false THEN NULL
-                        ELSE answers_released_at END WHERE id = :id""")
-                .param("due", r.dueAt()).param("comment", r.tutorComment() == null ? null : r.tutorComment().strip()).param("released", r.answersReleased())
+                UPDATE exams SET due_at = coalesce(cast(:due AS timestamptz), due_at), tutor_comment = coalesce(cast(:comment AS text), tutor_comment)
+                WHERE id = :id""")
+                .param("due", r.dueAt()).param("comment", r.tutorComment() == null ? null : r.tutorComment().strip())
                 .param("id", id).update();
-        return exams.view(exams.get(id));
+        if (r.answersReleased() != null) releases.answers(id, r.answersReleased());
+        return exams.view(exams.get(id), false);
     }
 
     /** Exams of the caller with essays still to grade. */
@@ -144,7 +147,7 @@ class ExamController {
             outbox.add("assessment.events", id.toString(), "EXAM_CANCELLED", Map.of("examId", id, "planId", e.planId(), "learnerId", e.learnerId(),
                     "tutorId", e.tutorId(), "kind", e.kind(), "title", e.title()));
         }
-        return exams.view(exams.get(id));
+        return exams.view(exams.get(id), false);
     }
 
     @PostMapping("/api/v1/assessments/exams/{id}/start")
@@ -174,7 +177,7 @@ class ExamController {
     Result result(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
         Exam e = exams.get(id);
         if (!mayRead(jwt, e)) throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "Không có quyền xem kết quả này");
-        return result(e, caller(jwt).equals(e.learnerId()));
+        return result(e, learner(jwt, e));
     }
 
     @GetMapping("/api/v1/assessments/plans/{planId}/gradebook")
@@ -183,7 +186,7 @@ class ExamController {
         requirePlanReader(jwt, plan);
         List<UUID> chain = booking.chain(planId).stream().map(PlanSummary::id).toList();
         return new Gradebook(chain, exams.ofPlans(chain).stream().map(e -> {
-            AttemptSummary a = exams.attempt(e.id()).orElse(null);
+            AttemptSummary a = exams.view(e, learner(jwt, e)).attempt();
             return new GradebookEntry(e, a, a == null ? null : a.percent());
         }).toList());
     }
@@ -192,7 +195,11 @@ class ExamController {
     @GetMapping("/api/v1/assessments/plans/{planId}/compare")
     Compared compare(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID planId, @RequestParam List<UUID> examIds) {
         if (!mayRead(jwt, booking.plan(planId))) throw BookingClient.notFound();
-        return exams.compare(booking.chain(planId).stream().map(PlanSummary::id).toList(), examIds, 2);
+        Compared c = exams.compare(booking.chain(planId).stream().map(PlanSummary::id).toList(), examIds, 2);
+        if (c.exams().stream().noneMatch(t -> learner(jwt, t.exam()))) return c;
+        Compared seen = exams.forLearner(c);
+        if (seen.exams().stream().anyMatch(t -> t.percent() == null)) throw Exams.notFound();
+        return seen;
     }
 
     // ---- helpers ----
@@ -201,16 +208,18 @@ class ExamController {
         AttemptSummary a = exams.attempt(e.id()).filter(AttemptSummary::submitted)
                 .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "NOT_SUBMITTED", "Học sinh chưa nộp bài"));
         List<Marked> questions = exams.marked(a.id());
-        boolean visible = Exams.answersVisible(e, a, learner);
-        List<ResultItem> items = visible ? questions.stream().map(m -> item(m, a.graded(), learner)).toList() : List.of();
-        return new Result(e, a, a.percent(), Exams.byTopic(questions, a.graded()), visible, items);
+        Seen seen = Releases.seen(e, a, learner);
+        AttemptSummary shown = a.seen(seen);
+        if (!seen.answers()) return new Result(e, shown, shown.percent(), List.of(), false, false, List.of());
+        List<ResultItem> items = questions.stream().map(m -> item(m, seen, a.graded() && seen.score(), learner)).toList();
+        return new Result(e, shown, shown.percent(), Exams.byTopic(questions, a.graded()), true, seen.explanations(), items);
     }
 
-    private static ResultItem item(Marked m, boolean scored, boolean learner) {
+    private static ResultItem item(Marked m, Seen seen, boolean scored, boolean learner) {
         Row r = m.row();
         ItemResult result = ItemResult.shown(m.result(), r.essay(), scored, learner);
         return new ResultItem(r.position(), r.topic(), r.type(), r.content(), r.displayed(), r.shown(r.answer()), r.shown(r.body().correct()),
-                r.essay() ? null : result.outcome() == Outcome.RIGHT, r.explanation(), Scoring.score(result.max()), r.answerText(),
+                r.essay() ? null : result.outcome() == Outcome.RIGHT, seen.explanations() ? r.explanation() : null, Scoring.score(result.max()), r.answerText(),
                 result.earned() == null ? null : Scoring.score(result.earned()), scored || !learner ? r.essayComment() : null, result.outcome());
     }
 
@@ -237,6 +246,8 @@ class ExamController {
     private static boolean mayRead(Jwt jwt, Exam e) {
         return admin(jwt) || caller(jwt).equals(e.learnerId()) || caller(jwt).equals(e.tutorId());
     }
+
+    private static boolean learner(Jwt jwt, Exam e) { return caller(jwt).equals(e.learnerId()); }
 
     private static boolean admin(Jwt jwt) { return "ADMIN".equals(jwt.getClaimAsString("role")); }
 

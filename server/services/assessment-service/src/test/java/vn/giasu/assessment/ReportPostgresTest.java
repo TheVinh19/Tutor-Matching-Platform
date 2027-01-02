@@ -245,7 +245,7 @@ class ReportPostgresTest extends TakenExamsPostgresTest {
         for (Object[] who : new Object[][] {{UUID.randomUUID(), "LEARNER"}, {admin, "ADMIN"}, {UUID.randomUUID(), "SUPPORT"}}) {
             assertTrue(explain(exam, 2, (UUID) who[0], (String) who[1]).andReturn().getResponse().getStatus() >= 403);
         }
-        jdbc.sql("UPDATE exams SET answer_policy = 'WHEN_RELEASED' WHERE id = ?::uuid").param(exam).update();
+        call(patch(API + "/exams/" + exam), tutor, "TUTOR", "{\"answersReleased\":false}").andExpect(status().isOk());
         explain(exam, 2, learner, "LEARNER").andExpect(status().isConflict());
         explain(exam, 3, tutor, "TUTOR").andExpect(status().isOk());
         verify(ai).explain(argThat(r -> learner.equals(r.learnerId())));

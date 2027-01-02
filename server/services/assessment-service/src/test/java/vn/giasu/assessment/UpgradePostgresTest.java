@@ -27,6 +27,8 @@ class UpgradePostgresTest extends ApiPostgresTest {
     static final UUID DRAFT = UUID.randomUUID(), DRAFT_QUESTION = UUID.randomUUID(), TASK = UUID.randomUUID(), PROPOSAL = UUID.randomUUID();
     static final UUID NOT_COPIED = UUID.randomUUID(), IN_PROGRESS = UUID.randomUUID(), GRADED = UUID.randomUUID(), HALF_GRADED = UUID.randomUUID();
     static final UUID PRACTICE = UUID.randomUUID(), REPORT = UUID.randomUUID();
+    /** Exams whose tutor opens the answers by hand: opened while the learner works on it, opened, closed. */
+    static final UUID OPENED_EARLY = UUID.randomUUID(), OPENED = UUID.randomUUID(), CLOSED = UUID.randomUUID(), THIRD_LEARNER = UUID.randomUUID();
     static List<String> before;
     /** Everything a learner has been told about a result. */
     private static final String NUMBERS = """
@@ -85,6 +87,15 @@ class UpgradePostgresTest extends ApiPostgresTest {
         essay(jdbc, HALF_GRADED, 2, "Đã chấm", 2.0);
         essay(jdbc, HALF_GRADED, 3, "Chưa chấm", null);
 
+        for (UUID id : List.of(OPENED_EARLY, OPENED, CLOSED)) {
+            exam(jdbc, id, 1, true);
+            attempt(jdbc, id, id == OPENED_EARLY ? "NULL" : "now() - interval '2 days'", id == OPENED_EARLY ? null : 10.0, 1);
+            item(jdbc, id, 1, "ABCD", "C", id == OPENED_EARLY ? null : true);
+            jdbc.sql("UPDATE exams SET learner_id = ?, answer_policy = 'WHEN_RELEASED', answers_released_at = CASE WHEN ? THEN now() - interval '1 day' END WHERE id = ?")
+                    .params(THIRD_LEARNER, id != CLOSED, id).update();
+            jdbc.sql("UPDATE attempts SET learner_id = ? WHERE exam_id = ?").params(THIRD_LEARNER, id).update();
+        }
+
         jdbc.sql("""
                 INSERT INTO practice_sessions (id, learner_id, mode, subject_code, level_code, config, status, correct_count, score, finished_at)
                 VALUES (?, ?, 'PRACTICE', 'UPG', 'THCS', '{"questionCount":2,"topicIds":[]}', 'DONE', 1, 5, now())""").params(PRACTICE, OTHER_LEARNER).update();
@@ -96,7 +107,10 @@ class UpgradePostgresTest extends ApiPostgresTest {
         }
         jdbc.sql("""
                 INSERT INTO learning_reports (id, plan_id, tutor_id, learner_id, exam_ids, metrics, status, published_content, published_at)
-                VALUES (?, ?, ?, ?, ARRAY[?], '{"exams":[],"overall":{"change":null,"trend":"NOT_COMPARABLE"},"topics":[],"warnings":[]}', 'PUBLISHED', '{"SUMMARY":"Em làm tốt"}', now())""")
+                VALUES (?, ?, ?, ?, ARRAY[?], '{"exams":[{"exam":{"id":"%s","planId":"%s","tutorId":"%s","learnerId":"%s","kind":"PERIODIC","subjectCode":"UPG","levelCode":"THCS","title":"Bài cũ",
+                  "topics":null,"questionCount":3,"durationMinutes":45,"instructions":"","shuffleOptions":true,"openAt":null,"dueAt":null,"answerPolicy":"AFTER_SUBMIT","answersReleasedAt":null,
+                  "cancelledAt":null,"tutorComment":null,"createdAt":"2026-12-01T00:00:00Z"},"attempt":{"id":"%s","startedAt":"2026-12-01T00:00:00Z","deadlineAt":"2026-12-01T01:00:00Z",
+                  "submittedAt":"2026-12-01T00:30:00Z","late":false,"correctCount":1,"total":2,"submitKind":"LEARNER","score":6.5},"percent":65.0,"averageDifficulty":1.0}],"overall":{"change":null,"trend":"NOT_COMPARABLE"},"topics":[],"warnings":[]}', 'PUBLISHED', '{"SUMMARY":"Em làm tốt"}', now())""".formatted(GRADED, PLAN, TUTOR, LEARNER, GRADED))
                 .params(REPORT, PLAN, TUTOR, LEARNER, GRADED).update();
         before = jdbc.sql(NUMBERS).query(String.class).list();
     }
@@ -181,7 +195,21 @@ class UpgradePostgresTest extends ApiPostgresTest {
         call(get(API + "/practice/" + PRACTICE), OTHER_LEARNER, "LEARNER", null).andExpect(status().isOk()).andExpect(jsonPath("$.session.score").value(5.0))
                 .andExpect(jsonPath("$.questions[0].options", contains("4", "3", "2", "1"))).andExpect(jsonPath("$.questions[0].chosen").value("C"))
                 .andExpect(jsonPath("$.questions[0].correct").value(true)).andExpect(jsonPath("$.questions[1].correct").value(false));
-        call(get(API + "/reports/" + REPORT), LEARNER, "LEARNER", null).andExpect(status().isOk()).andExpect(jsonPath("$.content.SUMMARY").value("Em làm tốt"));
+        call(get(API + "/reports/" + REPORT), LEARNER, "LEARNER", null).andExpect(status().isOk()).andExpect(jsonPath("$.content.SUMMARY").value("Em làm tốt"))
+                .andExpect(jsonPath("$.metrics.exams[0].percent").value(65.0));
+        call(get(API + "/reports/" + REPORT), TUTOR, "TUTOR", null).andExpect(status().isOk());
+    }
+
+    @Test
+    void answersOpenForWhomTheyWereOpen() throws Exception {
+        call(get(API + "/exams/" + OPENED + "/result"), THIRD_LEARNER, "LEARNER", null).andExpect(jsonPath("$.attempt.score").value(10.0)).andExpect(jsonPath("$.items[0].explanation").value("Lời giải"));
+        call(get(API + "/exams/" + CLOSED + "/result"), THIRD_LEARNER, "LEARNER", null).andExpect(jsonPath("$.attempt.score").value(10.0)).andExpect(jsonPath("$.items", hasSize(0)));
+        call(get(API + "/exams/" + HALF_GRADED + "/result"), LEARNER, "LEARNER", null).andExpect(jsonPath("$.attempt.score").isEmpty()).andExpect(jsonPath("$.items[0].correctOption").value("C"))
+                .andExpect(jsonPath("$.items[1].points").isEmpty());
+        // The tutor pressed "open" while the learner was still working: closed until the learner hands in.
+        call(get(API + "/exams/" + OPENED_EARLY), THIRD_LEARNER, "LEARNER", null).andExpect(jsonPath("$.exam.answersOpen").value(false));
+        call(post(API + "/exams/" + OPENED_EARLY + "/questions/1/explain"), THIRD_LEARNER, "LEARNER", null).andExpect(status().isConflict());
+        call(post(API + "/exams/" + OPENED_EARLY + "/submit"), THIRD_LEARNER, "LEARNER", "{\"answers\":[]}").andExpect(jsonPath("$.items[0].explanation").value("Lời giải"));
     }
 
     @Test

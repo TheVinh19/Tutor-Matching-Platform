@@ -60,7 +60,7 @@ class ReportController {
     List<View> list(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID planId) {
         PlanSummary plan = booking.plan(planId);
         if (!ExamController.mayRead(jwt, plan)) throw BookingClient.notFound();
-        return reports.ofPlans(chain(planId), caller(jwt).equals(plan.tutorId()));
+        return reports.ofPlans(chain(planId), caller(jwt).equals(plan.tutorId()), caller(jwt).equals(plan.learnerId()));
     }
 
     @GetMapping("/reports/{id}")

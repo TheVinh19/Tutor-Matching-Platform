@@ -169,6 +169,12 @@ function Editor({ report: first }: { report: LearningReport }) {
                 </div>
               ))}
               <ErrorBox error={error} />
+              {!!report.closedExamIds?.length && (
+                <p className="rounded-lg bg-warning-soft px-3 py-2">
+                  Bạn đang đóng đáp án của {report.metrics.exams.filter((e) => report.closedExamIds!.includes(e.exam.id)).map((e) => `"${e.exam.title}"`).join(", ")}.
+                  Học sinh không thấy điểm theo chủ đề của bài đó. Nhận xét bạn viết vẫn hiện.
+                </p>
+              )}
               {mock && (
                 <div role="alert" className="grid gap-2 rounded-lg bg-warning-soft px-3 py-2 text-warning">
                   Nhận xét còn chữ mẫu [Mock] của AI mô phỏng.

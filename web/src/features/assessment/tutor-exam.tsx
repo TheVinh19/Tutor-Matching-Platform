@@ -42,7 +42,7 @@ function Feedback({ exam, onChanged }: { exam: Exam; onChanged: () => Promise<vo
     await api(`/v1/assessments/exams/${exam.id}`, { method: "PATCH", body });
     await onChanged();
   });
-  const open = exam.answersReleasedAt !== null;
+  const open = exam.answersOpen;
   return (
     <Card>
       <CardHeader><CardTitle>Nhận xét và đáp án</CardTitle></CardHeader>
@@ -56,14 +56,12 @@ function Feedback({ exam, onChanged }: { exam: Exam; onChanged: () => Promise<vo
             <span role="status" className="text-muted-foreground">{saved ? "Đã lưu. Học sinh thấy nhận xét trong kết quả bài này." : ""}</span>
           </div>
         </form>
-        {exam.answerPolicy === "WHEN_RELEASED" && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-4">
-            <span>{open ? `Học sinh xem được đáp án và lời giải từ ${fmtDateTime(exam.answersReleasedAt)}.` : "Học sinh chỉ thấy điểm, chưa xem được đáp án và lời giải."}</span>
-            <Button variant={open ? "outline" : "default"} disabled={pending} onClick={() => void change({ answersReleased: !open })}>
-              {open ? "Đóng đáp án" : "Mở đáp án cho học sinh"}
-            </Button>
-          </div>
-        )}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-4">
+          <span>{open ? `Học sinh xem được đáp án và lời giải từ ${fmtDateTime(exam.answersVisibleAt)}.` : "Học sinh chỉ thấy điểm, chưa biết câu nào đúng, câu nào sai."}</span>
+          <Button variant={open ? "outline" : "default"} disabled={pending} onClick={() => void change({ answersReleased: !open })}>
+            {open ? "Đóng đáp án" : "Mở đáp án cho học sinh"}
+          </Button>
+        </div>
         <ErrorBox error={error} />
       </CardContent>
     </Card>

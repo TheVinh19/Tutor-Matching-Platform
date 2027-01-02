@@ -102,7 +102,7 @@ class AssignPostgresTest extends ApiPostgresTest {
                     JsonPath.<String>read(event, "$.payload.title"), JsonPath.<String>read(event, "$.payload.learnerId"),
                     JsonPath.<String>read(event, "$.payload.tutorId")));
         }
-        assertEquals(List.of(2, 3), List.of(JsonPath.<Integer>read(events.get(1), "$.payload.correctCount"), JsonPath.<Integer>read(events.get(1), "$.payload.total")));
+        assertFalse(events.get(1).contains("correctCount"), events.get(1)); // the result is not for a notice
     }
 
     @Test

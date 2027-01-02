@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.stream.IntStream;
 import vn.giasu.assessment.exams.Exams.Graded;
 
 /**
@@ -44,7 +45,13 @@ public record Comparison(List<Double> averageDifficulty, Change overall, List<Li
         Cell cell() { return new Cell(correct, total, Scoring.round(share(), 10)); }
     }
     /** One cell per exam, null where the exam has no question of the topic. */
-    record Line(UUID topicId, String topic, Integer grade, List<Cell> cells, Double change, Trend trend) {}
+    record Line(UUID topicId, String topic, Integer grade, List<Cell> cells, Double change, Trend trend) {
+        /** Only the exams marked open. What changed between exams is not told when one of them is closed. */
+        Line without(List<Boolean> open) {
+            if (IntStream.range(0, cells.size()).allMatch(i -> open.get(i) || cells.get(i) == null)) return this;
+            return new Line(topicId, topic, grade, IntStream.range(0, cells.size()).mapToObj(i -> open.get(i) ? cells.get(i) : null).toList(), null, Trend.NOT_ENOUGH_DATA);
+        }
+    }
     /** Where a learner stands in a topic: the last exam with enough questions of it, and the change since the first such exam. */
     public record Standing(UUID topicId, String topic, double percent, Trend trend, boolean weak) {}
     /** exam: index of the exam the warning is about, empty when it is about all of them. */

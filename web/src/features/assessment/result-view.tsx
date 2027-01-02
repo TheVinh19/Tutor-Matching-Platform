@@ -32,8 +32,8 @@ export function AnsweredOptions({ options, chosen, correctOption, by }: { option
 }
 
 /**
- * Graded attempt (P16): score, per-topic scores, the tutor's comment, then every question with the chosen and the correct answer and the
- * explanation, unless the tutor keeps the answers closed. children go between the scores and the questions. onGraded: the tutor may grade essays.
+ * Graded attempt (P16): score, the tutor's comment, then, unless the tutor keeps the answers closed, per-topic scores and every question with the
+ * chosen and the correct answer and the explanation. children go between the scores and the questions. onGraded: the tutor may grade essays.
  */
 export function ResultView({ result: r, tutor, onGraded, children }: { result: ExamResult; tutor?: boolean; onGraded?: (r: ExamResult) => void; children?: React.ReactNode }) {
   const a = r.attempt;
@@ -47,7 +47,7 @@ export function ResultView({ result: r, tutor, onGraded, children }: { result: E
           <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
             {a.score === null ? <Badge variant="warning" className="self-center">Chờ chấm bài viết</Badge>
               : <span className="text-3xl font-semibold text-primary">{fmtScore(a.score)}<span className="text-base font-normal text-muted-foreground">/10 điểm</span></span>}
-            <span>{[a.total > 0 && `${a.correctCount}/${a.total} câu ${essays ? "trắc nghiệm " : ""}đúng`, r.percent !== null && `${fmtScore(r.percent)}%`].filter(Boolean).join(" · ")}</span>
+            <span>{[a.total > 0 && a.correctCount !== null && `${a.correctCount}/${a.total} câu ${essays ? "trắc nghiệm " : ""}đúng`, r.percent !== null && `${fmtScore(r.percent)}%`].filter(Boolean).join(" · ")}</span>
             <span className="text-muted-foreground">Nộp lúc {fmtDateTime(a.submittedAt)}</span>
             {a.late && <Badge variant="destructive">Nộp muộn</Badge>}
             {a.submitKind === "AUTO" && <Badge variant="outline">Tự nộp khi hết giờ</Badge>}
@@ -58,7 +58,7 @@ export function ResultView({ result: r, tutor, onGraded, children }: { result: E
                 : "Gia sư đang chấm bài viết. Bạn nhận thông báo khi có tổng điểm."}
             </p>
           )}
-          <div className="grid gap-2">
+          {r.byTopic.length > 0 && <div className="grid gap-2">
             <span className="font-medium">Theo chủ đề</span>
             {r.byTopic.map((t) => (
               <div key={t.topic} className="grid grid-cols-[minmax(0,10rem)_1fr_auto] items-center gap-3">
@@ -69,7 +69,7 @@ export function ResultView({ result: r, tutor, onGraded, children }: { result: E
                 </span>
               </div>
             ))}
-          </div>
+          </div>}
         </CardContent>
       </Card>
       {children}
@@ -81,9 +81,10 @@ export function ResultView({ result: r, tutor, onGraded, children }: { result: E
       )}
       {!r.answersVisible && (
         <p className="rounded-lg border border-dashed px-4 py-3 text-sm text-muted-foreground">
-          Gia sư chưa mở đáp án và lời giải của bài này. Bạn xem được điểm và điểm theo chủ đề ở trên.
+          Gia sư chưa mở đáp án của bài này. Khi đáp án mở, bạn xem được câu đúng, câu sai và điểm theo chủ đề.
         </p>
       )}
+      {r.answersVisible && !r.explanationsVisible && <p className="text-sm text-muted-foreground">Gia sư chưa mở lời giải của bài này.</p>}
       <ol className="grid gap-3">
         {r.items.map((item) => item.type === "ESSAY" ? <EssayItem key={item.position} item={item} tutor={tutor} examId={r.exam.id} onGraded={onGraded} /> : (
           <li key={item.position} className="grid gap-2 rounded-lg border bg-white p-3 text-sm">

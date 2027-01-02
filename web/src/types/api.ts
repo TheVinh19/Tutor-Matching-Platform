@@ -300,16 +300,18 @@ export type Exam = {
   /** Newline-separated; null = every topic. */
   topics: string | null; questionCount: number; durationMinutes: number; instructions: string; shuffleOptions: boolean;
   /** null: open at once / no due time. */
-  openAt: string | null; dueAt: string | null; answerPolicy: AnswerPolicy; answersReleasedAt: string | null; cancelledAt: string | null;
+  openAt: string | null; dueAt: string | null; answerPolicy: AnswerPolicy;
+  /** answersOpen, explanationsOpen: the learner may read them now. */
+  answersVisibleAt: string | null; answersOpen: boolean; explanationsOpen: boolean; cancelledAt: string | null;
   tutorComment: string | null; createdAt: string;
 };
 /** When the learner may see the right answers and explanations: right after submitting, or once the tutor opens them. */
 export type AnswerPolicy = "AFTER_SUBMIT" | "WHEN_RELEASED";
 export type ExamState = "SCHEDULED" | "OPEN" | "IN_PROGRESS" | "GRADING" | "SUBMITTED" | "MISSED" | "CANCELLED";
-/** correctCount, total: multiple-choice questions only. */
+/** correctCount, total: without essays. correctCount is null for a learner while the answers are closed, score while scoreOpen is false. */
 export type AttemptSummary = {
   id: string; startedAt: string; deadlineAt: string; submittedAt: string | null; late: boolean; correctCount: number | null; total: number;
-  submitKind: "LEARNER" | "AUTO" | null; /** Out of 10; null until submitted and every essay is graded. */ score: number | null;
+  submitKind: "LEARNER" | "AUTO" | null; /** Out of 10; null until submitted and every essay is graded. */ score: number | null; scoreOpen: boolean;
 };
 export type ExamView = { exam: Exam; attempt: AttemptSummary | null; state: ExamState };
 export type QuestionType = "MULTIPLE_CHOICE" | "MULTI_SELECT" | "TRUE_FALSE" | "SHORT_ANSWER" | "ESSAY";
@@ -335,8 +337,8 @@ export type ResultItem = {
   correct: boolean | null; explanation: string | null; maxPoints: number | null; text: string | null; points: number | null; comment: string | null;
   outcome: "RIGHT" | "PARTIAL" | "WRONG" | "BLANK" | "WAITING";
 };
-/** items is empty while answersVisible is false. percent is null while an essay is not graded. */
-export type ExamResult = { exam: Exam; attempt: AttemptSummary; percent: number | null; byTopic: TopicScore[]; answersVisible: boolean; items: ResultItem[] };
+/** byTopic and items are empty while answersVisible is false. percent is null while an essay is not graded. */
+export type ExamResult = { exam: Exam; attempt: AttemptSummary; percent: number | null; byTopic: TopicScore[]; answersVisible: boolean; explanationsVisible: boolean; items: ResultItem[] };
 export type Gradebook = {
   planChain: string[];
   exams: { exam: Exam; attempt: AttemptSummary | null; percent: number | null }[];
@@ -346,7 +348,7 @@ export type Trend = "IMPROVED" | "DECLINED" | "UNCLEAR" | "NOT_ENOUGH_DATA" | "N
 export type TopicLine = { topic: string; grade: number | null; cells: (TopicCell | null)[]; change: number | null; trend: Trend };
 /** correct: null when an essay is among the questions. */
 export type TopicCell = { correct: number | null; total: number; percent: number };
-/** Exams in the order they were submitted. warnings[].exam is an index into it, null when all of them are meant. */
+/** Exams in the order they were submitted. A learner gets no cell of an exam whose answers are closed. warnings[].exam is an index into it, null when all of them are meant. */
 export type ExamComparison = {
   exams: { exam: Exam; attempt: AttemptSummary; percent: number; averageDifficulty: number }[];
   overall: { change: number | null; trend: Trend };
@@ -362,6 +364,7 @@ export type LearningReport = {
   id: string; planId: string; examIds: string[]; status: "DRAFT" | "PUBLISHED"; metrics: ExamComparison; content: Partial<Record<ReportSection, string>> | null;
   publishedAt: string | null; sections: ReportSection[] | null; aiContent: ReportDraft | null; tutorContent: Partial<Record<ReportSection, string>> | null;
   enoughData: boolean | null; task: Omit<AiTask, "kind"> | null; updatedAt: string | null;
+  /** Exams whose topics the learner does not see now. */ closedExamIds: string[] | null;
 };
 export type AnswerExplanation = { text: string; simulated: boolean };
 export type PracticeMode = "PRACTICE" | "MOCK_EXAM";

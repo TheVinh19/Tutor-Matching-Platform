@@ -101,12 +101,12 @@ class Practice {
     private static final String OPEN = "status IN ('GENERATING', 'IN_PROGRESS')";
     /**
      * SQL: a question with this source and content is in an exam of the learner whose answers are not open to them. The same rule as
-     * Exams.answersVisible; the content is compared too, because a tutor may have typed or changed the question.
+     * Releases; the content is compared too, because a tutor may have typed or changed the question.
      */
     private static final String IN_CLOSED_EXAM = """
-            EXISTS (SELECT 1 FROM exam_questions x JOIN exams e ON e.id = x.exam_id LEFT JOIN attempts a ON a.exam_id = e.id
+            EXISTS (SELECT 1 FROM exam_questions x JOIN exams e ON e.id = x.exam_id
                     WHERE e.learner_id = :learner AND e.cancelled_at IS NULL AND (x.source_question_id = %s OR x.content = %s)
-                      AND NOT (a.submitted_at IS NOT NULL AND (e.answer_policy <> 'WHEN_RELEASED' OR e.answers_released_at IS NOT NULL)))""";
+                      AND NOT\s""" + Exams.ANSWERS_OPEN + ")";
 
     private final JdbcClient jdbc;
     private final JsonMapper json;

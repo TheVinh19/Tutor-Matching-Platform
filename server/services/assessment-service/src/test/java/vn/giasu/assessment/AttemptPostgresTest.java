@@ -314,7 +314,7 @@ class AttemptPostgresTest extends ApiPostgresTest {
         start(exam).andExpect(content().string(not(containsString("Lời giải"))));
         call(get(API + "/exams/" + exam + "/result"), learner, "LEARNER", null).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("NOT_SUBMITTED"));
         for (ResultActions r : List.of(submit(exam, "1C0", "2A0"), submit(exam), call(get(API + "/exams/" + exam + "/result"), learner, "LEARNER", null))) {
-            r.andExpect(status().isOk()).andExpect(jsonPath("$.percent").value(50.0)).andExpect(jsonPath("$.byTopic[0].percent").value(50.0))
+            r.andExpect(status().isOk()).andExpect(jsonPath("$.percent").value(50.0)).andExpect(jsonPath("$.byTopic", hasSize(0)))
                     .andExpect(jsonPath("$.answersVisible").value(false)).andExpect(jsonPath("$.items", hasSize(0)))
                     .andExpect(content().string(not(containsString("Lời giải"))));
         }

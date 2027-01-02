@@ -4,6 +4,7 @@ import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
@@ -118,7 +119,7 @@ class EssayPostgresTest extends ApiPostgresTest {
                 .andExpect(jsonPath("$.byTopic[0].points").value(7.75)).andExpect(jsonPath("$.byTopic[0].maxPoints").value(10.0));
         call(get(API + "/exams/" + exam), learner, "LEARNER", null).andExpect(jsonPath("$.state").value("SUBMITTED"));
         call(get(API + "/exams/to-grade"), tutor, "TUTOR", null).andExpect(jsonPath("$", hasSize(0)));
-        assertEquals(7.75, JsonPath.<Double>read(events(exam, "EXAM_GRADED").getFirst(), "$.payload.score"));
+        assertFalse(events(exam, "EXAM_GRADED").getFirst().contains("score"));
 
         grade(exam, 1, "5", "").andExpect(jsonPath("$.attempt.score").value(8.5));
         assertEquals(1, events(exam, "EXAM_GRADED").size()); // a correction is not announced again

@@ -67,9 +67,11 @@ class Attempts {
 
     private final JdbcClient jdbc;
     private final Exams exams;
+    private final Releases releases;
     private final Outbox outbox;
 
-    Attempts(JdbcClient jdbc, Exams exams, Outbox outbox) {
+    Attempts(JdbcClient jdbc, Exams exams, Releases releases, Outbox outbox) {
+        this.releases = releases;
         this.jdbc = jdbc;
         this.exams = exams;
         this.outbox = outbox;
@@ -116,6 +118,7 @@ class Attempts {
     /** Submitting again changes nothing. After the cut-off the answers sent along are ignored. */
     @Transactional
     void submit(UUID examId, List<Answer> answers) {
+        exams.lock(examId);
         Open a = lock(examId);
         if (a.submittedAt() == null && !a.over()) apply(a, answers, true);
         close(a);
@@ -133,12 +136,13 @@ class Attempts {
 
     @Transactional
     void closeOverdue(UUID examId) {
+        exams.lock(examId);
         Open a = lock(examId);
         if (a.over()) close(a);
     }
 
     /**
-     * The one place that ends an attempt, for the learner and for the job. The caller holds the lock on the attempt, so whoever comes
+     * The one place that ends an attempt, for the learner and for the job. The caller holds the locks on the exam and the attempt, so whoever comes
      * second finds it closed: graded once, one event. An attempt closed late counts as submitted at its deadline. Essays wait for the tutor,
      * except those left empty.
      */
@@ -151,14 +155,13 @@ class Attempts {
                 jdbc.sql("UPDATE attempt_items SET essay_points = 0 WHERE attempt_id = ? AND position = ?").params(a.id(), r.position()).update();
             }
         }
-        int total = jdbc.sql("SELECT total FROM attempts WHERE id = ?").param(a.id()).query(Integer.class).single();
         String kind = a.over() ? "AUTO" : "LEARNER";
         jdbc.sql("UPDATE attempts SET submitted_at = " + (a.over() ? "deadline_at" : "app_now()") + ", submit_kind = ? WHERE id = ?").params(kind, a.id()).update();
         boolean graded = settle(a.id());
-        int correct = jdbc.sql("SELECT correct_count FROM attempts WHERE id = ?").param(a.id()).query(Integer.class).single();
+        releases.settle(a.examId());
         Exam e = exams.get(a.examId());
         outbox.add("assessment.events", e.id().toString(), "EXAM_SUBMITTED", Map.of("examId", e.id(), "planId", e.planId(), "learnerId", e.learnerId(),
-                "tutorId", e.tutorId(), "kind", e.kind(), "title", e.title(), "correctCount", correct, "total", total, "submitKind", kind,
+                "tutorId", e.tutorId(), "kind", e.kind(), "title", e.title(), "submitKind", kind,
                 "needsGrading", !graded));
     }
 
@@ -191,9 +194,11 @@ class Attempts {
         }
         jdbc.sql("UPDATE attempt_items SET essay_points = ?, essay_comment = ?, graded_at = app_now() WHERE attempt_id = ? AND position = ?")
                 .params(points, comment == null || comment.isBlank() ? null : comment.strip(), a.id(), position).update();
-        if (!settle(a.id()) || a.graded()) return;
+        boolean scored = settle(a.id());
+        releases.settle(e.id());
+        if (!scored || a.graded()) return;
         outbox.add("assessment.events", e.id().toString(), "EXAM_GRADED", Map.of("examId", e.id(), "planId", e.planId(), "learnerId", e.learnerId(),
-                "tutorId", e.tutorId(), "kind", e.kind(), "title", e.title(), "score", exams.attempt(e.id()).orElseThrow().score()));
+                "tutorId", e.tutorId(), "kind", e.kind(), "title", e.title()));
     }
 
     /**
